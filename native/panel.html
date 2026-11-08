@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    html,body{width:100%;height:100%;margin:0;background:var(--fw-theme-surface,#111e2c);overflow:hidden}
+    :root{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-inactive:var(--fw-theme-inactive,#8795a5)}
+    #framework-main{top:0!important;right:0!important;width:100%!important;height:100%!important;
+      max-height:100%!important;transform:none!important;border-radius:0!important;border:0!important}
+    #framework-main{padding-top:26px!important}
+    /* Move bar and resize corner, matching Commander's card grip (.fg-grip) and corner (.fg-resize).
+       The hit areas are larger than the marks so a laser pointer can catch them. */
+    #fw-grip{position:fixed;top:0;left:50%;transform:translateX(-50%);width:132px;height:24px;z-index:100001;
+      display:grid;place-items:center;touch-action:none;user-select:none;cursor:grab}
+    #fw-grip::before{content:'';width:48px;height:6px;border-radius:99px;background:var(--fw-inactive);
+      transition:background .15s,width .15s}
+    #fw-grip:hover::before,#fw-grip.fw-active::before{background:var(--fw-accent);width:60px}
+    #fw-resize{position:fixed;right:0;bottom:0;width:40px;height:40px;z-index:100001;
+      touch-action:none;user-select:none;cursor:nwse-resize}
+    #fw-resize::before{content:'';position:absolute;right:5px;bottom:5px;width:20px;height:20px;opacity:.55;
+      background:linear-gradient(135deg,transparent 0 50%,var(--fw-inactive) 50% 58%,transparent 58% 70%,var(--fw-inactive) 70% 78%,transparent 78%)}
+    #fw-resize:hover::before,#fw-resize.fw-active::before{opacity:1}
+    #fw-resize.fw-active::before{background:linear-gradient(135deg,transparent 0 50%,var(--fw-accent) 50% 58%,transparent 58% 70%,var(--fw-accent) 70% 78%,transparent 78%)}
+    body.fw-attached #fw-resize{cursor:ew-resize}
+    body.fw-attached #fw-resize::before{width:17px;height:22px;background:repeating-linear-gradient(90deg,
+      transparent 0 4px,var(--fw-inactive) 4px 6px,transparent 6px 9px)}
+    body.fw-attached #fw-resize.fw-active::before{background:repeating-linear-gradient(90deg,
+      transparent 0 4px,var(--fw-accent) 4px 6px,transparent 6px 9px)}
+  </style>
+  <script>
+    window.frameworkCall = payload => console.log('FW_RPC:' + payload);
+    // Panel placement lives in the native helper; it follows the controller while a grip is held.
+    window.frameworkPanel = {
+      grab: mode => console.log('FW_PANEL:' + JSON.stringify({action:'grab', mode})),
+      scale: factor => console.log('FW_PANEL:' + JSON.stringify({action:'scale', factor})),
+      reset: () => console.log('FW_PANEL:' + JSON.stringify({action:'reset'})),
+      zoom: factor => console.log('FW_PANEL:' + JSON.stringify({action:'zoom', factor})),
+      attach: on => console.log('FW_PANEL:' + JSON.stringify({action:'attach', on:!!on})),
+      attached: false,
+      // Pushed by the native helper whenever the panel attaches or detaches.
+      setState(state) {
+        this.attached = !!(state && state.attached);
+        document.body.classList.toggle('fw-attached', this.attached);
+        window.dispatchEvent(new Event('fw-panel-state'));
+      },
+    };
+
+    // Text fields use the SteamOS/SteamVR system keyboard. The native helper asks SteamVR to
+    // show it for this panel (IVROverlay::ShowKeyboardForOverlay) and hands typed text back.
+    (() => {
+      let field = null, placeholder = '';
+      function current() {
+        // A state update may re-render the form; find its replacement by placeholder.
+        if (field && field.isConnected) return field;
+        field = [...document.querySelectorAll('#framework-main input[type="text"]')]
+          .find(e => e.placeholder === placeholder) || null;
+        return field;
+      }
+      function open(target) {
+        field = target; placeholder = target.placeholder;
+        console.log('FW_PANEL:' + JSON.stringify({action:'keyboard', text:target.value,
+          description:placeholder || 'Text', max:target.maxLength > 0 ? target.maxLength : 100}));
+      }
+      function text(value) {
+        const f = current();
+        if (!f || typeof value !== 'string') return false;
+        f.value = value.slice(0, f.maxLength > 0 ? f.maxLength : 100);
+        f.dispatchEvent(new Event('input', {bubbles:true}));
+        return true;
+      }
+      function done() { current()?.blur?.(); field = null; }
+      window.fwKeyboard = {open, text, done};
+      document.addEventListener('click', event => {
+        const target = event.target.closest?.('#framework-main input[type="text"]');
+        if (target && !target.disabled) open(target);
+      }, true);
+    })();
+    (() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        // Held marks light up until the trigger is released anywhere.
+        const handle = (id, title, mode) => {
+          const mark = document.createElement('div'); mark.id = id; mark.title = title;
+          mark.setAttribute('aria-label', title);
+          mark.addEventListener('pointerdown', e => {
+            e.preventDefault(); mark.classList.add('fw-active'); window.frameworkPanel.grab(mode);
+          });
+          document.body.appendChild(mark);
+          return mark;
+        };
+        const marks = [handle('fw-grip', 'Hold and point to move the panel', 'move'),
+                       handle('fw-resize', 'Hold and move to resize the panel', 'resize')];
+        const release = () => marks.forEach(m => m.classList.remove('fw-active'));
+        document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release);
+      });
+    })();
+  </script>
+  <script defer src="../modules/dock_folders/main_ui.js"></script>
+</head>
+<body></body>
+</html>

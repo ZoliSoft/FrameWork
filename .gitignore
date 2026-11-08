@@ -1,0 +1,8 @@
+*.zip
+*.pyc
+__pycache__/
+.orchestra/
+.agents/
+.codex/
+HANDOFF_CLAUDE.md
+native/frame_overlay

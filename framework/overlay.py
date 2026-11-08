@@ -1,0 +1,308 @@
+"""Optional independent OpenVR panel worker using Qt WebEngine on the Frame.
+
+The worker is a child process with a private JSON-lines pipe. It never listens on a
+network socket; native app actions still pass through FrameWork's validated RPCs.
+"""
+import asyncio
+import json
+import logging
+import math
+import os
+import tempfile
+import time
+from pathlib import Path
+
+LOG = logging.getLogger('framework.overlay')
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / 'native' / 'frame_overlay'
+HTML = ROOT / 'native' / 'panel.html'
+PIPE_LIMIT = 2 * 1024 * 1024
+ICON_LIMIT = 100_000
+# Aggregate thumbnail bytes per state message, well under PIPE_LIMIT so the layout
+# itself (bounded by the server's request limits) always fits alongside the icons.
+ICON_BUDGET = 1_200_000
+# Panel size (metres), gaze-relative offsets, text zoom and Steam-window attachment;
+# mirrors Placement::load in frame_overlay.cpp.
+PLACEMENT_LIMITS = {'width': (0.22, 1.40), 'right': (-2.0, 2.0), 'up': (-2.0, 2.0), 'ahead': (0.3, 3.0)}
+PLACEMENT_OPTIONAL = {'height': (0.20, 1.40), 'zoom': (0.6, 2.0), 'ratio': (0.25, 2.5)}
+
+
+def valid_placement(value):
+    """Validates a saved panel placement; files from older builds (width only) still load."""
+    if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached'}:
+        return None
+    result = {}
+    for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
+        if key not in value:
+            continue
+        number = value[key]
+        if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+            return None
+        result[key] = round(float(number), 4)
+    if 'attached' in value:
+        if not isinstance(value['attached'], bool):
+            return None
+        result['attached'] = value['attached']
+    return result
+
+
+class OverlayWorker:
+    def __init__(self, app):
+        self.app = app
+        self.process = None
+        self.reader_task = None
+        self.stderr_task = None
+        self.ready = None
+        self.toggle_reply = None
+        self.open = False
+        self.toggled_at = 0.0
+        self.lock = asyncio.Lock()
+        self.icons = {}
+
+    def placement_path(self):
+        store = getattr(self.app, 'store', None)
+        return Path(store.path).parent / 'native_panel.json' if store else None
+
+    def load_placement(self):
+        path = self.placement_path()
+        try:
+            return valid_placement(json.loads(path.read_text('utf-8'))) if path else None
+        except (OSError, ValueError, UnicodeError):
+            return None
+
+    def save_placement(self, value):
+        placement, path = valid_placement(value), self.placement_path()
+        if not placement or not path:
+            return False
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd, name = tempfile.mkstemp(prefix='.native-panel-', suffix='.json', dir=path.parent)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                    json.dump(placement, stream)
+                    stream.write('\n')
+                os.chmod(name, 0o600)
+                os.replace(name, path)
+            finally:
+                if os.path.exists(name):
+                    os.unlink(name)
+            return True
+        except OSError as exc:
+            LOG.warning('Could not save native panel placement: %s', exc)
+            return False
+
+    async def start(self):
+        async with self.lock:
+            if (self.process and self.process.returncode is None and self.ready and self.ready.done()
+                and not self.ready.cancelled() and self.ready.exception() is None):
+                return True
+            if not BINARY.is_file() or not HTML.is_file():
+                return False
+            env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+            env['QTWEBENGINE_CHROMIUM_FLAGS'] = '--disable-gpu'
+            try:
+                self.process = await asyncio.create_subprocess_exec(
+                    str(BINARY), str(HTML), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    env=env, limit=PIPE_LIMIT)
+            except OSError as exc:
+                LOG.warning('Native overlay start failed: %s', exc)
+                return False
+            self.ready = asyncio.get_running_loop().create_future()
+            self.reader_task = asyncio.create_task(self._read(self.process))
+            self.stderr_task = asyncio.create_task(self._stderr(self.process))
+            try:
+                await asyncio.wait_for(asyncio.shield(self.ready), 10)
+                placement = self.load_placement()
+                if placement:
+                    await self.send({'type': 'placement', 'placement': placement})
+                await self.send_state(self.app.state())
+                return True
+            except (TimeoutError, OSError, RuntimeError) as exc:
+                LOG.warning('Native overlay not ready: %s', exc)
+                await self._stop_process()
+                return False
+
+    async def _stderr(self, process):
+        while process.stderr:
+            line = await process.stderr.readline()
+            if not line:
+                break
+            LOG.debug('native: %s', line.decode('utf-8', 'replace').strip()[:300])
+
+    async def _read(self, process):
+        try:
+            while process.stdout:
+                line = await process.stdout.readline()
+                if not line:
+                    break
+                try:
+                    message = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                kind = message.get('type')
+                if kind == 'ready' and self.ready and not self.ready.done():
+                    self.ready.set_result(True)
+                elif kind == 'menu':
+                    self.open = bool(message.get('open'))
+                    if self.toggle_reply and not self.toggle_reply.done():
+                        self.toggle_reply.set_result(self.open)
+                elif kind == 'rpc':
+                    asyncio.create_task(self._rpc(message.get('request')))
+                elif kind == 'placement':
+                    self.save_placement(message.get('placement'))
+                elif kind == 'shown':
+                    LOG.info('Native OpenVR panel shown at %sx%s (%s texture) %.0f ms after the press',
+                             message.get('width'), message.get('height'), message.get('texture', 'raw'),
+                             (time.monotonic() - self.toggled_at) * 1000)
+        except (OSError, ConnectionError, ValueError) as exc:
+            LOG.warning('Native overlay pipe failed: %s', exc)
+        finally:
+            if self.process is process:
+                self.open = False
+                if self.ready and not self.ready.done():
+                    self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
+                if self.toggle_reply and not self.toggle_reply.done():
+                    self.toggle_reply.set_result(None)
+                await self.app.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(false)')
+
+    async def _rpc(self, request):
+        if not isinstance(request, dict):
+            return
+        ident = request.get('id')
+        if type(ident) is not int or not (1 <= ident <= 2147483647):
+            return
+        try:
+            value = await self.app.rpc('main', request)
+            if isinstance(value, dict) and 'config' in value:
+                value = await self.native_state(value)
+            reply = {'ok': True, 'value': value}
+        except Exception as exc:
+            LOG.warning('Native panel request failed: %s', exc)
+            reply = {'ok': False, 'error': str(exc)[:300]}
+        await self.send({'type': 'reply', 'id': ident, 'reply': reply})
+
+    async def send(self, message):
+        process = self.process
+        if not process or process.returncode is not None or not process.stdin:
+            return False
+        data = (json.dumps(message, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+        if len(data) > PIPE_LIMIT:
+            LOG.warning('Native overlay message exceeds pipe limit')
+            return False
+        try:
+            process.stdin.write(data)
+            await process.stdin.drain()
+            return True
+        except (BrokenPipeError, ConnectionError, OSError):
+            return False
+
+    async def native_state(self, state):
+        result = json.loads(json.dumps(state, ensure_ascii=False))
+        candidates = result.get('candidates', [])
+        current = {c.get('key') for c in candidates}
+        for key in [key for key in self.icons if key not in current]:
+            del self.icons[key]
+        missing = [c['key'] for c in candidates if c.get('key', '').startswith('overlay:')
+                   and c['key'] not in self.icons][:32]
+        if missing:
+            session = self.app.sessions.get('bar')
+            if session:
+                keys = [key.removeprefix('overlay:') for key in missing]
+                expression = """(() => {
+                    const wanted = new Set(%s), found = {};
+                    for (const image of document.images) {
+                      try {
+                        const url = new URL(image.src);
+                        const key = url.searchParams.get('key');
+                        if (url.pathname !== '/overlays/thumbnail' || !wanted.has(key) ||
+                            !image.complete || !image.naturalWidth || image.naturalWidth > 256 ||
+                            image.naturalHeight > 256) continue;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+                        canvas.getContext('2d').drawImage(image, 0, 0);
+                        found['overlay:' + key] = canvas.toDataURL('image/png');
+                      } catch (_) {}
+                    }
+                    return JSON.stringify(found);
+                })()""" % json.dumps(keys)
+                try:
+                    raw = await session.evaluate(expression)
+                    images = json.loads(raw) if isinstance(raw, str) else {}
+                    for key, data in images.items():
+                        if (key in missing and isinstance(data, str) and
+                            data.startswith('data:image/png;base64,') and len(data) < ICON_LIMIT):
+                            self.icons[key] = data
+                except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+                    LOG.debug('Could not copy Steam thumbnails: %s', exc)
+        budget = ICON_BUDGET
+        # Launch-menu program icons come first: a closed program has no other picture.
+        for item in result.get('programs', []):
+            icon = item.get('icon', '') if isinstance(item.get('icon'), str) else ''
+            if len(icon) > budget:
+                icon = ''
+            budget -= len(icon)
+            item['icon'] = icon
+        for item in candidates:
+            icon = self.icons.get(item['key'], '')
+            if len(icon) > budget:
+                icon = ''  # The tile falls back to its initials rather than losing the state.
+            budget -= len(icon)
+            item['icon'] = icon
+        return result
+
+    async def send_state(self, state):
+        if self.process and self.process.returncode is None:
+            return await self.send({'type': 'state', 'state': await self.native_state(state)})
+        return False
+
+    async def toggle(self):
+        """Returns the native panel's open state, or None only if it cannot run at all.
+
+        A press while the helper is starting or answering a previous press is ignored
+        instead of falling back, which used to open the dashboard panel alongside it.
+        """
+        if self.toggle_reply and not self.toggle_reply.done():
+            return self.open
+        if self.lock.locked():  # Another press is starting the helper.
+            return self.open
+        if not await self.start():
+            return None
+        if self.toggle_reply and not self.toggle_reply.done():
+            return self.open
+        self.toggle_reply = asyncio.get_running_loop().create_future()
+        self.toggled_at = time.monotonic()
+        try:
+            if not await self.send({'type': 'toggle'}):
+                return None
+            result = await asyncio.wait_for(self.toggle_reply, 3)
+            return self.open if result is None else result
+        except TimeoutError:
+            return self.open
+        finally:
+            self.toggle_reply = None
+
+    async def _stop_process(self):
+        process = self.process
+        if not process or process.returncode is not None:
+            return
+        await self.send({'type': 'stop'})
+        try:
+            await asyncio.wait_for(process.wait(), 3)
+        except TimeoutError:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), 2)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+        if self.reader_task:
+            await asyncio.gather(self.reader_task, return_exceptions=True)
+        if self.stderr_task:
+            await asyncio.gather(self.stderr_task, return_exceptions=True)
+
+    async def stop(self):
+        await self._stop_process()

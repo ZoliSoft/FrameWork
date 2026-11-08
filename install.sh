@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# FrameWork developer preview. User-level only; never run as root.
+set -Eeuo pipefail
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo 'ERROR: Run as the steamos user, WITHOUT sudo.' >&2
+  exit 1
+fi
+for program in python3 systemctl ss; do
+  command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
+done
+SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$HOME/.local/share/framework"
+RELEASES="$ROOT/releases"
+USER_UNITS="$HOME/.config/systemd/user"
+UNIT="$USER_UNITS/framework.service"
+if [[ -f "$UNIT" ]] && ! grep -q 'FrameWork user service' "$UNIT"; then
+  echo 'ERROR: framework.service exists but was not installed by FrameWork. Refusing overwrite.' >&2
+  exit 1
+fi
+if [[ -e "$ROOT/current" && ! -L "$ROOT/current" ]]; then
+  echo 'ERROR: FrameWork current path is not a symlink. Refusing overwrite.' >&2
+  exit 1
+fi
+echo 'Checking Steam UI and debugger exposure before changing files...'
+python3 "$SOURCE_DIR/frameworkctl.py" preflight
+OPENVR_HEADERS='/opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers'
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
+  for program in g++ pkg-config; do
+    command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
+  done
+  if [[ ! -r "$OPENVR_HEADERS/openvr.h" ]] || [[ ! -r /usr/lib/libopenvr_api.so ]] ||
+     ! pkg-config --exists Qt6WebEngineWidgets vulkan; then
+    echo 'ERROR: Native OpenVR, Vulkan, or Qt WebEngine build dependencies are missing.' >&2
+    exit 1
+  fi
+fi
+
+mkdir -p "$RELEASES" "$USER_UNITS"
+VERSION='v1.0'
+RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
+STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
+TMP_LINK="$ROOT/.current-$$"
+TMP_UNIT="$(mktemp "$USER_UNITS/.framework-unit.XXXXXXXX")"
+OLD_UNIT="$(mktemp "$USER_UNITS/.framework-previous.XXXXXXXX")"
+OLD_TARGET=''
+OLD_ENABLED=''
+OLD_ACTIVE=''
+HAD_UNIT=false
+COMMITTED=false
+if [[ -L "$ROOT/current" ]]; then OLD_TARGET="$(readlink "$ROOT/current")"; fi
+if [[ -f "$UNIT" ]]; then
+  cp -- "$UNIT" "$OLD_UNIT"
+  HAD_UNIT=true
+  OLD_ENABLED="$(systemctl --user is-enabled framework.service 2>/dev/null || true)"
+  OLD_ACTIVE="$(systemctl --user is-active framework.service 2>/dev/null || true)"
+fi
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ "$COMMITTED" != true ]]; then
+    echo 'Installation failed; restoring the previous FrameWork service and release.' >&2
+    systemctl --user disable --now framework.service >/dev/null 2>&1 || true
+    if [[ -n "$OLD_TARGET" ]]; then
+      ln -s "$OLD_TARGET" "$TMP_LINK" 2>/dev/null || true
+      mv -Tf -- "$TMP_LINK" "$ROOT/current" 2>/dev/null || true
+    else
+      rm -f -- "$ROOT/current"
+    fi
+    if [[ "$HAD_UNIT" == true ]]; then cp -- "$OLD_UNIT" "$UNIT"; else rm -f -- "$UNIT"; fi
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    if [[ "$HAD_UNIT" == true ]]; then
+      if [[ "$OLD_ENABLED" == enabled ]]; then systemctl --user enable framework.service >/dev/null 2>&1 || true; fi
+      if [[ "$OLD_ACTIVE" == active ]]; then systemctl --user restart framework.service >/dev/null 2>&1 || true; fi
+    fi
+    rm -rf -- "$RELEASE"
+  fi
+  rm -rf -- "$STAGE"
+  rm -f -- "$TMP_LINK" "$TMP_UNIT" "$OLD_UNIT"
+  exit "$status"
+}
+trap cleanup EXIT
+
+cp -R "$SOURCE_DIR/framework" "$STAGE/"
+mkdir -p "$STAGE/modules/dock_folders"
+cp "$SOURCE_DIR/modules/dock_folders/"*.js "$SOURCE_DIR/modules/dock_folders/manifest.json" "$STAGE/modules/dock_folders/"
+mkdir -p "$STAGE/native"
+cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/panel.html" "$STAGE/native/"
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
+  read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets vulkan)"
+  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
+    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
+fi
+cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
+python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/frameworkctl.py"
+chmod -R u+rwX,go-rwx "$STAGE"
+mv -- "$STAGE" "$RELEASE"
+ln -s "$RELEASE" "$TMP_LINK"
+mv -Tf -- "$TMP_LINK" "$ROOT/current"
+cat > "$TMP_UNIT" <<SYSTEMD
+# FrameWork user service — managed by FrameWork installer
+[Unit]
+Description=FrameWork user service (Steam Frame dashboard customization)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 "$ROOT/current/frameworkd.py"
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+Nice=15
+CPUWeight=10
+MemoryHigh=450M
+MemoryMax=700M
+
+[Install]
+WantedBy=default.target
+SYSTEMD
+chmod 0644 "$TMP_UNIT"
+mv -f -- "$TMP_UNIT" "$UNIT"
+UID_NOW="$(id -u)"
+if [[ -S "/run/user/$UID_NOW/bus" ]]; then
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID_NOW}"
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$UID_NOW/bus}"
+fi
+systemctl --user daemon-reload
+systemctl --user enable framework.service
+systemctl --user restart framework.service
+READY=false
+for _ in {1..15}; do
+  if systemctl --user is-active --quiet framework.service &&
+     python3 "$ROOT/current/frameworkctl.py" doctor >/dev/null 2>&1; then
+    READY=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$READY" != true ]]; then
+  echo 'ERROR: Service or Steam UI injection did not become healthy within 30 seconds.' >&2
+  python3 "$ROOT/current/frameworkctl.py" doctor >&2 || true
+  exit 2
+fi
+COMMITTED=true
+echo 'FrameWork installed and both Steam UI injections verified.'
+echo 'Consolidation remains off by default; enabling it hides assigned originals immediately.'

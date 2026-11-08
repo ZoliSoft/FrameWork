@@ -1,0 +1,327 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../modules/dock_folders/main_ui.js', import.meta.url), 'utf8');
+
+class Element {
+  constructor(tag) {
+    this.tag = tag; this.classList = {add() {}, remove() {}}; this.children = []; this.handlers = new Map(); this.attributes = new Map();
+    this.dataset = {}; this.style = {}; this.isConnected = true; this.ownText = '';
+  }
+  set textContent(value) { this.ownText = String(value); this.children = []; }
+  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  replaceChildren(...children) { this.children = []; this.ownText = ''; children.forEach(child => this.appendChild(child)); }
+  remove() { this.isConnected = false; }
+  replaceWith(other) { const index = this.parent.children.indexOf(this); this.parent.children[index] = other; other.parent = this.parent; }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) || ''; }
+  addEventListener(name, handler) { this.handlers.set(name, handler); }
+  fire(name, extra = {}) {
+    this.handlers.get(name)?.({target:this,clientX:0,clientY:0,button:0,
+      preventDefault() {},stopPropagation() {},...extra});
+  }
+  closest(selector) {
+    let element = this;
+    while (element) {
+      if (selector === '[data-fw-key]' && element.dataset.fwKey) return element;
+      if (selector === '[data-fw-location]' && element.dataset.fwLocation) return element;
+      if (selector === '[data-fw-folder]' && element.dataset.fwFolder) return element;
+      if (selector === '[data-fw-trash]' && element.dataset.fwTrash) return element;
+      if (selector === '.fw-tile-gear' && element.className?.includes('fw-tile-gear')) return element;
+      element = element.parent;
+    }
+    return null;
+  }
+}
+function descendants(root) { return [root, ...root.children.flatMap(descendants)]; }
+function find(root, predicate) { return descendants(root).find(predicate); }
+const flush = () => new Promise(setImmediate);
+
+test('global add, themed controls, long press edit, drag placement, and consolidation', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const handlers = new Map(); let holdTimer = null; let hit = null;
+  const document = {
+    head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener(name, handler) { handlers.set(name, handler); },
+    removeEventListener(name) { handlers.delete(name); },
+    elementFromPoint() { return hit; },
+    fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
+  };
+  const state = {
+    config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,
+      root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
+    candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
+      {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'}],
+    recovered:false,
+  };
+  let opened = [];
+  function groups() { return [state.config.modules.dock_folders.root_members,
+    ...state.config.modules.dock_folders.folders.map(f => f.members)]; }
+  function destination(id) { return id === '@panel' ? groups()[0] :
+    state.config.modules.dock_folders.folders.find(f => f.id === id).members; }
+  const window = {frameworkCall(payload) {
+    const req = JSON.parse(payload); const {action,arg} = req;
+    if (action === 'add_member') {
+      const candidate = state.candidates.find(c => c.key === arg.key);
+      destination(arg.folder_id).push({key:candidate.key,label:arg.name || candidate.label});
+    } else if (action === 'place_member') {
+      const member = groups().flat().find(m => m.key === arg.key);
+      for (const group of groups()) { const index = group.findIndex(m => m.key === arg.key); if (index >= 0) group.splice(index,1); }
+      const target = destination(arg.folder_id);
+      const index = arg.before_key ? target.findIndex(m => m.key === arg.before_key) : target.length;
+      target.splice(index,0,member);
+    } else if (action === 'rename_member') {
+      destination(arg.folder_id).find(m => m.key === arg.key).label = arg.name;
+    } else if (action === 'remove_member') {
+      const group = destination(arg.folder_id); group.splice(group.findIndex(m => m.key === arg.key),1);
+    } else if (action === 'activate_member') opened.push(arg.key);
+    else if (action === 'set_consolidation') state.config.modules.dock_folders.hide_grouped_icons = arg.enabled;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+  }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:(callback,delay) => { if (delay === 500) holdTimer = callback; return 1; },
+    clearTimeout:() => { holdTimer = null; },Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  assert.ok(panel);
+  window.FrameWorkUI.toggleMenu(); await flush();
+  assert.equal(panel.style.display, 'flex');
+  const headerIcons = descendants(panel).filter(el => el.className?.includes('fw-symbol-button'));
+  assert.equal(headerIcons.length, 4);
+  assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
+  const headBar = find(panel, el => el.className === 'fw-head');
+  assert.ok(find(headBar, el => el.className === 'fw-head-mark'), 'FrameWork mark in the top-left');
+  assert.ok(!headBar.textContent.includes('FrameWork'), 'no FrameWork title text');
+  assert.ok(!panel.textContent.includes('+ Add to'));
+  assert.ok(!panel.textContent.includes('←'));
+
+  find(panel, el => el.attributes.get('aria-label') === 'Add app or folder').fire('click');
+  assert.match(panel.textContent, /Add app/);
+  const name = find(panel, el => el.tag === 'input' && el.placeholder === 'Optional display name');
+  name.value = 'Aux'; name.fire('input');
+  assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native panel cannot show select popups');
+  const pick = (group, id) => {
+    if (group === 'Location') find(panel, el => el.attributes.get('aria-label') === 'Choose destination').fire('click');
+    find(find(panel, el => el.attributes.get('aria-label') === group),
+      el => el.dataset.fwChoice === id).fire('click');
+  };
+  pick('Location', 'utilities');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Add app').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.folders[0].members[0].label, 'Aux');
+
+  find(panel, el => el.attributes.get('aria-label') === 'Add app or folder').fire('click');
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose app').textContent, /Perf/);
+  pick('Location', '@panel');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Add app').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.root_members[0].label, 'Perf');
+  const perfLaunch = find(panel, el => el.className === 'fw-tile-button' && el.textContent.includes('Perf'));
+  assert.ok(perfLaunch); assert.ok(!descendants(panel).some(el => el.tag === 'button' && el.textContent === 'Open'));
+  perfLaunch.fire('click'); await flush(); assert.deepEqual(opened, ['overlay:perf']);
+
+  find(panel, el => el.attributes.get('aria-label') === 'Unlock layout').fire('click');
+  const perfTile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
+  assert.equal(perfTile.draggable, false, 'pointer drag only; HTML5 drag fails offscreen');
+  perfTile.fire('pointerdown', {target:perfTile});
+  assert.ok(holdTimer); holdTimer();
+  assert.deepEqual(opened, ['overlay:perf']);
+  const gear = find(panel, el => el.attributes.get('aria-label') === 'Customize Perf');
+  assert.ok(gear); assert.equal(gear.children[0].tag, 'svg');
+  gear.fire('click');
+  const editName = find(panel, el => el.tag === 'input' && el.placeholder === 'Display name');
+  editName.value = 'Performance'; editName.fire('input');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.root_members[0].label, 'Performance');
+
+  const tile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
+  const folder = find(panel, el => el.className === 'fw-folder');
+  hit = folder;
+  tile.fire('pointerdown', {target:tile,clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  document.fire('pointerup', {clientX:20,clientY:0});
+  await flush();
+  assert.equal(state.config.modules.dock_folders.root_members.length, 0);
+  assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
+
+  const movedTile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
+  hit = find(panel, el => el.dataset.fwKey === 'overlay:aux');
+  movedTile.fire('pointerdown', {target:movedTile,clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  document.fire('pointerup', {clientX:20,clientY:0});
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Performance','Aux']);
+
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
+  assert.ok(!panel.textContent.includes('Save name'));
+  const checkbox = find(panel, el => el.tag === 'input' && el.type === 'checkbox');
+  checkbox.checked = true; checkbox.fire('change'); await flush();
+  assert.equal(state.config.modules.dock_folders.hide_grouped_icons, true);
+  find(panel, el => el.attributes.get('aria-label') === 'Close FrameWork').fire('click');
+  assert.equal(panel.style.display, 'none');
+  window.FrameWorkUI.dispose();
+});
+
+test('closed launch-menu programs stay launchable and appear in Add; aliased windows do not', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, elementFromPoint() { return null; }};
+  const prog = 'program:/home/steamos/.local/share/applications/org.chromium.Chromium.desktop';
+  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:true,
+      root_members:[{key:prog,label:'Chromium'}],folders:[]}}},
+    candidates:[{key:'overlay:gamescope.gamescope-0.window.7',label:'New Tab - Chromium',icon:''}],
+    programs:[{key:prog,label:'Chromium',icon:'data:image/png;base64,AAAA'},
+      {key:'program:/x/desktop.desktop',label:'SteamOS Desktop',icon:''}],
+    aliases:{'overlay:gamescope.gamescope-0.window.7':prog}, running:{[prog]:2}, recovered:false};
+  const opened = [], closed = [];
+  const window = {frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    if (req.action === 'activate_member') opened.push(req.arg.key);
+    if (req.action === 'close_member') closed.push(req.arg.key);
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+  }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush();
+  assert.ok(find(panel, el => el.className === 'fw-running'), 'running program is marked');
+  assert.equal(find(panel, el => el.className === 'fw-count').textContent, '2');
+  find(panel, el => el.attributes.get('aria-label') === 'Close Chromium').fire('click'); await flush();
+  assert.deepEqual(closed, [prog]);
+  // Close the app: its window disappears, but the tile keeps its icon and still launches.
+  state.candidates = []; state.aliases = {}; state.running = {};
+  window.FrameWorkUI.receiveState(state); await flush();
+  const launch = find(panel, el => el.className === 'fw-tile-button' && el.textContent.includes('Chromium'));
+  assert.ok(!launch.disabled);
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Close Chromium'), 'closed apps have no close button');
+  assert.ok(find(launch, el => el.tag === 'img' && String(el.src).startsWith('data:image/png')));
+  launch.fire('click'); await flush();
+  assert.deepEqual(opened, [prog]);
+  find(panel, el => el.attributes.get('aria-label') === 'Add app or folder').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Choose app').fire('click');
+  const list = find(panel, el => el.attributes.get('aria-label') === 'Available apps');
+  assert.deepEqual(descendants(list).filter(el => el.dataset.fwChoice).map(el => el.dataset.fwChoice),
+    ['program:/x/desktop.desktop']);
+});
+
+test('settings controls, state indicators, and exit confirmation', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}};
+  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,
+    root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}}, recovered:false};
+  const zooms = []; let resets = 0, exits = 0;
+  const native = {attached:true, attach() {}, zoom: factor => zooms.push(factor), reset: () => resets++};
+  const window = {frameworkPanel:native, frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    if (req.action === 'exit_framework') exits++;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+  }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Detach from the Steam window').attributes.get('aria-pressed'), 'true');
+  byLabel('FrameWork settings').fire('click');
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Rename'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Delete'));
+  assert.ok(!byLabel('Create folder'));
+  assert.ok(!panel.textContent.includes('Hold the bar at the top centre'));
+  assert.ok(panel.textContent.includes('Text Size'));
+  assert.ok(!panel.textContent.includes('T  Text size'));
+  assert.ok(!panel.textContent.includes('Panel Larger'));
+  assert.ok(!panel.textContent.includes('Panel Smaller'));
+  byLabel('Decrease text size').fire('click'); byLabel('Increase text size').fire('click');
+  assert.deepEqual(zooms, [0.9,1.1]);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
+  assert.equal(resets, 1);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
+  assert.ok(byLabel('Exit FrameWork?'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click');
+  assert.equal(exits, 0);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Exit').fire('click');
+  await flush();
+  assert.equal(exits, 1);
+  window.FrameWorkUI.dispose();
+});
+
+test('plus creates folders, unlocked folders rename and reorder, and trash removes tiles', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  let hit = null;
+  const handlers = new Map();
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener(name, handler) { handlers.set(name, handler); }, removeEventListener(name) { handlers.delete(name); },
+    elementFromPoint() { return hit; },
+    fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); }};
+  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:true,
+    root_members:[{key:'overlay:perf',label:'Perf'}],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
+    candidates:[{key:'overlay:perf',label:'Perf',icon:''}],recovered:false};
+  const actions = [];
+  const window = {frameworkCall(payload) {
+    const req = JSON.parse(payload); actions.push(req.action);
+    const folders = state.config.modules.dock_folders.folders;
+    if (req.action === 'create_folder') folders.push({id:'new_folder',name:req.arg.name,members:[]});
+    if (req.action === 'rename_folder') folders.find(f => f.id === req.arg.folder_id).name = req.arg.name;
+    if (req.action === 'reorder_folder') {
+      const index = folders.findIndex(f => f.id === req.arg.folder_id);
+      const [moving] = folders.splice(index, 1);
+      const before = folders.findIndex(f => f.id === req.arg.before_folder_id);
+      folders.splice(before < 0 ? folders.length : before, 0, moving);
+    }
+    if (req.action === 'remove_member') {
+      const target = req.arg.folder_id === '@panel' ? state.config.modules.dock_folders.root_members :
+        folders.find(f => f.id === req.arg.folder_id).members;
+      target.splice(target.findIndex(m => m.key === req.arg.key), 1);
+    }
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+  }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  byLabel('Add app or folder').fire('click');
+  const addType = byLabel('Add type');
+  find(addType, el => el.dataset.fwChoice === 'folder').fire('click');
+  const name = find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name');
+  name.value = 'Games'; name.fire('input');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Create folder').fire('click');
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities','Games']);
+  byLabel('FrameWork settings').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'input' && el.placeholder === 'New folder name'));
+  byLabel('Back to panel').fire('click');
+  byLabel('Unlock layout').fire('click');
+  byLabel('Rename folder Games').fire('click');
+  const rename = find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name');
+  rename.value = 'Favorites';
+  find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.folders[1].name, 'Favorites');
+  const handle = byLabel('Drag Favorites folder');
+  hit = find(panel, el => el.dataset.fwFolder === 'utilities');
+  handle.fire('pointerdown', {clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  document.fire('pointerup', {clientX:20,clientY:0});
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Favorites','Utilities']);
+  const tile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
+  hit = find(panel, el => el.dataset.fwTrash);
+  tile.fire('pointerdown', {target:tile,clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  document.fire('pointerup', {clientX:20,clientY:0});
+  await flush();
+  assert.equal(state.config.modules.dock_folders.root_members.length, 0);
+  assert.ok(actions.includes('remove_member'));
+  window.FrameWorkUI.dispose();
+});

@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Local, read-only FrameWork troubleshooting CLI. No elevated permissions."""
+import argparse
+import asyncio
+import json
+import os
+import platform
+import subprocess
+from pathlib import Path
+
+from framework.cdp import WebSocket, overlay_key, overlay_pages, pages
+from framework.config import Store
+
+TARGETS = {
+    'main': 'valve.steam.gamepadui.main',
+    'bar': 'valve.steam.gamepadui.bar',
+}
+
+
+def debugger_exposures():
+    """Return debugger listeners reachable beyond loopback, or fail if unknown."""
+    result = subprocess.run(['ss', '-ltnH'], text=True, capture_output=True,
+                            timeout=3, check=True)
+    exposed = []
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        local = fields[3]
+        if any(local.endswith(':' + port) for port in ('8080', '8081', '8087', '8088')):
+            if not (local.startswith('127.') or local.startswith('[::1]:') or local.startswith('::1:')):
+                exposed.append(local)
+    return exposed
+
+
+def target_pages(tabs):
+    found = {}
+    for name, overlay in TARGETS.items():
+        matches = overlay_pages(tabs, overlay)
+        if len(matches) != 1:
+            keys = sorted({key for tab in tabs if (key := overlay_key(tab)) is not None})
+            raise RuntimeError(f'Expected one Steam {name} page; found {len(matches)}. '
+                               f'Available overlay keys: {keys[:20]}')
+        found[name] = matches[0]
+    return found
+
+
+async def evaluate(tab, expression):
+    ws = await WebSocket.connect_discovered(tab['webSocketDebuggerUrl'])
+    try:
+        await ws.send({'id': 1, 'method': 'Runtime.evaluate',
+                       'params': {'expression': expression, 'returnByValue': True}})
+        while True:
+            data = await asyncio.wait_for(ws.recv(), timeout=5)
+            if data is None:
+                raise RuntimeError('CDP connection closed')
+            if data.get('id') == 1:
+                if data.get('error') or (data.get('result') or {}).get('exceptionDetails'):
+                    raise RuntimeError('Steam UI evaluation failed')
+                return (data.get('result') or {}).get('result', {}).get('value')
+    finally:
+        await ws.close()
+
+
+async def preflight():
+    print('FrameWork read-only preflight')
+    print('Machine:', platform.machine(), '| Python:', platform.python_version())
+    try:
+        exposed = debugger_exposures()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError('Could not audit debugger listeners with ss -ltnH') from error
+    if exposed:
+        raise RuntimeError('Debugger listener exposed beyond loopback: ' + ', '.join(exposed))
+    print('Debugger listeners: no non-loopback exposure detected')
+    found = target_pages(await pages(8080))
+    for name, tab in found.items():
+        expression = ('''(() => {
+          let p=document.querySelector('img.avatar');
+          while(p && p.getBoundingClientRect().width < 200) p=p.parentElement;
+          return Boolean(p && p!==document.body && p.isConnected && p.children.length>=2);
+        })()''' if name == 'bar' else 'Boolean(document.body)')
+        if await evaluate(tab, expression) is not True:
+            raise RuntimeError(f'Steam {name} page lacks the expected DOM landmark; run snapshot')
+        print(f'Steam {name} page: reachable; expected DOM landmark present')
+    for service in ('framework.service', 'framey.service'):
+        try:
+            result = subprocess.run(['systemctl', '--user', 'is-active', service],
+                                    text=True, capture_output=True, timeout=3, check=False)
+            print(service + ':', result.stdout.strip() or 'inactive/unavailable')
+        except (OSError, subprocess.TimeoutExpired):
+            print(service + ': unable to query user service')
+    print('Preflight passed; no files or services were changed.')
+
+
+async def diagnose():
+    print('FrameWork v1.0 diagnostics')
+    print('Machine:', platform.machine(), '| Python:', platform.python_version())
+    config = Store()
+    folders = config.state['modules']['dock_folders']['folders']
+    print('Layout:', str(config.path), '| exists:', config.path.exists(), '| recovery:', config.recovered)
+    print('Folders:', len(folders), '| assigned icons:',
+          len(config.state['modules']['dock_folders'].get('root_members', [])) +
+          sum(len(f['members']) for f in folders))
+    native = Path(__file__).resolve().parent / 'native' / 'frame_overlay'
+    if not native.is_file() or not os.access(native, os.X_OK):
+        raise RuntimeError('Native OpenVR panel renderer is missing or not executable')
+    print('Native OpenVR panel renderer: installed (starts on first open)')
+    found = target_pages(await pages(8080))
+    for name, tab in found.items():
+        expression = ("Boolean(window.FrameWorkUI && document.getElementById('framework-main'))"
+                      if name == 'main' else
+                      "Boolean(window.FrameWorkBar && document.querySelector('.fw-bar-button'))")
+        if await evaluate(tab, expression) is not True:
+            raise RuntimeError(f'Steam {name} injection is not ready; inspect framework.service logs')
+        print(f'Steam {name} injection: ready')
+    for service in ('framework.service', 'framey.service'):
+        try:
+            p = subprocess.run(['systemctl', '--user', 'is-active', service],
+                               text=True, capture_output=True, timeout=3, check=False)
+            print(service + ':', p.stdout.strip() or 'unavailable')
+        except (OSError, subprocess.TimeoutExpired):
+            print(service + ': unable to query user service')
+    print('No debug ports or services were changed by this diagnostic.')
+
+
+async def snapshot(out):
+    tabs = await pages(8080)
+    matches = overlay_pages(tabs, TARGETS['bar'])
+    if len(matches) != 1:
+        raise RuntimeError(f'Expected one Steam bar page for snapshot; found {len(matches)}')
+    # Capture only visible structure, labels and geometry. Never include source
+    # URLs, page HTML, input values, cookies, or JavaScript state.
+    expression = r'''(() => {
+      const rect = e => { const r=e.getBoundingClientRect();
+        return [r.x,r.y,r.width,r.height].map(n=>Math.round(n)); };
+      const imagePath = e => { const s=e.tagName==='IMG'?(e.getAttribute('src')||''):'';
+        if(!s || /^(data:|blob:)/i.test(s)) return '';
+        try { return new URL(s,location.href).pathname.slice(0,240); }
+        catch (_) { return ''; } };
+      const overlayImageQuery = e => {
+        const s=e.tagName==='IMG'?(e.getAttribute('src')||''):'';
+        if(!s || /^(data:|blob:)/i.test(s)) return [];
+        try { const u=new URL(s,location.href);
+          if(u.pathname!=='/overlays/thumbnail') return [];
+          return Array.from(u.searchParams).slice(0,12).map(([name,value])=>({
+            name:name.slice(0,60),
+            value:value.length<=180 &&
+              ((/^(overlaykey|overlay_key)$/i.test(name) && /^[a-z0-9_.:-]+$/i.test(value)) ||
+               (/^key$/i.test(name) && /^(valve\.|steam\.)[a-z0-9_.:-]+$/i.test(value)))?
+              value:'<redacted>',
+            length:value.length}));
+        } catch (_) { return []; }
+      };
+      const brief = e => ({tag:e.tagName,
+        className:typeof e.className==='string'?e.className.slice(0,140):'',
+        role:String(e.getAttribute('role')||'').slice(0,50),
+        aria:String(e.getAttribute('aria-label')||'').slice(0,100),
+        title:String(e.getAttribute('title')||'').slice(0,100),
+        alt:String(e.getAttribute('alt')||'').slice(0,100),
+        imagePath:imagePath(e),
+        overlayImageQuery:overlayImageQuery(e),
+        dataKeys:Array.from(e.attributes).filter(a=>a.name.startsWith('data-'))
+          .map(a=>a.name).slice(0,12),
+        text:e.children.length<3?String(e.textContent||'').trim().slice(0,80):'',
+        rect:rect(e),children:e.children.length});
+      const avatar=document.querySelector('img.avatar');
+      const ancestors=[];
+      for(let e=avatar,i=0;e && i<8;e=e.parentElement,i++)
+        ancestors.push({node:brief(e),siblings:Array.from(e.parentElement?.children||[])
+          .slice(0,30).map(brief)});
+      const controls=Array.from(document.querySelectorAll(
+        'button,a,[role="button"],[aria-label],[title],img,svg,[style*="background-image"]'))
+        .filter(e=>{const r=e.getBoundingClientRect();return r.width>5&&r.height>5;})
+        .slice(0,350).map(e=>({node:brief(e),
+          parents:[e.parentElement,e.parentElement?.parentElement,e.parentElement?.parentElement?.parentElement]
+            .filter(Boolean).map(brief)}));
+      return {viewport:[innerWidth,innerHeight],visibility:document.visibilityState,
+        showDashboardApi:typeof window.SteamClient?.OpenVR?.VROverlay?.ShowDashboard,
+        avatarAncestors:ancestors,controls};
+    })()'''
+    result = {'bar': await evaluate(matches[0], expression),
+              'overlayKeys': sorted({key for tab in tabs if (key := overlay_key(tab))})}
+    main = overlay_pages(tabs, TARGETS['main'])
+    if len(main) == 1:
+        result['main'] = await evaluate(main[0], '''(() => {
+          const p=document.getElementById('framework-main');
+          const r=p?.getBoundingClientRect();
+          return {viewport:[innerWidth,innerHeight],visibility:document.visibilityState,
+            panelDisplay:p?.style.display||'',panelRect:r?[r.x,r.y,r.width,r.height].map(Math.round):null,
+            showDashboardApi:typeof window.SteamClient?.OpenVR?.VROverlay?.ShowDashboard};
+        })()''')
+    shared = [tab for tab in tabs if tab.get('type') == 'page'
+              and tab.get('title') == 'SharedJSContext'
+              and tab.get('webSocketDebuggerUrl')]
+    result['sharedContextCount'] = len(shared)
+    if len(shared) == 1:
+        result['sharedShowDashboardApi'] = await evaluate(
+            shared[0], 'typeof window.SteamClient?.OpenVR?.VROverlay?.ShowDashboard')
+    out = Path(out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    os.chmod(out, 0o600)
+    print('Read-only dashboard snapshot saved to:', out)
+    print('Review the snapshot before sharing; it can contain application titles.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='FrameWork diagnostics (read-only)')
+    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot'], nargs='?', default='doctor')
+    parser.add_argument('--output', default=str(Path.home() / 'Downloads/FrameWork_dashboard_snapshot.json'))
+    args = parser.parse_args()
+    try:
+        asyncio.run(snapshot(args.output) if args.command == 'snapshot' else
+                    preflight() if args.command == 'preflight' else diagnose())
+    except Exception as exc:
+        parser.exit(1, f'ERROR: {exc}\n')

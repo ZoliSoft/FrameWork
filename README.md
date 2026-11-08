@@ -1,0 +1,215 @@
+# FrameWork v1.0
+
+FrameWork is an independent Steam Frame customization platform. This release provides
+an **installable user-space service, built-in module registry, and Panel and Folders
+prototype**. It is not affiliated with Valve or Framey.
+
+**Status: v1.0 source release; the new folder and trash interactions await headset acceptance.**
+
+The sixth build installed on the Frame; its native panel appeared and drag and drop
+worked. Later builds removed the panel flashing, made the panel movable and resizable
+(remembered between sessions), added persistent launch-menu programs, and use the
+SteamOS system keyboard for text. See docs/RELEASE_NOTES.md for each build.
+It still needs a headset retest. It cannot guarantee SteamOS update compatibility,
+reliable taskbar selectors,
+Steam controller navigation, or no performance impact. Those are release acceptance
+tests. Preserve the ability to remove the service if the UI is changed by an update.
+
+## Install on the Frame (fish-compatible terminal commands)
+
+0. Developer Mode must be enabled; use the `steamos` user. Existing Framey can stay installed.
+   Do not turn on LAN-exposed debugging or change fan control to install FrameWork.
+1. Transfer the ZIP to the Frame (example from your desktop):
+
+   ```sh
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.zip steamos@frame:/home/steamos/Downloads/
+   ```
+
+2. SSH into the Frame and install (all commands work when the interactive shell is fish):
+
+   ```sh
+   ssh steamos@frame
+   cd ~/Downloads
+   unzip -o FrameWork_v1.0.zip
+   cd FrameWork_v1.0
+   sha256sum -c SHA256SUMS.txt
+   python3 frameworkctl.py preflight
+   bash ./install.sh
+   ```
+
+3. Diagnose the installation:
+
+   ```sh
+   python3 ~/.local/share/framework/current/frameworkctl.py doctor
+   systemctl --user status framework.service --no-pager
+   journalctl --user -u framework.service -n 60 --no-pager
+   ```
+
+`preflight` is read-only. It requires one reachable main page, one reachable bar page,
+the expected bar DOM landmark, and no debugger listener exposed beyond loopback.
+The installer repeats this check, then waits up to 30 seconds for the service and
+both UI injections to become healthy. If that check fails, it restores the previous
+FrameWork release and service unit (or removes the new installation). Run the
+preflight while the Steam dashboard is running. A failed check is a request for a
+dashboard snapshot and selector review, not a reason to enable new debug forwarding.
+
+The service attempts to attach only to Steam's local CDP port `127.0.0.1:8080`.
+Its native OpenVR panel uses Qt WebEngine and a private child-process pipe; it does
+not open a network port. The installer compiles that helper against the Frame's
+existing SteamVR and Qt libraries. It does not enable developer debugging,
+forward ports, or install packages. Framey
+already relies on this port, so an existing functioning Framey deployment is a useful
+compatibility indicator. If the puzzle-piece button doesn't show, use `doctor` before changing anything.
+No SteamVR restart is performed by the installer. If preflight or health checks fail,
+restart SteamVR using its own interface and rerun the installer after reviewing the
+diagnostic output.
+
+### Using the FrameWork panel
+
+1. Select the **puzzle piece inside an octagon** in Steam's bottom bar to
+   open the panel. Select it again to close it. Hovering shows **FrameWork**. The
+   control is grey while closed and glows purple while open. This build
+   starts a separate OpenVR panel on first open so it can appear over Desktop, games,
+   and other utilities. If the native renderer cannot start, the dashboard panel
+   remains available as a fallback. Controller input over other apps needs a headset test.
+   The native panel appears in front of where you are looking when it opens and stays
+   fixed in place. Point and pull the trigger to select; scroll with the thumbstick/trackpad.
+   Tapping a text field opens the SteamOS (SteamVR) system keyboard for the panel; the
+   text appears in the field as you type. Select **Done** on that keyboard when finished.
+   **Move:** hold the bar at the top centre of the panel and point where it should go;
+   scroll while holding to push it away or pull it closer. **Resize:** hold the corner at the
+   bottom right; when the panel is free it changes width and height independently.
+   Settings has a single-row **Text Size** control (**↓**, **↑**) and **Reset Panel**.
+   The panel reopens at the same size and the same position
+   relative to where you are looking.
+   **Attach:** the **|←** button beside the lock docks the panel to the right of Steam's
+   dashboard window, top-aligned and as tall as it, following the window's curve; the button
+   is lit while attached. The
+   panel then follows that window when it moves or is resized (its width scales with it and
+   its content scales like Steam's), and the corner changes only its width. Select **|←**
+   again, or move the panel with the top bar, to detach it. The choice is remembered.
+2. **Panel apps** are shown at the top. Select a folder to expand its contents in
+   the same panel; select it again to collapse. The gear opens settings.
+3. Select the global **+** at the top. Choose **App** or **Folder**. For an app, open the
+   app and destination dropdowns, optionally give it a display name, then select **Add app**.
+   The list holds running
+   dashboard items plus every program in Steam's own **+ → Launch program** menu
+   (Chromium, SteamOS Desktop, …), whether or not it is running.
+   If an icon is missing, use **Select icon from left bar** and tap the original
+   icon within 30 seconds. Capture consumes that click without launching the app.
+4. Tap an app's icon tile to invoke its existing taskbar action. A launch-menu program
+   keeps its icon after it is closed. While it is open its tile shows a blue line (and a
+   count when it has several windows) and a small **×** that runs Steam's own Close for its
+   windows. Tapping it brings its window forward when running
+   (a short blue line under the tile) and otherwise launches it the same way Steam's +
+   menu does. Other tiles without a running match are disabled. Tiles saved by dev8 for a
+   running program window (whose ID changes every launch) convert to the program automatically.
+5. Use the **lock** at the top of the panel to unlock rearrangement. Drag a tile before
+   another tile to reorder it, or drop it onto a folder or panel area to move it. Drag a
+   tile onto the trash control at the bottom of the panel to remove its assignment and
+   restore its Dashboard icon when available. Drag a folder by its left handle to change
+   folder order, or select its gear to rename it.
+   Hold a tile for about half a second to select it without launching; its small gear
+   opens a form to rename or remove it. Lock the layout again when finished.
+6. **Consolidation is OFF by default.** Enabling it hides the original bar icons for
+   all assigned, currently matched apps immediately. Turn it off to restore them.
+   The choice is saved and kept across restarts and updates. While no FrameWork menu
+   is reachable (Steam's bar or dashboard page disconnected and the native panel closed),
+   originals are shown again temporarily; hiding resumes when the menu is back.
+7. Settings manages folders and consolidation. One initial **Utilities** folder exists.
+   **Exit FrameWork** asks for confirmation, then stops the service until the next login
+   or a manual start.
+   Moving an unavailable saved tile does not require its app to be running.
+8. Settings are stored at `~/.config/framework/layout.json`; `.json.bak` keeps a
+   previous valid state. Panel size/position is in `~/.config/framework/native_panel.json`
+   (delete it to return to the default). These files live outside the Steam UI browser cache.
+
+**Important behavior:** Running dashboard icons and Steam's launch-menu programs can be
+added. A launch-menu program stays launchable while closed. Other unavailable items remain
+in the panel or their folders and show as unavailable rather than launching arbitrary programs.
+The battery/status controls on the right are no longer offered as folder candidates.
+If Headset Battery was assigned in an early build, unlock the layout, hold its tile,
+and remove it through the tile gear.
+
+### Safe recovery / stopping
+
+```sh
+systemctl --user stop framework.service
+```
+
+Expected: original icons are restored, the native panel closes, and FrameWork's
+puzzle-piece control disappears.
+In case of a service crash, browser-side watchdogs expire after about 18 seconds
+without a heartbeat, remove FrameWork controls, and restore original display styles.
+If Steam has removed or replaced its DOM, restoring the page resets injected state.
+
+To completely remove FrameWork code and service while **retaining the saved layout**:
+
+```sh
+cd ~/Downloads/FrameWork_v1.0
+bash ./uninstall.sh
+```
+
+Use `bash ./uninstall.sh --purge-data` to also erase the saved FrameWork layout.
+Neither command removes Framey, changes fan control, or writes to the OS root partition.
+
+## If something fails
+
+1. Stop FrameWork (command above). Verify native Steam and Framey operations still work.
+2. Run `python3 frameworkctl.py preflight` from the extracted package to check Steam
+   targets and debugger listeners. If installation succeeded, run the installed
+   `frameworkctl.py doctor` to check both injections. If preflight blocked the
+   install, the installed `current/frameworkctl.py` does not exist yet.
+3. Generate a **read-only dashboard structure snapshot**:
+
+   ```sh
+   python3 frameworkctl.py snapshot
+   ```
+
+   The output defaults to `~/Downloads/FrameWork_dashboard_snapshot.json` and contains
+   UI structure/labels, not the browser's URL or credentials. **Review before sharing**:
+   application names may be present.
+4. Review logs: `journalctl --user -u framework.service -b -n 150 --no-pager`.
+5. Please note the SteamOS build, SteamVR build, and whether Framey still worked.
+
+When SSH lacks the user D-Bus session, activation fails and the installer rolls back.
+Re-run the installer **from a logged-in Steam Frame desktop session as `steamos`**.
+Do not run installer with `sudo`, and do not enable lingering or modify user bus
+system-wide for this prototype.
+
+## Technical design
+
+- **Core:** Python 3 stdlib (no third-party Python packages, no external requests).
+- **Extensibility:** built-in module manifest/registry; third-party code loading intentionally disabled in v1.0.
+- **UI:** `dock_folders` modules run in the Steam main and bar CEF UI contexts.
+- **Transport:** loopback-only, restricted CDP websocket; no network listening sockets.
+- **Persistence:** JSON schema v1, input validation, atomic filesystem writes, backup.
+- **Integration:** additive DOM controls, native icons left in place until optionally
+  hidden by CSS, original activation via existing DOM click handlers.
+- **Safety:** Chrome/Steam update mismatch fails closed (does not group unknown icons),
+  settings maintained independently; local watchdog releases hidden icons.
+
+FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
+remain unchanged. A future major SteamOS update could need a selector repair. This is
+why headset acceptance remains required for this v1.0 source release.
+
+## Local test commands (development computer)
+
+```sh
+python3 -m unittest discover -s tests -v
+node --check modules/dock_folders/bar.js
+node --check modules/dock_folders/main_ui.js
+node tests/test_bar_identity.mjs
+node tests/test_main_ui.mjs
+bash -n install.sh
+bash -n uninstall.sh
+```
+
+## Source references
+
+- Steam Frame Debugging: https://partner.steamgames.com/doc/steamhardware/steamframe/debugging
+- Framey: https://github.com/chaosfox26/framey (read-only research; not bundled)
+- steam-frame-nix: https://github.com/lhns/steam-frame-nix (runtime patch architecture reference)
+
+FrameWork is independently written for this first prototype and does not incorporate
+Framey GPL source files. No Valve binary or copyrighted proprietary resource is bundled.

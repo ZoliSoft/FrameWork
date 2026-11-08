@@ -1,0 +1,19 @@
+{
+  "id": "dock_folders",
+  "name": "Panel and Folders",
+  "version": "1.0",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {
+    "main": "main_ui.js",
+    "bar": "bar.js"
+  },
+  "permissions": [
+    "steam.dashboard.read_taskbar",
+    "steam.dashboard.temporary_ui",
+    "steam.dashboard.proxy_activation",
+    "framework.layout.read_write"
+  ],
+  "privileged": false,
+  "notes": "Only bundled, audited modules are loadable in v1.0. Third-party SDK deferred."
+}

@@ -1,0 +1,457 @@
+/* FrameWork Dock Folders module: Steam taskbar context.
+ * No modifications to Valve bundles or React internals. Never reparent native icons.
+ */
+(() => {
+  'use strict';
+  if (window.FrameWorkBar && typeof window.FrameWorkBar.dispose === 'function') {
+    window.FrameWorkBar.dispose();
+  }
+  const owned = new Set();
+  const hidden = new Map();
+  const callbacks = new Map();
+  const candidates = new Map();
+  const protectedLabels = new Set(['home', 'library', 'steam', 'quick access', 'settings',
+    'search', 'desktop', 'notifications', 'power', 'friends', 'downloads', 'store']);
+  let sequence = 0, stopped = false, timer = 0, observer = null, watchdog = 0;
+  let lease = Date.now(), root = null, appStrip = null, mountedMenu = null;
+  let current = { enabled: true, hide_grouped_icons: false, folders: [] };
+  let armed = null, armUntil = 0, lastReport = '', lastError = '', verified = new Set(), ambiguous = new Set();
+  let aliases = {};
+  let programIcons = {};
+  let programNames = [];
+  let menuOpen = false;
+  const CSS = `
+    .fw-bar-button{flex:none;align-self:center;box-sizing:border-box;margin:0 3px;
+    min-width:44px;width:44px;height:48px;border:0;border-radius:9px;
+    --fw-puzzle-off:var(--fw-theme-inactive,#8793a2);--fw-puzzle-on:var(--fw-theme-accent,#a675ff);
+    background:transparent;color:#fff;font:600 23px sans-serif;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;
+    position:relative;z-index:99999;}
+    .fw-bar-button:hover{background:rgba(79,137,174,.3)}
+    .fw-bar-button:focus-visible{outline:2px solid var(--fw-puzzle-on)}
+    .fw-bar-button .fw-bar-piece{fill:var(--fw-puzzle-off);stroke:var(--fw-theme-inactive-edge,#aab3bf)}
+    .fw-bar-button[aria-pressed="true"] .fw-bar-piece{fill:var(--fw-puzzle-on);stroke:var(--fw-theme-accent-edge,#dfcaff);
+      filter:drop-shadow(0 0 7px var(--fw-puzzle-on))}
+    .fw-bar-button[aria-pressed="true"] .fw-bar-rim{stroke:var(--fw-puzzle-on);
+      filter:drop-shadow(0 0 4px var(--fw-puzzle-on))}
+    .fw-bar-logo{width:36px;height:36px;display:block}
+  `;
+  function addOwn(node) { node.dataset.framework = '1'; owned.add(node); return node; }
+  const style = addOwn(document.createElement('style'));
+  style.textContent = CSS;
+  (document.head || document.documentElement).appendChild(style);
+  function call(action, arg = {}) {
+    return new Promise(resolve => {
+      if (stopped || typeof window.frameworkCall !== 'function') { resolve({ok:false,error:'CDP unavailable'}); return; }
+      const id = ++sequence;
+      callbacks.set(id, resolve);
+      try { window.frameworkCall(JSON.stringify({id, action, arg})); }
+      catch (e) { callbacks.delete(id); resolve({ok:false,error:String(e)}); }
+      setTimeout(() => { if (callbacks.has(id)) { callbacks.delete(id); resolve({ok:false,error:'timeout'}); } }, 6000);
+    });
+  }
+  function receive(id, message) {
+    const cb = callbacks.get(id);
+    if (cb) { callbacks.delete(id); cb(message); }
+  }
+  function getRoot() {
+    // Same independent mount landmark Framey uses; fail closed if Valve changes it.
+    let el = document.querySelector('img.avatar');
+    while (el && el.getBoundingClientRect().width < 200) el = el.parentElement;
+    if (!el || el === document.body || el.children.length < 2 || !el.isConnected) return null;
+    return el;
+  }
+  function getAppStrip(mount) {
+    // On the tested Frame the running apps are a separate left-hand sibling of
+    // the avatar-side mount. Require one plausible app strip or discover nothing.
+    if (!mount || !mount.parentElement) return null;
+    const edge = mount.getBoundingClientRect().left;
+    const matches = Array.from(mount.parentElement.children).filter(el => {
+      if (el === mount || el.hasAttribute('data-framework')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 80 && r.height >= 50 && r.right <= edge + 2 &&
+        el.querySelectorAll('[role="button"]').length >= 1 &&
+        el.querySelectorAll('img').length >= 1;
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function describe(node, img) {
+    if (img) {
+      try {
+        const url = new URL(img.getAttribute('src') || '', document.baseURI);
+        if (url.pathname === '/overlays/thumbnail') {
+          // Steam's running-overlay thumbnails share a path and differ by the
+          // stable `key` parameter. Ignore the changing `cachebust` parameter.
+          const overlay = url.searchParams.get('key') || '';
+          if (!overlay || overlay.length > 240 || /[\x00-\x1f\x7f]/.test(overlay)) return null;
+          const parts = overlay.split(/[.:/]/).filter(Boolean);
+          const label = tabName(node) || (parts.slice(-2).join(' ') || overlay)
+            .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').trim().slice(0, 100);
+          return { key:'overlay:' + overlay, label:label || 'Running overlay',
+            icon:'/overlays/thumbnail?key=' + encodeURIComponent(overlay) };
+        }
+      } catch (_) { return null; }
+    }
+    // A launched program's window (gamescope) often has no thumbnail; Steam then draws a
+    // placeholder glyph. Identify it by the overlay key in its tab instead.
+    const tab = tabInfo(node);
+    if (!img && tab.name && /^gamescope\.[A-Za-z0-9._-]{1,200}$/.test(tab.overlay))
+      return { key:'overlay:' + tab.overlay, label:tab.name, icon:'' };
+    const lookup = (el) => el && (el.getAttribute('aria-label') || el.getAttribute('title') ||
+      el.getAttribute('data-tooltip-text') || el.getAttribute('data-tooltip') || '');
+    let label = lookup(node) || lookup(img) || (img && img.getAttribute('alt')) || '';
+    if (!label && node) {
+      const descendant = node.querySelector('[aria-label],[title]');
+      label = lookup(descendant);
+    }
+    label = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    let icon = '';
+    if (img) {
+      const s = img.getAttribute('src') || '';
+      // A URL with a session-bound query token should not be used as a persisted ID.
+      if (s.length < 400 && !s.startsWith('data:') && !s.startsWith('blob:')) icon = s.split('?')[0];
+    }
+    if (!icon && node && window.getComputedStyle) {
+      // Some utility icons (including Framey's own button) are CSS backgrounds.
+      const bg = window.getComputedStyle(node).backgroundImage || '';
+      const match = /^url\(["']?([^"')]+)["']?\)$/.exec(bg);
+      if (match && match[1].length < 400 && !/^(data:|blob:)/.test(match[1])) {
+        icon = match[1].split('?')[0];
+      }
+    }
+    if (!label && icon) {
+      const file = icon.split('/').pop() || '';
+      try { label = decodeURIComponent(file).replace(/\.(png|svg|jpg|webp)$/i, '').replace(/[-_]/g, ' ').slice(0, 100); } catch (_) { label = file.slice(0, 100); }
+    }
+    if (!label || /^avatar$|^framework$/i.test(label) || protectedLabels.has(label.toLowerCase())) return null;
+    const key = label.toLowerCase() !== 'icon' ? 'label:' + label.toLowerCase() : 'icon:' + icon;
+    if (key.length > 512 || key === 'icon:') return null;
+    return { key, label, icon: icon.startsWith('/') && !icon.startsWith('//') ? icon : '' };
+  }
+  function tabInfo(node) {
+    // Steam's bar item component carries its tab ({display_name, icon:{overlay}}); the
+    // visible DOM has no title. Read-only and best effort.
+    try {
+      const fiberKey = Object.keys(node).find(k => k.startsWith('__reactFiber'));
+      let fiber = fiberKey && node[fiberKey];
+      for (let i = 0; fiber && i < 14; i++, fiber = fiber.return) {
+        const tab = fiber.memoizedProps?.tab;
+        if (!tab || typeof tab !== 'object') continue;
+        const name = typeof tab.display_name === 'string' ? tab.display_name.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+        const overlay = typeof tab.icon?.overlay === 'string' ? tab.icon.overlay : '';
+        return {name, overlay};
+      }
+    } catch (_) {}
+    return {name:'', overlay:''};
+  }
+  function tabName(node) { return tabInfo(node).name; }
+  function candidateNode(start, bar) {
+    if (!start || !bar || (start.closest && start.closest('[data-framework]'))) return null;
+    let el = start;
+    let selected = null;
+    while (el && el !== bar) {
+      if (el.matches && el.matches('button,a,[role="button"]')) { selected = el; break; }
+      el = el.parentElement;
+    }
+    if (!selected) {
+      el = start;
+      while (el && el !== bar) {
+        if (el.nodeType !== 1) break;
+        const r = el.getBoundingClientRect();
+        if (r.width >= 28 && r.width <= 125 && r.height >= 25 && r.height <= 110) selected = el;
+        if (selected && el.parentElement === bar) break;
+        el = el.parentElement;
+      }
+    }
+    if (!selected || selected === bar || selected.closest('[data-framework]')) return null;
+    const rect = selected.getBoundingClientRect();
+    if (rect.width > 150 || rect.height > 115) return null;
+    return selected;
+  }
+  function restoreAll() {
+    for (const [element, previous] of hidden) {
+      try {
+        if (element && element.style) {
+          if (previous.value) element.style.setProperty('display', previous.value, previous.priority);
+          else element.style.removeProperty('display');
+          element.removeAttribute('data-framework-hidden');
+        }
+      } catch (_) {}
+    }
+    hidden.clear();
+  }
+  function scan() {
+    if (stopped) return;
+    restoreAll(); // Scan the real taskbar, including previously grouped windows.
+    removeOwnedButtons(); // Our program icons must not be mistaken for Steam's own images.
+    root = getRoot();
+    appStrip = getAppStrip(root);
+    candidates.clear();
+    if (!appStrip) {
+      if (lastReport !== '[]') { lastReport = '[]'; call('report', {candidates:[]}); }
+      render();
+      return;
+    }
+    const entries = Array.from(appStrip.querySelectorAll('img,button,[role="button"],a,[title],[aria-label],[style*="background-image"]')).slice(0, 180);
+    const duplicates = new Set();
+    for (const entry of entries) {
+      if (entry.closest('[data-framework]') || entry.matches('img.avatar')) continue;
+      const target = candidateNode(entry, appStrip);
+      if (!target || target.contains(document.querySelector('img.avatar'))) continue;
+      const img = entry.matches('img') ? entry : target.querySelector('img');
+      const item = describe(target, img);
+      if (!item) continue;
+      if (candidates.has(item.key)) {
+        if (candidates.get(item.key).target !== target) duplicates.add(item.key);
+        continue;
+      }
+      candidates.set(item.key, { ...item, target });
+    }
+    // Never group an ambiguous label that matches more than one real element.
+    for (const key of duplicates) candidates.delete(key);
+    ambiguous = duplicates;
+    const report = Array.from(candidates.values()).slice(0, 96).map(x => ({key:x.key,label:x.label,icon:x.icon || ''}));
+    const data = JSON.stringify(report);
+    if (data !== lastReport) { lastReport = data; call('report', {candidates:report}); }
+    render();
+  }
+  function logo() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('class', 'fw-bar-logo');
+    svg.setAttribute('aria-hidden', 'true');
+    const defs = document.createElementNS(ns, 'defs');
+    const gradient = document.createElementNS(ns, 'linearGradient');
+    gradient.setAttribute('id', 'fw-puzzle-blue-purple');
+    gradient.setAttribute('x1', '0%'); gradient.setAttribute('y1', '0%');
+    gradient.setAttribute('x2', '100%'); gradient.setAttribute('y2', '100%');
+    for (const [offset, color] of [['0%', '#30b9ff'], ['100%', '#9d66ff']]) {
+      const stop = document.createElementNS(ns, 'stop');
+      stop.setAttribute('offset', offset); stop.setAttribute('stop-color', color);
+      gradient.appendChild(stop);
+    }
+    defs.appendChild(gradient); svg.appendChild(defs);
+    const rim = document.createElementNS(ns, 'path');
+    rim.setAttribute('class', 'fw-bar-rim');
+    rim.setAttribute('d', 'M20 3H44L61 20V44L44 61H20L3 44V20Z');
+    rim.setAttribute('fill', '#17283b');
+    rim.setAttribute('stroke', '#17283b');
+    rim.setAttribute('stroke-width', '3.5');
+    svg.appendChild(rim);
+    const piece = document.createElementNS(ns, 'path');
+    piece.setAttribute('class', 'fw-bar-piece');
+    piece.setAttribute('d', 'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z');
+    piece.setAttribute('fill', 'var(--fw-puzzle-off)');
+    piece.setAttribute('stroke', '#aab3bf');
+    piece.setAttribute('stroke-width', '1.2');
+    piece.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(piece);
+    return svg;
+  }
+  function button(title, click) {
+    const el = addOwn(document.createElement('div'));
+    el.setAttribute('role', 'button'); el.tabIndex = 0; el.className = 'fw-bar-button';
+    el.title = title; el.setAttribute('aria-label', title);
+    el.setAttribute('data-tooltip-text', title);
+    el.setAttribute('aria-pressed', String(menuOpen));
+    el.appendChild(logo());
+    const activate = () => { el.blur(); click().then(reply => {
+      if (reply?.ok && reply.value?.ok && typeof reply.value.open === 'boolean')
+        setMenuOpen(reply.value.open);
+    }); };
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
+    });
+    return el;
+  }
+  function removeOwnedButtons() {
+    mountedMenu = null;
+    for (const element of owned) {
+      if (element === style) continue;
+      if (element.isConnected) element.remove();
+      owned.delete(element);
+    }
+  }
+  function render() {
+    if (stopped) return;
+    // Restore icons on any failed mount or if the module is disabled.
+    if (!root || !root.isConnected || !current.enabled) {
+      restoreAll();
+      removeOwnedButtons();
+      return;
+    }
+    removeOwnedButtons();
+    // Framey owns position #1 on this exact Steam bar. Never compete for that slot.
+    const framey = Array.from(root.children).find(el => el.hasAttribute('data-fy'));
+    const mountAt = framey ? framey.nextSibling : root.children[1];
+    if (!mountAt && !framey) return;
+    const menu = button('FrameWork', () => call('toggle_menu'));
+    root.insertBefore(menu, mountAt);
+    mountedMenu = menu;
+    showProgramIcons();
+    // Never hide an icon unless the single replacement menu is mounted and its
+    // original click target is known and connected.
+    if (canHide()) {
+      const assigned = assignedKeys();
+      for (const item of candidates.values())
+        if (covered(item, assigned)) hideTarget(item.target);
+    }
+  }
+  function canHide() {
+    return !!(current.enabled && current.hide_grouped_icons && mountedMenu && mountedMenu.isConnected);
+  }
+  function assignedKeys() {
+    return new Set([current.root_members || [], ...(current.folders || []).map(folder => folder.members || [])]
+      .flat().map(member => member.key));
+  }
+  const TITLE_SEPARATORS = [' - ', ' — ', ' – ', ': '];
+  function programFor(key, label) {
+    // Mirrors framework/programs.py: a window belongs to a launch-menu program when its
+    // title is "<program>" or "<something> - <program>" and exactly one program matches.
+    // Done here too so a new window is recognised the moment Steam adds it.
+    if (aliases[key]) return aliases[key];
+    if (typeof key !== 'string' || !key.startsWith('overlay:gamescope.')) return '';
+    const title = String(label || '').trim().toLowerCase(); const hits = [];
+    for (const program of programNames) {
+      const name = program.label.trim().toLowerCase();
+      if (name && (title === name || TITLE_SEPARATORS.some(sep => title.endsWith(sep + name) || title.startsWith(name + sep))))
+        hits.push(program.key);
+    }
+    return hits.length === 1 ? hits[0] : '';
+  }
+  function covered(item, assigned) {
+    // A program tile also covers its running window (whatever that launch's window number).
+    return assigned.has(item.key) || assigned.has(programFor(item.key, item.label));
+  }
+  function hideTarget(target) {
+    if (!target || !target.isConnected || hidden.has(target)) return false;
+    if (target.contains(mountedMenu) || target.closest('[data-framework]')) return false;
+    hidden.set(target, {value:target.style.getPropertyValue('display'),
+                        priority:target.style.getPropertyPriority('display')});
+    target.style.setProperty('display', 'none', 'important');
+    target.setAttribute('data-framework-hidden', '1');
+    return true;
+  }
+  function quickHide(records) {
+    // MutationObserver callbacks run before the next paint: hiding a newly added bar item
+    // here means a grouped app never flashes on the taskbar while the full scan is pending.
+    if (stopped || !appStrip || !appStrip.isConnected || !canHide()) return;
+    const assigned = assignedKeys(); const seen = new Set();
+    for (const record of records) for (const el of record.addedNodes) {
+      if (el.nodeType !== 1 || !appStrip.contains(el) || el.closest('[data-framework]')) continue;
+      const starts = [el, ...Array.from(el.querySelectorAll('img,[role="button"]')).slice(0, 40)];
+      for (const start of starts) {
+        const target = candidateNode(start, appStrip);
+        if (!target || seen.has(target) || hidden.has(target)) continue;
+        seen.add(target);
+        const item = describe(target, start.matches('img') ? start : target.querySelector('img'));
+        if (item && covered(item, assigned) && hideTarget(target) && !candidates.has(item.key))
+          candidates.set(item.key, {...item, target});
+      }
+    }
+  }
+  function showProgramIcons() {
+    // Steam has no thumbnail for a launched program's window and draws a small grey
+    // placeholder; show the program's own icon there instead. Fully undone by restoreAll.
+    for (const item of candidates.values()) {
+      const icon = programIcons[programFor(item.key, item.label)];
+      if (!item || !icon || !item.target.isConnected || hidden.has(item.target)) continue;
+      if (item.target.querySelector('img')) continue;
+      const placeholder = item.target.querySelector('svg');
+      const holder = placeholder && placeholder.parentElement;
+      if (!holder || !item.target.contains(holder)) continue;
+      const img = addOwn(document.createElement('img'));
+      img.src = icon; img.alt = ''; img.draggable = false;
+      img.style.cssText = 'width:38px;height:38px;object-fit:contain;pointer-events:none';
+      if (!hidden.has(placeholder)) hidden.set(placeholder, {value:placeholder.style.getPropertyValue('display'),
+                               priority:placeholder.style.getPropertyPriority('display')});
+      placeholder.style.setProperty('display', 'none', 'important');
+      placeholder.setAttribute('data-framework-hidden', '1');
+      holder.appendChild(img);
+    }
+  }
+  function activate(key) {
+    const item = candidates.get(key);
+    if (!item || !item.target.isConnected) return false;
+    const el = item.target;
+    // Unhide briefly so the underlying Steam handler receives a normal click.
+    const previous = hidden.get(el);
+    if (previous) {
+      if (previous.value) el.style.setProperty('display', previous.value, previous.priority);
+      else el.style.removeProperty('display');
+    }
+    try { el.click(); } catch (e) { lastError = String(e); return false; }
+    // Reconcile asynchronously after Steam handles the activation.
+    setTimeout(() => schedule(), 900);
+    return true;
+  }
+  function schedule() {
+    if (stopped || timer) return;
+    timer = setTimeout(() => {timer = 0; scan();}, 700);
+  }
+  function arm(folderId) { armed = folderId; armUntil = Date.now() + 30000; return true; }
+  function onCapture(event) {
+    if (!armed) return;
+    if (Date.now() > armUntil) { armed = null; return; }
+    root = getRoot();
+    appStrip = getAppStrip(root);
+    if (!appStrip || !appStrip.contains(event.target) || event.target.closest('[data-framework]')) return;
+    const target = candidateNode(event.target, appStrip);
+    if (!target) return;
+    const img = event.target.matches && event.target.matches('img') ? event.target : target.querySelector('img');
+    const item = describe(target, img);
+    if (!item || ambiguous.has(item.key)) return;
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+    const id = armed; armed = null;
+    candidates.set(item.key, {...item, target});
+    const report = Array.from(candidates.values()).slice(0, 96).map(x => ({key:x.key,label:x.label,icon:x.icon || ''}));
+    lastReport = JSON.stringify(report);
+    call('report', {candidates: report}).then(() => call('capture', {
+      folder_id:id,key:item.key
+    })).then(reply => { if (!reply.ok) lastError = reply.error || 'capture failed'; });
+  }
+  document.addEventListener('click', onCapture, true);
+  observer = new MutationObserver(records => {
+    // Our own button re-render must never create an endless mutation loop.
+    const external = records.some(record => [...record.addedNodes, ...record.removedNodes].some(el => {
+      if (el.nodeType !== 1) return false;
+      return !(el.hasAttribute('data-framework') || (el.closest && el.closest('[data-framework]')));
+    }));
+    if (external) quickHide(records);
+    if (external || (mountedMenu && !mountedMenu.isConnected)) schedule();
+  });
+  observer.observe(document.body || document.documentElement, {childList:true,subtree:true});
+  watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
+  function dispose() {
+    if (stopped) return;
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (watchdog) clearInterval(watchdog);
+    if (observer) observer.disconnect();
+    document.removeEventListener('click', onCapture, true);
+    restoreAll();
+    for (const element of owned) if (element.isConnected) element.remove();
+    callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
+    if (window.FrameWorkBar === api) delete window.FrameWorkBar;
+  }
+  function setMenuOpen(open) {
+    menuOpen = !!open;
+    for (const element of owned) if (element.className === 'fw-bar-button')
+      element.setAttribute('aria-pressed', String(menuOpen));
+  }
+  const api = { receive, dispose, setMenuOpen, heartbeat:() => {lease = Date.now();},
+    setState: (state, verifiedKeys, windowAliases, icons, programs) => {if (!state || !Array.isArray(state.folders)) return;
+      current = state; verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);
+      aliases = windowAliases && typeof windowAliases === 'object' ? windowAliases : {};
+      programIcons = {};
+      programNames = Array.isArray(programs) ? programs.filter(p => p && typeof p.key === 'string' &&
+        typeof p.label === 'string' && p.label.trim()).slice(0, 64) : [];
+      if (icons && typeof icons === 'object') for (const [key, icon] of Object.entries(icons))
+        if (typeof icon === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(icon)) programIcons[key] = icon;
+      lease = Date.now(); scan();},
+    arm, activate };
+  window.FrameWorkBar = api;
+  schedule();
+})();

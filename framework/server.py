@@ -1,0 +1,682 @@
+"""FrameWork service. Connects ONLY to Steam's loopback CDP debugger.
+
+No root, no device settings changes, no dependency on Framey.
+"""
+import asyncio
+import json
+import logging
+import signal
+import time
+import uuid
+from pathlib import Path
+
+from .cdp import WebSocket, overlay_pages, pages
+from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
+from .modules import ModuleRegistry
+from .overlay import OverlayWorker
+from .programs import PREFIX as PROGRAM, Programs
+
+LAUNCH_SECONDS = 30
+LOG = logging.getLogger('framework')
+ROOT = Path(__file__).resolve().parents[1]
+JS = ROOT / 'modules' / 'dock_folders'
+TARGETS = {
+    'main': 'valve.steam.gamepadui.main',
+    'bar': 'valve.steam.gamepadui.bar'
+}
+PANEL = '@panel'
+PROBES = {'main': "(window.FrameWorkUI && document.getElementById('framework-main')) ? 'object' : 'undefined'", 'bar': 'typeof window.FrameWorkBar'}
+CLEAN = {
+    'main': 'window.FrameWorkUI&&window.FrameWorkUI.dispose&&window.FrameWorkUI.dispose()',
+    'bar': 'window.FrameWorkBar&&window.FrameWorkBar.dispose&&window.FrameWorkBar.dispose()'
+}
+
+
+class FrameWork:
+    def __init__(self, store=None):
+        self.store = store or Store()
+        # The saved consolidation choice is the user's and survives restarts and updates.
+        # Icons are only actually hidden while the FrameWork menu is reachable (hiding_allowed).
+        self.sessions = {}
+        self.lock = asyncio.Lock()
+        self.candidates = []
+        # Successful native clicks make an item eligible for optional hiding.
+        # The user can restore originals immediately through consolidation settings.
+        self.activation_attempts = set()
+        self.verified_keys = set()
+        self.reports = 0
+        self.started = time.monotonic()
+        self.stop = asyncio.Event()
+        self.registry = ModuleRegistry(ROOT / 'modules')
+        self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
+        self.overlay = OverlayWorker(self)
+        self.programs = Programs()
+        # Running gamescope window key -> program key, e.g. a "New Tab - Chromium" window
+        # belongs to the Chromium entry of Steam's launch menu whatever its window number.
+        self.aliases = {}
+        # Windows that appeared right after FrameWork launched a program, attributed to it even
+        # when the title does not name the program; and programs launched but not yet shown.
+        self.attributed = {}
+        self.launching = {}
+
+    def hiding_allowed(self):
+        """Originals may be hidden only while a FrameWork menu can reach the grouped apps."""
+        return 'bar' in self.sessions and ('main' in self.sessions or self.overlay.open)
+
+    def running(self):
+        """Open windows per panel key: a program counts its windows, an overlay counts itself."""
+        counts = {}
+        for item in self.candidates:
+            key = self.aliases.get(item['key'], item['key'])
+            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def windows_for(self, key):
+        if key.startswith(PROGRAM):
+            return [item['key'] for item in self.candidates if self.aliases.get(item['key']) == key]
+        return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
+
+    def state(self):
+        return {'version': '1.0', 'config': self.store.snapshot(),
+                'candidates': self.candidates, 'programs': self.programs.public(),
+                'aliases': dict(self.aliases), 'running': self.running(),
+                'modules': self.registry.list(),
+                'activation_attempts': sorted(self.activation_attempts),
+                'verified_keys': sorted(self.verified_keys),
+                'recovered': self.store.recovered}
+
+    async def send_js(self, which, expression, require_truthy=False):
+        session = self.sessions.get(which)
+        if session:
+            try:
+                value = await session.evaluate(expression)
+                return bool(value) if require_truthy else True
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as err:
+                LOG.warning('%s evaluate failed: %s', which, err)
+        return False
+
+    async def publish(self):
+        snap = self.state()
+        await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.receiveState(' +
+                           json.dumps(snap, ensure_ascii=False) + ')')
+        await self.send_js('bar', self.bar_state_js())
+        await self.overlay.send_state(snap)
+
+    def bar_state_js(self):
+        dock = dict(self.store.state['modules']['dock_folders'])
+        dock['hide_grouped_icons'] = bool(dock['hide_grouped_icons'] and self.hiding_allowed())
+        return ('window.FrameWorkBar&&FrameWorkBar.setState(' +
+                json.dumps(dock, ensure_ascii=False) + ',' +
+                json.dumps(sorted(self.verified_keys)) + ',' + json.dumps(self.aliases) + ',' +
+                json.dumps(self.alias_icons()) + ',' +
+                json.dumps([{'key': p['key'], 'label': p['label']} for p in self.programs.items],
+                           ensure_ascii=False) + ')')
+
+    def alias_icons(self):
+        """Icons for programs with a running window, to fill Steam's blank placeholder."""
+        # Any assigned or running program: the bar may meet a new window before the service.
+        wanted = set(self.aliases.values()) | self.assigned_keys()
+        return {p['key']: p['icon'] for p in self.programs.items if p['key'] in wanted and p['icon']}
+
+    def assigned_keys(self):
+        dock = self.store.state['modules']['dock_folders']
+        return {m['key'] for m in dock['root_members']} | {
+            m['key'] for folder in dock['folders'] for m in folder['members']}
+
+    def update_aliases(self):
+        aliases = {}
+        present = {item['key'] for item in self.candidates}
+        self.attributed = {w: p for w, p in self.attributed.items() if w in present}
+        now = time.monotonic()
+        self.launching = {p: v for p, v in self.launching.items() if now - v[0] < LAUNCH_SECONDS}
+        for item in self.candidates:
+            if item['key'].startswith('overlay:gamescope.'):
+                program = self.programs.match_window(item['label']) or self.attributed.get(item['key'])
+                if not program and len(self.launching) == 1:
+                    # A window that appeared after a single FrameWork launch is that program.
+                    launched, (_, before) = next(iter(self.launching.items()))
+                    if item['key'] not in before:
+                        program = launched
+                        self.attributed[item['key']] = program
+                if program:
+                    aliases[item['key']] = program
+                    self.launching.pop(program, None)
+        changed = aliases != self.aliases
+        self.aliases = aliases
+        return changed
+
+    def migrate_windows(self):
+        """Converts saved gamescope window tiles (whose IDs change per launch) to programs."""
+        if not self.programs.items:
+            return False
+        assigned = self.assigned_keys()
+        plan = {}
+        for location in [self.store.state['modules']['dock_folders']['root_members'],
+                         *(f['members'] for f in self.store.state['modules']['dock_folders']['folders'])]:
+            for member in location:
+                if not member['key'].startswith('overlay:gamescope.'):
+                    continue
+                target = self.aliases.get(member['key']) or self.programs.match_window(member['label'])
+                if target and target not in assigned and target not in plan.values():
+                    plan[member['key']] = target
+        if not plan:
+            return False
+        def convert(conf):
+            dock = conf['modules']['dock_folders']
+            for group in [dock['root_members'], *(f['members'] for f in dock['folders'])]:
+                for member in group:
+                    if member['key'] in plan:
+                        member['key'] = plan[member['key']]
+        self.store.mutate(convert)
+        LOG.info('Converted %d window tile(s) to launch-menu programs', len(plan))
+        return True
+
+    async def refresh_programs(self, force=False):
+        if await self.programs.refresh(force):
+            self.update_aliases()
+            self.migrate_windows()
+            await self.publish()
+
+    async def watch_programs(self):
+        while not self.stop.is_set():
+            if 'bar' in self.sessions:
+                await self.refresh_programs()
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=15)
+            except TimeoutError:
+                pass
+
+    async def rpc(self, which, req):
+        if not isinstance(req, dict) or len(json.dumps(req)) > 65536:
+            raise ValueError('Request too large or invalid')
+        action = req.get('action')
+        arg = req.get('arg') or {}
+        if not isinstance(action, str) or not isinstance(arg, dict):
+            raise ValueError('Invalid request')
+        if action == 'get_state':
+            if which == 'main':
+                asyncio.create_task(self.refresh_programs())
+            return self.state()
+        if action == 'toggle_menu' and which == 'bar':
+            started = time.monotonic()
+            native_open = await self.overlay.toggle()
+            LOG.info('Panel toggle answered in %.0f ms (open=%s)', (time.monotonic() - started) * 1000, native_open)
+            if native_open is not None:
+                # Never leave the dashboard fallback panel open beside the native one.
+                await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.close&&FrameWorkUI.close()')
+                return {'ok': True, 'open': native_open}
+            session = self.sessions.get('main')
+            if not session:
+                return {'ok': False, 'open': False}
+            try:
+                opened = await session.evaluate('window.FrameWorkUI ? FrameWorkUI.toggleMenu() : null')
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as err:
+                LOG.warning('main toggle failed: %s', err)
+                return {'ok': False, 'open': False}
+            return {'ok': isinstance(opened, bool), 'open': opened if isinstance(opened, bool) else False}
+        if action == 'menu_state' and which == 'main':
+            opened = arg.get('open')
+            if not isinstance(opened, bool):
+                raise ValueError('Invalid menu state')
+            await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(' + json.dumps(opened) + ')')
+            return {'ok': True}
+        if action == 'exit_framework' and which == 'main':
+            # Let the native bridge receive its acknowledgement before shutdown
+            # removes the panel and taskbar injection.
+            asyncio.get_running_loop().call_later(0.15, self.stop.set)
+            return {'ok': True}
+        if action == 'report' and which == 'bar':
+            found = arg.get('candidates', [])
+            if not isinstance(found, list) or len(found) > 96:
+                raise ValueError('Invalid candidate report')
+            candidates = []
+            seen = set()
+            for item in found:
+                if (not isinstance(item, dict) or not isinstance(item.get('key'), str)
+                    or not isinstance(item.get('label'), str)
+                    or not (1 <= len(item['key']) <= 512)
+                    or not (1 <= len(item['label']) <= 100)
+                    or item['key'].startswith(PROGRAM)):
+                    continue
+                if item['key'] not in seen:
+                    icon = item.get('icon', '')
+                    if not isinstance(icon, str) or len(icon) > 400 or (icon and
+                        (not icon.startswith('/') or icon.startswith('//') or
+                         any(ord(c) < 32 or ord(c) == 127 for c in icon))):
+                        icon = ''
+                    candidates.append({'key': item['key'], 'label': item['label'], 'icon': icon})
+                    seen.add(item['key'])
+            if candidates != self.candidates:
+                previous = {item['key']: item['label'] for item in self.candidates}
+                self.candidates = candidates
+                stable = {item['key'] for item in candidates
+                          if previous.get(item['key']) == item['label']}
+                self.activation_attempts.intersection_update(stable)
+                self.verified_keys.intersection_update(stable)
+                self.update_aliases()
+                if self.migrate_windows():
+                    self.verified_keys.intersection_update(self.assigned_keys())
+                await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.receiveState(' +
+                                   json.dumps(self.state(), ensure_ascii=False) + ')')
+                await self.send_js('bar', self.bar_state_js())
+                await self.overlay.send_state(self.state())
+            self.reports += 1
+            return {'ok': True}
+        if action == 'activate_member' and which == 'main':
+            folder_id, key = arg.get('folder_id'), arg.get('key')
+            if not any(m['key'] == key for m in self._members(folder_id)):
+                raise ValueError('Item is not assigned to that location')
+            if key.startswith(PROGRAM):
+                # Running: bring its window forward like its bar icon. Closed: launch it the
+                # way Steam's + menu does.
+                windows = self.windows_for(key)
+                if windows:
+                    # Already open: bring its newest window forward; never start another copy.
+                    window = windows[-1]
+                    try:
+                        await self.programs.frame_action(window.removeprefix('overlay:'))
+                    except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+                        LOG.debug('Frame focus failed, clicking the bar item: %s', exc)
+                        if not await self.send_js('bar', 'Boolean(window.FrameWorkBar&&FrameWorkBar.activate(' +
+                                                  json.dumps(window) + '))', True):
+                            raise ValueError('The open window could not be brought forward')
+                    return self.state()
+                if key in self.launching and time.monotonic() - self.launching[key][0] < LAUNCH_SECONDS:
+                    return self.state()  # Still starting: a second tap must not open a second copy.
+                if not self.programs.get(key):
+                    await self.programs.refresh(force=True)
+                await self.programs.launch(key)
+                self.launching[key] = (time.monotonic(), frozenset(c['key'] for c in self.candidates))
+                return self.state()
+            if not any(c['key'] == key for c in self.candidates):
+                raise ValueError('The dashboard item is no longer present')
+            ok = await self.send_js('bar', 'Boolean(window.FrameWorkBar&&FrameWorkBar.activate(' + json.dumps(key) + '))', True)
+            if not ok:
+                raise ValueError('The native dashboard click could not be invoked')
+            self.activation_attempts.add(key)
+            self.verified_keys.add(key)
+            await self.publish()
+            return self.state()
+        if action == 'close_member' and which == 'main':
+            folder_id, key = arg.get('folder_id'), arg.get('key')
+            if not any(m['key'] == key for m in self._members(folder_id)):
+                raise ValueError('Item is not assigned to that location')
+            windows = self.windows_for(key)
+            if not windows:
+                raise ValueError('That app is not open')
+            for window in windows:  # Steam's own Close for each of the app's windows.
+                await self.programs.frame_action(window.removeprefix('overlay:'), close=True)
+            self.launching.pop(key, None)
+            return self.state()
+        if action == 'arm_capture' and which == 'main':
+            folder_id = arg.get('folder_id')
+            self._members(folder_id)
+            ok = await self.send_js('bar', 'Boolean(window.FrameWorkBar&&FrameWorkBar.arm(' + json.dumps(folder_id) + '))', True)
+            return {'ok': ok}
+        if action in ('capture', 'add_member'):
+            if action == 'capture' and which != 'bar':
+                raise PermissionError('Capture must come from bar')
+            if action == 'add_member' and which != 'main':
+                raise PermissionError('Add must come from UI')
+            folder_id = arg.get('folder_id')
+            key = arg.get('key')
+            name = arg.get('name') if action == 'add_member' else None
+            if name is not None and (not isinstance(name, str) or not (1 <= len(name.strip()) <= 100)):
+                raise ValueError('Name must be 1–100 characters')
+            self._members(folder_id)
+            if isinstance(key, str) and key in self.aliases:
+                key = self.aliases[key]  # Save the program, not this launch's window number.
+            candidate = next((c for c in [*self.candidates, *self.programs.public()] if c['key'] == key), None)
+            dock = self.store.state['modules']['dock_folders']
+            assigned = any(m['key'] == key for m in dock['root_members']) or any(
+                m['key'] == key for folder in dock['folders'] for m in folder['members'])
+            if not candidate and not (action == 'add_member' and assigned):
+                raise ValueError('Item is not in current dashboard discovery')
+            async with self.lock:
+                def mutate(conf):
+                    dock = conf['modules']['dock_folders']
+                    folders = dock['folders']
+                    prior = next((m for m in dock['root_members'] if m['key'] == key), None)
+                    if prior is None:
+                        prior = next((m for f in folders for m in f['members'] if m['key'] == key), None)
+                    dock['root_members'] = [m for m in dock['root_members'] if m['key'] != key]
+                    for f in folders:
+                        f['members'] = [x for x in f['members'] if x['key'] != key]
+                    target = (dock['root_members'] if folder_id == PANEL else
+                              next(f for f in folders if f['id'] == folder_id)['members'])
+                    if len(target) >= MAX_MEMBERS:
+                        raise ValueError('Destination is full')
+                    target.append({'key': key, 'label': name.strip() if name is not None else
+                                   prior['label'] if prior else candidate['label']})
+                self.store.mutate(mutate)
+            await self.publish()
+            return self.state()
+        if action == 'place_member' and which == 'main':
+            folder_id, key, before_key = arg.get('folder_id'), arg.get('key'), arg.get('before_key')
+            self._members(folder_id)
+            if not isinstance(key, str) or not any(m['key'] == key for m in
+                [*self._members(PANEL), *(m for f in self.store.state['modules']['dock_folders']['folders']
+                                         for m in f['members'])]):
+                raise ValueError('Item is not assigned')
+            if before_key is not None and (not isinstance(before_key, str) or before_key == key or
+                not any(m['key'] == before_key for m in self._members(folder_id))):
+                raise ValueError('Invalid drop target')
+            async with self.lock:
+                def place(conf):
+                    dock = conf['modules']['dock_folders']
+                    locations = [dock['root_members'], *(f['members'] for f in dock['folders'])]
+                    member = next(m for group in locations for m in group if m['key'] == key)
+                    for group in locations:
+                        group[:] = [m for m in group if m['key'] != key]
+                    target = (dock['root_members'] if folder_id == PANEL else
+                              next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
+                    if len(target) >= MAX_MEMBERS:
+                        raise ValueError('Destination is full')
+                    index = next((i for i, m in enumerate(target) if m['key'] == before_key), len(target))
+                    target.insert(index, member)
+                self.store.mutate(place)
+            await self.publish()
+            return self.state()
+        if which != 'main':
+            raise PermissionError('Action requires main interface')
+        async with self.lock:
+            if action == 'create_folder':
+                name = str(arg.get('name', '')).strip()
+                if not (1 <= len(name) <= 42):
+                    raise ValueError('Folder name must be 1–42 characters')
+                identifier = 'folder_' + uuid.uuid4().hex[:12]
+                def create(conf):
+                    folders = conf['modules']['dock_folders']['folders']
+                    if len(folders) >= MAX_FOLDERS:
+                        raise ValueError('Folder limit reached')
+                    folders.append({'id': identifier, 'name': name, 'members': []})
+                self.store.mutate(create)
+            elif action == 'rename_folder':
+                folder_id = arg.get('folder_id')
+                name = str(arg.get('name', '')).strip()
+                if not (1 <= len(name) <= 42):
+                    raise ValueError('Invalid folder name')
+                self._folder(folder_id)
+                self.store.mutate(lambda c: next(f for f in c['modules']['dock_folders']['folders']
+                                                 if f['id'] == folder_id).update(name=name))
+            elif action == 'reorder_folder':
+                folder_id = arg.get('folder_id')
+                before_id = arg.get('before_folder_id')
+                self._folder(folder_id)
+                if before_id is not None:
+                    self._folder(before_id)
+                if before_id == folder_id:
+                    raise ValueError('Invalid folder drop target')
+                def reorder_folder(conf):
+                    items = conf['modules']['dock_folders']['folders']
+                    moving = next(f for f in items if f['id'] == folder_id)
+                    items.remove(moving)
+                    index = next((i for i, f in enumerate(items) if f['id'] == before_id), len(items))
+                    items.insert(index, moving)
+                self.store.mutate(reorder_folder)
+            elif action == 'delete_folder':
+                folder_id = arg.get('folder_id')
+                self._folder(folder_id)
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(
+                    folders=[f for f in c['modules']['dock_folders']['folders'] if f['id'] != folder_id]))
+            elif action == 'remove_member':
+                folder_id, key = arg.get('folder_id'), arg.get('key')
+                if not isinstance(key, str) or not any(m['key'] == key for m in self._members(folder_id)):
+                    raise ValueError('Invalid key')
+                def remove(conf):
+                    dock = conf['modules']['dock_folders']
+                    if folder_id == PANEL:
+                        dock['root_members'] = [m for m in dock['root_members'] if m['key'] != key]
+                    else:
+                        folder = next(f for f in dock['folders'] if f['id'] == folder_id)
+                        folder['members'] = [m for m in folder['members'] if m['key'] != key]
+                self.store.mutate(remove)
+            elif action == 'rename_member':
+                folder_id, key = arg.get('folder_id'), arg.get('key')
+                members = self._members(folder_id)
+                name = arg.get('name')
+                if (not isinstance(key, str) or not any(m['key'] == key for m in members)
+                    or not isinstance(name, str) or not (1 <= len(name.strip()) <= 100)):
+                    raise ValueError('Invalid member name or key')
+                def rename(conf):
+                    dock = conf['modules']['dock_folders']
+                    items = (dock['root_members'] if folder_id == PANEL else
+                             next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
+                    next(m for m in items if m['key'] == key)['label'] = name.strip()
+                self.store.mutate(rename)
+            elif action == 'set_consolidation':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid toggle')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(hide_grouped_icons=enabled))
+            elif action == 'reorder_member':
+                folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
+                items = self._members(folder_id)
+                if (not isinstance(key, str) or not any(m['key'] == key for m in items)
+                    or type(direction) is not int or direction not in (-1, 1)):
+                    raise ValueError('Invalid reorder request')
+                index = next(i for i, member in enumerate(items) if member['key'] == key)
+                if not (0 <= index + direction < len(items)):
+                    raise ValueError('Item is already at the edge')
+                def reorder(conf):
+                    dock = conf['modules']['dock_folders']
+                    target = (dock['root_members'] if folder_id == PANEL else
+                              next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
+                    target[index], target[index + direction] = target[index + direction], target[index]
+                self.store.mutate(reorder)
+            else:
+                raise ValueError('Unknown action')
+        dock = self.store.state['modules']['dock_folders']
+        assigned = {member['key'] for member in dock['root_members']}
+        assigned.update(member['key'] for folder in dock['folders']
+                        for member in folder['members'])
+        self.activation_attempts.intersection_update(assigned)
+        self.verified_keys.intersection_update(assigned)
+        await self.publish()
+        return self.state()
+
+    def _folder(self, folder_id):
+        if not isinstance(folder_id, str) or not ID.fullmatch(folder_id):
+            raise ValueError('Invalid folder ID')
+        match = next((f for f in self.store.state['modules']['dock_folders']['folders']
+                      if f['id'] == folder_id), None)
+        if match is None:
+            raise ValueError('Folder not found')
+        return match
+
+    def _members(self, folder_id):
+        if folder_id == PANEL:
+            return self.store.state['modules']['dock_folders']['root_members']
+        return self._folder(folder_id)['members']
+
+    async def handle_binding(self, which, payload):
+        try:
+            req = json.loads(payload)
+            if not isinstance(req, dict):
+                return
+            request_id = req.get('id')
+            if not isinstance(request_id, int) or request_id < 1 or request_id > 2147483647:
+                return
+            result = await self.rpc(which, req)
+            response = {'ok': True, 'value': result}
+        except Exception as exc:
+            LOG.warning('Denied/failed %s request: %s', which, exc)
+            response = {'ok': False, 'error': str(exc)[:300]}
+            if not isinstance(locals().get('request_id'), int):
+                return
+        receive = 'FrameWorkUI' if which == 'main' else 'FrameWorkBar'
+        expr = 'window.' + receive + '&&window.' + receive + '.receive(' + str(request_id) + ',' + json.dumps(response) + ')'
+        await self.send_js(which, expr)
+
+    async def watch(self, which):
+        overlay = TARGETS[which]
+        last_error = None
+        while not self.stop.is_set():
+            try:
+                listed = await pages()
+                matches = overlay_pages(listed, overlay)
+                if len(matches) > 1:
+                    raise ValueError(f'Multiple exact Steam {which} overlay pages; refusing to attach')
+                if matches:
+                    session = Session(self, which, matches[0])
+                    await session.run()
+                    last_error = None
+            except (OSError, TimeoutError, ValueError, ConnectionError, asyncio.IncompleteReadError) as exc:
+                if str(exc) != last_error:
+                    LOG.warning('%s attach: %s', which, exc)
+                    last_error = str(exc)
+            except Exception:
+                LOG.exception('%s unexpected failure', which)
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=5)
+            except TimeoutError:
+                pass
+
+    async def run(self):
+        if self.store.recovered:
+            LOG.warning('Invalid config detected; using backup or defaults. Inspect before modifying settings.')
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                loop.add_signal_handler(sig, self.stop.set)
+            except NotImplementedError:
+                pass
+        tasks = [asyncio.create_task(self.watch(t)) for t in TARGETS]
+        tasks.append(asyncio.create_task(self.watch_programs()))
+        try:
+            await self.stop.wait()
+        finally:
+            await self.overlay.stop()
+            for which in TARGETS:
+                await self.send_js(which, CLEAN[which])
+            await asyncio.sleep(.15)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            LOG.info('Stopped; browser watchdog also restores orphaned controls')
+
+
+class Session:
+    def __init__(self, app, which, target):
+        self.app = app
+        self.which = which
+        self.target = target
+        self.ws = None
+        self.message_id = 0
+        self.pending = {}
+        self.binding_tasks = set()
+
+    async def command(self, method, params=None):
+        self.message_id += 1
+        ident = self.message_id
+        future = asyncio.get_running_loop().create_future()
+        self.pending[ident] = future
+        try:
+            await self.ws.send({'id': ident, 'method': method, 'params': params or {}})
+            reply = await asyncio.wait_for(future, 5)
+            if reply.get('error'):
+                raise RuntimeError(f"CDP {method}: {reply['error'].get('message', 'failed')}")
+            result = reply.get('result') or {}
+            if result.get('exceptionDetails'):
+                details = result['exceptionDetails']
+                raise RuntimeError(f"JavaScript evaluation failed: {details.get('text', 'exception')}")
+            return result
+        finally:
+            self.pending.pop(ident, None)
+
+    async def evaluate(self, expression):
+        result = await self.command('Runtime.evaluate', {
+            'expression': expression, 'returnByValue': True})
+        return (result.get('result') or {}).get('value')
+
+    async def read(self):
+        try:
+            while True:
+                reply = await self.ws.recv()
+                if reply is None:
+                    raise ConnectionError('CDP connection closed')
+                if not isinstance(reply, dict):
+                    continue
+                ident = reply.get('id')
+                if ident in self.pending:
+                    future = self.pending[ident]
+                    if not future.done():
+                        future.set_result(reply)
+                elif reply.get('method') == 'Runtime.bindingCalled':
+                    params = reply.get('params') or {}
+                    if params.get('name') == 'frameworkCall':
+                        task = asyncio.create_task(self.app.handle_binding(self.which, params.get('payload', '')))
+                        self.binding_tasks.add(task)
+                        task.add_done_callback(self.binding_tasks.discard)
+        finally:
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(ConnectionError('CDP reader stopped'))
+
+    async def inject(self):
+        await self.evaluate(CLEAN[self.which])
+        await self.evaluate(self.app.source[self.which])
+        if self.which == 'bar':
+            await self.evaluate(self.app.bar_state_js())
+        else:
+            await self.evaluate('window.FrameWorkUI&&FrameWorkUI.receiveState(' +
+                json.dumps(self.app.state(), ensure_ascii=False) + ')')
+            # The menu is reachable again: resume the saved consolidation on the bar.
+            await self.app.send_js('bar', self.app.bar_state_js())
+        if await self.evaluate(PROBES[self.which]) != 'object':
+            raise RuntimeError(f'{self.which} script did not initialize')
+        LOG.info('%s runtime injection verified', self.which)
+
+    async def periodic(self):
+        while not self.app.stop.is_set():
+            await asyncio.sleep(4)
+            if self.app.stop.is_set():
+                return
+            if self.which == 'bar':
+                await self.evaluate('window.FrameWorkBar&&FrameWorkBar.heartbeat()')
+            else:
+                await self.evaluate('window.FrameWorkUI&&FrameWorkUI.heartbeat()')
+            if await self.evaluate(PROBES[self.which]) != 'object':
+                await self.inject()
+
+    async def run(self):
+        self.ws = await WebSocket.connect_discovered(self.target['webSocketDebuggerUrl'])
+        self.app.sessions[self.which] = self
+        reader = asyncio.create_task(self.read())
+        ticker = None
+        try:
+            await self.command('Runtime.addBinding', {'name': 'frameworkCall'})
+            await self.inject()
+            if self.which == 'bar':
+                # Warm start: launch the native panel now so the first press opens it at once
+                # instead of waiting for Qt WebEngine to start.
+                asyncio.create_task(self.app.overlay.start())
+            ticker = asyncio.create_task(self.periodic())
+            done, _ = await asyncio.wait((reader, ticker), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
+        finally:
+            if ticker:
+                ticker.cancel()
+            reader.cancel()
+            for task in self.binding_tasks:
+                task.cancel()
+            await asyncio.gather(reader, *((ticker,) if ticker else ()),
+                                 *(self.binding_tasks), return_exceptions=True)
+            if self.app.sessions.get(self.which) is self:
+                self.app.sessions.pop(self.which, None)
+                if self.which == 'main' and not self.app.overlay.open:
+                    await self.app.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(false)')
+                if self.which == 'main':
+                    # The puzzle-piece panel is the replacement path for grouped apps. While
+                    # it is unreachable, show the originals again; the saved choice is kept.
+                    await self.app.send_js('bar', self.app.bar_state_js())
+                if self.which == 'bar':
+                    self.app.candidates = []
+                    self.app.activation_attempts.clear()
+                    self.app.verified_keys.clear()
+                    # The main panel must immediately stop presenting stale entries.
+                    await self.app.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.receiveState(' +
+                        json.dumps(self.app.state(), ensure_ascii=False) + ')')
+            if self.ws:
+                await self.ws.close()
