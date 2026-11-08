@@ -1,10 +1,10 @@
-# FrameWork v1.0.2
+# FrameWork v1.0.3
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.2 source release; the revised drag feedback and interface sounds await headset acceptance.**
+**Status: v1.0.3 source release; native grip clearances and the read-only Cooling probe await headset acceptance.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.2.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.3.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.2.zip
-   cd FrameWork_v1.0.2
+   unzip -o FrameWork_v1.0.3.zip
+   cd FrameWork_v1.0.3
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -44,6 +44,13 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    systemctl --user status framework.service --no-pager
    journalctl --user -u framework.service -n 60 --no-pager
    ```
+
+### First Cooling test
+
+Run `python3 ~/.local/share/framework/current/frameworkctl.py fan-probe` on the Frame.
+It reads the stock controller state, fan RPM, raw PWM feedback, and named CPU/GPU
+temperatures. It does not change fan speed. The command reports a failed baseline
+while the stock service is inactive or a Frame Fan override still owns it.
 
 `preflight` is read-only. It requires one reachable main page, one reachable bar page,
 the expected bar DOM landmark, and no debugger listener exposed beyond loopback.
@@ -150,7 +157,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-cd ~/Downloads/FrameWork_v1.0.2
+cd ~/Downloads/FrameWork_v1.0.3
 bash ./uninstall.sh
 ```
 
@@ -195,7 +202,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0.2 source release.
+why headset acceptance remains required for this v1.0.3 source release.
 
 ## Local test commands (development computer)
 

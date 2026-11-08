@@ -1,3 +1,10 @@
+# FrameWork v1.0.3 — grip clearance and read-only fan probe
+
+- Increased native panel clearance below the move grip and above the resize corner.
+- Added `frameworkctl.py fan-probe` to report controller ownership, fan RPM/PWM,
+  and named CPU/GPU temperatures. It reads sensors only and fails its baseline
+  check if stock cooling is inactive or a Frame Fan override remains.
+
 # FrameWork v1.0.2 — drag previews and interface sounds
 
 - Removed the puzzle mark from the panel header. The native header now clears the

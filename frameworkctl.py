@@ -10,6 +10,7 @@ from pathlib import Path
 
 from framework.cdp import WebSocket, overlay_key, overlay_pages, pages
 from framework.config import Store
+from framework.fan_probe import sample as fan_sample
 
 TARGETS = {
     'main': 'valve.steam.gamepadui.main',
@@ -93,7 +94,7 @@ async def preflight():
 
 
 async def diagnose():
-    print('FrameWork v1.0.2 diagnostics')
+    print('FrameWork v1.0.3 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']
@@ -121,6 +122,23 @@ async def diagnose():
         except (OSError, subprocess.TimeoutExpired):
             print(service + ': unable to query user service')
     print('No debug ports or services were changed by this diagnostic.')
+
+
+def fan_probe():
+    """First Cooling test: observe the stock service and sensors without fan writes."""
+    result = subprocess.run(['systemctl', 'is-active', 'deckard-fan-control.service'],
+                            text=True, capture_output=True, timeout=3, check=False)
+    state = result.stdout.strip() or 'unknown'
+    data = fan_sample()
+    data['controller_service'] = state
+    data['frame_fan_override'] = Path(
+        '/etc/systemd/system/deckard-fan-control.service.d/frame-fan.conf').exists()
+    print(json.dumps(data, indent=2, sort_keys=True))
+    print('Read-only probe; no fan settings were changed.')
+    if state != 'active' or data['fan_device_count'] != 1 or data['rpm'] is None:
+        raise RuntimeError('Cooling baseline failed: stock service or fan reading unavailable')
+    if data['frame_fan_override']:
+        raise RuntimeError('Cooling baseline failed: Frame Fan still owns the controller override')
 
 
 async def snapshot(out):
@@ -206,11 +224,15 @@ async def snapshot(out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='FrameWork diagnostics (read-only)')
-    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot'], nargs='?', default='doctor')
+    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe'],
+                        nargs='?', default='doctor')
     parser.add_argument('--output', default=str(Path.home() / 'Downloads/FrameWork_dashboard_snapshot.json'))
     args = parser.parse_args()
     try:
-        asyncio.run(snapshot(args.output) if args.command == 'snapshot' else
-                    preflight() if args.command == 'preflight' else diagnose())
+        if args.command == 'fan-probe':
+            fan_probe()
+        else:
+            asyncio.run(snapshot(args.output) if args.command == 'snapshot' else
+                        preflight() if args.command == 'preflight' else diagnose())
     except Exception as exc:
         parser.exit(1, f'ERROR: {exc}\n')
