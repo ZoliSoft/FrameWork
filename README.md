@@ -51,6 +51,10 @@ Run `python3 ~/.local/share/framework/current/frameworkctl.py fan-probe` on the 
 It reads the stock controller state, fan RPM, raw PWM feedback, and named CPU/GPU
 temperatures. It does not change fan speed. The command reports a failed baseline
 while the stock service is inactive or a Frame Fan override still owns it.
+The first brief active test and its observed readings are recorded in
+[`docs/COOLING_FIRST_TEST.md`](docs/COOLING_FIRST_TEST.md). The one-shot helper
+is `tools/cooling_smoke.py`; it is a development diagnostic, not an installed
+fan controller.
 
 `preflight` is read-only. It requires one reachable main page, one reachable bar page,
 the expected bar DOM landmark, and no debugger listener exposed beyond loopback.
