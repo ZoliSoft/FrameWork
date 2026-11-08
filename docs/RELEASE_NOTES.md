@@ -1,3 +1,13 @@
+# FrameWork v1.0.2 — drag previews and interface sounds
+
+- Removed the puzzle mark from the panel header. The native header now clears the
+  top move grip, and the Settings rail tab clears the bottom resize corner.
+- Unlocked folders drag from the name bar. Tap still expands or collapses them.
+- Dragging shows insertion lines for app and folder ordering, highlights folder
+  destinations, and displays a destination label before release.
+- Subtle click, tab, and open/close cues use the browser audio engine. The new
+  **Interface Sounds** setting persists and is on by default for existing layouts.
+
 # FrameWork v1.0.1 — Apps rail and drag removal fixes
 
 - The Apps grid tab starts the right rail. Settings sits at its bottom, and the

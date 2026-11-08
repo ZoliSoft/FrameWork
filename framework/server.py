@@ -77,7 +77,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.1', 'config': self.store.snapshot(),
+        return {'version': '1.0.2', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(),
@@ -449,6 +449,11 @@ class FrameWork:
                 if not isinstance(enabled, bool):
                     raise ValueError('Invalid toggle')
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(hide_grouped_icons=enabled))
+            elif action == 'set_sounds':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid sound toggle')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(sound_enabled=enabled))
             elif action == 'reorder_member':
                 folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
                 items = self._members(folder_id)

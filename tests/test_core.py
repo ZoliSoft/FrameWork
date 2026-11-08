@@ -53,11 +53,21 @@ class ConfigTests(unittest.TestCase):
     def test_existing_layout_gains_empty_panel_without_losing_folders(self):
         legacy = default()
         del legacy['modules']['dock_folders']['root_members']
+        del legacy['modules']['dock_folders']['sound_enabled']
         self.path.parent.mkdir(parents=True)
         self.path.write_text(json.dumps(legacy))
         loaded = Store(self.path).state['modules']['dock_folders']
         self.assertEqual(loaded['root_members'], [])
+        self.assertTrue(loaded['sound_enabled'])
         self.assertEqual(loaded['folders'][0]['id'], 'utilities')
+
+    def test_sound_preference_persists_and_rejects_invalid_values(self):
+        store = Store(self.path)
+        self.assertTrue(store.state['modules']['dock_folders']['sound_enabled'])
+        store.mutate(lambda state: state['modules']['dock_folders'].update(sound_enabled=False))
+        self.assertFalse(Store(self.path).state['modules']['dock_folders']['sound_enabled'])
+        with self.assertRaises(ValueError):
+            store.mutate(lambda state: state['modules']['dock_folders'].update(sound_enabled='off'))
 
     def test_panel_and_folder_cannot_duplicate_an_app(self):
         base = default()
@@ -216,6 +226,14 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any('FrameWorkBar.setState' in expr for _,expr in self.sent))
         await self.app.rpc('main',{'action':'set_consolidation','arg':{'enabled':False}})
         self.assertFalse(self.app.store.state['modules']['dock_folders']['hide_grouped_icons'])
+
+    async def test_sound_toggle_is_saved_and_requires_main_panel(self):
+        with self.assertRaises(PermissionError):
+            await self.app.rpc('bar', {'action':'set_sounds','arg':{'enabled':False}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action':'set_sounds','arg':{'enabled':'off'}})
+        await self.app.rpc('main', {'action':'set_sounds','arg':{'enabled':False}})
+        self.assertFalse(Store(self.app.store.path).state['modules']['dock_folders']['sound_enabled'])
 
     async def test_role_and_available_member_validation(self):
         with self.assertRaises(PermissionError):

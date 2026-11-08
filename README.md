@@ -1,10 +1,10 @@
-# FrameWork v1.0.1
+# FrameWork v1.0.2
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.1 source release; the revised folder, trash, and rail interactions await headset acceptance.**
+**Status: v1.0.2 source release; the revised drag feedback and interface sounds await headset acceptance.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.1.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.2.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.1.zip
-   cd FrameWork_v1.0.1
+   unzip -o FrameWork_v1.0.2.zip
+   cd FrameWork_v1.0.2
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -108,8 +108,9 @@ diagnostic output.
 5. Use the **lock** at the top of the panel to unlock rearrangement. Drag a tile before
    another tile to reorder it, or drop it onto a folder or panel area to move it. Drag a
    tile onto the trash control at the bottom of the panel to remove its assignment and
-   restore its Dashboard icon when available. Drag a folder by its left handle to change
-   folder order, or select its gear to rename or remove it. Folders dropped on the
+   restore its Dashboard icon when available. Drag a folder by its name bar to change
+   folder order, or select its gear to rename or remove it.
+   The insertion line and destination label show where an item will land. Folders dropped on the
    trash ask for confirmation before removal.
    Hold a tile for about half a second to select it without launching; its small gear
    opens a form to rename or remove it. Lock the layout again when finished.
@@ -118,7 +119,8 @@ diagnostic output.
    The choice is saved and kept across restarts and updates. While no FrameWork menu
    is reachable (Steam's bar or dashboard page disconnected and the native panel closed),
    originals are shown again temporarily; hiding resumes when the menu is back.
-7. Settings manages consolidation and panel controls. One initial **Utilities** folder exists.
+7. Settings manages consolidation, interface sounds, and panel controls. Sounds are on
+   by default and can be turned off with **Interface Sounds**. One initial **Utilities** folder exists.
    **Exit FrameWork** asks for confirmation, then stops the service until the next login
    or a manual start.
    Moving an unavailable saved tile does not require its app to be running.
@@ -148,7 +150,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-cd ~/Downloads/FrameWork_v1.0.1
+cd ~/Downloads/FrameWork_v1.0.2
 bash ./uninstall.sh
 ```
 
@@ -193,7 +195,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0.1 source release.
+why headset acceptance remains required for this v1.0.2 source release.
 
 ## Local test commands (development computer)
 

@@ -46,7 +46,6 @@
   #framework-main .fw-tab{position:relative}
   #framework-main .fw-tab.fw-active::after{content:'';position:absolute;left:10px;right:10px;bottom:-4px;
     height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
-  #framework-main .fw-head-mark{position:relative}
   #framework-main .fw-state .fw-symbol path:last-child,#framework-main .fw-state .fw-symbol circle{stroke:var(--fw-inactive)}
   #framework-main .fw-state.fw-on .fw-symbol path:last-child,#framework-main .fw-state.fw-on .fw-symbol circle{stroke:var(--fw-accent);filter:drop-shadow(0 0 4px var(--fw-accent))}
   #framework-main .fw-symbol{width:39px;height:39px;display:block}
@@ -57,10 +56,8 @@
   #framework-main .fw-tile-gear .fw-symbol{width:30px;height:30px}
   #framework-main .fw-folder-row{display:flex;align-items:center;gap:6px;margin:8px 0}
   #framework-main button.fw-folder{flex:1;min-width:0;text-align:left;font-weight:650}
-  #framework-main button.fw-folder-handle{width:28px;min-width:28px;min-height:42px;padding:0;
-    border:0;background:transparent;color:var(--fw-inactive);font-size:18px;letter-spacing:-5px;
-    cursor:grab;touch-action:none;user-select:none}
-  #framework-main button.fw-folder-handle:hover{color:var(--fw-accent)}
+  #framework-main .fw-folder-row.fw-unlocked button.fw-folder{cursor:grab;touch-action:none;user-select:none}
+  #framework-main .fw-folder-row.fw-dragging button.fw-folder{cursor:grabbing}
   #framework-main button.fw-folder-gear{width:38px;min-width:38px;height:38px;min-height:38px}
   #framework-main button.fw-folder-gear .fw-symbol{width:31px;height:31px}
   #framework-main button:disabled{opacity:.44;cursor:default}
@@ -75,7 +72,25 @@
     border-radius:10px;background:var(--fw-surface-raised)}
   #framework-main .fw-unlocked .fw-tile{touch-action:none}
   #framework-main .fw-tile,#framework-main .fw-tile *{user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
-  #framework-main .fw-drop-target{outline:2px solid #9d66ff!important;outline-offset:2px}
+  #framework-main .fw-drop-into{outline:2px solid var(--fw-accent)!important;outline-offset:2px;
+    background:var(--fw-theme-drop-surface,#2e385d)!important;box-shadow:0 0 12px var(--fw-accent)}
+  #framework-main .fw-folder-row{position:relative}
+  #framework-main .fw-tile.fw-drop-before::before,#framework-main .fw-tile.fw-drop-after::after{
+    content:'';position:absolute;top:5px;bottom:5px;width:4px;border-radius:3px;z-index:4;
+    background:var(--fw-accent);box-shadow:0 0 9px var(--fw-accent)}
+  #framework-main .fw-tile.fw-drop-before::before{left:-7px}
+  #framework-main .fw-tile.fw-drop-after::after{right:-7px}
+  #framework-main .fw-folder-row.fw-drop-before::before,#framework-main .fw-folder-row.fw-drop-after::after{
+    content:'';position:absolute;left:5px;right:5px;height:4px;border-radius:3px;z-index:4;
+    background:var(--fw-accent);box-shadow:0 0 9px var(--fw-accent)}
+  #framework-main .fw-folder-row.fw-drop-before::before{top:-6px}
+  #framework-main .fw-folder-row.fw-drop-after::after{bottom:-6px}
+  #framework-main .fw-drag-hint{position:absolute;left:calc((100% - 56px)/2);bottom:57px;
+    transform:translateX(-50%);display:none;z-index:9;max-width:calc(100% - 90px);padding:5px 11px;
+    border:1px solid var(--fw-accent);border-radius:8px;background:var(--fw-surface-raised);
+    color:var(--fw-text);font-size:13px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    pointer-events:none;box-shadow:0 0 8px var(--fw-accent)}
+  #framework-main.fw-drag-active .fw-drag-hint{display:block}
   #framework-main .fw-label{margin-bottom:-4px}
   #framework-main .fw-choices{display:flex;flex-wrap:wrap;gap:7px}
   #framework-main .fw-picker{position:relative}
@@ -100,8 +115,8 @@
   #framework-main button.fw-choice .fw-tile-icon{width:24px;height:24px}
   #framework-main button.fw-choice .fw-tile-fallback{font-size:13px}
   #framework-main .fw-tile.fw-selected{border-color:#b78cff;box-shadow:0 0 0 2px #6c7de0}
-  #framework-main .fw-tile.fw-dragging{opacity:.48}
-  #framework-main .fw-folder-row.fw-dragging{opacity:.48}
+  #framework-main .fw-tile.fw-dragging{opacity:.76;border-color:var(--fw-accent);box-shadow:0 0 10px var(--fw-accent)}
+  #framework-main .fw-folder-row.fw-dragging{opacity:.76}
   #framework-main .fw-trash-zone{position:absolute;left:calc((100% - 56px)/2);bottom:9px;transform:translateX(-50%);
     z-index:9;display:none;align-items:center;gap:7px;padding:7px 15px;border:2px solid var(--fw-theme-danger-edge,#915166);
     border-radius:12px;background:var(--fw-danger);box-shadow:0 6px 22px #000b;color:var(--fw-text)}
@@ -119,8 +134,6 @@
     background:#17283b;clip-path:polygon(27% 0,73% 0,100% 27%,100% 73%,73% 100%,27% 100%,0 73%,0 27%)}
   #framework-main .fw-tile-icon{width:35px;height:35px;object-fit:contain}
   #framework-main .fw-tile-fallback{font-size:18px;font-weight:750;color:#c9e6ff}
-  #framework-main .fw-head-mark{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center}
-  #framework-main .fw-logo{width:36px;height:36px}
   #framework-main .fw-tile-name{width:100%;text-align:center;line-height:1.15;overflow-wrap:anywhere}
   #framework-main .fw-tile-close{position:absolute;top:0;right:0;z-index:2;width:31px!important;
     min-width:31px!important;height:31px!important;min-height:31px!important;padding:0!important}
@@ -151,7 +164,8 @@
   let addMode = 'app', newFolderName = '', folderEditId = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let exitConfirm = false, removeFolderId = '';
-  let content = null;
+  let content = null, dragHint = null;
+  let audioContext = null;
   let press = null, suppressClick = null, dropMarked = null;
   let stopped = false, error = '', pickInstruction = false, lease = Date.now();
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
@@ -163,28 +177,38 @@
   }
   function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
   function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
-  function action(text, click, cls, disabled = false) {
+  function playSound(kind = 'tap') {
+    if (snapshot?.config?.modules?.dock_folders?.sound_enabled === false) return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      if (!audioContext) audioContext = new Audio();
+      audioContext.resume?.().catch?.(() => {});
+      const notes = kind === 'close' ? [560, 390] : kind === 'tab' ? [520, 700] : [620];
+      const start = audioContext.currentTime;
+      notes.forEach((frequency, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const at = start + index * 0.055;
+        oscillator.type = 'sine'; oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.028, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.095);
+        oscillator.connect(gain); gain.connect(audioContext.destination);
+        oscillator.start(at); oscillator.stop(at + 0.1);
+      });
+    } catch (_) { /* Audio is optional when the web renderer cannot play it. */ }
+  }
+  function action(text, click, cls, disabled = false, soundKind = 'tap') {
     const btn = node('button', text, cls || ''); btn.type = 'button'; btn.disabled = disabled;
-    btn.addEventListener('click', event => { try { click(event); } catch (e) { setError(String(e)); } });
+    btn.addEventListener('click', event => { try { if (!btn.disabled) playSound(soundKind); click(event); }
+      catch (e) { setError(String(e)); } });
     return btn;
   }
   function svgNode(tag, attributes = {}) {
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, String(value));
     return el;
-  }
-  function logoMark() {
-    // The puzzle piece in an octagon, as on FrameWork's Steam bar button.
-    const id = 'fw-logo-' + ++glyphSequence;
-    const svg = svgNode('svg', {viewBox:'0 0 64 64',class:'fw-logo','aria-hidden':'true'});
-    const gradient = svgNode('linearGradient', {id,x1:'0%',y1:'0%',x2:'100%',y2:'100%'});
-    append(gradient, svgNode('stop', {offset:'0%','stop-color':'#30b9ff'}),
-      svgNode('stop', {offset:'100%','stop-color':'#9d66ff'}));
-    append(svg, append(svgNode('defs'), gradient),
-      svgNode('path', {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'#17283b'}),
-      svgNode('path', {d:'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z',
-        fill:`url(#${id})`,stroke:'#dcecff','stroke-width':'1.2','stroke-linejoin':'round'}));
-    return svg;
   }
   function glyph(kind) {
     const id = 'fw-glyph-' + ++glyphSequence;
@@ -215,8 +239,8 @@
       'stroke-width':'4','stroke-linecap':'round','stroke-linejoin':'round'}));
     return svg;
   }
-  function iconAction(kind, label, click, extraClass = '') {
-    const btn = action(null, click, 'fw-symbol-button' + (extraClass ? ' ' + extraClass : ''));
+  function iconAction(kind, label, click, extraClass = '', soundKind = 'tap') {
+    const btn = action(null, click, 'fw-symbol-button' + (extraClass ? ' ' + extraClass : ''), false, soundKind);
     btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
     return btn;
   }
@@ -352,17 +376,48 @@
     face.appendChild(fallback); shell.appendChild(face); return shell;
   }
   function suppress(key) { suppressClick = {key,until:Date.now() + 700}; }
-  function dropTarget(element, source) {
-    if (element?.closest?.('[data-fw-trash]')) return {trash:true};
+  function resolveDrop(source, element, x, y) {
+    const trash = element?.closest?.('[data-fw-trash]');
+    if (trash) return {element:trash, placement:'target', label:'Remove ' + source.label,
+      destination:{trash:true}};
+    if (source.kind === 'folder') {
+      const row = element?.closest?.('[data-fw-folder]');
+      const targetId = row?.dataset.fwFolder;
+      if (!targetId || targetId === source.folderId) return null;
+      const order = folders();
+      const index = order.findIndex(folder => folder.id === targetId);
+      if (index < 0) return null;
+      const rect = row.getBoundingClientRect?.();
+      const after = !!rect && y >= rect.top + rect.height / 2;
+      const beforeId = after ? order[index + 1]?.id || null : targetId;
+      if (beforeId === source.folderId) return null;
+      return {element:row,placement:after ? 'after' : 'before',
+        label:'Place ' + source.label + (after ? ' after ' : ' before ') + order[index].name,
+        beforeFolderId:beforeId};
+    }
     const tile = element?.closest?.('[data-fw-key]');
     if (tile) {
       const location = tile.dataset.fwLocation;
-      const beforeKey = tile.dataset.fwKey;
-      if (beforeKey === source.key) return null;
-      if (location && beforeKey && beforeKey !== source.key) return {folder_id:location,before_key:beforeKey};
+      const targetKey = tile.dataset.fwKey;
+      if (!location || !targetKey || targetKey === source.key) return null;
+      const rect = tile.getBoundingClientRect?.();
+      const after = !!rect && x >= rect.left + rect.width / 2;
+      const items = members(location).filter(member => member.key !== source.key);
+      const index = items.findIndex(member => member.key === targetKey);
+      if (index < 0) return null;
+      const beforeKey = after ? items[index + 1]?.key || null : targetKey;
+      return {element:tile,placement:after ? 'after' : 'before',
+        label:'Place ' + source.label + (after ? ' after ' : ' before ') + items[index].label,
+        destination:{folder_id:location,before_key:beforeKey}};
     }
     const zone = element?.closest?.('[data-fw-location]');
-    return zone?.dataset.fwLocation ? {folder_id:zone.dataset.fwLocation,before_key:null} : null;
+    const location = zone?.dataset.fwLocation;
+    if (!location) return null;
+    const row = zone.closest?.('[data-fw-folder]');
+    const name = location === PANEL ? 'Panel apps' : folders().find(folder => folder.id === location)?.name;
+    if (!name) return null;
+    return {element:row || zone,placement:'into',label:'Move ' + source.label + ' to ' + name,
+      destination:{folder_id:location,before_key:null}};
   }
   async function place(source, destination) {
     if (!destination) return;
@@ -375,24 +430,18 @@
       render();
     }
   }
-  async function reorderFolder(source, element, y) {
-    const row = element?.closest?.('[data-fw-folder]');
-    const targetId = row?.dataset.fwFolder;
-    if (!targetId || targetId === source.folderId) return;
-    const order = folders();
-    const index = order.findIndex(f => f.id === targetId);
-    const rect = row.getBoundingClientRect?.();
-    const after = rect && y >= rect.top + rect.height / 2;
-    const before = after ? (order[index + 1]?.id || null) : targetId;
-    if (before === source.folderId) return;
-    await request('reorder_folder', {folder_id:source.folderId,before_folder_id:before});
-  }
   function askRemoveFolder(folderId) { removeFolderId = folderId; render(); }
-  function markDrop(element) {
-    if (dropMarked === element) return;
-    if (dropMarked?.classList) dropMarked.classList.remove('fw-drop-target');
-    dropMarked = element || null;
-    if (dropMarked?.classList) dropMarked.classList.add('fw-drop-target');
+  function markDrop(resolved) {
+    if (dropMarked?.element?.classList) {
+      dropMarked.element.classList.remove('fw-drop-target');
+      dropMarked.element.classList.remove('fw-drop-' + dropMarked.placement);
+    }
+    dropMarked = resolved;
+    if (resolved?.element?.classList) {
+      resolved.element.classList.add('fw-drop-target');
+      resolved.element.classList.add('fw-drop-' + resolved.placement);
+    }
+    if (dragHint) dragHint.textContent = resolved?.label || 'Move over an app, folder, or Trash';
   }
   function onPointerMove(event) {
     if (!press) return;
@@ -403,13 +452,7 @@
     }
     if (press.dragging) {
       const under = document.elementFromPoint?.(event.clientX, event.clientY);
-      const target = press.kind === 'folder'
-        ? under?.closest?.('[data-fw-trash]') || under?.closest?.('[data-fw-folder]')
-        : under?.closest?.('[data-fw-trash]') || under?.closest?.('[data-fw-key]') ||
-          under?.closest?.('[data-fw-location]');
-      markDrop(target && (target.dataset.fwTrash ||
-        (press.kind === 'member' ? target.dataset.fwKey !== press.key :
-          target.dataset.fwFolder !== press.folderId)) ? target : null);
+      markDrop(resolveDrop(press, under, event.clientX, event.clientY));
     }
   }
   function onPointerUp(event) {
@@ -417,14 +460,17 @@
     const state = press; press = null; clearTimeout(state.timer);
     // Hit-test while the trash is visible; hiding it first makes elementFromPoint miss it.
     const target = state.dragging ? document.elementFromPoint?.(event.clientX, event.clientY) || event.target : null;
+    const drop = state.dragging ? resolveDrop(state, target, event.clientX, event.clientY) : null;
     markDrop(null); panel.classList.remove('fw-drag-active');
     state.entry.className = state.entry.className.replace(' fw-dragging', '');
     if (state.dragging) {
+      suppress(state.kind === 'folder' ? 'folder:' + state.folderId : state.key);
       if (state.kind === 'folder') {
-        if (target?.closest?.('[data-fw-trash]')) askRemoveFolder(state.folderId);
-        else reorderFolder(state, target, event.clientY);
+        if (drop?.destination?.trash) askRemoveFolder(state.folderId);
+        else if (drop?.beforeFolderId !== undefined)
+          request('reorder_folder', {folder_id:state.folderId,before_folder_id:drop.beforeFolderId});
       }
-      else { suppress(state.key); place(state, dropTarget(target, state)); }
+      else place(state, drop?.destination);
     } else if (state.held) suppress(state.key);
   }
   function onPointerCancel() {
@@ -481,7 +527,8 @@
         entry.addEventListener('pointerdown', event => {
           if (event.target?.closest?.('.fw-tile-gear') || event.button > 0) return;
           onPointerCancel();
-          press = {kind:'member',location,key:member.key,x:event.clientX,y:event.clientY,entry,dragging:false,held:false,
+          press = {kind:'member',location,key:member.key,label:member.label,
+            x:event.clientX,y:event.clientY,entry,dragging:false,held:false,
             timer:setTimeout(() => {
               if (!press || press.key !== member.key || press.dragging) return;
               press.held = true; selected = {location,key:member.key}; suppress(member.key); render();
@@ -510,23 +557,25 @@
       const available = folder.members.filter(m => known.has(m.key)).length;
       const expanded = expandedFolder === folder.id;
       const button = action((expanded ? '▾ ' : '▸ ') + folder.name + ' · ' + available + '/' +
-        folder.members.length + ' available', () => { expandedFolder = expanded ? '' : folder.id; render(); }, 'fw-folder');
+        folder.members.length + ' available', event => {
+          if (suppressClick?.key === 'folder:' + folder.id && Date.now() < suppressClick.until) {
+            suppressClick = null; event?.preventDefault?.(); return;
+          }
+          expandedFolder = expanded ? '' : folder.id; render();
+        }, 'fw-folder', false, 'tab');
       button.setAttribute('aria-expanded', String(expanded));
       button.dataset.fwLocation = folder.id;
-      const row = node('div', null, 'fw-folder-row');
+      const row = node('div', null, 'fw-folder-row' + (layoutUnlocked ? ' fw-unlocked' : ''));
       row.dataset.fwFolder = folder.id; row.dataset.fwLocation = folder.id;
       if (layoutUnlocked) {
-        const handle = action('⋮⋮', () => {}, 'fw-folder-handle');
-        handle.setAttribute('aria-label', 'Drag ' + folder.name + ' folder');
-        handle.title = 'Drag to reorder ' + folder.name;
-        handle.addEventListener('pointerdown', event => {
+        button.title = 'Tap to expand; drag to reorder ' + folder.name;
+        button.addEventListener('pointerdown', event => {
           if (event.button > 0) return;
-          event.preventDefault(); event.stopPropagation(); onPointerCancel();
-          press = {kind:'folder',folderId:folder.id,x:event.clientX,y:event.clientY,
+          onPointerCancel();
+          press = {kind:'folder',folderId:folder.id,label:folder.name,x:event.clientX,y:event.clientY,
             entry:row,dragging:false,held:false,timer:0};
         });
-        handle.addEventListener('dragstart', event => event.preventDefault());
-        row.appendChild(handle);
+        button.addEventListener('dragstart', event => event.preventDefault());
       }
       row.appendChild(button);
       if (layoutUnlocked) row.appendChild(iconAction('gear', 'Folder settings for ' + folder.name, () => {
@@ -537,12 +586,15 @@
     }
     if (!folders().length) content.appendChild(node('p', 'No folders yet. Use + to create one.', 'fw-muted'));
     if (layoutUnlocked) {
+      dragHint = node('div', 'Move over an app, folder, or Trash', 'fw-drag-hint');
+      dragHint.setAttribute('role', 'status');
+      panel.appendChild(dragHint);
       const trash = node('div', null, 'fw-trash-zone');
       trash.dataset.fwTrash = '1';
       trash.setAttribute('aria-label', 'Remove app or folder from FrameWork');
       append(trash, glyph('trash'), node('span', 'Trash'));
       panel.appendChild(trash);
-    }
+    } else dragHint = null;
   }
   function availableCandidates() {
     const assigned = new Set([...members(PANEL), ...folders().flatMap(f => f.members)].map(m => m.key));
@@ -633,6 +685,18 @@
       request('set_consolidation', {enabled}); });
     append(content, append(node('label', null, 'fw-row'), checkbox,
       node('span', 'Hide original icons for assigned apps')));
+    content.appendChild(node('div', 'Interface', 'fw-section'));
+    const sounds = node('input'); sounds.type = 'checkbox';
+    sounds.checked = dock().sound_enabled !== false;
+    sounds.setAttribute('aria-label', 'Interface sounds');
+    sounds.addEventListener('change', async () => {
+      const enabled = sounds.checked;
+      sounds.disabled = true;
+      const result = await request('set_sounds', {enabled});
+      if (result && enabled) playSound('tab');
+    });
+    append(content, append(node('label', null, 'fw-row'), sounds,
+      node('span', 'Interface Sounds')));
     if (window.frameworkPanel) {
       const native = window.frameworkPanel;
       content.appendChild(node('div', 'Panel size and position', 'fw-section'));
@@ -655,7 +719,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.1', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.2', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
@@ -667,22 +731,19 @@
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = iconAction('apps', 'Apps', () => {
       page = 'home'; error = ''; appPickerOpen = false; locationOpen = false; render();
-    }, 'fw-rail-tab' + (page === 'manage' ? '' : ' fw-active'));
+    }, 'fw-rail-tab' + (page === 'manage' ? '' : ' fw-active'), 'tab');
     appsTab.setAttribute('aria-current', page === 'manage' ? 'false' : 'page');
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
       page = 'manage'; error = ''; exitConfirm = false; render();
-    }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''));
+    }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     append(rail, appsTab, settingsTab);
     panel.appendChild(rail);
     const header = node('div', null, 'fw-head');
-    // A small FrameWork mark in the top-left instead of a title; sub-pages keep a short name.
-    const mark = append(node('span', null, 'fw-head-mark'), logoMark());
-    mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', 'FrameWork');
     const title = node('span', page === 'manage' ? 'Settings' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
-    const back = page === 'home' ? null : iconAction('back', 'Back to Apps', () => { page = 'home'; render(); });
+    const back = page === 'home' ? null : iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab');
     const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
       layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
         layoutUnlocked = !layoutUnlocked; selected = null; render();
@@ -697,9 +758,9 @@
     attach?.setAttribute('aria-pressed', String(!!native?.attached));
     attach?.classList.add('fw-state');
     if (native?.attached) attach?.classList.add('fw-on');
-    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; pickInstruction = false; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''));
-    const close = iconAction('close', 'Close FrameWork', hide);
-    append(header, mark, ...(back ? [back] : []), title, ...(attach ? [attach] : []), lock, add, close);
+    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; pickInstruction = false; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
+    const close = iconAction('close', 'Close FrameWork', hide, '', 'close');
+    append(header, ...(back ? [back] : []), title, ...(attach ? [attach] : []), lock, add, close);
     content.appendChild(header);
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }

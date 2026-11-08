@@ -17,10 +17,11 @@ test('bar control uses FrameWork tooltip and clears focus after toggle', async (
       blur() { this.blurred = true; }};
     return element;
   }};
-  let open = null;
-  const button = new Function('document', 'addOwn', 'logo', 'setMenuOpen', 'menuOpen',
+  let open = null, sounds = 0;
+  const button = new Function('document', 'addOwn', 'logo', 'setMenuOpen', 'menuOpen', 'playToggleSound',
     source.slice(start, end) + '\nreturn button;')(
-      document, node => node, () => ({}), value => { open = value; }, false);
+      document, node => node, () => ({}), value => { open = value; }, false,
+      () => { sounds++; });
   const control = button('FrameWork', async () => ({ok:true,value:{ok:true,open:false}}));
   assert.equal(control.tag, 'div');
   assert.equal(control.title, 'FrameWork');
@@ -30,4 +31,5 @@ test('bar control uses FrameWork tooltip and clears focus after toggle', async (
   await new Promise(setImmediate);
   assert.equal(control.blurred, true);
   assert.equal(open, false);
+  assert.equal(sounds, 1);
 });

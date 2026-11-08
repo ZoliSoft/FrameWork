@@ -20,6 +20,28 @@
   let programIcons = {};
   let programNames = [];
   let menuOpen = false;
+  let audioContext = null;
+  function playToggleSound(opening) {
+    if (current.sound_enabled === false) return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      if (!audioContext) audioContext = new Audio();
+      audioContext.resume?.().catch?.(() => {});
+      const start = audioContext.currentTime;
+      (opening ? [520, 700] : [560, 390]).forEach((frequency, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const at = start + index * 0.055;
+        oscillator.type = 'sine'; oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.028, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.095);
+        oscillator.connect(gain); gain.connect(audioContext.destination);
+        oscillator.start(at); oscillator.stop(at + 0.1);
+      });
+    } catch (_) { /* Sound is optional when the dashboard cannot play it. */ }
+  }
   const CSS = `
     .fw-bar-button{flex:none;align-self:center;box-sizing:border-box;margin:0 3px;
     min-width:44px;width:44px;height:48px;border:0;border-radius:9px;
@@ -256,7 +278,7 @@
     el.setAttribute('data-tooltip-text', title);
     el.setAttribute('aria-pressed', String(menuOpen));
     el.appendChild(logo());
-    const activate = () => { el.blur(); click().then(reply => {
+    const activate = () => { el.blur(); playToggleSound(!menuOpen); click().then(reply => {
       if (reply?.ok && reply.value?.ok && typeof reply.value.open === 'boolean')
         setMenuOpen(reply.value.open);
     }); };

@@ -96,7 +96,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const headerIcons = descendants(headBar).filter(el => el.className?.includes('fw-symbol-button'));
   assert.equal(headerIcons.length, 3);
   assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
-  assert.ok(find(headBar, el => el.className === 'fw-head-mark'), 'FrameWork mark in the top-left');
+  assert.ok(!find(headBar, el => el.className === 'fw-head-mark'), 'no puzzle mark in the header');
   assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'FrameWork settings'));
   const rail = find(panel, el => el.className === 'fw-rail');
   assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
@@ -157,6 +157,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   hit = folder;
   tile.fire('pointerdown', {target:tile,clientX:0,clientY:0});
   document.fire('pointermove', {clientX:20,clientY:0});
+  assert.ok(find(panel, el => el.className === 'fw-drag-hint').textContent.includes('Utilities'));
+  assert.ok(folder.parent.classList.contains('fw-drop-into'), 'folder destination is highlighted');
   document.fire('pointerup', {clientX:20,clientY:0});
   await flush();
   assert.equal(state.config.modules.dock_folders.root_members.length, 0);
@@ -169,6 +171,17 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   document.fire('pointerup', {clientX:20,clientY:0});
   await flush();
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Performance','Aux']);
+
+  const afterTile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
+  hit = find(panel, el => el.dataset.fwKey === 'overlay:aux');
+  hit.getBoundingClientRect = () => ({left:0,width:20});
+  afterTile.fire('pointerdown', {target:afterTile,clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  assert.ok(hit.classList.contains('fw-drop-after'), 'insertion marker follows pointer side');
+  assert.match(find(panel, el => el.className === 'fw-drag-hint').textContent, /after Aux/);
+  document.fire('pointerup', {clientX:20,clientY:0});
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
   assert.ok(!panel.textContent.includes('Save name'));
@@ -228,13 +241,20 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const head = new Element('head'); const body = new Element('body');
   const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener() {}, removeEventListener() {}};
-  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,
+  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:true,
     root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}}, recovered:false};
-  const zooms = []; let resets = 0, exits = 0;
+  const zooms = []; let resets = 0, exits = 0, tones = 0;
+  class AudioContext {
+    currentTime = 0; destination = {};
+    resume() { return Promise.resolve(); }
+    createOscillator() { return {frequency:{value:0},connect() {},start() { tones++; },stop() {}}; }
+    createGain() { return {gain:{setValueAtTime() {},exponentialRampToValueAtTime() {}},connect() {}}; }
+  }
   const native = {attached:true, attach() {}, zoom: factor => zooms.push(factor), reset: () => resets++};
-  const window = {frameworkPanel:native, frameworkCall(payload) {
+  const window = {frameworkPanel:native, AudioContext, frameworkCall(payload) {
     const req = JSON.parse(payload);
     if (req.action === 'exit_framework') exits++;
+    if (req.action === 'set_sounds') state.config.modules.dock_folders.sound_enabled = req.arg.enabled;
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
   }};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
@@ -246,6 +266,17 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the Steam window').attributes.get('aria-pressed'), 'true');
   byLabel('FrameWork settings').fire('click');
+  assert.ok(tones > 0, 'tab produces a sound');
+  const sounds = byLabel('Interface sounds');
+  assert.ok(sounds.checked);
+  sounds.checked = false; sounds.fire('change'); await flush();
+  const quiet = tones;
+  byLabel('Apps').fire('click');
+  byLabel('FrameWork settings').fire('click');
+  assert.equal(tones, quiet, 'tabs stay silent when sounds are off');
+  const enableSounds = byLabel('Interface sounds');
+  enableSounds.checked = true; enableSounds.fire('change'); await flush();
+  assert.ok(tones > quiet, 'enabling sounds gives confirmation');
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Rename'));
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Delete'));
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Choose folder'));
@@ -330,10 +361,13 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
   await flush();
   assert.equal(state.config.modules.dock_folders.folders[1].name, 'Favorites');
-  const handle = byLabel('Drag Favorites folder');
+  const handle = find(panel, el => el.className === 'fw-folder' && el.textContent.includes('Favorites'));
+  assert.ok(!find(panel, el => el.className === 'fw-folder-handle'));
   hit = find(panel, el => el.dataset.fwFolder === 'utilities');
   handle.fire('pointerdown', {clientX:0,clientY:0});
   document.fire('pointermove', {clientX:20,clientY:0});
+  assert.ok(hit.classList.contains('fw-drop-before'));
+  assert.match(find(panel, el => el.className === 'fw-drag-hint').textContent, /before Utilities/);
   document.fire('pointerup', {clientX:20,clientY:0});
   await flush();
   assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Favorites','Utilities']);
@@ -346,7 +380,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   await flush();
   assert.equal(state.config.modules.dock_folders.root_members.length, 0);
   assert.ok(actions.includes('remove_member'));
-  const folderHandle = byLabel('Drag Favorites folder');
+  const folderHandle = find(panel, el => el.className === 'fw-folder' && el.textContent.includes('Favorites'));
   hit = find(panel, el => el.dataset.fwTrash);
   folderHandle.fire('pointerdown', {clientX:0,clientY:0});
   document.fire('pointermove', {clientX:20,clientY:0});

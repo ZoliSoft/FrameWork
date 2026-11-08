@@ -15,7 +15,7 @@ MAX_MEMBERS = 64
 
 def default():
     return {'schema': 1, 'modules': {'dock_folders': {
-        'enabled': True, 'hide_grouped_icons': False,
+        'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]
     }}}
@@ -36,7 +36,9 @@ def validate(data):
     dock = mods.get('dock_folders')
     if not isinstance(dock, dict):
         raise ValueError('Missing dock module')
-    if not isinstance(dock.get('enabled'), bool) or not isinstance(dock.get('hide_grouped_icons'), bool):
+    if (not isinstance(dock.get('enabled'), bool) or
+        not isinstance(dock.get('hide_grouped_icons'), bool) or
+        not isinstance(dock.get('sound_enabled', True), bool)):
         raise ValueError('Invalid module toggles')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
@@ -81,6 +83,7 @@ class Store:
                 value = json.loads(candidate.read_text('utf-8'))
                 validate(value)
                 value['modules']['dock_folders'].setdefault('root_members', [])
+                value['modules']['dock_folders'].setdefault('sound_enabled', True)
                 if candidate != self.path:
                     self.recovered = True
                 return value
