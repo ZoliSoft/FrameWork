@@ -13,6 +13,7 @@ from pathlib import Path
 from .cdp import WebSocket, overlay_pages, pages
 from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
 from .fan_probe import sample as fan_sample
+from .cooling import PROFILE_NAMES, controller_state, validate_curve
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -78,7 +79,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.4', 'config': self.store.snapshot(),
+        return {'version': '1.0.5', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -105,7 +106,8 @@ class FrameWork:
                 process.kill()
                 await process.wait()
         service = properties.get('ActiveState', 'unknown')
-        override = bool(properties.get('DropInPaths')) or Path(
+        overrides = properties.get('DropInPaths', '')
+        override = bool(overrides) or Path(
             '/etc/systemd/system/deckard-fan-control.service.d/frame-fan.conf').exists()
         stock_unit = properties.get('FragmentPath') == \
             '/usr/lib/systemd/system/deckard-fan-control.service'
@@ -113,9 +115,16 @@ class FrameWork:
         available = [(name, temp) for name, temp in data['temperatures_c'].items()
                      if temp is not None]
         hottest = max(available, key=lambda entry: entry[1]) if available else None
+        controller = controller_state()
+        if not controller or time.time() - controller.get('updated_at', 0) > 5 or service != 'active':
+            controller = None
+        framework_controller = 'framework-cooling.conf' in overrides and controller is not None
         return {
             'stock_service': service,
             'stock_control': service == 'active' and not override and stock_unit and stock_exec,
+            'framework_controller': framework_controller,
+            'controller_mode': controller.get('mode') if framework_controller else None,
+            'controller_detail': controller.get('detail') if framework_controller else '',
             'override_present': override,
             'rpm_estimate': data['rpm_estimate'],
             'pwm': data['pwm_raw'],
@@ -499,7 +508,21 @@ class FrameWork:
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
                 if module_id != 'cooling' or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
-                self.store.mutate(lambda c: c['modules']['cooling'].update(enabled=enabled))
+                def toggle_cooling(conf):
+                    cooling = conf['modules']['cooling']
+                    cooling['enabled'] = enabled
+                    if not enabled:
+                        cooling['profile'] = 'stock'
+                self.store.mutate(toggle_cooling)
+            elif action == 'set_cooling_profile':
+                profile = arg.get('profile')
+                if profile not in PROFILE_NAMES or not isinstance(profile, str):
+                    raise ValueError('Invalid Cooling profile')
+                self.store.mutate(lambda c: c['modules']['cooling'].update(profile=profile))
+            elif action == 'set_cooling_curve':
+                points = validate_curve(arg.get('points'))
+                self.store.mutate(lambda c: c['modules']['cooling'].update(
+                    profile='custom', custom_curve=points))
             elif action == 'reorder_member':
                 folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
                 items = self._members(folder_id)

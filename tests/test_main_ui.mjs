@@ -54,7 +54,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
   };
   const state = {
-    config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,
+    config:{modules:{cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,43],[80,52],[90,55]]},dock_folders:{enabled:true,hide_grouped_icons:false,
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'}],
@@ -82,7 +82,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       const group = destination(arg.folder_id); group.splice(group.findIndex(m => m.key === arg.key),1);
     } else if (action === 'activate_member') opened.push(arg.key);
     else if (action === 'set_consolidation') state.config.modules.dock_folders.hide_grouped_icons = arg.enabled;
-    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+    else if (action === 'set_cooling_profile') state.config.modules.cooling.profile = arg.profile;
+    else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
+    const value = action === 'cooling_status' ? {stock_control:true,framework_controller:false,
+      fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} : state;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value}));
   }};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
     setTimeout:(callback,delay) => { if (delay === 500) holdTimer = callback; return 1; },
@@ -189,6 +193,18 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const checkbox = find(panel, el => el.attributes.get('aria-label') === 'Hide assigned original icons');
   checkbox.checked = true; checkbox.fire('change'); await flush();
   assert.equal(state.config.modules.dock_folders.hide_grouped_icons, true);
+  find(panel, el => el.attributes.get('aria-label') === 'Cooling').fire('click');
+  await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Custom').fire('click');
+  await flush();
+  assert.equal(state.config.modules.cooling.profile, 'custom');
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve'));
+  assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native Cooling picker stays inside the panel');
+  find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Save curve').fire('click');
+  await flush();
+  assert.equal(state.config.modules.cooling.custom_curve[0][1], 31);
   find(panel, el => el.attributes.get('aria-label') === 'Close FrameWork').fire('click');
   assert.equal(panel.style.display, 'none');
   window.FrameWorkUI.dispose();

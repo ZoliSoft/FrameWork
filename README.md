@@ -1,10 +1,10 @@
-# FrameWork v1.0.4
+# FrameWork v1.0.5
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.4 source release with an optional Cooling tab and live fan readings.**
+**Status: v1.0.5 source release with Cooling profiles and custom fan curves.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -17,12 +17,12 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 
 ## Install on the Frame (fish-compatible terminal commands)
 
-0. Developer Mode must be enabled; use the `steamos` user. Existing Framey can stay installed.
-   Do not turn on LAN-exposed debugging or change fan control to install FrameWork.
+0. Developer Mode must be enabled; use the `steamos` user. Remove other fan controllers
+   before installing the optional Cooling controller. Do not expose the debugger on the LAN.
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.4.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.5.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.4.zip
-   cd FrameWork_v1.0.4
+   unzip -o FrameWork_v1.0.5.zip
+   cd FrameWork_v1.0.5
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -45,16 +45,35 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    journalctl --user -u framework.service -n 60 --no-pager
    ```
 
-### First Cooling test
+### Cooling profiles
 
 Run `python3 ~/.local/share/framework/current/frameworkctl.py fan-probe` on the Frame.
 It reads the stock controller state, raw tachometer count, stock-scaled RPM
 estimate, raw PWM feedback, and named CPU/GPU
 temperatures. It does not change fan speed. The command reports a failed baseline
 while the stock service is inactive or a Frame Fan override still owns it.
-The optional **Cooling** rail tab presents live readings under **Fan Control**.
-Its Settings toggle shows or hides the tab; disabling it leaves Valve's stock
-fan service in control. This release does not persist custom fan speeds.
+The optional **Cooling** rail tab presents live readings and a profile picker.
+Profiles are Stock, Quiet, Balanced, Performance, and Custom. The Custom editor
+sets PWM at 40, 55, 70, 80, and 90 °C; the controller interpolates between points.
+Its safety rules require PWM 30–55, at least 50 by 80 °C, 55 by 90 °C, and at
+least 40 while charging. Disabling Cooling selects Stock. Saved profiles only
+take control after the optional root-owned controller is installed:
+
+```sh
+sudo bash ./tools/install-cooling-root.sh
+```
+
+The installer validates stock ownership, installs an override for Valve's fan
+service, restarts it, and rolls back on failure. The wrapper runs Valve's stock
+controller for the Stock profile and on invalid config or sensor faults. To
+restore the original service command:
+
+```sh
+sudo bash ./tools/install-cooling-root.sh --restore-stock
+```
+
+Run the restore command before uninstalling FrameWork if you installed Cooling.
+The user-level FrameWork installer itself does not require root or change fan control.
 The first brief active test and its observed readings are recorded in
 [`docs/COOLING_FIRST_TEST.md`](docs/COOLING_FIRST_TEST.md). The one-shot helper
 is `tools/cooling_smoke.py`; it is a development diagnostic, not an installed
@@ -165,7 +184,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-cd ~/Downloads/FrameWork_v1.0.4
+cd ~/Downloads/FrameWork_v1.0.5
 bash ./uninstall.sh
 ```
 

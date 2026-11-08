@@ -2,11 +2,11 @@
   "id": "cooling",
   "name": "Cooling",
   "icon": "fan",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api_version": 1,
   "built_in": true,
   "contexts": {},
-  "permissions": ["framework.cooling.read_sensors"],
-  "privileged": false,
-  "notes": "Read-only fan and temperature status. Valve's stock service remains in control."
+  "permissions": ["framework.cooling.read_sensors", "framework.cooling.configure_profiles"],
+  "privileged": true,
+  "notes": "Optional root-owned controller applies validated profiles; stock controller runs whenever the profile is Stock or a fault occurs."
 }

@@ -160,6 +160,14 @@
     background:var(--fw-surface-raised);min-width:0}
   #framework-main .fw-cooling-value{display:block;color:var(--fw-text);font-size:25px;font-weight:700;line-height:1.2}
   #framework-main .fw-cooling-label{display:block;color:var(--fw-inactive);font-size:13px;margin-top:4px}
+  #framework-main .fw-cooling-profile{margin:16px 0 8px}
+  #framework-main button.fw-cooling-profile-toggle{width:100%;text-align:left}
+  #framework-main .fw-curve-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+  #framework-main .fw-curve-temp{flex:1;min-width:0}
+  #framework-main .fw-curve-pwm{min-width:42px;text-align:center;font-weight:700}
+  #framework-main button.fw-curve-step{min-width:42px;padding:5px}
+  #framework-main .fw-curve-preview{width:100%;height:98px;margin:7px 0;display:block;
+    border:1px solid var(--fw-border);border-radius:8px;background:var(--fw-surface-raised)}
   `;
   const style = document.createElement('style');
   style.dataset.framework = '1'; style.textContent = css;
@@ -174,6 +182,7 @@
   let addMode = 'app', newFolderName = '', folderEditId = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let exitConfirm = false, removeFolderId = '', coolingStatus = null, coolingLoading = false;
+  let coolingDraft = null, coolingDirty = false, coolingPickerOpen = false;
   let content = null, dragHint = null;
   let audioContext = null;
   let press = null, suppressClick = null, dropMarked = null;
@@ -289,6 +298,7 @@
   }
   function dock() { return snapshot.config.modules.dock_folders; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
+  function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
   async function refreshCooling() {
     if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
     coolingLoading = true;
@@ -715,10 +725,13 @@
       content.appendChild(node('p', status.error, 'fw-error'));
       return;
     }
-    const healthy = status.stock_control && status.fan_alarm === 0;
+    const live = status.framework_controller && status.controller_mode === 'custom';
+    const stock = (status.stock_control || (status.framework_controller && status.controller_mode === 'stock'));
+    const healthy = (live || stock) && status.fan_alarm === 0;
     const banner = node('div', null, 'fw-cooling-status' + (healthy ? '' : ' fw-alert'));
     append(banner, node('span', null, 'fw-cooling-dot'),
-      node('span', healthy ? 'Stock cooling is active' : 'Check the fan controller'));
+      node('span', healthy ? live ? 'FrameWork Cooling is active' : 'Stock cooling is active' :
+        'Check the fan controller'));
     content.appendChild(banner);
     const grid = node('div', null, 'fw-cooling-grid');
     function card(value, label) {
@@ -731,9 +744,75 @@
       card(status.pwm == null ? '—' : String(status.pwm), 'PWM output'),
       card(status.fan_alarm == null ? '—' : status.fan_alarm === 0 ? 'Clear' : 'Alarm', 'Fan alarm'));
     content.appendChild(grid);
-    content.appendChild(node('p', healthy ?
-      'Live readings refresh every few seconds. Valve’s stock service controls the fan.' :
-      'Live readings refresh every few seconds. Stock fan control could not be confirmed.', 'fw-muted'));
+    const profiles = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],
+      ['performance','Performance'],['custom','Custom']];
+    const selected = coolingConfig().profile || 'stock';
+    const profileBox = node('div', null, 'fw-cooling-profile');
+    const selectedLabel = profiles.find(([id]) => id === selected)?.[1] || 'Stock';
+    const toggle = action('Profile: ' + selectedLabel + '  ▾', () => {
+      coolingPickerOpen = !coolingPickerOpen; render();
+    }, 'fw-cooling-profile-toggle');
+    toggle.setAttribute('aria-label', 'Choose Cooling profile');
+    toggle.setAttribute('aria-expanded', String(coolingPickerOpen));
+    profileBox.appendChild(toggle);
+    if (coolingPickerOpen) {
+      const list = node('div', null, 'fw-picker-list');
+      for (const [id, label] of profiles) {
+        const option = action(label, () => {
+          coolingPickerOpen = false;
+          request('set_cooling_profile', {profile:id});
+        }, 'fw-picker-option');
+        option.setAttribute('aria-selected', String(id === selected));
+        list.appendChild(option);
+      }
+      profileBox.appendChild(list);
+    }
+    content.appendChild(profileBox);
+    if (selected !== 'stock' && !status.framework_controller)
+      content.appendChild(node('p', 'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.', 'fw-muted'));
+    else if (status.controller_detail)
+      content.appendChild(node('p', status.controller_detail, 'fw-muted'));
+    else
+      content.appendChild(node('p', 'Live readings refresh every few seconds. The active profile adjusts PWM from the hottest CPU, GPU, or board sensor.', 'fw-muted'));
+    if (selected === 'custom') renderCoolingCurve();
+  }
+  function renderCoolingCurve() {
+    if (!coolingDraft || !coolingDirty)
+      coolingDraft = (coolingConfig().custom_curve || [[40,30],[55,35],[70,43],[80,52],[90,55]])
+        .map(point => [...point]);
+    content.appendChild(node('div', 'Custom fan curve', 'fw-section'));
+    const plot = svgNode('svg', {viewBox:'0 0 320 98',class:'fw-curve-preview',
+      role:'img','aria-label':'Custom fan speed curve'});
+    const graph = svgNode('polyline', {fill:'none',stroke:'var(--fw-accent)',
+      'stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'});
+    plot.appendChild(graph); content.appendChild(plot);
+    const updateGraph = () => graph.setAttribute('points', coolingDraft.map(([temp,pwm]) =>
+      `${12 + (temp - 40) * 5.9},${83 - (pwm - 30) * 2.8}`).join(' '));
+    updateGraph();
+    coolingDraft.forEach((point, index) => {
+      const row = node('div', null, 'fw-curve-row');
+      const value = node('span', String(point[1]), 'fw-curve-pwm');
+      const floor = index === 3 ? 50 : index === 4 ? 55 : index ? coolingDraft[index - 1][1] : 30;
+      const ceiling = index === 4 ? 55 : index < 4 ? coolingDraft[index + 1][1] : 55;
+      const step = (delta) => {
+        point[1] = Math.max(floor, Math.min(ceiling, point[1] + delta));
+        coolingDirty = true; value.textContent = String(point[1]); updateGraph(); render();
+      };
+      const down = action('−', () => step(-1), 'fw-curve-step');
+      const up = action('+', () => step(1), 'fw-curve-step');
+      down.disabled = point[1] <= floor; up.disabled = point[1] >= ceiling;
+      down.setAttribute('aria-label', `Decrease fan output at ${point[0]} degrees`);
+      up.setAttribute('aria-label', `Increase fan output at ${point[0]} degrees`);
+      append(content, append(row, node('span', `${point[0]} °C`, 'fw-curve-temp'), down,
+        value, up));
+    });
+    content.appendChild(node('p', 'PWM range 30–55. At 80 °C the minimum is 50; at 90 °C it is 55. Charging keeps at least 40.', 'fw-muted'));
+    const save = action('Save curve', async () => {
+      const result = await request('set_cooling_curve', {points:coolingDraft});
+      if (result) { coolingDirty = false; coolingDraft = null; render(); }
+    }, 'fw-primary');
+    save.disabled = !coolingDirty;
+    content.appendChild(line(save));
   }
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
@@ -787,7 +866,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.4', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.5', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';

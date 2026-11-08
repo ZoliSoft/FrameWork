@@ -10,6 +10,7 @@ PERMISSIONS = {
     'steam.dashboard.proxy_activation',
     'framework.layout.read_write',
     'framework.cooling.read_sensors',
+    'framework.cooling.configure_profiles',
 }
 
 

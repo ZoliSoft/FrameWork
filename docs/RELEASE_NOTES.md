@@ -1,3 +1,17 @@
+# FrameWork v1.0.5 — grip clearance and Cooling profiles
+
+- Fixed the native panel stylesheet cascade that let the later UI stylesheet
+  erase the move grip and resize corner clearances. Header controls now start
+  below the move grip; the Settings tab clears the resize corner.
+- Added Stock, Quiet, Balanced, Performance, and Custom Cooling profiles. A
+  compact in-panel picker and five-point editor display the resulting curve.
+- Added a root-owned controller wrapper with one fan writer at a time. It runs
+  Valve's stock controller for Stock mode and falls back to it on bad config,
+  missing/invalid sensor data, fan alarm, or PWM readback failure. Custom curves
+  cannot reduce the hot-temperature or charging safety floors.
+- Added an optional root installer and `--restore-stock` command. The normal
+  FrameWork installer remains user-level.
+
 # FrameWork v1.0.4 — optional Cooling readout
 
 - Added a fan icon and **Cooling** tab to the right rail. Its **Fan Control**
