@@ -100,8 +100,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'FrameWork settings'));
   const rail = find(panel, el => el.className === 'fw-rail');
   assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
-  assert.equal(rail.children[1].attributes.get('aria-label'), 'FrameWork settings');
-  assert.ok(rail.children[1].className.includes('fw-rail-bottom'));
+  assert.equal(rail.children[1].attributes.get('aria-label'), 'Cooling');
+  assert.equal(rail.children[2].attributes.get('aria-label'), 'FrameWork settings');
+  assert.ok(rail.children[2].className.includes('fw-rail-bottom'));
   assert.ok(!headBar.textContent.includes('FrameWork'), 'no FrameWork title text');
   assert.ok(!panel.textContent.includes('+ Add to'));
   assert.ok(!panel.textContent.includes('←'));
@@ -185,7 +186,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
   assert.ok(!panel.textContent.includes('Save name'));
-  const checkbox = find(panel, el => el.tag === 'input' && el.type === 'checkbox');
+  const checkbox = find(panel, el => el.attributes.get('aria-label') === 'Hide assigned original icons');
   checkbox.checked = true; checkbox.fire('change'); await flush();
   assert.equal(state.config.modules.dock_folders.hide_grouped_icons, true);
   find(panel, el => el.attributes.get('aria-label') === 'Close FrameWork').fire('click');
@@ -241,7 +242,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const head = new Element('head'); const body = new Element('body');
   const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener() {}, removeEventListener() {}};
-  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:true,
+  const state = {config:{modules:{cooling:{enabled:true},dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:true,
     root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}}, recovered:false};
   const zooms = []; let resets = 0, exits = 0, tones = 0;
   class AudioContext {
@@ -255,7 +256,12 @@ test('settings controls, state indicators, and exit confirmation', async () => {
     const req = JSON.parse(payload);
     if (req.action === 'exit_framework') exits++;
     if (req.action === 'set_sounds') state.config.modules.dock_folders.sound_enabled = req.arg.enabled;
-    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value:state}));
+    if (req.action === 'set_module_enabled') state.config.modules.cooling.enabled = req.arg.enabled;
+    const reading = {stock_service:'active',stock_control:true,override_present:false,
+      rpm_estimate:3325,pwm:30,fan_alarm:0,
+      hottest:{sensor:'cpu7_middle_thermal',celsius:55.7},temperatures_c:{cpu7_middle_thermal:55.7}};
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
+      {ok:true,value:req.action === 'cooling_status' ? reading : state}));
   }};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
     setTimeout:() => 1,clearTimeout:() => {},Date,Math});
@@ -265,7 +271,18 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the Steam window').attributes.get('aria-pressed'), 'true');
+  byLabel('Cooling').fire('click'); await flush();
+  assert.match(panel.textContent, /Fan Control/);
+  assert.match(panel.textContent, /Stock cooling is active/);
+  assert.match(panel.textContent, /3,325 RPM/);
+  assert.equal(byLabel('Cooling').attributes.get('aria-current'), 'page');
   byLabel('FrameWork settings').fire('click');
+  const moduleToggle = byLabel('Enable Cooling module');
+  moduleToggle.checked = false; moduleToggle.fire('change'); await flush();
+  assert.ok(!byLabel('Cooling'), 'disabled module leaves the rail');
+  const moduleEnable = byLabel('Enable Cooling module');
+  moduleEnable.checked = true; moduleEnable.fire('change'); await flush();
+  assert.ok(byLabel('Cooling'), 'module can be enabled from Settings');
   assert.ok(tones > 0, 'tab produces a sound');
   const sounds = byLabel('Interface sounds');
   assert.ok(sounds.checked);

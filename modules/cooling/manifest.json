@@ -1,0 +1,12 @@
+{
+  "id": "cooling",
+  "name": "Cooling",
+  "icon": "fan",
+  "version": "1.0.4",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "permissions": ["framework.cooling.read_sensors"],
+  "privileged": false,
+  "notes": "Read-only fan and temperature status. Valve's stock service remains in control."
+}

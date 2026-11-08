@@ -1,3 +1,18 @@
+# FrameWork v1.0.4 — optional Cooling readout
+
+- Added a fan icon and **Cooling** tab to the right rail. Its **Fan Control**
+  page shows live fan speed, PWM output, fan alarm, sampled temperature, and
+  stock controller status using theme colors.
+- Added a Cooling toggle under Settings > Modules. It is enabled on existing
+  layouts and can be hidden without changing fan control.
+- Registered Cooling as a built-in read-only module. The page polls only while
+  it is visible; Valve's stock fan service remains in control.
+- The command-line probe now distinguishes raw tachometer counts from the
+  stock-scaled RPM estimate shown in Cooling.
+- Documented the first active hardware test. PWM 55 coincided with a rise in
+  tachometer reading; PWM 45 read back as 46 and did not change tachometer
+  during the observed four seconds. Stock cooling was active after the test.
+
 # FrameWork v1.0.3 — grip clearance and read-only fan probe
 
 - Increased native panel clearance below the move grip and above the resize corner.

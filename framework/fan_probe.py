@@ -40,10 +40,12 @@ def sample(root=Path('/sys/class/hwmon')):
         matches = _by_name(root, name)
         raw = _read_int(matches[0] / 'temp1_input') if len(matches) == 1 else None
         temperatures[name] = round(raw / 1000, 1) if raw is not None else None
+    rpm_raw = _read_int(fan / 'fan1_input') if fan else None
     return {
         'fan_device_count': len(fans),
         'fan_hwmon': str(fan) if fan else None,
-        'rpm': _read_int(fan / 'fan1_input') if fan else None,
+        'rpm_raw': rpm_raw,
+        'rpm_estimate': round(rpm_raw / 2) if rpm_raw is not None else None,
         'pwm_raw': _read_int(fan / 'pwm1') if fan else None,
         'pwm_enabled': _read_int(fan / 'pwm1_enable') if fan else None,
         'fan_alarm': _read_int(fan / 'fan1_alarm') if fan else None,

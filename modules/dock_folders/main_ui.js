@@ -150,6 +150,16 @@
   #framework-main .fw-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
   #framework-main .fw-form label{display:flex;flex-direction:column;gap:5px}
   #framework-main .fw-preview{display:flex;gap:10px;align-items:center;background:var(--fw-surface-raised);padding:10px;border-radius:9px}
+  #framework-main .fw-cooling-status{display:flex;align-items:center;gap:9px;padding:10px 12px;
+    border:1px solid var(--fw-border);border-radius:10px;background:var(--fw-surface-raised);margin:8px 0 14px}
+  #framework-main .fw-cooling-dot{width:10px;height:10px;flex:none;border-radius:50%;
+    background:var(--fw-accent);box-shadow:0 0 9px var(--fw-accent)}
+  #framework-main .fw-cooling-status.fw-alert .fw-cooling-dot{background:var(--fw-theme-danger-edge,#915166);box-shadow:none}
+  #framework-main .fw-cooling-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  #framework-main .fw-cooling-card{padding:13px;border:1px solid var(--fw-border);border-radius:10px;
+    background:var(--fw-surface-raised);min-width:0}
+  #framework-main .fw-cooling-value{display:block;color:var(--fw-text);font-size:25px;font-weight:700;line-height:1.2}
+  #framework-main .fw-cooling-label{display:block;color:var(--fw-inactive);font-size:13px;margin-top:4px}
   `;
   const style = document.createElement('style');
   style.dataset.framework = '1'; style.textContent = css;
@@ -163,12 +173,13 @@
   let expandedFolder = '', addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
-  let exitConfirm = false, removeFolderId = '';
+  let exitConfirm = false, removeFolderId = '', coolingStatus = null, coolingLoading = false;
   let content = null, dragHint = null;
   let audioContext = null;
   let press = null, suppressClick = null, dropMarked = null;
   let stopped = false, error = '', pickInstruction = false, lease = Date.now();
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
+  const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined && text !== null) el.textContent = String(text);
@@ -214,11 +225,11 @@
     const id = 'fw-glyph-' + ++glyphSequence;
     const svg = svgNode('svg', {viewBox:'0 0 64 64',class:'fw-symbol','aria-hidden':'true'});
     const gradient = svgNode('linearGradient', {id,x1:'0%',y1:'0%',x2:'100%',y2:'100%'});
-    append(gradient, svgNode('stop', {offset:'0%','stop-color':'#30b9ff'}),
-      svgNode('stop', {offset:'100%','stop-color':'#9d66ff'}));
+    append(gradient, svgNode('stop', {offset:'0%','stop-color':'var(--fw-accent-blue)'}),
+      svgNode('stop', {offset:'100%','stop-color':'var(--fw-accent)'}));
     svg.appendChild(append(svgNode('defs'), gradient));
-    if (kind !== 'gear' && kind !== 'trash' && kind !== 'apps') svg.appendChild(svgNode('path',
-      {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'#17283b',
+    if (kind !== 'gear' && kind !== 'trash' && kind !== 'apps' && kind !== 'fan') svg.appendChild(svgNode('path',
+      {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'var(--fw-surface)',
         stroke:`url(#${id})`,'stroke-width':'3'}));
     const paths = {
       lock:'M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5',
@@ -230,7 +241,15 @@
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
     };
-    if (kind === 'gear') {
+    if (kind === 'fan') {
+      svg.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
+        'stroke-width':'2.5'}));
+      for (const angle of [0, 120, 240]) svg.appendChild(svgNode('path',
+        {d:'M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z',fill:`url(#${id})`,
+          transform:`rotate(${angle} 32 32)`}));
+      svg.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
+        stroke:`url(#${id})`,'stroke-width':'2'}));
+    } else if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.
       svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
         fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3)'}));
@@ -269,6 +288,16 @@
     return resp.value;
   }
   function dock() { return snapshot.config.modules.dock_folders; }
+  function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
+  async function refreshCooling() {
+    if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
+    coolingLoading = true;
+    const reply = await call('cooling_status');
+    coolingLoading = false;
+    if (!visible || page !== 'cooling') return;
+    coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
+    render();
+  }
   function folders() { return dock().folders || []; }
   function members(location) {
     return location === PANEL ? (dock().root_members || []) :
@@ -277,6 +306,7 @@
   function receiveState(state) {
     if (!state?.config?.modules?.dock_folders) return;
     snapshot = state;
+    if (page === 'cooling' && !coolingEnabled()) page = 'home';
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (expandedFolder && !folders().some(f => f.id === expandedFolder)) expandedFolder = '';
     if (folderEditId && !folders().some(f => f.id === folderEditId)) folderEditId = '';
@@ -675,9 +705,47 @@
     append(form, action('Remove Folder', () => askRemoveFolder(folder.id), 'fw-danger'));
     content.appendChild(form);
   }
+  function renderCooling() {
+    const status = coolingStatus;
+    if (!status) {
+      content.appendChild(node('p', 'Reading fan and temperature sensors…', 'fw-muted'));
+      return;
+    }
+    if (status.error) {
+      content.appendChild(node('p', status.error, 'fw-error'));
+      return;
+    }
+    const healthy = status.stock_control && status.fan_alarm === 0;
+    const banner = node('div', null, 'fw-cooling-status' + (healthy ? '' : ' fw-alert'));
+    append(banner, node('span', null, 'fw-cooling-dot'),
+      node('span', healthy ? 'Stock cooling is active' : 'Check the fan controller'));
+    content.appendChild(banner);
+    const grid = node('div', null, 'fw-cooling-grid');
+    function card(value, label) {
+      return append(node('div', null, 'fw-cooling-card'),
+        node('span', value, 'fw-cooling-value'), node('span', label, 'fw-cooling-label'));
+    }
+    append(grid,
+      card(status.rpm_estimate == null ? '—' : '≈' + status.rpm_estimate.toLocaleString() + ' RPM', 'Fan speed'),
+      card(status.hottest ? status.hottest.celsius.toFixed(1) + ' °C' : '—', 'Hottest sampled CPU/GPU'),
+      card(status.pwm == null ? '—' : String(status.pwm), 'PWM output'),
+      card(status.fan_alarm == null ? '—' : status.fan_alarm === 0 ? 'Clear' : 'Alarm', 'Fan alarm'));
+    content.appendChild(grid);
+    content.appendChild(node('p', healthy ?
+      'Live readings refresh every few seconds. Valve’s stock service controls the fan.' :
+      'Live readings refresh every few seconds. Stock fan control could not be confirmed.', 'fw-muted'));
+  }
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
       'Configuration recovery: check saved content before changing settings.', 'fw-error'));
+    content.appendChild(node('div', 'Modules', 'fw-section'));
+    const cooling = node('input'); cooling.type = 'checkbox'; cooling.checked = coolingEnabled();
+    cooling.setAttribute('aria-label', 'Enable Cooling module');
+    cooling.addEventListener('change', () => {
+      cooling.disabled = true;
+      request('set_module_enabled', {module_id:'cooling',enabled:cooling.checked});
+    });
+    append(content, append(node('label', null, 'fw-row'), cooling, node('span', 'Cooling')));
     content.appendChild(node('div', 'Consolidation', 'fw-section'));
     const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.checked = !!dock().hide_grouped_icons;
     checkbox.setAttribute('aria-label', 'Hide assigned original icons');
@@ -719,7 +787,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.3', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.4', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
@@ -731,19 +799,23 @@
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = iconAction('apps', 'Apps', () => {
       page = 'home'; error = ''; appPickerOpen = false; locationOpen = false; render();
-    }, 'fw-rail-tab' + (page === 'manage' ? '' : ' fw-active'), 'tab');
-    appsTab.setAttribute('aria-current', page === 'manage' ? 'false' : 'page');
+    }, 'fw-rail-tab' + (page === 'manage' || page === 'cooling' ? '' : ' fw-active'), 'tab');
+    appsTab.setAttribute('aria-current', page === 'manage' || page === 'cooling' ? 'false' : 'page');
+    const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
+      page = 'cooling'; error = ''; render(); refreshCooling();
+    }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
+    coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
       page = 'manage'; error = ''; exitConfirm = false; render();
     }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
-    append(rail, appsTab, settingsTab);
+    append(rail, appsTab, ...(coolingTab ? [coolingTab] : []), settingsTab);
     panel.appendChild(rail);
     const header = node('div', null, 'fw-head');
-    const title = node('span', page === 'manage' ? 'Settings' :
+    const title = node('span', page === 'manage' ? 'Settings' : page === 'cooling' ? 'Fan Control' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
-    const back = page === 'home' ? null : iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab');
+    const back = page === 'home' || page === 'cooling' ? null : iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab');
     const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
       layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
         layoutUnlocked = !layoutUnlocked; selected = null; render();
@@ -765,6 +837,7 @@
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
+    else if (page === 'cooling') renderCooling();
     else if (page === 'add') renderAdd();
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
@@ -790,7 +863,7 @@
   }
   function dispose() {
     if (stopped) return;
-    stopped = true; clearInterval(watchdog); onPointerCancel(); markDrop(null);
+    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);
     document.removeEventListener?.('pointermove', onPointerMove);

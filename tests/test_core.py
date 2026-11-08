@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from framework.config import Store, validate, default
 from framework.server import FrameWork
@@ -54,12 +54,21 @@ class ConfigTests(unittest.TestCase):
         legacy = default()
         del legacy['modules']['dock_folders']['root_members']
         del legacy['modules']['dock_folders']['sound_enabled']
+        del legacy['modules']['cooling']
         self.path.parent.mkdir(parents=True)
         self.path.write_text(json.dumps(legacy))
         loaded = Store(self.path).state['modules']['dock_folders']
         self.assertEqual(loaded['root_members'], [])
         self.assertTrue(loaded['sound_enabled'])
         self.assertEqual(loaded['folders'][0]['id'], 'utilities')
+        self.assertTrue(Store(self.path).state['modules']['cooling']['enabled'])
+
+    def test_cooling_toggle_persists_and_rejects_invalid_values(self):
+        store = Store(self.path)
+        store.mutate(lambda state: state['modules']['cooling'].update(enabled=False))
+        self.assertFalse(Store(self.path).state['modules']['cooling']['enabled'])
+        with self.assertRaises(ValueError):
+            store.mutate(lambda state: state['modules']['cooling'].update(enabled='off'))
 
     def test_sound_preference_persists_and_rejects_invalid_values(self):
         store = Store(self.path)
@@ -109,6 +118,42 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.app.stop.is_set())
         self.assertEqual(await self.app.rpc('main', {'action':'exit_framework','arg':{}}), {'ok':True})
         await asyncio.wait_for(self.app.stop.wait(), timeout=1)
+
+    async def test_cooling_status_and_optional_module_toggle(self):
+        reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}
+        with patch.object(FrameWork, 'cooling_status', return_value=reading):
+            self.assertEqual(await self.app.rpc('main', {'action':'cooling_status','arg':{}}), reading)
+        with self.assertRaises(PermissionError):
+            await self.app.rpc('bar', {'action':'cooling_status','arg':{}})
+        with self.assertRaises(PermissionError):
+            await self.app.rpc('bar', {'action':'set_module_enabled','arg':{
+                'module_id':'cooling','enabled':False}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action':'set_module_enabled','arg':{
+                'module_id':'cooling','enabled':'off'}})
+        await self.app.rpc('main', {'action':'set_module_enabled','arg':{
+            'module_id':'cooling','enabled':False}})
+        self.assertFalse(Store(self.app.store.path).state['modules']['cooling']['enabled'])
+        module = next(item for item in self.app.state()['modules'] if item['id'] == 'cooling')
+        self.assertEqual(module['icon'], 'fan')
+        self.assertFalse(module['enabled'])
+
+    async def test_cooling_status_reports_stock_service_and_scaled_rpm(self):
+        class Process:
+            returncode = 0
+
+            async def communicate(self):
+                return (b'ActiveState=active\nFragmentPath=/usr/lib/systemd/system/deckard-fan-control.service\n'
+                        b'DropInPaths=\nExecStart=/usr/share/deckard-fan-control/fancontrol.py --run\n', None)
+
+        sample = {'rpm_raw': 6650, 'rpm_estimate': 3325, 'pwm_raw': 30, 'fan_alarm': 0,
+                  'temperatures_c': {'cpu0_thermal': 50.0, 'cpu7_middle_thermal': 55.7}}
+        with patch('framework.server.fan_sample', return_value=sample), \
+             patch('framework.server.asyncio.create_subprocess_exec', new=AsyncMock(return_value=Process())):
+            reading = await FrameWork.cooling_status()
+        self.assertTrue(reading['stock_control'])
+        self.assertEqual(reading['rpm_estimate'], 3325)
+        self.assertEqual(reading['hottest'], {'sensor':'cpu7_middle_thermal','celsius':55.7})
 
     async def test_create_add_move_persist(self):
         await self.app.rpc('main',{'action':'create_folder','arg':{'name':'Apps'}})

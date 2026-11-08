@@ -94,7 +94,7 @@ async def preflight():
 
 
 async def diagnose():
-    print('FrameWork v1.0.3 diagnostics')
+    print('FrameWork v1.0.4 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']
@@ -135,7 +135,7 @@ def fan_probe():
         '/etc/systemd/system/deckard-fan-control.service.d/frame-fan.conf').exists()
     print(json.dumps(data, indent=2, sort_keys=True))
     print('Read-only probe; no fan settings were changed.')
-    if state != 'active' or data['fan_device_count'] != 1 or data['rpm'] is None:
+    if state != 'active' or data['fan_device_count'] != 1 or data['rpm_raw'] is None:
         raise RuntimeError('Cooling baseline failed: stock service or fan reading unavailable')
     if data['frame_fan_override']:
         raise RuntimeError('Cooling baseline failed: Frame Fan still owns the controller override')

@@ -9,6 +9,7 @@ PERMISSIONS = {
     'steam.dashboard.temporary_ui',
     'steam.dashboard.proxy_activation',
     'framework.layout.read_write',
+    'framework.cooling.read_sensors',
 }
 
 
@@ -17,7 +18,7 @@ class ModuleRegistry:
         self.base = Path(base)
         self.modules = {}
         # Explicit allowlist: do not execute untrusted plugins in a Steam UI context.
-        for mod_id in ('dock_folders',):
+        for mod_id in ('dock_folders', 'cooling'):
             directory = self.base / mod_id
             data = json.loads((directory / 'manifest.json').read_text('utf-8'))
             if (data.get('api_version') != 1 or data.get('id') != mod_id
@@ -27,7 +28,8 @@ class ModuleRegistry:
             if not isinstance(perms, list) or not set(perms).issubset(PERMISSIONS):
                 raise ValueError('Disallowed module permissions')
             contexts = data.get('contexts')
-            if not isinstance(contexts, dict) or set(contexts) != {'main', 'bar'}:
+            expected_contexts = {'main', 'bar'} if mod_id == 'dock_folders' else set()
+            if not isinstance(contexts, dict) or set(contexts) != expected_contexts:
                 raise ValueError('Invalid module contexts')
             source = {}
             for context, filename in contexts.items():
@@ -36,9 +38,11 @@ class ModuleRegistry:
                 source[context] = (directory / filename).read_text('utf-8')
             self.modules[mod_id] = {'manifest': data, 'source': source}
 
-    def list(self):
+    def list(self, config=None):
         return [{'id': mod_id, 'name': entry['manifest']['name'],
-                 'version': entry['manifest']['version'], 'enabled': True}
+                 'icon': entry['manifest'].get('icon'),
+                 'version': entry['manifest']['version'],
+                 'enabled': bool((config or {}).get(mod_id, {}).get('enabled', True))}
                 for mod_id, entry in self.modules.items()]
 
     def context(self, mod_id, ctx):

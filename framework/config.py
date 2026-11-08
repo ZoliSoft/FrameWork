@@ -14,7 +14,7 @@ MAX_MEMBERS = 64
 
 
 def default():
-    return {'schema': 1, 'modules': {'dock_folders': {
+    return {'schema': 1, 'modules': {'cooling': {'enabled': True}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]
@@ -40,6 +40,9 @@ def validate(data):
         not isinstance(dock.get('hide_grouped_icons'), bool) or
         not isinstance(dock.get('sound_enabled', True), bool)):
         raise ValueError('Invalid module toggles')
+    cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.
+    if (not isinstance(cooling, dict) or not isinstance(cooling.get('enabled'), bool)):
+        raise ValueError('Invalid Cooling module toggle')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')
@@ -84,6 +87,7 @@ class Store:
                 validate(value)
                 value['modules']['dock_folders'].setdefault('root_members', [])
                 value['modules']['dock_folders'].setdefault('sound_enabled', True)
+                value['modules'].setdefault('cooling', {'enabled': True})
                 if candidate != self.path:
                     self.recovered = True
                 return value

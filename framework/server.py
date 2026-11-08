@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .cdp import WebSocket, overlay_pages, pages
 from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
+from .fan_probe import sample as fan_sample
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -77,13 +78,51 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.3', 'config': self.store.snapshot(),
+        return {'version': '1.0.4', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
-                'modules': self.registry.list(),
+                'modules': self.registry.list(self.store.state['modules']),
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
                 'recovered': self.store.recovered}
+
+    @staticmethod
+    async def cooling_status():
+        """Read the stock controller and sensors; never write fan settings."""
+        data = fan_sample()
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                'systemctl', 'show', 'deckard-fan-control.service',
+                '-p', 'ActiveState', '-p', 'FragmentPath', '-p', 'DropInPaths', '-p', 'ExecStart',
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            output, _ = await asyncio.wait_for(process.communicate(), 3)
+            properties = dict(line.split('=', 1) for line in
+                              output.decode('utf-8', 'replace').splitlines() if '=' in line)
+        except (OSError, TimeoutError):
+            properties = {}
+            if process and process.returncode is None:
+                process.kill()
+                await process.wait()
+        service = properties.get('ActiveState', 'unknown')
+        override = bool(properties.get('DropInPaths')) or Path(
+            '/etc/systemd/system/deckard-fan-control.service.d/frame-fan.conf').exists()
+        stock_unit = properties.get('FragmentPath') == \
+            '/usr/lib/systemd/system/deckard-fan-control.service'
+        stock_exec = '/usr/share/deckard-fan-control/fancontrol.py' in properties.get('ExecStart', '')
+        available = [(name, temp) for name, temp in data['temperatures_c'].items()
+                     if temp is not None]
+        hottest = max(available, key=lambda entry: entry[1]) if available else None
+        return {
+            'stock_service': service,
+            'stock_control': service == 'active' and not override and stock_unit and stock_exec,
+            'override_present': override,
+            'rpm_estimate': data['rpm_estimate'],
+            'pwm': data['pwm_raw'],
+            'fan_alarm': data['fan_alarm'],
+            'hottest': {'sensor': hottest[0], 'celsius': hottest[1]} if hottest else None,
+            'temperatures_c': data['temperatures_c'],
+        }
 
     async def send_js(self, which, expression, require_truthy=False):
         session = self.sessions.get(which)
@@ -197,6 +236,8 @@ class FrameWork:
             if which == 'main':
                 asyncio.create_task(self.refresh_programs())
             return self.state()
+        if action == 'cooling_status' and which == 'main':
+            return await self.cooling_status()
         if action == 'toggle_menu' and which == 'bar':
             started = time.monotonic()
             native_open = await self.overlay.toggle()
@@ -454,6 +495,11 @@ class FrameWork:
                 if not isinstance(enabled, bool):
                     raise ValueError('Invalid sound toggle')
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(sound_enabled=enabled))
+            elif action == 'set_module_enabled':
+                module_id, enabled = arg.get('module_id'), arg.get('enabled')
+                if module_id != 'cooling' or not isinstance(enabled, bool):
+                    raise ValueError('Invalid module toggle')
+                self.store.mutate(lambda c: c['modules']['cooling'].update(enabled=enabled))
             elif action == 'reorder_member':
                 folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
                 items = self._members(folder_id)
