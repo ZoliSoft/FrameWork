@@ -12,11 +12,22 @@
     --fw-control:var(--fw-theme-control,#29445e);--fw-control-hover:var(--fw-theme-control-hover,#40739a);
     --fw-focus:var(--fw-theme-focus,#9ad5ff);--fw-danger:var(--fw-theme-danger,#562e3c);
     position:fixed;z-index:99999;top:11px;right:11px;width:min(500px,92vw);
-    max-height:86vh;overflow:auto;border-radius:15px;background:var(--fw-surface);color:var(--fw-text);
+    max-height:86vh;overflow:hidden;border-radius:15px;background:var(--fw-surface);color:var(--fw-text);
     border:1px solid var(--fw-border);box-shadow:0 12px 45px #000b;font:17px system-ui,sans-serif;
-    padding:16px 18px;box-sizing:border-box;display:none;flex-direction:column;text-align:left;
+    padding:0;box-sizing:border-box;display:none;flex-direction:row;text-align:left;
     transform:scale(.9);transform-origin:top right;scrollbar-color:var(--fw-scroll-thumb) var(--fw-scroll-track)}
   #framework-main *{box-sizing:border-box}
+  #framework-main .fw-content{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 18px 44px}
+  #framework-main .fw-rail{width:56px;flex:0 0 56px;align-self:stretch;display:flex;flex-direction:column;
+    align-items:center;gap:8px;padding:14px 5px 10px;border-left:1px solid var(--fw-border);background:var(--fw-surface-raised)}
+  #framework-main .fw-rail-bottom{margin-top:auto}
+  #framework-main button.fw-rail-tab{position:relative;width:44px;min-width:44px;height:48px;min-height:48px;
+    padding:3px;border:0;background:transparent;display:grid;place-items:center}
+  #framework-main button.fw-rail-tab:hover{background:var(--fw-theme-symbol-hover,#274863)}
+  #framework-main button.fw-rail-tab.fw-active{background:var(--fw-theme-selected,#353365)}
+  #framework-main button.fw-rail-tab.fw-active::after{content:'';position:absolute;left:10px;right:10px;bottom:2px;
+    height:3px;border-radius:3px;background:var(--fw-accent);box-shadow:0 0 8px var(--fw-accent)}
+  #framework-main button.fw-rail-tab .fw-symbol{width:32px;height:32px}
   #framework-main *{scrollbar-color:var(--fw-scroll-thumb) var(--fw-scroll-track)}
   #framework-main::-webkit-scrollbar,#framework-main *::-webkit-scrollbar{width:10px;height:10px}
   #framework-main::-webkit-scrollbar-track,#framework-main *::-webkit-scrollbar-track{background:var(--fw-scroll-track);border-radius:10px}
@@ -36,8 +47,6 @@
   #framework-main .fw-tab.fw-active::after{content:'';position:absolute;left:10px;right:10px;bottom:-4px;
     height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
   #framework-main .fw-head-mark{position:relative}
-  #framework-main .fw-head-mark.fw-active::after{content:'';position:absolute;left:6px;right:6px;bottom:-5px;
-    height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
   #framework-main .fw-state .fw-symbol path:last-child,#framework-main .fw-state .fw-symbol circle{stroke:var(--fw-inactive)}
   #framework-main .fw-state.fw-on .fw-symbol path:last-child,#framework-main .fw-state.fw-on .fw-symbol circle{stroke:var(--fw-accent);filter:drop-shadow(0 0 4px var(--fw-accent))}
   #framework-main .fw-symbol{width:39px;height:39px;display:block}
@@ -93,11 +102,13 @@
   #framework-main .fw-tile.fw-selected{border-color:#b78cff;box-shadow:0 0 0 2px #6c7de0}
   #framework-main .fw-tile.fw-dragging{opacity:.48}
   #framework-main .fw-folder-row.fw-dragging{opacity:.48}
-  #framework-main .fw-trash-zone{position:fixed;left:50%;bottom:9px;transform:translateX(-50%);
+  #framework-main .fw-trash-zone{position:absolute;left:calc((100% - 56px)/2);bottom:9px;transform:translateX(-50%);
     z-index:9;display:none;align-items:center;gap:7px;padding:7px 15px;border:2px solid var(--fw-theme-danger-edge,#915166);
     border-radius:12px;background:var(--fw-danger);box-shadow:0 6px 22px #000b;color:var(--fw-text)}
-  #framework-main.fw-drag-member .fw-trash-zone{display:flex}
-  #framework-main .fw-trash-zone.fw-drop-target{background:var(--fw-theme-danger-hover,#8d3a53);transform:translateX(-50%) scale(1.08)}
+  #framework-main.fw-drag-active .fw-trash-zone{display:flex}
+  #framework-main .fw-trash-zone:hover,#framework-main .fw-trash-zone.fw-drop-target{background:var(--fw-theme-danger-hover,#8d3a53);
+    border-color:var(--fw-accent);box-shadow:0 0 14px var(--fw-accent),0 6px 22px #000b;
+    transform:translateX(-50%) scale(1.08)}
   #framework-main .fw-trash-zone .fw-symbol{width:27px;height:27px;pointer-events:none}
   #framework-main .fw-tile-button{width:100%;min-height:86px;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:5px;padding:5px;border:0;background:transparent;overflow-wrap:anywhere;font-size:12px}
@@ -136,10 +147,11 @@
   (document.body || document.documentElement).appendChild(panel);
   const callbacks = new Map();
   let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, page = 'home';
-  let expandedFolder = '', selectedLocation = PANEL, addDestination = PANEL, addChoice = '', addName = '';
+  let expandedFolder = '', addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
-  let exitConfirm = false;
+  let exitConfirm = false, removeFolderId = '';
+  let content = null;
   let press = null, suppressClick = null, dropMarked = null;
   let stopped = false, error = '', pickInstruction = false, lease = Date.now();
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
@@ -181,7 +193,7 @@
     append(gradient, svgNode('stop', {offset:'0%','stop-color':'#30b9ff'}),
       svgNode('stop', {offset:'100%','stop-color':'#9d66ff'}));
     svg.appendChild(append(svgNode('defs'), gradient));
-    if (kind !== 'gear' && kind !== 'trash') svg.appendChild(svgNode('path',
+    if (kind !== 'gear' && kind !== 'trash' && kind !== 'apps') svg.appendChild(svgNode('path',
       {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'#17283b',
         stroke:`url(#${id})`,'stroke-width':'3'}));
     const paths = {
@@ -192,6 +204,7 @@
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
       back:'M39 21L27 32l12 11',
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
+      apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
     };
     if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.
@@ -240,10 +253,10 @@
   function receiveState(state) {
     if (!state?.config?.modules?.dock_folders) return;
     snapshot = state;
-    if (selectedLocation !== PANEL && !folders().some(f => f.id === selectedLocation)) selectedLocation = PANEL;
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (expandedFolder && !folders().some(f => f.id === expandedFolder)) expandedFolder = '';
     if (folderEditId && !folders().some(f => f.id === folderEditId)) folderEditId = '';
+    if (removeFolderId && !folders().some(f => f.id === removeFolderId)) removeFolderId = '';
     if (visible) render();
   }
   function toggleMenu() {
@@ -255,7 +268,9 @@
     return true;
   }
   function hide() {
+    onPointerCancel();
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = '';
+    removeFolderId = ''; exitConfirm = false;
     render(); call('menu_state', {open:false});
   }
   function onVisibilityChange() { if (document.visibilityState === 'hidden' && visible) hide(); }
@@ -279,12 +294,17 @@
     const toggle = action(null, () => { appPickerOpen = !appPickerOpen; locationOpen = false; render(); }, 'fw-picker-toggle');
     toggle.setAttribute('aria-label', 'Choose app');
     toggle.setAttribute('aria-expanded', String(appPickerOpen));
-    if (chosen) append(toggle, iconFrame(chosen.label, chosen.icon),
-      node('span', chosen.label, 'fw-picker-name'), node('span', appPickerOpen ? '▴' : '▾'));
+    if (chosen) toggle.appendChild(iconFrame(chosen.label, chosen.icon));
+    append(toggle, node('span', chosen?.label || 'Select App...', 'fw-picker-name'),
+      node('span', appPickerOpen ? '▴' : '▾'));
     wrap.appendChild(toggle);
     if (appPickerOpen) {
       const list = node('div', null, 'fw-picker-list');
       list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Available apps');
+      const placeholder = action('Select App...', () => { appPickerOpen = false; onChange(''); }, 'fw-picker-option');
+      placeholder.dataset.fwChoice = '';
+      placeholder.setAttribute('role', 'option'); placeholder.setAttribute('aria-selected', String(!value));
+      list.appendChild(placeholder);
       for (const item of items) {
         const option = action(null, () => { appPickerOpen = false; onChange(item.key); }, 'fw-picker-option');
         option.dataset.fwChoice = item.key;
@@ -367,6 +387,7 @@
     if (before === source.folderId) return;
     await request('reorder_folder', {folder_id:source.folderId,before_folder_id:before});
   }
+  function askRemoveFolder(folderId) { removeFolderId = folderId; render(); }
   function markDrop(element) {
     if (dropMarked === element) return;
     if (dropMarked?.classList) dropMarked.classList.remove('fw-drop-target');
@@ -378,32 +399,37 @@
     if (!press.dragging && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
       clearTimeout(press.timer); press.dragging = true;
       if (press.entry.isConnected) press.entry.className += ' fw-dragging';
-      if (press.kind === 'member') panel.classList.add('fw-drag-member');
+      panel.classList.add('fw-drag-active');
     }
     if (press.dragging) {
       const under = document.elementFromPoint?.(event.clientX, event.clientY);
       const target = press.kind === 'folder'
-        ? under?.closest?.('[data-fw-folder]')
+        ? under?.closest?.('[data-fw-trash]') || under?.closest?.('[data-fw-folder]')
         : under?.closest?.('[data-fw-trash]') || under?.closest?.('[data-fw-key]') ||
           under?.closest?.('[data-fw-location]');
-      markDrop(target && target.dataset.fwKey !== press.key &&
-        target.dataset.fwFolder !== press.folderId ? target : null);
+      markDrop(target && (target.dataset.fwTrash ||
+        (press.kind === 'member' ? target.dataset.fwKey !== press.key :
+          target.dataset.fwFolder !== press.folderId)) ? target : null);
     }
   }
   function onPointerUp(event) {
     if (!press) return;
-    const state = press; press = null; clearTimeout(state.timer); markDrop(null);
-    panel.classList.remove('fw-drag-member');
+    const state = press; press = null; clearTimeout(state.timer);
+    // Hit-test while the trash is visible; hiding it first makes elementFromPoint miss it.
+    const target = state.dragging ? document.elementFromPoint?.(event.clientX, event.clientY) || event.target : null;
+    markDrop(null); panel.classList.remove('fw-drag-active');
     state.entry.className = state.entry.className.replace(' fw-dragging', '');
     if (state.dragging) {
-      const target = document.elementFromPoint?.(event.clientX, event.clientY) || event.target;
-      if (state.kind === 'folder') reorderFolder(state, target, event.clientY);
+      if (state.kind === 'folder') {
+        if (target?.closest?.('[data-fw-trash]')) askRemoveFolder(state.folderId);
+        else reorderFolder(state, target, event.clientY);
+      }
       else { suppress(state.key); place(state, dropTarget(target, state)); }
     } else if (state.held) suppress(state.key);
   }
   function onPointerCancel() {
     markDrop(null);
-    panel.classList.remove('fw-drag-member');
+    panel.classList.remove('fw-drag-active');
     if (press) {
       clearTimeout(press.timer);
       press.entry.className = press.entry.className.replace(' fw-dragging', '');
@@ -476,9 +502,9 @@
     return grid;
   }
   function renderHome() {
-    panel.appendChild(node('div', 'Panel apps', 'fw-section'));
-    panel.appendChild(renderMembers(PANEL));
-    panel.appendChild(node('div', 'Folders', 'fw-section'));
+    content.appendChild(node('div', 'Panel apps', 'fw-section'));
+    content.appendChild(renderMembers(PANEL));
+    content.appendChild(node('div', 'Folders', 'fw-section'));
     for (const folder of folders()) {
       const known = launchables();
       const available = folder.members.filter(m => known.has(m.key)).length;
@@ -503,18 +529,18 @@
         row.appendChild(handle);
       }
       row.appendChild(button);
-      if (layoutUnlocked) row.appendChild(iconAction('gear', 'Rename folder ' + folder.name, () => {
+      if (layoutUnlocked) row.appendChild(iconAction('gear', 'Folder settings for ' + folder.name, () => {
         folderEditId = folder.id; page = 'folder_edit'; render();
       }, 'fw-folder-gear'));
-      panel.appendChild(row);
-      if (expanded) panel.appendChild(append(node('div', null, 'fw-foldout'), renderMembers(folder.id)));
+      content.appendChild(row);
+      if (expanded) content.appendChild(append(node('div', null, 'fw-foldout'), renderMembers(folder.id)));
     }
-    if (!folders().length) panel.appendChild(node('p', 'No folders yet. Use + to create one.', 'fw-muted'));
+    if (!folders().length) content.appendChild(node('p', 'No folders yet. Use + to create one.', 'fw-muted'));
     if (layoutUnlocked) {
       const trash = node('div', null, 'fw-trash-zone');
       trash.dataset.fwTrash = '1';
-      trash.setAttribute('aria-label', 'Remove app from FrameWork');
-      append(trash, glyph('trash'), node('span', 'Remove app'));
+      trash.setAttribute('aria-label', 'Remove app or folder from FrameWork');
+      append(trash, glyph('trash'), node('span', 'Trash'));
       panel.appendChild(trash);
     }
   }
@@ -525,7 +551,7 @@
       ...(snapshot.candidates || []).filter(c => !aliased.has(c.key))].filter(c => !assigned.has(c.key));
   }
   function renderAdd() {
-    panel.appendChild(choices('Add type', [{id:'app',name:'App'}, {id:'folder',name:'Folder'}],
+    content.appendChild(choices('Add type', [{id:'app',name:'App'}, {id:'folder',name:'Folder'}],
       addMode, value => { addMode = value; pickInstruction = false; render(); }));
     if (addMode === 'folder') {
       const form = node('div', null, 'fw-form');
@@ -537,15 +563,15 @@
           if (result) { expandedFolder = folders().at(-1)?.id || ''; newFolderName = '';
             page = 'home'; render(); }
         }, 'fw-primary'));
-      panel.appendChild(form);
+      content.appendChild(form);
       return;
     }
     const available = availableCandidates();
-    if (!available.some(c => c.key === addChoice)) addChoice = available[0]?.key || '';
+    if (!available.some(c => c.key === addChoice)) addChoice = '';
     const form = node('div', null, 'fw-form');
     const candidate = available.find(c => c.key === addChoice);
     form.appendChild(node('div', 'App', 'fw-label'));
-    if (candidate) form.appendChild(appPicker(available, addChoice,
+    if (available.length) form.appendChild(appPicker(available, addChoice,
       value => { addChoice = value; render(); }));
     else form.appendChild(node('p', 'No unassigned apps were found.', 'fw-muted'));
     append(form, node('div', 'Place in', 'fw-label'),
@@ -560,23 +586,23 @@
       if (result) { page = 'home'; addName = ''; pickInstruction = false;
         if (addDestination !== PANEL) expandedFolder = addDestination; render(); }
     }, 'fw-primary', !candidate));
-    panel.appendChild(form);
-    panel.appendChild(action('Select icon from left bar', async () => {
+    content.appendChild(form);
+    content.appendChild(action('Select icon from left bar', async () => {
       const result = await request('arm_capture', {folder_id:addDestination});
       if (result?.ok) { pickInstruction = true; render(); }
     }));
-    if (pickInstruction) panel.appendChild(node('p',
+    if (pickInstruction) content.appendChild(node('p',
       'Select an ungrouped app icon beside Steam within 30 seconds. This captures it without launching it. Use its tile gear to rename it.', 'fw-muted'));
   }
   function renderEdit() {
     const member = members(edit?.location).find(m => m.key === edit?.key);
     if (!member) { page = 'home'; edit = null; renderHome(); return; }
     const candidate = launchables().get(member.key);
-    panel.appendChild(append(node('div', null, 'fw-preview'),
+    content.appendChild(append(node('div', null, 'fw-preview'),
       iconFrame(member.label, candidate?.icon), node('span', member.label)));
     const input = field('Display name', editName); input.addEventListener('input', () => { editName = input.value; });
-    append(panel, append(node('label', 'Display name', 'fw-form'), input));
-    panel.appendChild(line(action('Save name', async () => {
+    append(content, append(node('label', 'Display name', 'fw-form'), input));
+    content.appendChild(line(action('Save name', async () => {
       const result = await request('rename_member', {folder_id:edit.location,key:edit.key,name:editName.trim()});
       if (result) { page = 'home'; edit = null; render(); }
     }, 'fw-primary'), action('Remove from FrameWork', async () => {
@@ -594,45 +620,32 @@
         const result = await request('rename_folder', {folder_id:folder.id,name:name.value.trim()});
         if (result) { folderEditId = ''; page = 'home'; render(); }
       }, 'fw-primary'));
-    panel.appendChild(form);
+    append(form, action('Remove Folder', () => askRemoveFolder(folder.id), 'fw-danger'));
+    content.appendChild(form);
   }
   function renderSettings() {
-    if (snapshot.recovered) panel.appendChild(node('p',
+    if (snapshot.recovered) content.appendChild(node('p',
       'Configuration recovery: check saved content before changing settings.', 'fw-error'));
-    panel.appendChild(node('div', 'Folders', 'fw-section'));
-    if (!folders().some(f => f.id === selectedLocation)) selectedLocation = folders()[0]?.id || PANEL;
-    if (folders().length) panel.appendChild(choices('Choose folder', folders(), selectedLocation,
-      value => { selectedLocation = value; render(); }));
-    const folder = folders().find(f => f.id === selectedLocation);
-    if (folder) {
-      const rename = field('Rename folder', folder.name); rename.maxLength = 42;
-      const del = action('Delete', () => {
-        const confirm = action('Confirm delete', () => request('delete_folder', {folder_id:folder.id}), 'fw-danger');
-        del.replaceWith(confirm);
-      }, 'fw-danger');
-      append(panel, line(rename, action('Rename', () => request('rename_folder',
-        {folder_id:folder.id,name:rename.value.trim()})), del));
-    }
-    panel.appendChild(node('div', 'Consolidation', 'fw-section'));
+    content.appendChild(node('div', 'Consolidation', 'fw-section'));
     const checkbox = node('input'); checkbox.type = 'checkbox'; checkbox.checked = !!dock().hide_grouped_icons;
     checkbox.setAttribute('aria-label', 'Hide assigned original icons');
     checkbox.addEventListener('change', () => { const enabled = checkbox.checked; checkbox.disabled = true;
       request('set_consolidation', {enabled}); });
-    append(panel, append(node('label', null, 'fw-row'), checkbox,
+    append(content, append(node('label', null, 'fw-row'), checkbox,
       node('span', 'Hide original icons for assigned apps')));
     if (window.frameworkPanel) {
       const native = window.frameworkPanel;
-      panel.appendChild(node('div', 'Panel size and position', 'fw-section'));
+      content.appendChild(node('div', 'Panel size and position', 'fw-section'));
       const textRow = node('div', null, 'fw-compact-row');
       const textLabel = node('span', 'Text Size', 'fw-grow');
       const down = action('↓', () => native.zoom(0.9), 'fw-compact');
       const up = action('↑', () => native.zoom(1.1), 'fw-compact');
       down.setAttribute('aria-label', 'Decrease text size'); up.setAttribute('aria-label', 'Increase text size');
-      append(panel, append(textRow, textLabel, down, up));
-      panel.appendChild(line(action('Reset Panel', () => native.reset())));
+      append(content, append(textRow, textLabel, down, up));
+      content.appendChild(line(action('Reset Panel', () => native.reset())));
     }
     const exit = action('Exit FrameWork', () => { exitConfirm = true; render(); }, 'fw-danger');
-    panel.appendChild(line(exit));
+    content.appendChild(line(exit));
     if (exitConfirm) {
       const backdrop = node('div', null, 'fw-confirm-backdrop');
       const confirm = node('div', null, 'fw-confirm');
@@ -642,21 +655,34 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    panel.appendChild(node('p', 'FrameWork 1.0', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.1', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
     if (!visible) return;
     panel.replaceChildren();
+    content = node('div', null, 'fw-content');
+    panel.appendChild(content);
+    const rail = node('nav', null, 'fw-rail');
+    rail.setAttribute('aria-label', 'FrameWork sections');
+    const appsTab = iconAction('apps', 'Apps', () => {
+      page = 'home'; error = ''; appPickerOpen = false; locationOpen = false; render();
+    }, 'fw-rail-tab' + (page === 'manage' ? '' : ' fw-active'));
+    appsTab.setAttribute('aria-current', page === 'manage' ? 'false' : 'page');
+    const settingsTab = iconAction('gear', 'FrameWork settings', () => {
+      page = 'manage'; error = ''; exitConfirm = false; render();
+    }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''));
+    settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
+    append(rail, appsTab, settingsTab);
+    panel.appendChild(rail);
     const header = node('div', null, 'fw-head');
     // A small FrameWork mark in the top-left instead of a title; sub-pages keep a short name.
     const mark = append(node('span', null, 'fw-head-mark'), logoMark());
     mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', 'FrameWork');
-    if (page === 'home' || page === 'edit' || page === 'folder_edit') mark.classList.add('fw-active');
     const title = node('span', page === 'manage' ? 'Settings' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
-        page === 'folder_edit' ? 'Rename folder' : '', 'fw-head-title');
-    const back = page === 'home' ? null : iconAction('back', 'Back to panel', () => { page = 'home'; render(); });
+        page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
+    const back = page === 'home' ? null : iconAction('back', 'Back to Apps', () => { page = 'home'; render(); });
     const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
       layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
         layoutUnlocked = !layoutUnlocked; selected = null; render();
@@ -671,18 +697,35 @@
     attach?.setAttribute('aria-pressed', String(!!native?.attached));
     attach?.classList.add('fw-state');
     if (native?.attached) attach?.classList.add('fw-on');
-    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; error = ''; pickInstruction = false; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''));
-    const gear = iconAction('gear', 'FrameWork settings', () => { page = 'manage'; error = ''; exitConfirm = false; render(); }, 'fw-tab' + (page === 'manage' ? ' fw-active' : ''));
+    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; pickInstruction = false; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''));
     const close = iconAction('close', 'Close FrameWork', hide);
-    append(header, mark, ...(back ? [back] : []), title, ...(attach ? [attach] : []), lock, add, gear, close);
-    panel.appendChild(header);
-    if (error) panel.appendChild(node('p', error, 'fw-error'));
-    if (!snapshot) { panel.appendChild(node('p', 'Connecting to FrameWork…')); return; }
+    append(header, mark, ...(back ? [back] : []), title, ...(attach ? [attach] : []), lock, add, close);
+    content.appendChild(header);
+    if (error) content.appendChild(node('p', error, 'fw-error'));
+    if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
     else if (page === 'add') renderAdd();
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
     else renderHome();
+    if (removeFolderId) {
+      const folder = folders().find(f => f.id === removeFolderId);
+      if (folder) {
+        const backdrop = node('div', null, 'fw-confirm-backdrop');
+        const confirm = node('div', null, 'fw-confirm');
+        confirm.setAttribute('role', 'alertdialog');
+        confirm.setAttribute('aria-label', 'Remove folder ' + folder.name + '?');
+        append(confirm, node('p', 'Remove ' + folder.name + ' and its ' + folder.members.length +
+          ' app' + (folder.members.length === 1 ? '' : 's') + ' from FrameWork? Original icons will be restored.'),
+          line(action('Cancel', () => { removeFolderId = ''; render(); }),
+            action('Remove Folder', async () => {
+              const id = removeFolderId;
+              const result = await request('delete_folder', {folder_id:id});
+              if (result) { removeFolderId = ''; folderEditId = ''; expandedFolder = ''; page = 'home'; render(); }
+            }, 'fw-danger')));
+        panel.appendChild(append(backdrop, confirm));
+      }
+    }
   }
   function dispose() {
     if (stopped) return;

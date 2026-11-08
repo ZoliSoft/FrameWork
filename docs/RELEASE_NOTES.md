@@ -1,3 +1,14 @@
+# FrameWork v1.0.1 — Apps rail and drag removal fixes
+
+- The Apps grid tab starts the right rail. Settings sits at its bottom, and the
+  puzzle mark in the header remains the application logo.
+- The + app picker starts at **Select App...** and requires an explicit choice.
+- Folder rename and removal live in the unlocked folder gear. Settings no longer
+  contains folder actions. Folder removal asks for confirmation.
+- App and folder drags now keep the trash visible through drop hit testing. Both
+  light the trash on hover; removing assignments restores original icons.
+- The native resize corner keeps its diagonal mark and uses the theme accent on hover.
+
 # FrameWork v1.0 — folder layout and removal controls
 
 - Unlocked folders show a rename gear and a left drag handle. Folder order is saved.

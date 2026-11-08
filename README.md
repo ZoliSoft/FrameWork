@@ -1,10 +1,10 @@
-# FrameWork v1.0
+# FrameWork v1.0.1
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0 source release; the new folder and trash interactions await headset acceptance.**
+**Status: v1.0.1 source release; the revised folder, trash, and rail interactions await headset acceptance.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.1.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.zip
-   cd FrameWork_v1.0
+   unzip -o FrameWork_v1.0.1.zip
+   cd FrameWork_v1.0.1
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -89,7 +89,8 @@ diagnostic output.
    its content scales like Steam's), and the corner changes only its width. Select **|←**
    again, or move the panel with the top bar, to detach it. The choice is remembered.
 2. **Panel apps** are shown at the top. Select a folder to expand its contents in
-   the same panel; select it again to collapse. The gear opens settings.
+   the same panel; select it again to collapse. The **Apps** grid at the top of the
+   right rail returns here, and the gear at the bottom opens Settings.
 3. Select the global **+** at the top. Choose **App** or **Folder**. For an app, open the
    app and destination dropdowns, optionally give it a display name, then select **Add app**.
    The list holds running
@@ -108,7 +109,8 @@ diagnostic output.
    another tile to reorder it, or drop it onto a folder or panel area to move it. Drag a
    tile onto the trash control at the bottom of the panel to remove its assignment and
    restore its Dashboard icon when available. Drag a folder by its left handle to change
-   folder order, or select its gear to rename it.
+   folder order, or select its gear to rename or remove it. Folders dropped on the
+   trash ask for confirmation before removal.
    Hold a tile for about half a second to select it without launching; its small gear
    opens a form to rename or remove it. Lock the layout again when finished.
 6. **Consolidation is OFF by default.** Enabling it hides the original bar icons for
@@ -116,7 +118,7 @@ diagnostic output.
    The choice is saved and kept across restarts and updates. While no FrameWork menu
    is reachable (Steam's bar or dashboard page disconnected and the native panel closed),
    originals are shown again temporarily; hiding resumes when the menu is back.
-7. Settings manages folders and consolidation. One initial **Utilities** folder exists.
+7. Settings manages consolidation and panel controls. One initial **Utilities** folder exists.
    **Exit FrameWork** asks for confirmation, then stops the service until the next login
    or a manual start.
    Moving an unavailable saved tile does not require its app to be running.
@@ -146,7 +148,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-cd ~/Downloads/FrameWork_v1.0
+cd ~/Downloads/FrameWork_v1.0.1
 bash ./uninstall.sh
 ```
 
@@ -191,7 +193,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0 source release.
+why headset acceptance remains required for this v1.0.1 source release.
 
 ## Local test commands (development computer)
 

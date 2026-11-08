@@ -8,7 +8,8 @@
     :root{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-inactive:var(--fw-theme-inactive,#8795a5)}
     #framework-main{top:0!important;right:0!important;width:100%!important;height:100%!important;
       max-height:100%!important;transform:none!important;border-radius:0!important;border:0!important}
-    #framework-main{padding-top:26px!important}
+    #framework-main .fw-content{padding-top:26px}
+    #framework-main .fw-rail{padding-top:28px}
     /* Move bar and resize corner, matching Commander's card grip (.fg-grip) and corner (.fg-resize).
        The hit areas are larger than the marks so a laser pointer can catch them. */
     #fw-grip{position:fixed;top:0;left:50%;transform:translateX(-50%);width:132px;height:24px;z-index:100001;
@@ -20,13 +21,10 @@
       touch-action:none;user-select:none;cursor:nwse-resize}
     #fw-resize::before{content:'';position:absolute;right:5px;bottom:5px;width:20px;height:20px;opacity:.55;
       background:linear-gradient(135deg,transparent 0 50%,var(--fw-inactive) 50% 58%,transparent 58% 70%,var(--fw-inactive) 70% 78%,transparent 78%)}
-    #fw-resize:hover::before,#fw-resize.fw-active::before{opacity:1}
-    #fw-resize.fw-active::before{background:linear-gradient(135deg,transparent 0 50%,var(--fw-accent) 50% 58%,transparent 58% 70%,var(--fw-accent) 70% 78%,transparent 78%)}
+    #fw-resize:hover::before,#fw-resize.fw-active::before{opacity:1;
+      background:linear-gradient(135deg,transparent 0 50%,var(--fw-accent) 50% 58%,transparent 58% 70%,var(--fw-accent) 70% 78%,transparent 78%);
+      filter:drop-shadow(0 0 5px var(--fw-accent))}
     body.fw-attached #fw-resize{cursor:ew-resize}
-    body.fw-attached #fw-resize::before{width:17px;height:22px;background:repeating-linear-gradient(90deg,
-      transparent 0 4px,var(--fw-inactive) 4px 6px,transparent 6px 9px)}
-    body.fw-attached #fw-resize.fw-active::before{background:repeating-linear-gradient(90deg,
-      transparent 0 4px,var(--fw-accent) 4px 6px,transparent 6px 9px)}
   </style>
   <script>
     window.frameworkCall = payload => console.log('FW_RPC:' + payload);

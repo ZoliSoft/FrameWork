@@ -7,7 +7,10 @@ const source = readFileSync(new URL('../modules/dock_folders/main_ui.js', import
 
 class Element {
   constructor(tag) {
-    this.tag = tag; this.classList = {add() {}, remove() {}}; this.children = []; this.handlers = new Map(); this.attributes = new Map();
+    this.tag = tag; const classes = new Set();
+    this.classList = {add: name => classes.add(name), remove: name => classes.delete(name),
+      contains: name => classes.has(name)};
+    this.children = []; this.handlers = new Map(); this.attributes = new Map();
     this.dataset = {}; this.style = {}; this.isConnected = true; this.ownText = '';
   }
   set textContent(value) { this.ownText = String(value); this.children = []; }
@@ -89,17 +92,26 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(panel);
   window.FrameWorkUI.toggleMenu(); await flush();
   assert.equal(panel.style.display, 'flex');
-  const headerIcons = descendants(panel).filter(el => el.className?.includes('fw-symbol-button'));
-  assert.equal(headerIcons.length, 4);
-  assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
   const headBar = find(panel, el => el.className === 'fw-head');
+  const headerIcons = descendants(headBar).filter(el => el.className?.includes('fw-symbol-button'));
+  assert.equal(headerIcons.length, 3);
+  assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
   assert.ok(find(headBar, el => el.className === 'fw-head-mark'), 'FrameWork mark in the top-left');
+  assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'FrameWork settings'));
+  const rail = find(panel, el => el.className === 'fw-rail');
+  assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
+  assert.equal(rail.children[1].attributes.get('aria-label'), 'FrameWork settings');
+  assert.ok(rail.children[1].className.includes('fw-rail-bottom'));
   assert.ok(!headBar.textContent.includes('FrameWork'), 'no FrameWork title text');
   assert.ok(!panel.textContent.includes('+ Add to'));
   assert.ok(!panel.textContent.includes('←'));
 
   find(panel, el => el.attributes.get('aria-label') === 'Add app or folder').fire('click');
   assert.match(panel.textContent, /Add app/);
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose app').textContent, /Select App\.\.\./);
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Add app').disabled);
+  find(panel, el => el.attributes.get('aria-label') === 'Choose app').fire('click');
+  find(panel, el => el.dataset.fwChoice === 'overlay:aux').fire('click');
   const name = find(panel, el => el.tag === 'input' && el.placeholder === 'Optional display name');
   name.value = 'Aux'; name.fire('input');
   assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native panel cannot show select popups');
@@ -114,7 +126,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(state.config.modules.dock_folders.folders[0].members[0].label, 'Aux');
 
   find(panel, el => el.attributes.get('aria-label') === 'Add app or folder').fire('click');
-  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose app').textContent, /Perf/);
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose app').textContent, /Select App\.\.\./);
+  find(panel, el => el.attributes.get('aria-label') === 'Choose app').fire('click');
+  find(panel, el => el.dataset.fwChoice === 'overlay:perf').fire('click');
   pick('Location', '@panel');
   find(panel, el => el.tag === 'button' && el.textContent === 'Add app').fire('click');
   await flush();
@@ -207,6 +221,7 @@ test('closed launch-menu programs stay launchable and appear in Add; aliased win
   const list = find(panel, el => el.attributes.get('aria-label') === 'Available apps');
   assert.deepEqual(descendants(list).filter(el => el.dataset.fwChoice).map(el => el.dataset.fwChoice),
     ['program:/x/desktop.desktop']);
+  assert.equal(list.children[0].textContent, 'Select App...');
 });
 
 test('settings controls, state indicators, and exit confirmation', async () => {
@@ -231,8 +246,9 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the Steam window').attributes.get('aria-pressed'), 'true');
   byLabel('FrameWork settings').fire('click');
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Rename'));
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Delete'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Rename'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Delete'));
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Choose folder'));
   assert.ok(!byLabel('Create folder'));
   assert.ok(!panel.textContent.includes('Hold the bar at the top centre'));
   assert.ok(panel.textContent.includes('Text Size'));
@@ -256,11 +272,11 @@ test('settings controls, state indicators, and exit confirmation', async () => {
 
 test('plus creates folders, unlocked folders rename and reorder, and trash removes tiles', async () => {
   const head = new Element('head'); const body = new Element('body');
-  let hit = null;
+  let hit = null, panel;
   const handlers = new Map();
   const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener(name, handler) { handlers.set(name, handler); }, removeEventListener(name) { handlers.delete(name); },
-    elementFromPoint() { return hit; },
+    elementFromPoint() { return hit?.dataset.fwTrash && !panel.classList.contains('fw-drag-active') ? null : hit; },
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); }};
   const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:true,
     root_members:[{key:'overlay:perf',label:'Perf'}],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
@@ -271,6 +287,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
     const folders = state.config.modules.dock_folders.folders;
     if (req.action === 'create_folder') folders.push({id:'new_folder',name:req.arg.name,members:[]});
     if (req.action === 'rename_folder') folders.find(f => f.id === req.arg.folder_id).name = req.arg.name;
+    if (req.action === 'delete_folder') folders.splice(folders.findIndex(f => f.id === req.arg.folder_id), 1);
     if (req.action === 'reorder_folder') {
       const index = folders.findIndex(f => f.id === req.arg.folder_id);
       const [moving] = folders.splice(index, 1);
@@ -287,7 +304,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
     setTimeout:() => 1,clearTimeout:() => {},Date,Math});
   await flush();
-  const panel = body.children.find(child => child.id === 'framework-main');
+  panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   byLabel('Add app or folder').fire('click');
@@ -300,9 +317,14 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities','Games']);
   byLabel('FrameWork settings').fire('click');
   assert.ok(!find(panel, el => el.tag === 'input' && el.placeholder === 'New folder name'));
-  byLabel('Back to panel').fire('click');
+  byLabel('Back to Apps').fire('click');
   byLabel('Unlock layout').fire('click');
-  byLabel('Rename folder Games').fire('click');
+  byLabel('Folder settings for Games').fire('click');
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder').fire('click');
+  assert.ok(byLabel('Remove folder Games?'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click');
+  assert.ok(!actions.includes('delete_folder'));
   const rename = find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name');
   rename.value = 'Favorites';
   find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
@@ -319,9 +341,21 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   hit = find(panel, el => el.dataset.fwTrash);
   tile.fire('pointerdown', {target:tile,clientX:0,clientY:0});
   document.fire('pointermove', {clientX:20,clientY:0});
+  assert.ok(hit.classList.contains('fw-drop-target'), 'trash lights up during drag');
   document.fire('pointerup', {clientX:20,clientY:0});
   await flush();
   assert.equal(state.config.modules.dock_folders.root_members.length, 0);
   assert.ok(actions.includes('remove_member'));
+  const folderHandle = byLabel('Drag Favorites folder');
+  hit = find(panel, el => el.dataset.fwTrash);
+  folderHandle.fire('pointerdown', {clientX:0,clientY:0});
+  document.fire('pointermove', {clientX:20,clientY:0});
+  assert.ok(hit.classList.contains('fw-drop-target'), 'trash lights up for folder drag');
+  document.fire('pointerup', {clientX:20,clientY:0});
+  assert.ok(byLabel('Remove folder Favorites?'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder').fire('click');
+  await flush();
+  assert.ok(actions.includes('delete_folder'));
+  assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities']);
   window.FrameWorkUI.dispose();
 });
