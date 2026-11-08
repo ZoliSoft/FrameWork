@@ -6,7 +6,7 @@ if [[ "$(id -u)" -ne 0 || -z "${SUDO_USER:-}" || "$SUDO_USER" == root ]]; then
   exit 1
 fi
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-ROOT_DIR='/usr/local/lib/framework-cooling'
+ROOT_DIR='/var/lib/framework-cooling'
 DROPIN_DIR='/etc/systemd/system/deckard-fan-control.service.d'
 DROPIN="$DROPIN_DIR/framework-cooling.conf"
 STOCK='/usr/share/deckard-fan-control/fancontrol.py'

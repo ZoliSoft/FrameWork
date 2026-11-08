@@ -9,7 +9,8 @@
   Valve's stock controller for Stock mode and falls back to it on bad config,
   missing/invalid sensor data, fan alarm, or PWM readback failure. Custom curves
   cannot reduce the hot-temperature or charging safety floors.
-- Added an optional root installer and `--restore-stock` command. The normal
+- Added an optional root installer and `--restore-stock` command. Controller
+  code lives under SteamOS's writable `/var/lib` partition. The normal
   FrameWork installer remains user-level.
 
 # FrameWork v1.0.4 — optional Cooling readout
