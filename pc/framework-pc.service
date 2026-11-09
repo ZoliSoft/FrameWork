@@ -1,0 +1,13 @@
+[Unit]
+Description=FrameWork PC companion (Steam desktop-capture watchdog for the Steam Frame)
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/share/framework-pc/framework_pc.py
+Restart=on-failure
+RestartSec=5
+# Steam restarts run in their own transient units, so stopping this never stops Steam.
+KillMode=process
+
+[Install]
+WantedBy=default.target

@@ -51,9 +51,16 @@
   #framework-main .fw-symbol{width:39px;height:39px;display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
-  #framework-main .fw-tile-gear{position:absolute;top:0;right:0;z-index:2;width:31px!important;
+  #framework-main .fw-rail-tab.fw-attention{box-shadow:0 0 0 2px var(--fw-theme-danger-edge,#915166);border-radius:9px}
+  #framework-main .fw-code{font-family:monospace;background:var(--fw-surface-raised);padding:8px;border-radius:7px;overflow-wrap:anywhere}
+  #framework-main .fw-tile-edit{position:absolute;top:0;left:0;z-index:2;width:31px!important;
     min-width:31px!important;height:31px!important;min-height:31px!important;padding:0!important}
-  #framework-main .fw-tile-gear .fw-symbol{width:30px;height:30px}
+  #framework-main .fw-tile-edit .fw-symbol{width:30px;height:30px}
+  #framework-main .fw-icon-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;
+    max-height:300px;overflow:auto;padding:2px}
+  #framework-main button.fw-icon-option{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 3px;
+    font-size:11px;overflow-wrap:anywhere;min-width:0}
+  #framework-main button.fw-icon-option:disabled{opacity:.45}
   #framework-main .fw-folder-row{display:flex;align-items:center;gap:6px;margin:8px 0}
   #framework-main button.fw-folder{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;font-weight:650}
   #framework-main .fw-folder-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -153,7 +160,7 @@
   #framework-main .fw-tile-close{position:absolute;top:0;right:0;z-index:2;width:31px!important;
     min-width:31px!important;height:31px!important;min-height:31px!important;padding:0!important}
   #framework-main .fw-tile-close .fw-symbol{width:28px;height:28px}
-  #framework-main .fw-count{position:absolute;top:4px;left:6px;min-width:18px;height:18px;border-radius:9px;background:#9d66ff;color:#fff;font-size:12px;line-height:18px;text-align:center}
+  #framework-main .fw-count{position:absolute;bottom:4px;left:6px;min-width:18px;height:18px;border-radius:9px;background:#9d66ff;color:#fff;font-size:12px;line-height:18px;text-align:center}
   #framework-main .fw-running{position:absolute;bottom:4px;left:50%;width:14px;height:3px;margin-left:-7px;border-radius:2px;background:#30b9ff}
   #framework-main .fw-item{background:var(--fw-surface-raised);padding:9px;border-radius:9px;display:flex;
     justify-content:space-between;align-items:center;gap:9px;min-width:0}
@@ -203,8 +210,11 @@
   let addMode = 'app', newFolderName = '', folderEditId = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let exitConfirm = false, removeFolderId = '', ignoredOpen = false;
+  // Custom icon chooser shared by Add and Edit; addIcon is the Add page's pending choice.
+  let iconPicker = {open:false, source:'system', query:'', results:null, loading:false}, addIcon = null;
   let coolingStatus = null, coolingLoading = false, coolingLiveElement = null, coolingDetailElement = null;
   let diagnosticsStatus = null, diagnosticsLoading = false, diagnosticsElement = null;
+  let tweaksStatus = null, tweaksLoading = false, repairConfirm = false;
   let coolingDraft = null, coolingDirty = false, coolingPickerOpen = false;
   let content = null, dragHint = null, pickerListElement = null, renderedPage = '';
   let audioContext = null;
@@ -213,6 +223,7 @@
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && page === 'tweaks') refreshTweaks(); }, 5000);
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined && text !== null) el.textContent = String(text);
@@ -261,9 +272,12 @@
     append(gradient, svgNode('stop', {offset:'0%','stop-color':'var(--fw-accent-blue)'}),
       svgNode('stop', {offset:'100%','stop-color':'var(--fw-accent)'}));
     svg.appendChild(append(svgNode('defs'), gradient));
-    if (kind !== 'gear' && kind !== 'trash' && kind !== 'apps' && kind !== 'fan' && kind !== 'heartbeat') svg.appendChild(svgNode('path',
+    if (kind !== 'gear' && kind !== 'trash') svg.appendChild(svgNode('path',
       {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'var(--fw-surface)',
         stroke:`url(#${id})`,'stroke-width':'3'}));
+    // Module tab drawings fill the whole square; shrink them to sit inside the octagon.
+    const target = ['apps', 'fan', 'heartbeat'].includes(kind)
+      ? svg.appendChild(svgNode('g', {transform:'translate(7.7 7.7) scale(0.76)'})) : svg;
     const paths = {
       lock:'M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5',
       unlock:'M24 29V24a8 8 0 0 1 15-4 M22 29h20v17H22z M32 36v5',
@@ -273,24 +287,26 @@
       back:'M39 21L27 32l12 11',
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
+      pencil:'M18 46l3-11 19-19 8 8-19 19z M37 19l8 8 M21 35l8 8',
+      wrench:'M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z',
     };
     if (kind === 'heartbeat') {
-      svg.appendChild(svgNode('path', {d:'M7 33h10l6-11 8 22 7-16 4 5h15',fill:'none',
+      target.appendChild(svgNode('path', {d:'M7 33h10l6-11 8 22 7-16 4 5h15',fill:'none',
         stroke:`url(#${id})`,'stroke-width':'4.5','stroke-linecap':'round','stroke-linejoin':'round'}));
     } else if (kind === 'fan') {
-      svg.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
-        'stroke-width':'2.5'}));
-      for (const angle of [0, 120, 240]) svg.appendChild(svgNode('path',
+      target.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
+        'stroke-width':'3'}));
+      for (const angle of [0, 120, 240]) target.appendChild(svgNode('path',
         {d:'M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z',fill:`url(#${id})`,
           transform:`rotate(${angle} 32 32)`}));
-      svg.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
+      target.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
         stroke:`url(#${id})`,'stroke-width':'2'}));
     } else if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.
       svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
         fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3)'}));
       svg.appendChild(svgNode('circle', {cx:32,cy:32,r:6.5,fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5'}));
-    } else svg.appendChild(svgNode('path', {d:paths[kind],fill:'none',stroke:`url(#${id})`,
+    } else target.appendChild(svgNode('path', {d:paths[kind],fill:'none',stroke:`url(#${id})`,
       'stroke-width':'4','stroke-linecap':'round','stroke-linejoin':'round'}));
     return svg;
   }
@@ -327,9 +343,11 @@
   function appsEnabled() { return snapshot?.config?.modules?.dock_folders?.enabled !== false; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
   function diagnosticsEnabled() { return snapshot?.config?.modules?.diagnostics?.enabled !== false; }
+  function tweaksEnabled() { return snapshot?.config?.modules?.tweaks?.enabled !== false; }
+  function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
-      diagnosticsEnabled() ? 'diagnostics' : 'manage';
+      diagnosticsEnabled() ? 'diagnostics' : tweaksEnabled() ? 'tweaks' : 'manage';
   }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
   function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
@@ -355,6 +373,20 @@
     if (diagnosticsElement) diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
     else render();
   }
+  async function refreshTweaks() {
+    if (tweaksLoading || !visible || page !== 'tweaks' || !tweaksEnabled()) return;
+    tweaksLoading = true;
+    const reply = await call('tweaks_status');
+    tweaksLoading = false;
+    if (!visible || page !== 'tweaks') return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    render();
+  }
+  async function tweakAction(act, arg) {
+    const reply = await call(act, arg);
+    if (!reply.ok) { setError(reply.error || 'Action failed'); return; }
+    error = ''; tweaksStatus = reply.value; render();
+  }
   function folders() { return dock().folders || []; }
   function members(location) {
     return location === PANEL ? (dock().root_members || []) :
@@ -366,6 +398,7 @@
     if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
     if (page === 'cooling' && !coolingEnabled()) page = firstPage();
     if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
+    if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (expandedFolder && !folders().some(f => f.id === expandedFolder)) expandedFolder = '';
     if (folderEditId && !folders().some(f => f.id === folderEditId)) folderEditId = '';
@@ -374,6 +407,7 @@
       render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
+      if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
     }
   }
   function toggleMenu() {
@@ -381,6 +415,7 @@
     visible = true; page = snapshot ? firstPage() : 'home'; error = ''; render();
     if (page === 'cooling') refreshCooling();
     if (page === 'diagnostics') refreshDiagnostics();
+    if (page === 'tweaks') refreshTweaks();
     call('get_state').then(r => { if (r.ok) receiveState(r.value);
       else setError(r.error || 'Could not refresh panel'); });
     call('menu_state', {open:true});
@@ -389,7 +424,7 @@
   function hide() {
     onPointerCancel();
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = '';
-    removeFolderId = ''; exitConfirm = false;
+    removeFolderId = ''; exitConfirm = false; repairConfirm = false;
     render(); call('menu_state', {open:false});
   }
   function onVisibilityChange() {
@@ -483,6 +518,50 @@
       face.appendChild(img);
     }
     face.appendChild(fallback); shell.appendChild(face); return shell;
+  }
+  function memberIcon(member, candidate) {
+    return (member?.icon && snapshot.custom_icons?.[member.icon]) || candidate?.icon;
+  }
+  function resetIconPicker() { iconPicker = {open:false, source:'system', query:'', results:null, loading:false}; }
+  async function searchIcons() {
+    iconPicker.loading = true; render();
+    const value = await request('search_icons', {source:iconPicker.source, query:iconPicker.query.trim()});
+    iconPicker.loading = false; iconPicker.results = value?.results || []; render();
+  }
+  // "Choose icon": installed theme icons or the user's own images; onPick receives a result.
+  function iconChooser(hasCustom, onPick, onDefault) {
+    const wrap = node('div', null, 'fw-form');
+    wrap.appendChild(node('div', 'Icon', 'fw-label'));
+    wrap.appendChild(line(
+      action(iconPicker.open ? 'Hide icons' : 'Choose icon', () => {
+        iconPicker.open = !iconPicker.open;
+        if (iconPicker.open && !iconPicker.results) searchIcons(); else render();
+      }),
+      action('Use app icon', onDefault, '', !hasCustom)));
+    if (!iconPicker.open) return wrap;
+    wrap.appendChild(choices('Icon source', [{id:'system',name:'Installed icons'}, {id:'files',name:'My images'}],
+      iconPicker.source, value => { iconPicker.source = value; iconPicker.results = null; searchIcons(); }));
+    const query = field(iconPicker.source === 'system' ? 'Search icon names' : 'Search file names', iconPicker.query);
+    query.maxLength = 255;
+    query.addEventListener('input', () => { iconPicker.query = query.value; });
+    query.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); searchIcons(); } });
+    wrap.appendChild(line(query, action('Search', () => searchIcons())));
+    wrap.appendChild(node('p', iconPicker.source === 'system'
+      ? 'Icons installed by apps and themes. You can also type a full file path.'
+      : 'Images in Pictures, Downloads, Desktop and Documents. You can also type a full file path.', 'fw-muted'));
+    if (iconPicker.loading) { wrap.appendChild(node('p', 'Searching…', 'fw-muted')); return wrap; }
+    const results = iconPicker.results || [];
+    if (!results.length) { wrap.appendChild(node('p', 'No images found.', 'fw-muted')); return wrap; }
+    const grid = node('div', null, 'fw-icon-results');
+    for (const entry of results) {
+      const option = action(null, () => onPick(entry), 'fw-icon-option', !!entry.too_large);
+      option.title = entry.too_large ? entry.name + ' is too large to use' : 'Use ' + entry.name;
+      option.setAttribute('aria-label', option.title);
+      append(option, iconFrame(entry.name, entry.preview), node('span', entry.name));
+      grid.appendChild(option);
+    }
+    wrap.appendChild(grid);
+    return wrap;
   }
   function suppress(key) { suppressClick = {key,until:Date.now() + 700}; }
   function resolveDrop(source, element, x, y) {
@@ -617,7 +696,7 @@
       }, 'fw-tile-button', !candidate && !layoutUnlocked);
       launch.title = candidate ? 'Open ' + member.label : member.label + ' is unavailable';
       launch.setAttribute('aria-label', launch.title);
-      append(launch, iconFrame(member.label, candidate?.icon), node('span', member.label, 'fw-tile-name'));
+      append(launch, iconFrame(member.label, memberIcon(member, candidate)), node('span', member.label, 'fw-tile-name'));
       const open = member.key.startsWith('program:') ? running(member.key) : 0;
       if (open) {
         launch.appendChild(node('span', null, 'fw-running'));
@@ -626,7 +705,7 @@
         launch.setAttribute('aria-label', launch.title);
       }
       entry.appendChild(launch);
-      if (open && !layoutUnlocked) {
+      if (open) {
         // Steam's own Close for the app's windows, as on its taskbar item.
         entry.appendChild(iconAction('close', 'Close ' + member.label, () => {
           request('close_member', {folder_id:location,key:member.key});
@@ -634,7 +713,8 @@
       }
       if (layoutUnlocked) {
         entry.addEventListener('pointerdown', event => {
-          if (event.target?.closest?.('.fw-tile-gear') || event.button > 0) return;
+          if (event.target?.closest?.('.fw-tile-edit') || event.target?.closest?.('.fw-tile-close') ||
+              event.button > 0) return;
           onPointerCancel();
           press = {kind:'member',location,key:member.key,label:member.label,
             x:event.clientX,y:event.clientY,entry,dragging:false,held:false,
@@ -645,11 +725,10 @@
         });
         // Pointer events only: HTML5 drag is cancelled by Qt's offscreen platform.
         entry.addEventListener('dragstart', event => event.preventDefault());
-        if (selected?.key === member.key) {
-          entry.appendChild(iconAction('gear', 'Customize ' + member.label, () => {
-            edit = {location,key:member.key}; editName = member.label; page = 'edit'; render();
-          }, 'fw-tile-gear'));
-        }
+        // Unlocked: every tile offers its name and icon for editing.
+        entry.appendChild(iconAction('pencil', 'Edit ' + member.label, () => {
+          edit = {location,key:member.key}; editName = member.label; resetIconPicker(); page = 'edit'; render();
+        }, 'fw-tile-edit'));
       }
       grid.appendChild(entry);
     }
@@ -742,11 +821,18 @@
     const name = field('Optional display name', addName);
     name.addEventListener('input', () => { addName = name.value; });
     append(form, append(node('label', 'Display name (optional)'), name));
+    if (candidate) {
+      form.appendChild(append(node('div', null, 'fw-preview'),
+        iconFrame(addName.trim() || candidate.label, addIcon?.preview || candidate.icon),
+        node('span', addIcon ? 'Custom icon: ' + addIcon.name : 'App icon')));
+      form.appendChild(iconChooser(!!addIcon, entry => { addIcon = entry; iconPicker.open = false; render(); },
+        () => { addIcon = null; render(); }));
+    }
     form.appendChild(action('Add app', async () => {
       if (!addChoice) return;
       const result = await request('add_member', {folder_id:addDestination,key:addChoice,
-        ...(addName.trim() ? {name:addName.trim()} : {})});
-      if (result) { page = 'home'; addName = '';
+        ...(addName.trim() ? {name:addName.trim()} : {}), ...(addIcon ? {icon_path:addIcon.path} : {})});
+      if (result) { page = 'home'; addName = ''; addIcon = null; resetIconPicker();
         if (addDestination !== PANEL) expandedFolder = addDestination; render(); }
     }, 'fw-primary', !candidate));
     content.appendChild(form);
@@ -756,13 +842,19 @@
     if (!member) { page = 'home'; edit = null; renderHome(); return; }
     const candidate = launchables().get(member.key);
     content.appendChild(append(node('div', null, 'fw-preview'),
-      iconFrame(member.label, candidate?.icon), node('span', member.label)));
+      iconFrame(member.label, memberIcon(member, candidate)), node('span', member.label)));
     const input = field('Display name', editName); input.addEventListener('input', () => { editName = input.value; });
     append(content, append(node('label', 'Display name', 'fw-form'), input));
     content.appendChild(line(action('Save name', async () => {
       const result = await request('rename_member', {folder_id:edit.location,key:edit.key,name:editName.trim()});
       if (result) { page = 'home'; edit = null; render(); }
-    }, 'fw-primary'), action('Remove from FrameWork', async () => {
+    }, 'fw-primary')));
+    const setIcon = async path => {
+      const result = await request('set_member_icon', {folder_id:edit.location,key:edit.key,path});
+      if (result) { iconPicker.open = false; render(); }
+    };
+    content.appendChild(iconChooser(!!member.icon, entry => setIcon(entry.path), () => setIcon('')));
+    content.appendChild(line(action('Remove from FrameWork', async () => {
       const result = await request('remove_member', {folder_id:edit.location,key:edit.key});
       if (result) { page = 'home'; edit = null; selected = null; render(); }
     }, 'fw-danger')));
@@ -956,6 +1048,55 @@
     diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
     content.appendChild(diagnosticsElement);
   }
+  function renderTweaks() {
+    content.appendChild(node('div', 'PC Desktop', 'fw-section'));
+    const status = tweaksStatus;
+    if (!status) { content.appendChild(node('p', 'Checking the PC…', 'fw-muted')); return; }
+    if (status.paired === false) {
+      append(content, node('p', 'Steam on a Linux PC can leave the PC Desktop black after quickly ' +
+        'restarting its desktop capture. The FrameWork PC companion watches for this and can fix it.'),
+        node('p', 'On the streaming PC, run this from the FrameWork folder:', 'fw-muted'),
+        node('p', 'bash pc/install-pc.sh steamos@frame', 'fw-code'));
+      return;
+    }
+    if (status.error && !status.status) {
+      append(content, append(node('div', null, 'fw-cooling-status fw-alert'),
+        node('span', null, 'fw-cooling-dot'), node('span', 'PC companion unreachable')),
+        node('p', status.error, 'fw-muted'),
+        node('p', 'Make sure the PC is streaming to the Frame and its firewall allows TCP 47621.', 'fw-muted'));
+      return;
+    }
+    const pc = status.status, capture = pc.capture || {}, repair = pc.repair || {};
+    const stuck = capture.state === 'stuck';
+    const restarting = repair.state === 'restarting';
+    const text = restarting ? 'Restarting Steam on the PC… ' + (repair.message || '') :
+      stuck ? 'PC Desktop capture is stuck' :
+      !pc.steam?.running ? 'Steam is not running on the PC' :
+      capture.state === 'streaming' ? 'PC Desktop capture is running' :
+      capture.state === 'starting' ? 'PC Desktop capture is starting' : 'PC Desktop capture is ready';
+    content.appendChild(append(node('div', null, 'fw-cooling-status' + (stuck || repair.state === 'failed' ? ' fw-alert' : '')),
+      node('span', null, 'fw-cooling-dot'), node('span', text)));
+    if (repair.state === 'failed') content.appendChild(node('p', 'Restart failed: ' + (repair.message || ''), 'fw-error'));
+    if (stuck && !restarting) {
+      append(content, node('p', (capture.reason || 'Steam stopped capturing the desktop') +
+        '. Steam has to restart to recover. This closes Steam and SteamVR on the PC, starts them again, ' +
+        'and briefly drops the VR Link connection.', 'fw-muted'));
+      content.appendChild(repairConfirm
+        ? line(action('Cancel', () => { repairConfirm = false; render(); }),
+            action('Restart Steam', () => { repairConfirm = false; tweakAction('repair_pc_desktop', {confirm:true}); }, 'fw-danger'))
+        : line(action('Restart Steam on PC', () => { repairConfirm = true; render(); }, 'fw-primary')));
+    }
+    content.appendChild(node('div', 'Prevention', 'fw-section'));
+    const focus = node('input'); focus.type = 'checkbox'; focus.checked = !!pc.prevention?.installed;
+    focus.setAttribute('aria-label', 'Keep SteamVR Status from taking focus');
+    focus.addEventListener('change', () => { focus.disabled = true; tweakAction('set_desktop_fix', {enabled:focus.checked}); });
+    append(content, append(node('label', null, 'fw-row'), focus, node('span', 'Keep SteamVR Status from taking focus')),
+      node('p', 'SteamVR Status taking focus on the PC is the most common trigger. This adds a KDE window ' +
+        'rule on the PC; switching quickly away from and back to PC Desktop can still trigger it.', 'fw-muted'));
+    const hangs = capture.hangs_detected || 0;
+    content.appendChild(node('p', hangs ? `Stuck captures in Steam's current log: ${hangs}, last on ` +
+      new Date(capture.last_hang * 1000).toLocaleString() : "No stuck captures in Steam's current log.", 'fw-muted'));
+  }
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
       'Configuration recovery: check saved content before changing settings.', 'fw-error'));
@@ -964,6 +1105,7 @@
       ['dock_folders', 'Apps', appsEnabled()],
       ['cooling', 'Cooling', coolingEnabled()],
       ['diagnostics', 'Diagnostics', diagnosticsEnabled()],
+      ['tweaks', 'Tweaks', tweaksEnabled()],
     ]) {
       const toggle = node('input'); toggle.type = 'checkbox'; toggle.checked = enabled;
       toggle.setAttribute('aria-label', `Enable ${label} module`);
@@ -1032,7 +1174,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.12', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.13', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
@@ -1058,16 +1200,20 @@
       page = 'diagnostics'; error = ''; render(); refreshDiagnostics();
     }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
     diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
+    const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
+      page = 'tweaks'; error = ''; repairConfirm = false; render(); refreshTweaks();
+    }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
+    tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
       page = 'manage'; error = ''; exitConfirm = false; render();
     }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     append(rail, ...(appsTab ? [appsTab] : []), ...(coolingTab ? [coolingTab] : []),
-      ...(diagnosticsTab ? [diagnosticsTab] : []), settingsTab);
+      ...(diagnosticsTab ? [diagnosticsTab] : []), ...(tweaksTab ? [tweaksTab] : []), settingsTab);
     panel.appendChild(rail);
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'manage' ? 'Settings' : page === 'cooling' ? 'Fan Control' :
-      page === 'diagnostics' ? 'Diagnostics' :
+      page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     const appPage = ['home','add','edit','folder_edit'].includes(page);
@@ -1086,16 +1232,20 @@
     attach?.setAttribute('aria-pressed', String(!!native?.attached));
     attach?.classList.add('fw-state');
     if (native?.attached) attach?.classList.add('fw-on');
-    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
+    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close FrameWork', hide, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(attach ? [attach] : []),
       ...(appPage ? [lock, add] : []), close);
     content.appendChild(header);
     if (error) content.appendChild(node('p', error, 'fw-error'));
+    if (pcStuck() && page !== 'tweaks') content.appendChild(append(node('div', null, 'fw-cooling-status fw-alert'),
+      node('span', null, 'fw-cooling-dot'), node('span', 'PC Desktop capture is stuck', 'fw-grow'),
+      action('Fix', () => { page = 'tweaks'; error = ''; render(); refreshTweaks(); }, 'fw-compact')));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();
+    else if (page === 'tweaks') renderTweaks();
     else if (page === 'add') renderAdd();
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
@@ -1123,7 +1273,7 @@
   }
   function dispose() {
     if (stopped) return;
-    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll);
+    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);

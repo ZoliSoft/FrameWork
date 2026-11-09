@@ -15,7 +15,7 @@ MAX_MEMBERS = 64
 
 
 def default():
-    return {'schema': 1, 'modules': {'diagnostics': {'enabled': True},
+    return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
         'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
@@ -25,10 +25,14 @@ def default():
     }}}
 
 
+ICON_ID = re.compile(r'^[0-9a-f]{20}\.(png|svg|jpg|webp|gif)$')
+
+
 def valid_member(x):
     return (isinstance(x, dict) and isinstance(x.get('key'), str)
             and 1 <= len(x['key']) <= 512 and isinstance(x.get('label'), str)
-            and 1 <= len(x['label']) <= 100)
+            and 1 <= len(x['label']) <= 100
+            and ('icon' not in x or (isinstance(x['icon'], str) and ICON_ID.fullmatch(x['icon']))))
 
 
 def validate(data):
@@ -49,6 +53,9 @@ def validate(data):
     diagnostics = mods.get('diagnostics', {'enabled': True})
     if not isinstance(diagnostics, dict) or not isinstance(diagnostics.get('enabled'), bool):
         raise ValueError('Invalid Diagnostics module toggle')
+    tweaks = mods.get('tweaks', {'enabled': True})  # Older layouts predate Tweaks.
+    if not isinstance(tweaks, dict) or not isinstance(tweaks.get('enabled'), bool):
+        raise ValueError('Invalid Tweaks module toggle')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')
@@ -101,6 +108,7 @@ class Store:
                 value['modules']['dock_folders'].setdefault('ignored_apps', [])
                 value['modules'].setdefault('cooling', {'enabled': True})
                 value['modules'].setdefault('diagnostics', {'enabled': True})
+                value['modules'].setdefault('tweaks', {'enabled': True})
                 value['modules']['cooling'].setdefault('profile', 'stock')
                 value['modules']['cooling'].setdefault('custom_curve', copy.deepcopy(DEFAULT_CUSTOM))
                 value['modules']['cooling']['custom_curve'] = upgrade_legacy_curve(

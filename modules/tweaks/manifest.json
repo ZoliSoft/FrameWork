@@ -1,0 +1,13 @@
+{
+  "id": "tweaks",
+  "name": "Tweaks",
+  "icon": "wrench",
+  "version": "1.0.13",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "components": ["framework.pc_desktop"],
+  "permissions": ["framework.tweaks.pc_companion"],
+  "privileged": false,
+  "notes": "Talks to the optional FrameWork PC companion on the streaming PC: reports when Steam's PC Desktop capture is stuck, toggles its prevention rule, and restarts Steam on the PC only after confirmation."
+}

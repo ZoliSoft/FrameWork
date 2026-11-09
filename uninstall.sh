@@ -24,6 +24,10 @@ if [[ -f "$UNIT" ]]; then
   rm -- "$UNIT"
   systemctl --user daemon-reload
 fi
+LAUNCHER="${XDG_DATA_HOME:-$HOME/.local/share}/applications/framework.desktop"
+if [[ -f "$LAUNCHER" ]] && grep -q '^X-FrameWork-Managed=true' "$LAUNCHER"; then
+  rm -- "$LAUNCHER"
+fi
 if [[ -d "$ROOT" ]]; then
   rm -rf -- "$ROOT"
 fi

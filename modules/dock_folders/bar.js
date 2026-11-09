@@ -52,9 +52,9 @@
     .fw-bar-button:hover{background:rgba(79,137,174,.3)}
     .fw-bar-button:focus-visible{outline:2px solid var(--fw-puzzle-on)}
     .fw-bar-button .fw-bar-piece{fill:var(--fw-puzzle-off);stroke:var(--fw-theme-inactive-edge,#aab3bf)}
-    .fw-bar-button[aria-pressed="true"] .fw-bar-piece{fill:var(--fw-puzzle-on);stroke:var(--fw-theme-accent-edge,#dfcaff);
+    .fw-bar-button[aria-pressed="true"] .fw-bar-piece{fill:url(#fw-puzzle-blue-purple);stroke:var(--fw-theme-accent-edge,#dfcaff);
       filter:drop-shadow(0 0 7px var(--fw-puzzle-on))}
-    .fw-bar-button[aria-pressed="true"] .fw-bar-rim{stroke:var(--fw-puzzle-on);
+    .fw-bar-button[aria-pressed="true"] .fw-bar-rim{stroke:url(#fw-puzzle-blue-purple);
       filter:drop-shadow(0 0 4px var(--fw-puzzle-on))}
     .fw-bar-logo{width:36px;height:36px;display:block}
   `;
@@ -413,7 +413,9 @@
     }
   }
   function activate(key) {
-    const item = candidates.get(key);
+    let item = candidates.get(key);
+    // Steam re-renders taskbar items; find the current element before giving up.
+    if (!item || !item.target.isConnected) { scan(); item = candidates.get(key); }
     if (!item || !item.target.isConnected) return false;
     const el = item.target;
     // Unhide briefly so the underlying Steam handler receives a normal click.

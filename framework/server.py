@@ -13,6 +13,9 @@ from pathlib import Path
 from .cdp import WebSocket, overlay_pages, pages
 from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
 from .fan_probe import sample as fan_sample
+from .icons import Icons
+from . import windows as window_owners
+from .pc_companion import Companion
 from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
 from .diagnostics import collect as diagnostic_collect
 from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator
@@ -59,12 +62,18 @@ class FrameWork:
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
         self.overlay = OverlayWorker(self)
         self.programs = Programs()
+        self.icons = Icons(directory=self.store.path.parent / "icons")
+        self.pc = Companion(self.store.path.parent / 'pc_companion.json')
+        self.pc_stuck = False  # last PC Desktop capture verdict, for the Tweaks badge
         # Running gamescope window key -> program key, e.g. a "New Tab - Chromium" window
         # belongs to the Chromium entry of Steam's launch menu whatever its window number.
         self.aliases = {}
         # Windows that appeared right after FrameWork launched a program, attributed to it even
         # when the title does not name the program; and programs launched but not yet shown.
         self.attributed = {}
+        # Gamescope window -> program found from its process tree; misses retry later.
+        self.window_owners = {}
+        self.owner_misses = {}
         self.launching = {}
 
     def hiding_allowed(self):
@@ -85,10 +94,12 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.12', 'config': self.store.snapshot(),
+        return {'version': '1.0.13', 'config': self.store.snapshot(),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
+                'custom_icons': self.custom_icons(),
+                'pc_desktop': {'stuck': self.pc_stuck and self.tweaks_enabled()},
                 'modules': self.registry.list(self.store.state['modules']),
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
@@ -174,6 +185,42 @@ class FrameWork:
         wanted = set(self.aliases.values()) | self.assigned_keys()
         return {p['key']: p['icon'] for p in self.programs.items if p['key'] in wanted and p['icon']}
 
+    def tweaks_enabled(self):
+        return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
+
+    async def pc_status(self):
+        """The PC companion's view of Steam's desktop capture, for the Tweaks page."""
+        if not self.pc.paired():
+            result = {'paired': False}
+        else:
+            try:
+                result = {'paired': True, 'status': await asyncio.to_thread(self.pc.call, 'GET', '/status')}
+            except (ConnectionError, ValueError, LookupError) as exc:
+                result = {'paired': True, 'error': str(exc)[:200]}
+        stuck = result.get('status', {}).get('capture', {}).get('state') == 'stuck'
+        if 'error' not in result and stuck != self.pc_stuck:
+            self.pc_stuck = stuck
+            await self.publish()
+        return result
+
+    async def watch_pc(self):
+        while not self.stop.is_set():
+            if self.tweaks_enabled() and self.pc.paired():
+                await self.pc_status()
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=5)
+            except TimeoutError:
+                pass
+
+    def assigned_members(self):
+        dock = self.store.state['modules']['dock_folders']
+        return [*dock['root_members'], *(m for folder in dock['folders'] for m in folder['members'])]
+
+    def custom_icons(self):
+        """Saved icon ID -> data URL for every layout entry with a custom icon."""
+        icons = {m['icon'] for m in self.assigned_members() if m.get('icon')}
+        return {icon: url for icon in sorted(icons) if (url := self.icons.url(icon))}
+
     def assigned_keys(self):
         dock = self.store.state['modules']['dock_folders']
         return {m['key'] for m in dock['root_members']} | {
@@ -183,11 +230,13 @@ class FrameWork:
         aliases = {}
         present = {item['key'] for item in self.candidates}
         self.attributed = {w: p for w, p in self.attributed.items() if w in present}
+        self.window_owners = {w: p for w, p in self.window_owners.items() if w in present}
         now = time.monotonic()
         self.launching = {p: v for p, v in self.launching.items() if now - v[0] < LAUNCH_SECONDS}
         for item in self.candidates:
             if item['key'].startswith('overlay:gamescope.'):
-                program = self.programs.match_window(item['label']) or self.attributed.get(item['key'])
+                program = (self.programs.match_window(item['label']) or self.window_owners.get(item['key'])
+                           or self.attributed.get(item['key']))
                 if not program and len(self.launching) == 1:
                     # A window that appeared after a single FrameWork launch is that program.
                     launched, (_, before) = next(iter(self.launching.items()))
@@ -232,6 +281,29 @@ class FrameWork:
             self.update_aliases()
             self.migrate_windows()
             await self.publish()
+        await self.resolve_window_owners()
+
+    async def resolve_window_owners(self, force=False):
+        """Finds the program behind gamescope windows whose titles don't name it."""
+        now = time.monotonic()
+        pending = [item for item in self.candidates if item['key'].startswith('overlay:gamescope.')
+                   and item['key'] not in self.window_owners
+                   and (force or now - self.owner_misses.get(item['key'], -60) > 10)]
+        if not pending or not self.programs.items:
+            return False
+        found = await asyncio.to_thread(window_owners.owners,
+            [{'key': i['key'].removeprefix('overlay:'), 'label': i['label']} for i in pending], self.programs.items)
+        for item in pending:
+            owner = found.get(item['key'].removeprefix('overlay:'))
+            if owner:
+                self.window_owners[item['key']] = owner
+                self.owner_misses.pop(item['key'], None)
+            else:
+                self.owner_misses[item['key']] = now
+        if found and self.update_aliases():
+            self.migrate_windows()
+            await self.publish()
+        return bool(found)
 
     async def watch_programs(self):
         while not self.stop.is_set():
@@ -253,6 +325,21 @@ class FrameWork:
             if which == 'main':
                 asyncio.create_task(self.refresh_programs())
             return self.state()
+        if action in ('tweaks_status', 'set_desktop_fix', 'repair_pc_desktop') and which == 'main':
+            if not self.tweaks_enabled():
+                raise ValueError('Tweaks is disabled')
+            if action == 'set_desktop_fix':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid setting')
+                await asyncio.to_thread(self.pc.call, 'POST', '/prevention', {'enabled': enabled})
+            elif action == 'repair_pc_desktop':
+                if arg.get('confirm') is not True:
+                    raise ValueError('Restarting Steam on the PC needs confirmation')
+                await asyncio.to_thread(self.pc.call, 'POST', '/repair', {'confirm': True})
+            return await self.pc_status()
+        if action == 'search_icons' and which == 'main':
+            return {'results': await asyncio.to_thread(self.icons.search, arg.get('source'), arg.get('query', ''))}
         if action == 'cooling_status' and which == 'main':
             return await self.cooling_status()
         if action == 'diagnostics_status' and which == 'main':
@@ -346,6 +433,7 @@ class FrameWork:
                 self.activation_attempts.intersection_update(stable)
                 self.verified_keys.intersection_update(stable)
                 self.update_aliases()
+                asyncio.create_task(self.resolve_window_owners())
                 if self.migrate_windows():
                     self.verified_keys.intersection_update(self.assigned_keys())
                 await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.receiveState(' +
@@ -362,6 +450,8 @@ class FrameWork:
                 # Running: bring its window forward like its bar icon. Closed: launch it the
                 # way Steam's + menu does.
                 windows = self.windows_for(key)
+                if not windows and await self.resolve_window_owners(force=True):
+                    windows = self.windows_for(key)  # open, under a title that doesn't name it
                 if windows:
                     # Already open: bring its newest window forward; never start another copy.
                     window = windows[-1]
@@ -447,6 +537,10 @@ class FrameWork:
                 m['key'] == key for folder in dock['folders'] for m in folder['members'])
             if not candidate and not (action == 'add_member' and assigned):
                 raise ValueError('Item is not in current dashboard discovery')
+            icon_path = arg.get('icon_path') if action == 'add_member' else None
+            if icon_path is not None and not isinstance(icon_path, str):
+                raise ValueError('Invalid icon')
+            icon = await asyncio.to_thread(self.icons.save, icon_path) if icon_path else None
             if action == 'add_member' and any(item['key'] == key for item in dock.get('ignored_apps', [])):
                 raise ValueError('Restore this app in Settings before adding it')
             async with self.lock:
@@ -463,8 +557,11 @@ class FrameWork:
                               next(f for f in folders if f['id'] == folder_id)['members'])
                     if len(target) >= MAX_MEMBERS:
                         raise ValueError('Destination is full')
-                    target.append({'key': key, 'label': name.strip() if name is not None else
-                                   prior['label'] if prior else candidate['label']})
+                    entry = {'key': key, 'label': name.strip() if name is not None else
+                             prior['label'] if prior else candidate['label']}
+                    if icon or (prior and prior.get('icon')):
+                        entry['icon'] = icon or prior['icon']
+                    target.append(entry)
                 self.store.mutate(mutate)
             await self.publish()
             return self.state()
@@ -548,6 +645,24 @@ class FrameWork:
                         folder = next(f for f in dock['folders'] if f['id'] == folder_id)
                         folder['members'] = [m for m in folder['members'] if m['key'] != key]
                 self.store.mutate(remove)
+                self.icons.prune({m['icon'] for m in self.assigned_members() if m.get('icon')})
+            elif action == 'set_member_icon':
+                folder_id, key, path = arg.get('folder_id'), arg.get('key'), arg.get('path')
+                if (not isinstance(key, str) or not any(m['key'] == key for m in self._members(folder_id))
+                        or not isinstance(path, str)):
+                    raise ValueError('Invalid member icon')
+                icon = await asyncio.to_thread(self.icons.save, path) if path else None
+                def set_icon(conf):
+                    dock = conf['modules']['dock_folders']
+                    items = (dock['root_members'] if folder_id == PANEL else
+                             next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
+                    member = next(m for m in items if m['key'] == key)
+                    if icon:
+                        member['icon'] = icon
+                    else:
+                        member.pop('icon', None)  # back to the app's own icon
+                self.store.mutate(set_icon)
+                self.icons.prune({m['icon'] for m in self.assigned_members() if m.get('icon')})
             elif action == 'rename_member':
                 folder_id, key = arg.get('folder_id'), arg.get('key')
                 members = self._members(folder_id)
@@ -573,10 +688,11 @@ class FrameWork:
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(sound_enabled=enabled))
             elif action == 'set_module_enabled':
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
-                if module_id not in ('dock_folders', 'cooling', 'diagnostics') or not isinstance(enabled, bool):
+                if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks') or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
                 def toggle_module(conf):
                     conf['modules'].setdefault('diagnostics', {'enabled': True})
+                    conf['modules'].setdefault('tweaks', {'enabled': True})
                     conf['modules'][module_id]['enabled'] = enabled
                     if module_id == 'cooling' and not enabled:
                         conf['modules']['cooling']['profile'] = 'stock'
@@ -724,6 +840,7 @@ class FrameWork:
         tasks.append(asyncio.create_task(self.watch_programs()))
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         tasks.append(asyncio.create_task(self.watch_active_frame()))
+        tasks.append(asyncio.create_task(self.watch_pc()))
         try:
             await self.stop.wait()
         finally:

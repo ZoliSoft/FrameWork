@@ -1,3 +1,32 @@
+# FrameWork v1.0.13 — curved attachment and resize handle clearance
+
+- Attached panels now continue the selected window's rendered curve. FrameWork
+  measures the cylinder SteamVR draws the window on and sits on the same arc
+  with the same curvature, so it no longer looks tilted as the Dashboard grows.
+- Top and bottom now follow the window's rendered edges, not SteamVR's nominal
+  flat transform or the floating footer below the window.
+- Windows that render flat keep the flat, edge-facing placement.
+- Increased the gap beside the rendered window edge to 30 mm so FrameWork clears
+  Steam's resize handle.
+- The taskbar puzzle piece now shows the blue/purple gradient while toggled on.
+- Unlocked layouts show a pencil on every app tile to change its name and icon.
+- Custom app icons can be chosen when adding or editing an app, from installed
+  icons or images in Pictures, Downloads, Desktop or Documents (or a typed path).
+  The chosen image is copied into FrameWork's settings folder.
+- Switching to an app that is already open from a FrameWork folder (such as the
+  KDE desktop) now finds its window reliably.
+- New Tweaks tab. With the optional FrameWork PC companion (`pc/install-pc.sh`)
+  on a Linux streaming PC, it detects when Steam's PC Desktop capture gets stuck
+  (black PC Desktop after a quick capture restart), offers a confirmed one-tap
+  repair on the PC, and can keep SteamVR Status from taking focus, the most
+  common trigger. The repair closes Steam, its runtime and SteamVR completely
+  (other running games are left alone), relaunches Steam with its original
+  flags, confirms it is up, then starts SteamVR so the Frame can reconnect.
+- The PC companion stops KDE from asking which screen to share on every Steam
+  start. KDE ties Steam's remembered choice to how Steam was launched (menu or
+  autostart versus a terminal or service); the companion keeps the choice Steam
+  saved valid for both, and the repair relaunches Steam the way KDE does.
+
 # FrameWork v1.0.12 — rendered-edge attachment
 
 - Attached panels now locate the visible right edge of the selected SteamVR

@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""FrameWork PC companion: watches Steam's desktop capture for the stuck-start bug.
+
+On Linux, Steam captures the PC desktop for the VR Dashboard through PipeWire. When it
+stops and restarts that capture within a second or two (a focus change or a quick tab
+switch), it can assert "Tried to create a thread that has already been created!" and
+leave the new session at "Start signal received." forever: the PC Desktop shows black
+until Steam restarts. This service notices that state, reports it to FrameWork on the
+Frame, can keep the SteamVR Status window from taking focus (the most common trigger),
+keeps Steam's saved screen-share choice valid so KDE does not ask again on every start,
+and restarts Steam only when FrameWork asks with an explicit confirmation.
+
+Standard library only. Listens on TCP 47621; every request needs the paired token.
+"""
+import configparser
+import hmac
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+VERSION = '1.0.13'
+PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
+HOME = Path.home()
+CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
+STATE_DIR = CONFIG / 'framework-pc'
+TOKEN_FILE = STATE_DIR / 'token'
+STEAM_ROOT = Path(os.environ.get('FRAMEWORK_PC_STEAM', str(HOME / '.local/share/Steam')))
+LOG = STEAM_ROOT / 'logs/console-linux.txt'
+RULES = CONFIG / 'kwinrulesrc'
+RULE = 'framework-vrmonitor-nofocus'
+RULE_KEYS = {
+    'Description': 'FrameWork: SteamVR Status never takes focus (avoids Steam desktop-capture restart race)',
+    'wmclass': 'vrmonitor', 'wmclassmatch': '1',
+    'acceptfocus': 'false', 'acceptfocusrule': '2', 'fsplevel': '4', 'fsplevelrule': '2',
+}
+STUCK_AFTER = 10.0       # a start that never connects for this long is stuck
+ASSERT_WINDOW = 3.0      # the thread assertion right before a start marks it stuck at once
+REPAIR_COOLDOWN = 60.0
+STAMP = re.compile(r'^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$')
+LOCK = threading.Lock()
+
+
+def stamp(text):
+    try:
+        return datetime.strptime(text, '%Y-%m-%d %H:%M:%S').timestamp()
+    except ValueError:
+        return None
+
+
+class CaptureMonitor:
+    """State machine over Steam's console log lines (timestamps from the log itself)."""
+
+    def __init__(self):
+        self.reset()
+        self.hangs = 0
+        self.last_hang = None
+
+    def reset(self):
+        self.state = 'idle'          # idle | starting | streaming | stuck
+        self.since = None
+        self.assert_at = None
+        self.reason = ''
+
+    def feed(self, line):
+        match = STAMP.match(line)
+        if not match:
+            return
+        at, msg = stamp(match.group(1)), match.group(2)
+        if at is None:
+            return
+        if 'Starting SteamRT3 Steam' in msg or 'Startup - updater' in msg:  # Steam (re)started
+            self.reset()
+            return
+        if 'Tried to create a thread that has already been created' in msg:
+            self.assert_at = at
+            return
+        if self.state == 'stuck':
+            return                               # only a Steam restart clears it
+        if 'CDesktopCapturePipeWire: Start signal received.' in msg:
+            self.state, self.since = 'starting', at
+            if self.assert_at is not None and at - self.assert_at <= ASSERT_WINDOW:
+                self._stuck(at, 'Steam could not start a new capture thread')
+        elif 'CDesktopCapturePipeWire:' in msg and (
+                'state changed to connecting' in msg or 'state changed to streaming' in msg):
+            self.state, self.since = 'streaming', at
+        elif ('Finished obtaining persistent permissions' in msg or 'Stopping capture session' in msg
+              or '>>> Stopped desktop stream' in msg):
+            self.state, self.since = 'idle', at
+
+    def check(self, now):
+        if self.state == 'starting' and self.since is not None and now - self.since > STUCK_AFTER:
+            self._stuck(self.since, 'Desktop capture started but never connected')
+
+    def _stuck(self, at, reason):
+        self.state, self.since, self.reason = 'stuck', at, reason
+        self.hangs += 1
+        self.last_hang = at
+
+    def public(self):
+        return {'state': self.state, 'since': self.since, 'reason': self.reason,
+                'hangs_detected': self.hangs, 'last_hang': self.last_hang}
+
+
+class LogFollower:
+    """Follows console-linux.txt, which Steam appends to and occasionally rotates."""
+
+    def __init__(self, path, monitor):
+        self.path, self.monitor = Path(path), monitor
+        self.inode = None
+        self.offset = 0
+        self.partial = ''
+
+    def poll(self):
+        try:
+            info = self.path.stat()
+        except OSError:
+            return
+        if info.st_ino != self.inode or info.st_size < self.offset:
+            self.inode, self.offset, self.partial = info.st_ino, 0, ''
+            with LOCK:
+                self.monitor.reset()
+        if info.st_size == self.offset:
+            return
+        with self.path.open('r', encoding='utf-8', errors='replace') as stream:
+            stream.seek(self.offset)
+            data = stream.read(4 * 1024 * 1024)
+            self.offset = stream.tell()
+        lines = (self.partial + data).split('\n')
+        self.partial = lines.pop()
+        with LOCK:
+            for line in lines:
+                self.monitor.feed(line)
+
+
+# ---- KDE window rule ---------------------------------------------------------------------
+
+def read_rules(path=RULES):
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read(path, encoding='utf-8')
+    except (OSError, configparser.Error):
+        pass
+    return parser
+
+
+def rule_installed(path=RULES):
+    parser = read_rules(path)
+    if not parser.has_section(RULE):
+        return False
+    order = parser.get('General', 'Order', fallback='') or parser.get('General', 'rules', fallback='')
+    return RULE in order.split(',') and parser.get(RULE, 'wmclass', fallback='') == 'vrmonitor'
+
+
+def set_rule(enabled, path=RULES, run=subprocess.run):
+    parser = read_rules(path)
+    order = [x for x in parser.get('General', 'Order', fallback='').split(',') if x and x != RULE]
+    name = Path(path).name
+    def kwrite(group, key, value=None):
+        cmd = ['kwriteconfig6', '--file', name, '--group', group, '--key', key]
+        cmd += ['--delete'] if value is None else [value]
+        run(cmd, check=True, timeout=10)
+    if enabled:
+        for key, value in RULE_KEYS.items():
+            kwrite(RULE, key, value)
+        order.append(RULE)
+    else:
+        for key in RULE_KEYS:
+            kwrite(RULE, key)
+    kwrite('General', 'Order', ','.join(order))
+    run(['qdbus6', 'org.kde.KWin', '/KWin', 'reconfigure'], check=False, timeout=10)
+    return rule_installed(path)
+
+
+# ---- Steam restart -----------------------------------------------------------------------
+
+ARGS_FILE = STATE_DIR / 'steam_args.json'
+# Units that hold only the Steam client or SteamVR: KDE's app-steam@….service, SteamVR's
+# scope (app 250820), and our own relaunches. Other games' scopes are left alone. Steam
+# started from a terminal shares that terminal's unit, which is never killed as a whole;
+# its processes are found by executable path instead.
+STEAM_UNIT = re.compile(r'^(app-steam(@[A-Za-z0-9_-]*)?\.service|app-steam-app250820-\d+\.scope|'
+                        r'framework-pc-steam-\d+\.service)$')
+CONTAINER = '/usr/lib/pressure-vessel/from-host/'
+STARTED_AFTER = 120.0    # a relaunched Steam must be up (owning steam.pipe) within this
+STEAMVR_APP = 250820
+STEAMVR_SETTLE = 10.0    # let Steam finish signing in before asking it to launch SteamVR
+STEAMVR_AFTER = 60.0     # SteamVR's vrserver must be running within this, per attempt
+
+
+def _pids(proc='/proc'):
+    for entry in Path(proc).iterdir():
+        if entry.name.isdigit():
+            yield int(entry.name)
+
+
+def _exe(pid, proc='/proc'):
+    try:
+        return os.readlink(f'{proc}/{pid}/exe')
+    except OSError:
+        return ''
+
+
+def _unit(pid, proc='/proc'):
+    try:
+        cgroup = Path(f'{proc}/{pid}/cgroup').read_text()
+    except OSError:
+        return ''
+    return cgroup.strip().rsplit('/', 1)[-1]
+
+
+def steam_pids(proc='/proc'):
+    """The Steam client binary itself (steamrt64/steam or ubuntu12_32/steam)."""
+    found = []
+    for pid in _pids(proc):
+        exe = _exe(pid, proc)
+        if exe.startswith(str(STEAM_ROOT) + '/') and Path(exe).name == 'steam':
+            found.append(pid)
+    return found
+
+
+def steam_related(proc='/proc'):
+    """Every process belonging to Steam or SteamVR: client, runtime container, SteamVR."""
+    pids, units = [], set()
+    for pid in _pids(proc):
+        exe = _exe(pid, proc)
+        unit = _unit(pid, proc)
+        apps = str(STEAM_ROOT / 'steamapps') + '/'
+        ours = exe.startswith(str(STEAM_ROOT) + '/') and (
+            not exe.startswith(apps) or exe.startswith(apps + 'common/SteamVR/'))
+        game = unit.startswith('app-steam-app') and not STEAM_UNIT.match(unit)
+        if not game and (ours or exe.startswith(CONTAINER) or STEAM_UNIT.match(unit)):
+            pids.append(pid)
+            if STEAM_UNIT.match(unit):
+                units.add(unit)
+    return pids, sorted(units)
+
+
+def steam_up(proc='/proc', home=HOME):
+    """Steam's main process is running and owns ~/.steam/steam.pipe, as steam.sh checks."""
+    try:
+        pid = int((home / '.steam/steam.pid').read_text().strip())
+        fds = list(Path(f'{proc}/{pid}/fd').iterdir())
+    except (OSError, ValueError):
+        return False
+    pipe = str(home / '.steam/steam.pipe')
+    for fd in fds:
+        try:
+            if os.readlink(fd) == pipe:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def steamvr_up(proc='/proc'):
+    return any(_exe(pid, proc).endswith('/SteamVR/bin/linux64/vrserver') for pid in _pids(proc))
+
+
+def steam_args(proc='/proc', remembered=None):
+    """The flags Steam was started with (e.g. -pipewire -vrlinkforceenable)."""
+    remembered = Path(remembered or ARGS_FILE)
+    for pid in steam_pids(proc):
+        try:
+            argv = Path(f'{proc}/{pid}/cmdline').read_bytes().split(b'\0')
+        except OSError:
+            continue
+        args = [a.decode(errors='replace') for a in argv[1:] if a]
+        args = [a for a in args if a.startswith('-') and a != '-srt-logger-opened' and len(a) < 100][:20]
+        try:
+            remembered.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            remembered.write_text(json.dumps(args))
+        except OSError:
+            pass
+        return args
+    # Steam already gone (crashed or closed by hand): reuse the flags it last ran with.
+    try:
+        args = json.loads(remembered.read_text())
+        if isinstance(args, list) and all(isinstance(a, str) and a.startswith('-') for a in args):
+            return args[:20]
+    except (OSError, ValueError):
+        pass
+    return ['-pipewire']
+
+
+class Repairer:
+    def __init__(self, run=subprocess.run, proc='/proc', sleep=time.sleep, clock=time.monotonic,
+                 kill=os.kill, home=HOME):
+        self.state = 'idle'   # idle | restarting | failed
+        self.message = ''
+        self.last = -REPAIR_COOLDOWN
+        self.run, self.proc, self.sleep, self.clock, self.kill, self.home = run, proc, sleep, clock, kill, home
+
+    def start(self):
+        with LOCK:
+            if self.state == 'restarting':
+                return False
+            if self.clock() - self.last < REPAIR_COOLDOWN:
+                raise ValueError('Steam was restarted less than a minute ago')
+            self.state, self.message, self.last = 'restarting', 'Closing Steam', self.clock()
+        threading.Thread(target=self._run, daemon=True).start()
+        return True
+
+    def _say(self, message):
+        with LOCK:
+            self.message = message
+
+    def _wait(self, done, seconds):
+        deadline = self.clock() + seconds
+        while not done() and self.clock() < deadline:
+            self.sleep(0.5)
+        return done()
+
+    def _signal(self, sig):
+        pids, units = steam_related(self.proc)
+        if units:
+            self.run(['systemctl', '--user', 'kill', '--signal=' + sig.name, *units],
+                     timeout=15, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for pid in pids:
+            try:
+                self.kill(pid, sig)
+            except OSError:
+                pass
+
+    def close(self):
+        """Close Steam and SteamVR completely; raises RuntimeError if anything survives."""
+        gone = lambda: not steam_related(self.proc)[0]
+        if steam_pids(self.proc):
+            self.run(['steam', '-shutdown'], timeout=15, check=False,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A healthy client exits within seconds; a stalled one ignores -shutdown.
+            self._wait(lambda: not steam_pids(self.proc), 20)
+        # Whatever is left (the runtime container, SteamVR, or a stalled client) would keep
+        # the relaunched Steam from starting, so stop all of it.
+        self._say('Closing SteamVR and Steam runtime')
+        for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+            if gone():
+                break
+            self._signal(sig)
+            self._wait(gone, wait)
+        if not gone():
+            raise RuntimeError('Some Steam processes did not exit: ' +
+                               ', '.join(Path(_exe(p, self.proc)).name or str(p) for p in steam_related(self.proc)[0][:5]))
+
+    def start_steamvr(self):
+        """Launch SteamVR through Steam so the Frame can reconnect; retry once."""
+        self._say('Waiting for Steam to sign in')
+        self.sleep(STEAMVR_SETTLE)
+        for attempt in (1, 2):
+            if steamvr_up(self.proc):
+                return
+            self._say('Starting SteamVR' + (' (retry)' if attempt == 2 else ''))
+            # The steam command hands the URL to the running client and exits.
+            self.run(['steam', 'steam://rungameid/%d' % STEAMVR_APP], timeout=30, check=False,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if self._wait(lambda: steamvr_up(self.proc), STEAMVR_AFTER):
+                return
+        raise RuntimeError('Steam restarted, but SteamVR did not start; launch SteamVR from the PC')
+
+    def _run(self):
+        try:
+            args = steam_args(self.proc)
+            self.close()
+            self._say('Starting Steam')
+            # Its own transient unit, so Steam is not tied to this service. The app-steam@
+            # name is how KDE launches it too: the screen-share portal identifies Steam as
+            # app "steam" from it and accepts the restore token Steam saved, so no prompt.
+            self.run(['systemd-run', '--user', '--collect', '--quiet', '--slice=app.slice',
+                      '--unit', 'app-steam@%x.service' % int(time.time()), '--', 'steam', *args],
+                     timeout=15, check=True)
+            self._say('Waiting for Steam to start')
+            if not self._wait(lambda: steam_up(self.proc, self.home), STARTED_AFTER):
+                raise RuntimeError('Steam did not start again; start it from the PC')
+            self.start_steamvr()
+            with LOCK:
+                self.state, self.message = 'idle', 'Steam and SteamVR restarted'
+        except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+            with LOCK:
+                self.state, self.message = 'failed', str(exc)[:200]
+
+
+# ---- Screen-share prompt -----------------------------------------------------------------
+# Steam saves the desktop-capture portal's restore token in localconfig.vdf and presents it
+# on the next start. The portal accepts it only from the app id that created it, and that id
+# comes from how Steam was launched: "steam" from KDE's menu or autostart, "" from a
+# terminal or a plain service. A launch the other way asks again which screen to share. The
+# saved grant is therefore kept valid for both ids; tokens are single use, so each new one
+# Steam saves is covered as it appears.
+
+PORTAL = ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.impl.portal.PermissionStore',
+          '--object-path', '/org/freedesktop/impl/portal/PermissionStore', '--method']
+SHARE_APPS = ('steam', '')
+RESTORE_TOKEN = re.compile(r'"DesktopCaptureRestoreToken"\s+"([A-Za-z0-9_-]{8,64})"')
+GRANTED = re.compile(r"'([^']*)': \[[^\]]*'yes'")
+
+
+def saved_share_tokens(steam=None):
+    tokens = []
+    for config in sorted(Path(steam or STEAM_ROOT).glob('userdata/*/config/localconfig.vdf')):
+        try:
+            text = config.read_text(errors='replace')
+        except OSError:
+            continue
+        tokens += [t for t in RESTORE_TOKEN.findall(text) if t not in tokens]
+    return tokens
+
+
+def granted_apps(token, run=subprocess.run):
+    """Apps the portal will restore `token` for, or None if the portal has no such grant."""
+    try:
+        out = run([*PORTAL, 'org.freedesktop.impl.portal.PermissionStore.Lookup', 'screencast', token],
+                  capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0 or not out.stdout.startswith('({'):
+        return None
+    return set(GRANTED.findall(out.stdout.split('}', 1)[0]))
+
+
+def keep_share_grants(steam=None, run=subprocess.run):
+    """Grant Steam's saved screen-share token to both app ids; True if it is covered."""
+    covered = False
+    for token in saved_share_tokens(steam):
+        apps = granted_apps(token, run)
+        if apps is None:
+            continue  # stale token: Steam asks once and saves a new one
+        for app in SHARE_APPS:
+            if app not in apps:
+                run([*PORTAL, 'org.freedesktop.impl.portal.PermissionStore.SetPermission',
+                     'screencast', 'false', token, app, "['yes']"],
+                    capture_output=True, timeout=5, check=False)
+        covered = covered or (granted_apps(token, run) or set()) >= set(SHARE_APPS)
+    return covered
+
+
+# ---- HTTP API ----------------------------------------------------------------------------
+
+def load_token():
+    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not TOKEN_FILE.exists():
+        TOKEN_FILE.write_text(secrets.token_urlsafe(32) + '\n')
+        os.chmod(TOKEN_FILE, 0o600)
+    return TOKEN_FILE.read_text().strip()
+
+
+class Service:
+    def __init__(self, token, log=LOG, rules=RULES):
+        self.token = token
+        self.monitor = CaptureMonitor()
+        self.follower = LogFollower(log, self.monitor)
+        self.repairer = Repairer()
+        self.rules = rules
+        self.steam, self.run = STEAM_ROOT, subprocess.run
+        self.share_stamps, self.share_remembered = None, False
+
+    def status(self):
+        with LOCK:
+            capture = self.monitor.public()
+            repair = {'state': self.repairer.state, 'message': self.repairer.message}
+        return {'version': VERSION, 'capture': capture, 'repair': repair,
+                'prevention': {'installed': rule_installed(self.rules)},
+                'share_prompt': {'remembered': self.share_remembered},
+                'steam': {'running': bool(steam_pids())}}
+
+    def handle(self, method, path, body):
+        if method == 'GET' and path == '/status':
+            return self.status()
+        if method == 'POST' and path == '/prevention':
+            enabled = body.get('enabled')
+            if not isinstance(enabled, bool):
+                raise ValueError('enabled must be true or false')
+            set_rule(enabled, self.rules)
+            return self.status()
+        if method == 'POST' and path == '/repair':
+            if body.get('confirm') is not True:
+                raise ValueError('Restarting Steam needs confirmation')
+            self.repairer.start()
+            return self.status()
+        raise LookupError('Not found')
+
+    def check_share_grants(self):
+        """Re-check whenever Steam rewrites its config (a new token after each start)."""
+        stamps = []
+        for config in Path(self.steam).glob('userdata/*/config/localconfig.vdf'):
+            try:
+                stamps.append((str(config), config.stat().st_mtime_ns))
+            except OSError:
+                pass
+        if stamps != self.share_stamps:
+            self.share_stamps = stamps
+            self.share_remembered = keep_share_grants(self.steam, self.run)
+
+    def loop(self, stop):
+        while not stop.is_set():
+            self.check_share_grants()
+            self.follower.poll()
+            with LOCK:
+                self.monitor.check(time.time())
+            stop.wait(0.5)
+
+
+def make_handler(service):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'FrameWorkPC/' + VERSION
+
+        def log_message(self, *args):
+            pass
+
+        def _reply(self, code, payload):
+            data = json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _serve(self, method):
+            supplied = self.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+            if not hmac.compare_digest(supplied.encode(), service.token.encode()):
+                return self._reply(401, {'error': 'Not paired'})
+            body = {}
+            if method == 'POST':
+                length = int(self.headers.get('Content-Length') or 0)
+                if length > 4096:
+                    return self._reply(413, {'error': 'Request too large'})
+                try:
+                    body = json.loads(self.rfile.read(length) or b'{}')
+                except ValueError:
+                    return self._reply(400, {'error': 'Invalid JSON'})
+                if not isinstance(body, dict):
+                    return self._reply(400, {'error': 'Invalid request'})
+            try:
+                return self._reply(200, service.handle(method, self.path, body))
+            except LookupError:
+                return self._reply(404, {'error': 'Not found'})
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                return self._reply(400, {'error': str(exc)[:200]})
+
+        def do_GET(self):
+            self._serve('GET')
+
+        def do_POST(self):
+            self._serve('POST')
+    return Handler
+
+
+def main():
+    service = Service(load_token())
+    stop = threading.Event()
+    threading.Thread(target=service.loop, args=(stop,), daemon=True).start()
+    server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(service))
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+
+
+if __name__ == '__main__':
+    main()

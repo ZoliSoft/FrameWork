@@ -240,6 +240,7 @@ The following user-facing modules are accepted for the active roadmap (in additi
 | **`framework.connection`** | **Unified Wi-Fi/network and PCVR streaming diagnostics with correlation and safe export** | **P1** | **v0.7** |
 | **`framework.quick`** | **Capability-checked system/module quick actions** | **P1** | **v0.8** |
 | **`framework.status`** | **Read-only hardware, fan, battery, resource and connection dashboard** | **P1** | **v0.8** |
+| **`framework.devices`** | Unified "Devices" Tab:** A single location within Framework to manage all paired and discoverable peripherals (controllers, keyboards, mice, etc.) | **P1** |
 
 **Architecture requirement:** `framework.connection` owns all headset-side network and PCVR streaming diagnostics. A separately installable PC host collector may later act as an *adapter feeding that same module*, not as a second competing FrameWork application.
 
@@ -436,3 +437,12 @@ The first *modifying* prototype, separately approved and disposable, should inje
 - Additional community feature ideas: https://www.reddit.com/r/SteamFrame/comments/1ugnz90/possible_point_shop_items/
 
 **Confidence note:** Source projects prove specific technical patterns in their own environments, not that all proposed FrameWork functionality works. Every Steam Frame change is gated by live-device verification and recorded before being marketed as supported.
+
+## 15. Net-New Feature Considerations
+**Bluetooth Device Management Hub**
+*   **Objective:** Streamline peripheral management by providing a centralized interface for Bluetooth communications, eliminating the need to navigate deep OS-level menus.
+*   **Core Functionality:**
+    *   **Unified "Devices" Tab:** A single location within Framework to manage all paired and discoverable peripherals (controllers, keyboards, mice, etc.).
+    *   **Rapid Pairing/Toggling:** Simplified workflow for initiating new pairings or quickly cycling through active connections.
+    *   **Connection Status Display:** Real-time visibility into the status of connected Bluetooth devices to ensure reliable input during VR sessions. Battery level, etc should be visible next to each device.
+*   **Strategic Alignment:** This aligns with the "Mission Control" philosophy by reducing friction and providing a plug-and-play experience. It ensures that managing hardware stays out of the way of the primary experience, keeping everything accessible under a single, bespoke umbrella.

@@ -33,7 +33,7 @@ class Element {
       if (selector === '[data-fw-location]' && element.dataset.fwLocation) return element;
       if (selector === '[data-fw-folder]' && element.dataset.fwFolder) return element;
       if (selector === '[data-fw-trash]' && element.dataset.fwTrash) return element;
-      if (selector === '.fw-tile-gear' && element.className?.includes('fw-tile-gear')) return element;
+      if (selector === '.fw-tile-edit' && element.className?.includes('fw-tile-edit')) return element;
       element = element.parent;
     }
     return null;
@@ -54,7 +54,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
   };
   const state = {
-    config:{modules:{diagnostics:{enabled:true},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
+    config:{modules:{diagnostics:{enabled:true},tweaks:{enabled:true},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
@@ -62,7 +62,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       {key:'overlay:extra',label:'Extra',icon:''}],
     recovered:false,
   };
-  let opened = [];
+  let opened = [], repairs = 0;
+  const pc = {capture:{state:'stuck',reason:'Steam could not start a new capture thread',hangs_detected:1,last_hang:1000},
+    repair:{state:'idle',message:''},prevention:{installed:true},steam:{running:true}};
   function groups() { return [state.config.modules.dock_folders.root_members,
     ...state.config.modules.dock_folders.folders.map(f => f.members)]; }
   function destination(id) { return id === '@panel' ? groups()[0] :
@@ -80,6 +82,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       target.splice(index,0,member);
     } else if (action === 'rename_member') {
       destination(arg.folder_id).find(m => m.key === arg.key).label = arg.name;
+    } else if (action === 'set_member_icon') {
+      const member = destination(arg.folder_id).find(m => m.key === arg.key);
+      if (arg.path) { member.icon = 'abcdefabcdefabcdef12.png'; state.custom_icons = {[member.icon]:'data:image/png;base64,AA=='}; }
+      else delete member.icon;
     } else if (action === 'remove_member') {
       const group = destination(arg.folder_id); group.splice(group.findIndex(m => m.key === arg.key),1);
     } else if (action === 'activate_member') opened.push(arg.key);
@@ -93,6 +99,12 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
     const value = action === 'cooling_status' ? {stock_control:true,framework_controller:false,
       fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} :
+      action === 'tweaks_status' ? {paired:true,status:pc} :
+      action === 'repair_pc_desktop' ? (repairs++, pc.repair = {state:'restarting',message:'Closing Steam'},
+        pc.capture = {state:'idle',hangs_detected:1,last_hang:1000}, {paired:true,status:pc}) :
+      action === 'search_icons' ? {results:[{path:'/usr/share/icons/hicolor/48x48/apps/gauge.png',
+        name:'gauge',preview:'data:image/png;base64,BB==',too_large:false},
+        {path:'/home/steamos/Pictures/huge.png',name:'huge',preview:'',too_large:true}]} :
       action === 'diagnostics_status' ? {sampled_at:1000,system:{battery:{percent:76,state:'Discharging'},
         cpu_percent:28.5,gpu:{percent:29,source:'MSM DRM render-node debugfs load'},
         memory:{used_mib:2000,total_mib:4000},
@@ -129,8 +141,24 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
   assert.equal(rail.children[1].attributes.get('aria-label'), 'Cooling');
   assert.equal(rail.children[2].attributes.get('aria-label'), 'Diagnostics');
-  assert.equal(rail.children[3].attributes.get('aria-label'), 'FrameWork settings');
-  assert.ok(rail.children[3].className.includes('fw-rail-bottom'));
+  assert.equal(rail.children[3].attributes.get('aria-label'), 'Tweaks');
+  for (const tab of rail.children.slice(0, 4))
+    assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+      tab.attributes.get('aria-label') + ' has the octagon frame');
+  assert.equal(rail.children[4].attributes.get('aria-label'), 'FrameWork settings');
+  assert.ok(rail.children[4].className.includes('fw-rail-bottom'));
+
+  // Tweaks: a stuck PC Desktop capture asks before restarting Steam on the PC.
+  rail.children[3].fire('click'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'));
+  assert.equal(repairs, 0);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
+  assert.equal(repairs, 0, 'first press only asks');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam').fire('click');
+  await flush(); await flush();
+  assert.equal(repairs, 1);
+  assert.ok(panel.textContent.includes('Restarting Steam on the PC'));
+  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click');
   assert.ok(!headBar.textContent.includes('FrameWork'), 'no FrameWork title text');
   assert.ok(!panel.textContent.includes('+ Add to'));
   assert.ok(!panel.textContent.includes('←'));
@@ -179,14 +207,23 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   perfLaunch.fire('click'); await flush(); assert.deepEqual(opened, ['overlay:perf']);
 
   find(panel, el => el.attributes.get('aria-label') === 'Unlock layout').fire('click');
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Edit Perf'), 'pencil shows without a long press');
   const perfTile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
   assert.equal(perfTile.draggable, false, 'pointer drag only; HTML5 drag fails offscreen');
   perfTile.fire('pointerdown', {target:perfTile});
   assert.ok(holdTimer); holdTimer();
   assert.deepEqual(opened, ['overlay:perf']);
-  const gear = find(panel, el => el.attributes.get('aria-label') === 'Customize Perf');
-  assert.ok(gear); assert.equal(gear.children[0].tag, 'svg');
-  gear.fire('click');
+  const pencil = find(panel, el => el.attributes.get('aria-label') === 'Edit Perf');
+  assert.ok(pencil); assert.equal(pencil.children[0].tag, 'svg');
+  pencil.fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Choose icon').fire('click');
+  await flush(); await flush();
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'huge is too large to use').disabled, true);
+  find(panel, el => el.attributes.get('aria-label') === 'Use gauge').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.root_members[0].icon, 'abcdefabcdefabcdef12.png');
+  assert.ok(descendants(panel).some(el => el.tag === 'img' && el.src === 'data:image/png;base64,AA=='),
+    'saved custom icon replaces the app icon');
   const editName = find(panel, el => el.tag === 'input' && el.placeholder === 'Display name');
   editName.value = 'Performance'; editName.fire('input');
   find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
@@ -297,7 +334,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   reenable.checked = true; reenable.fire('change'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
-  for (const label of ['Apps','Cooling','Diagnostics']) {
+  for (const label of ['Apps','Cooling','Diagnostics','Tweaks']) {
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
   }

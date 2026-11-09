@@ -55,3 +55,11 @@ test('FrameWork taskbar entry remains available when Apps is disabled', () => {
   assert.deepEqual(mounted, [menu]);
   assert.deepEqual(calls, ['remove','restore']);
 });
+
+test('toggled-on puzzle piece and rim use the blue/purple gradient', () => {
+  const css = source.slice(source.indexOf('const CSS = `'), source.indexOf('`;', source.indexOf('const CSS = `')));
+  assert.match(css, /\[aria-pressed="true"\] \.fw-bar-piece\{fill:url\(#fw-puzzle-blue-purple\)/);
+  assert.match(css, /\[aria-pressed="true"\] \.fw-bar-rim\{stroke:url\(#fw-puzzle-blue-purple\)/);
+  assert.match(source, /setAttribute\('id', 'fw-puzzle-blue-purple'\)/);
+  assert.match(source, /\['0%', '#30b9ff'\], \['100%', '#9d66ff'\]/);
+});

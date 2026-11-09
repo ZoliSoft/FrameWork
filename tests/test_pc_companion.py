@@ -1,0 +1,329 @@
+"""PC companion: stuck-capture detection, log following, auth, and the Frame-side client."""
+import asyncio
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
+import framework_pc as pc  # noqa: E402
+
+from framework.config import Store  # noqa: E402
+from framework.pc_companion import Companion, streaming_peers  # noqa: E402
+from framework.server import FrameWork  # noqa: E402
+
+HANG = """[2026-11-08 16:22:22] >>> Starting desktop stream
+[2026-11-08 16:22:22] CDesktopCapturePipeWire: Start signal received.
+[2026-11-08 16:22:23] CDesktopCapturePipeWire: PipeWire stream state changed to connecting
+[2026-11-08 16:22:23] CDesktopCapturePipeWire: PipeWire stream state changed to streaming
+[2026-11-08 16:22:35] CDesktopCapturePipeWire: Stopping capture session
+[2026-11-08 16:22:35] >>> Stopped desktop stream
+[2026-11-08 16:22:35] ../tier0/threadtools.cpp (3936) : Tried to create a thread that has already been created!
+[2026-11-08 16:22:35] >>> Starting desktop stream
+[2026-11-08 16:22:35] CDesktopCapturePipeWire: Start signal received.
+"""
+RESTART = '[2026-11-08 16:36:17] steam.sh[1]: Starting SteamRT3 Steam\n'
+
+
+def feed(monitor, text):
+    for line in text.splitlines():
+        monitor.feed(line)
+
+
+class MonitorTests(unittest.TestCase):
+    def test_thread_assertion_before_start_is_stuck_until_steam_restarts(self):
+        m = pc.CaptureMonitor()
+        feed(m, HANG)
+        self.assertEqual(m.public()['state'], 'stuck')
+        self.assertEqual(m.hangs, 1)
+        feed(m, '[2026-11-08 16:23:00] CDesktopCapturePipeWire: Start signal received.\n')
+        self.assertEqual(m.public()['state'], 'stuck', 'only a Steam restart clears it')
+        feed(m, RESTART)
+        self.assertEqual(m.public()['state'], 'idle')
+
+    def test_start_that_never_connects_times_out(self):
+        m = pc.CaptureMonitor()
+        feed(m, '[2026-11-08 10:00:00] CDesktopCapturePipeWire: Start signal received.\n')
+        start = m.since
+        m.check(start + 5)
+        self.assertEqual(m.state, 'starting')
+        m.check(start + pc.STUCK_AFTER + 1)
+        self.assertEqual(m.state, 'stuck')
+
+    def test_normal_quick_restart_is_not_stuck(self):
+        m = pc.CaptureMonitor()
+        feed(m, HANG.replace('../tier0/threadtools.cpp (3936) : Tried to create a thread that has already been created!',
+                             'unrelated') + '[2026-11-08 16:22:36] CDesktopCapturePipeWire: PipeWire stream state changed to connecting\n')
+        self.assertEqual(m.state, 'streaming')
+        self.assertEqual(m.hangs, 0)
+
+    def test_follower_reads_appends_and_resets_on_rotation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'console-linux.txt'
+            log.write_text(HANG[:200])
+            m = pc.CaptureMonitor()
+            follower = pc.LogFollower(log, m)
+            follower.poll()
+            with log.open('a') as stream:
+                stream.write(HANG[200:])
+            follower.poll()
+            self.assertEqual(m.state, 'stuck')
+            log.unlink(); log.write_text('')
+            follower.poll()
+            self.assertEqual(m.state, 'idle')
+
+
+class RuleTests(unittest.TestCase):
+    def test_rule_detection_and_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rules = Path(tmp) / 'kwinrulesrc'
+            rules.write_text('[General]\nOrder=other\n\n[other]\nwmclass=x\n')
+            self.assertFalse(pc.rule_installed(rules))
+            commands = []
+            def run(cmd, **_):
+                commands.append(cmd)
+                if cmd[0] == 'kwriteconfig6' and cmd[-1] != '--delete':
+                    text = rules.read_text()
+                    if cmd[4] == 'General':
+                        text = text.replace('Order=other', 'Order=' + cmd[-1])
+                    elif '[%s]' % pc.RULE not in text:
+                        text += '\n[%s]\nwmclass=vrmonitor\n' % pc.RULE
+                    rules.write_text(text)
+            self.assertTrue(pc.set_rule(True, rules, run))
+            self.assertIn(['kwriteconfig6', '--file', 'kwinrulesrc', '--group', 'General', '--key', 'Order',
+                           'other,' + pc.RULE], commands)
+            self.assertEqual(commands[-1][:3], ['qdbus6', 'org.kde.KWin', '/KWin'])
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        (self.tmp / 'log.txt').write_text(HANG)
+        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
+        self.service.follower.poll()
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), pc.make_handler(self.service))
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+        self.pairing = self.tmp / 'pc_companion.json'
+        self.pairing.write_text(json.dumps({'token': 'secret-token-0123456789abcdef', 'port': self.port,
+                                            'hosts': ['127.0.0.1']}))
+        self.client = Companion(self.pairing, self.tmp / 'no-tcp-table')
+
+    def test_status_round_trip(self):
+        status = self.client.call('GET', '/status')
+        self.assertEqual(status['capture']['state'], 'stuck')
+
+    def test_wrong_token_refused(self):
+        self.pairing.write_text(json.dumps({'token': 'x' * 30, 'port': self.port, 'hosts': ['127.0.0.1']}))
+        with self.assertRaisesRegex(ValueError, 'Not paired'):
+            self.client.call('GET', '/status')
+
+    def test_repair_requires_confirmation(self):
+        with patch.object(self.service.repairer, 'start') as start:
+            with self.assertRaisesRegex(ValueError, 'confirmation'):
+                self.client.call('POST', '/repair', {})
+            start.assert_not_called()
+            self.client.call('POST', '/repair', {'confirm': True})
+            start.assert_called_once()
+
+    def test_unreachable_is_connection_error(self):
+        self.server.shutdown(); self.server.server_close()
+        with self.assertRaises(ConnectionError):
+            self.client.call('GET', '/status')
+
+
+class FakeSystem:
+    """A fake /proc whose processes die when signalled, plus a clock that sleep advances."""
+
+    def __init__(self, root):
+        self.proc, self.home, self.now, self.commands = root / 'proc', root / 'home', 0.0, []
+        self.proc.mkdir(); (self.home / '.steam').mkdir(parents=True)
+        self.steam = pc.STEAM_ROOT
+        self.ignores_shutdown = True
+        self.starts = True
+        self.vr_starts = 1   # SteamVR appears after this many launch requests (0: never)
+
+    def add(self, pid, exe, unit):
+        d = self.proc / str(pid); d.mkdir(); (d / 'fd').mkdir()
+        (d / 'exe').symlink_to(exe)
+        (d / 'cgroup').write_text('0::/user.slice/user@1000.service/app.slice/%s\n' % unit)
+        (d / 'cmdline').write_bytes(b'\0'.join([str(exe).encode(), b'-pipewire', b'-vrlinkforceenable']) + b'\0')
+
+    def remove(self, pid):
+        d = self.proc / str(pid)
+        if d.exists():
+            for f in (d / 'fd').iterdir():
+                f.unlink()
+            (d / 'fd').rmdir()
+            for f in d.iterdir():
+                f.unlink()
+            d.rmdir()
+
+    def run(self, cmd, **_):
+        self.commands.append(cmd)
+        if cmd[:2] == ['steam', '-shutdown'] and not self.ignores_shutdown:
+            self.remove(100)
+        if cmd[:3] == ['systemctl', '--user', 'kill']:
+            for d in list(self.proc.iterdir()):
+                if any(u in (d / 'cgroup').read_text() for u in cmd[4:]):
+                    self.remove(int(d.name))
+        if cmd[:2] == ['steam', 'steam://rungameid/250820'] and self.vr_starts:
+            self.vr_starts -= 1
+            if not self.vr_starts:
+                self.add(950, self.steam / 'steamapps/common/SteamVR/bin/linux64/vrserver', 'app-steam-app250820-10.scope')
+        if cmd[0] == 'systemd-run' and self.starts:
+            self.add(900, self.steam / 'steamrt64/steam', cmd[cmd.index('--unit') + 1] + '.service')
+            (self.proc / '900/fd/5').symlink_to(self.home / '.steam/steam.pipe')
+            (self.home / '.steam/steam.pid').write_text('900\n')
+
+    def kill(self, pid, sig):
+        self.remove(pid)
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def repairer(self):
+        return pc.Repairer(run=self.run, proc=self.proc, sleep=self.sleep, clock=lambda: self.now,
+                           kill=self.kill, home=self.home)
+
+
+class RepairTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.sys = FakeSystem(Path(tmp.name))
+        steam, client = self.sys.steam, 'app-steam@c1d1.service'
+        self.sys.add(100, steam / 'steamrt64/steam', client)
+        self.sys.add(101, steam / 'steamrt64/pv-runtime/srt-logger', client)
+        self.sys.add(102, '/usr/lib/pressure-vessel/from-host/libexec/pv-adverb', client)
+        self.sys.add(200, steam / 'steamapps/common/SteamVR/bin/linux64/vrserver', 'app-steam-app250820-9.scope')
+        self.sys.add(201, '/usr/libexec/steam-runtime-tools-0/srt-logger', 'app-steam-app250820-9.scope')
+        self.sys.add(300, steam / 'steamapps/common/SomeGame/game', 'app-steam-app620-4.scope')
+        self.sys.add(301, '/usr/lib/pressure-vessel/from-host/libexec/pv-adverb', 'app-steam-app620-4.scope')
+        self.sys.add(400, '/usr/bin/zsh', 'app-org.kde.konsole-1.scope')
+        self.args = Path(tempfile.mkdtemp(dir=tmp.name)) / 'args.json'
+        patcher = patch.object(pc, 'ARGS_FILE', self.args); patcher.start(); self.addCleanup(patcher.stop)
+
+    def alive(self):
+        return sorted(int(d.name) for d in self.sys.proc.iterdir())
+
+    def test_related_is_client_runtime_and_steamvr_only(self):
+        pids, units = pc.steam_related(self.sys.proc)
+        self.assertEqual(sorted(pids), [100, 101, 102, 200, 201])
+        self.assertEqual(units, ['app-steam-app250820-9.scope', 'app-steam@c1d1.service'])
+
+    def test_stalled_steam_and_steamvr_are_closed_then_steam_is_verified_up(self):
+        r = self.sys.repairer()
+        r._run()
+        self.assertEqual((r.state, r.message), ('idle', 'Steam and SteamVR restarted'))
+        self.assertEqual(self.alive(), [300, 301, 400, 900, 950], 'other games and terminals survive')
+        order = [c[1] if c[0] == 'steam' else c[0] for c in self.sys.commands if c[0] in ('steam', 'systemd-run')]
+        self.assertEqual(order, ['-shutdown', 'systemd-run', 'steam://rungameid/250820'])
+        launch = next(c for c in self.sys.commands if c[0] == 'systemd-run')
+        self.assertEqual(launch[-3:], ['steam', '-pipewire', '-vrlinkforceenable'])
+        unit = launch[launch.index('--unit') + 1]
+        self.assertRegex(unit, r'^app-steam@[0-9a-f]+\.service$', 'portal must see app id "steam"')
+        self.assertRegex(unit, pc.STEAM_UNIT)
+        self.assertRegex('app-steam@autostart.service', pc.STEAM_UNIT)
+        kills = [c for c in self.sys.commands if c[:3] == ['systemctl', '--user', 'kill']]
+        self.assertEqual(kills[0][3], '--signal=SIGTERM')
+
+    def test_relaunch_that_never_comes_up_fails(self):
+        self.sys.starts = False
+        r = self.sys.repairer()
+        r._run()
+        self.assertEqual(r.state, 'failed')
+        self.assertIn('did not start', r.message)
+
+    def test_steamvr_launch_is_retried_once(self):
+        self.sys.vr_starts = 2
+        r = self.sys.repairer()
+        r._run()
+        self.assertEqual(r.state, 'idle')
+        self.assertEqual(sum(c[:2] == ['steam', 'steam://rungameid/250820'] for c in self.sys.commands), 2)
+
+    def test_steamvr_that_never_starts_fails_with_guidance(self):
+        self.sys.vr_starts = 0
+        r = self.sys.repairer()
+        r._run()
+        self.assertEqual(r.state, 'failed')
+        self.assertIn('SteamVR did not start', r.message)
+
+    def test_flags_remembered_after_steam_is_gone(self):
+        self.assertEqual(pc.steam_args(self.sys.proc), ['-pipewire', '-vrlinkforceenable'])
+        self.sys.remove(100)
+        self.assertEqual(pc.steam_args(self.sys.proc), ['-pipewire', '-vrlinkforceenable'])
+
+
+class ShareGrantTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.steam = Path(tmp.name)
+        config = self.steam / 'userdata/42/config'; config.mkdir(parents=True)
+        (config / 'localconfig.vdf').write_text('"streaming_v2"\n{\n\t\t"DesktopCaptureRestoreToken"\t\t"QJcs7r_knn3x8hJej08ShA"\n}\n')
+        self.store = {'QJcs7r_knn3x8hJej08ShA': {'': 'yes'}}
+        self.calls = []
+
+    def portal(self, cmd, **_):
+        self.calls.append(cmd)
+        method = cmd[cmd.index('--method') + 1].rsplit('.', 1)[1]
+        if method == 'Lookup':
+            token = cmd[-1]
+            if token not in self.store:
+                return SimpleNamespace(returncode=1, stdout='')
+            apps = ', '.join("'%s': ['%s']" % kv for kv in self.store[token].items())
+            return SimpleNamespace(returncode=0, stdout="({%s}, <('KDE', uint32 1, <[byte 0x00]>)>)\n" % apps)
+        _, _, token, app, perms = cmd[-5:]
+        self.store[token][app] = 'yes'
+        return SimpleNamespace(returncode=0, stdout='()')
+
+    def test_saved_token_is_granted_to_steam_and_unlabelled_launches(self):
+        self.assertEqual(pc.saved_share_tokens(self.steam), ['QJcs7r_knn3x8hJej08ShA'])
+        self.assertTrue(pc.keep_share_grants(self.steam, self.portal))
+        self.assertEqual(self.store['QJcs7r_knn3x8hJej08ShA'], {'': 'yes', 'steam': 'yes'})
+        sets = [c for c in self.calls if c[c.index('--method') + 1].endswith('SetPermission')]
+        self.assertEqual(sets[0][-5:], ['screencast', 'false', 'QJcs7r_knn3x8hJej08ShA', 'steam', "['yes']"])
+        self.calls.clear()
+        self.assertTrue(pc.keep_share_grants(self.steam, self.portal))
+        self.assertFalse([c for c in self.calls if 'SetPermission' in c[c.index('--method') + 1]], 'idempotent')
+
+    def test_unknown_token_is_left_alone(self):
+        self.store.clear()
+        self.assertFalse(pc.keep_share_grants(self.steam, self.portal))
+        self.assertFalse([c for c in self.calls if 'SetPermission' in c[c.index('--method') + 1]])
+
+
+class ClientTests(unittest.TestCase):
+    def test_streaming_peers_from_tcp_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / 'tcp'
+            # 10.35.78.1:39387 -> 10.35.78.21:27036 established; and an unrelated listen socket.
+            table.write_text('  sl  local_address rem_address   st\n'
+                             '   0: 014E230A:99DB 154E230A:699C 01 0\n'
+                             '   1: 00000000:0016 00000000:0000 0A 0\n')
+            self.assertEqual(streaming_peers(table), ['10.35.78.21'])
+
+
+class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unpaired_and_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            app.publish = lambda: asyncio.sleep(0)
+            self.assertEqual(await app.rpc('main', {'action': 'tweaks_status'}), {'paired': False})
+            with self.assertRaisesRegex(ValueError, 'confirmation'):
+                await app.rpc('main', {'action': 'repair_pc_desktop', 'arg': {}})
+            await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'tweaks', 'enabled': False}})
+            with self.assertRaisesRegex(ValueError, 'disabled'):
+                await app.rpc('main', {'action': 'tweaks_status'})
+            self.assertFalse(app.state()['pc_desktop']['stuck'])
+
+
+if __name__ == '__main__':
+    unittest.main()

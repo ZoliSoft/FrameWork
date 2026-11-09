@@ -36,7 +36,7 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
 fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
-VERSION='v1.0.12'
+VERSION='v1.0.13'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -87,15 +87,18 @@ mkdir -p "$STAGE/modules/cooling"
 cp "$SOURCE_DIR/modules/cooling/manifest.json" "$STAGE/modules/cooling/"
 mkdir -p "$STAGE/modules/diagnostics"
 cp "$SOURCE_DIR/modules/diagnostics/manifest.json" "$STAGE/modules/diagnostics/"
+mkdir -p "$STAGE/modules/tweaks"
+cp "$SOURCE_DIR/modules/tweaks/manifest.json" "$STAGE/modules/tweaks/"
 mkdir -p "$STAGE/native"
-cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/panel.html" "$STAGE/native/"
+cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
   read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets vulkan)"
   g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
 fi
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
-python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cooling.py" "$STAGE/framework/diagnostics.py" "$STAGE/framework/stream_indicator.py" "$STAGE/framework/steam_frame.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/framework/fan_probe.py" "$STAGE/frameworkctl.py"
+python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cooling.py" "$STAGE/framework/diagnostics.py" "$STAGE/framework/stream_indicator.py" "$STAGE/framework/steam_frame.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/framework/fan_probe.py" "$STAGE/framework/icons.py" \
+  "$STAGE/framework/pc_companion.py" "$STAGE/framework/windows.py" "$STAGE/frameworkctl.py"
 chmod -R u+rwX,go-rwx "$STAGE"
 mv -- "$STAGE" "$RELEASE"
 ln -s "$RELEASE" "$TMP_LINK"
@@ -143,6 +146,26 @@ if [[ "$READY" != true ]]; then
   echo 'ERROR: Service or Steam UI injection did not become healthy within 30 seconds.' >&2
   python3 "$ROOT/current/frameworkctl.py" doctor >&2 || true
   exit 2
+fi
+# Start-menu launcher (also listed in Steam's "+" launch menu): starts FrameWork after Exit.
+LAUNCHER="${XDG_DATA_HOME:-$HOME/.local/share}/applications/framework.desktop"
+if [[ ! -e "$LAUNCHER" ]] || grep -q '^X-FrameWork-Managed=true' "$LAUNCHER"; then
+  mkdir -p "$(dirname -- "$LAUNCHER")"
+  cat > "$LAUNCHER.tmp" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=FrameWork
+GenericName=Steam Frame dashboard tools
+Comment=Start FrameWork after it has been exited
+Exec=systemctl --user start framework.service
+Icon=$ROOT/current/native/framework.svg
+Terminal=false
+Categories=Utility;
+X-FrameWork-Managed=true
+DESKTOP
+  chmod 0644 "$LAUNCHER.tmp"
+  mv -f -- "$LAUNCHER.tmp" "$LAUNCHER"
+  command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname -- "$LAUNCHER")" || true
 fi
 COMMITTED=true
 echo 'FrameWork installed and both Steam UI injections verified.'

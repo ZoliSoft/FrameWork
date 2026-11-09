@@ -183,6 +183,25 @@ class InstallerRollbackTests(unittest.TestCase):
             root = home / '.local/share/framework'
             self.assertTrue((root / 'current/frameworkd.py').is_file())
             self.assertTrue((home / '.config/systemd/user/framework.service').is_file())
+            self.assertTrue((root / 'current/modules/tweaks/manifest.json').is_file())
+            self.assertTrue((root / 'current/native/framework.svg').is_file())
+            launcher = (home / '.local/share/applications/framework.desktop').read_text()
+            self.assertIn('Exec=systemctl --user start framework.service', launcher)
+            self.assertIn('Icon=%s/current/native/framework.svg' % root, launcher)
+            self.assertIn('X-FrameWork-Managed=true', launcher)
+
+    def test_failed_install_writes_no_launcher(self):
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            fake_bin = Path(tmp) / 'bin'
+            fake_bin.mkdir()
+            self.fake_commands(fake_bin)
+            env = dict(os.environ, HOME=str(home), PATH=str(fake_bin) + ':' + os.environ['PATH'],
+                       FRAMEWORK_NATIVE_OVERLAY='skip')
+            subprocess.run(['bash', str(source / 'install.sh')], cwd=source,
+                           env=env, text=True, capture_output=True, timeout=20)
+            self.assertFalse((home / '.local/share/applications/framework.desktop').exists())
 
 
 if __name__ == '__main__':

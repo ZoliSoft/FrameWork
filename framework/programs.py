@@ -37,9 +37,45 @@ SCAN = """(async () => {
 FRAME_ACTION = """(() => {
   const overlay = %s, close = %s;
   const store = window.vrFrameStore;
-  const frame = store && store.frames.find(f => f.tab && f.tab.icon && f.tab.icon.overlay === overlay);
+  // Overlay apps name their overlay in the tab icon; launched program windows may only
+  // list it among the frame's overlay keys.
+  const frames = (store && store.frames) || [];
+  const frame = frames.find(f => f.tab && f.tab.icon && f.tab.icon.overlay === overlay) ||
+    frames.find(f => Object.values(f.steamUIVROverlayKeysInPages || {}).includes(overlay));
   if (!frame) return 'missing';
-  if (!close) { frame.FocusMainPanel(); return 'ok'; }
+  if (!close) {
+    // Select the tab the way Steam's own taskbar does; FocusMainPanel only raises the
+    // frame's panel and does not change the selected tab for program windows.
+    const steamVR = (() => {
+      if (window.__fwSteamVR) return window.__fwSteamVR;
+      const chunks = window.webpackChunksteamui;
+      if (!chunks || !frame.tab || frame.tab.tab_id === undefined) return null;
+      let req = null;
+      try { chunks.push([[Symbol('framework')], {}, r => { req = r; }]); } catch (e) { return null; }
+      // The module cache is not exposed, so find the VR gamepad UI messenger by its source;
+      // the taskbar has already loaded it, so requiring it returns the live instance.
+      for (const id of Object.keys((req && req.m) || {})) {
+        let exports;
+        try {
+          if (!Function.prototype.toString.call(req.m[id]).includes('m_SteamVR_ClientMethods')) continue;
+          exports = req(id);
+        } catch (e) { continue; }
+        for (const value of Object.values(exports || {})) {
+          try {
+            if (value && value.SteamVR && typeof value.SteamVR.DashboardTabClicked === 'function')
+              return (window.__fwSteamVR = value.SteamVR);
+          } catch (e) {}
+        }
+      }
+      return null;
+    })();
+    if (steamVR) {
+      steamVR.DashboardTabClicked({tab_id: frame.tab.tab_id}).catch(() => frame.FocusMainPanel());
+    } else {
+      frame.FocusMainPanel();
+    }
+    return 'ok';
+  }
   const hover = new Set(((frame.menu && frame.menu.items_for_tab_hover_menu) || []).map(i => i.action_id));
   const action = (frame.actionDefinitions || []).find(a => a.enabled !== false &&
     a.icon && a.icon.enum === 31 && hover.has(a.action_id));
