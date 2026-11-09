@@ -45,7 +45,7 @@ const flush = () => new Promise(setImmediate);
 
 test('global add, themed controls, long press edit, drag placement, and consolidation', async () => {
   const head = new Element('head'); const body = new Element('body');
-  const handlers = new Map(); let holdTimer = null; let hit = null;
+  const handlers = new Map(); let holdTimer = null; let hit = null, coolingTick = null;
   const document = {
     head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener(name, handler) { handlers.set(name, handler); },
@@ -58,7 +58,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
-      {key:'overlay:spare',label:'Spare',icon:''}],
+      {key:'overlay:spare',label:'Spare',icon:''},
+      {key:'overlay:extra',label:'Extra',icon:''}],
     recovered:false,
   };
   let opened = [];
@@ -93,7 +94,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} : state;
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value}));
   }};
-  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+  vm.runInNewContext(source, {window,document,setInterval:(callback,delay) => {
+    if (delay === 3000) coolingTick = callback; return 1;
+  },clearInterval:() => {},
     setTimeout:(callback,delay) => { if (delay === 500) holdTimer = callback; return 1; },
     clearTimeout:() => { holdTimer = null; },Date,Math});
   await flush();
@@ -126,6 +129,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   await flush();
   assert.deepEqual(state.config.modules.dock_folders.ignored_apps.map(item => item.key), ['overlay:spare']);
   assert.ok(!find(panel, el => el.dataset.fwChoice === 'overlay:spare'));
+  assert.equal(panel.style.display, 'flex', 'ignoring an app keeps the panel open');
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Choose app').getAttribute('aria-expanded'), 'true');
+  assert.ok(find(panel, el => el.dataset.fwChoice === 'overlay:aux'), 'picker remains open for another choice');
+  find(panel, el => el.attributes.get('aria-label') === 'Ignore Extra').fire('click');
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.ignored_apps.map(item => item.key),
+    ['overlay:spare','overlay:extra'], 'several apps can be ignored without reopening the picker');
   find(panel, el => el.dataset.fwChoice === 'overlay:aux').fire('click');
   const name = find(panel, el => el.tag === 'input' && el.placeholder === 'Optional display name');
   name.value = 'Aux'; name.fire('input');
@@ -200,7 +210,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
   assert.ok(panel.textContent.includes('Ignored Apps'));
-  find(panel, el => el.attributes.get('aria-label') === 'Restore Spare').fire('click');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
+  find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').getAttribute('aria-expanded'), 'true');
+  const restore = find(panel, el => el.attributes.get('aria-label') === 'Restore Spare');
+  assert.ok(restore.className.includes('fw-restore'), 'Restore has its own full-width style');
+  restore.fire('click');
+  await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Restore Extra').fire('click');
   await flush();
   assert.equal(state.config.modules.dock_folders.ignored_apps.length, 0);
   assert.ok(!panel.textContent.includes('Save name'));
@@ -220,6 +237,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve'));
   assert.match(panel.textContent, /Custom fan output \(% of max\)/);
   assert.match(panel.textContent, /31%/);
+  const coolingContent = find(panel, el => el.className === 'fw-content');
+  const curveButton = find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees');
+  coolingContent.scrollTop = 180;
+  coolingTick(); await flush();
+  assert.equal(find(panel, el => el.className === 'fw-content'), coolingContent, 'sensor poll keeps the page');
+  assert.equal(coolingContent.scrollTop, 180, 'sensor poll keeps the scroll position');
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees'), curveButton,
+    'sensor poll keeps the curve controls');
   assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native Cooling picker stays inside the panel');
   find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Save curve').fire('click');

@@ -79,7 +79,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.6', 'config': self.store.snapshot(),
+        return {'version': '1.0.7', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),

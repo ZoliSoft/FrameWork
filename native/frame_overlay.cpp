@@ -552,8 +552,10 @@ class PanelPose {
         sinceTrack.restart();
         SteamRect r;
         if (steamRect(r) && (!attachedNow || length(r.edge - last.edge) > 0.003f ||
-                             std::abs(r.height - last.height) > 0.003f || length(r.x - last.x) > 0.01f))
-          attachToSteam();
+                             std::abs(r.height - last.height) > 0.003f || length(r.x - last.x) > 0.01f ||
+                             length(r.y - last.y) > 0.01f || length(r.z - last.z) > 0.01f ||
+                             std::abs(r.radius - last.radius) > 0.02f || r.turn != last.turn))
+          layoutAttached(r);
       }
       return;
     }
@@ -645,18 +647,23 @@ class PanelPose {
     vr::HmdVector2_t scale{};
     if (overlay->GetOverlayMouseScale(steam, &scale) != vr::VROverlayError_None ||
         scale.v[0] < 1 || scale.v[1] < 1) { steam = vr::k_ulOverlayHandleInvalid; return false; }
-    // The window's flat frame: size, vertical axis and facing.
+    // Measure the actual top and bottom corners. Steam can change the dashboard's
+    // transform while it expands; the panel stays upright beside its visible edge.
     auto flat = [&](float u, float v, vr::HmdMatrix34_t &m) {
       return overlay->GetTransformForOverlayCoordinates(steam, vr::TrackingUniverseStanding,
           {{u * scale.v[0], v * scale.v[1]}}, &m) == vr::VROverlayError_None;
     };
     vr::HmdMatrix34_t top{}, bottom{}, left{}, right{};
     if (!flat(1, 1, top) || !flat(1, 0, bottom) || !flat(0, 0.5f, left) || !flat(1, 0.5f, right)) return false;
-    r.height = length(column(top, 3) - column(bottom, 3));
+    const V3 vertical = column(top, 3) - column(bottom, 3);
+    r.height = std::abs(vertical.y);
     const float windowWidth = length(column(right, 3) - column(left, 3));
-    r.y = unit(column(top, 1));
-    const V3 flatX = unit(column(top, 0)), flatZ = unit(column(top, 2));
-    if (!(r.height > 0.05f && r.height < 5.0f && windowWidth > 0.05f && length(r.y) > 0.5f)) return false;
+    r.y = {0, 1, 0};
+    const V3 reportedZ = column(top, 2);
+    const V3 flatZ = unit(V3{reportedZ.x, 0, reportedZ.z});
+    const V3 flatX = unit(cross(r.y, flatZ));
+    if (!(r.height > 0.05f && r.height < 5.0f && windowWidth > 0.05f &&
+          length(flatX) > 0.5f && length(flatZ) > 0.5f)) return false;
     r.edge = column(right, 3); r.x = flatX; r.z = flatZ; r.radius = 0; r.turn = 1;
     // Where the window really is: cast rays at it from the wearer's side near its right edge.
     struct Hit { V3 point, normal; float u; };

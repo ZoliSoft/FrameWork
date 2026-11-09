@@ -1,3 +1,14 @@
+# FrameWork v1.0.7 — Settings, Apps picker, Cooling, and attached-panel refinements
+
+- Moved Ignored Apps to a collapsible card at the bottom of Settings, with
+  Restore buttons sized to fit their labels.
+- Matched the Add App ignore control to its row height. Ignoring an app keeps
+  the picker open, preserves its scroll position, and does not close the native panel.
+- Cooling sensor polling updates only its live readouts, leaving the curve
+  editor and scroll position in place.
+- The attached panel follows changes to the Steam Dashboard's height and
+  orientation, while its vertical frame remains upright.
+
 # FrameWork v1.0.6 — Full Cooling, Apps discovery, and panel spacing
 
 - Added a Full Cooling preset that commands the Frame fan's maximum PWM value,
