@@ -89,6 +89,20 @@ class CollectorTests(unittest.TestCase):
 
 
 class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recent_stream_sample_survives_closing_steam_details(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            sample = {'sampled_at': 100, 'system': {}, 'connection': {}}
+            link = {'name': 'Wi-Fi Connection', 'quality': 'Excellent connection',
+                    'packet_loss_percent': 0.0, 'ping_ms': 11.0}
+            with patch('framework.server.read_indicator', side_effect=[[link], []]), \
+                    patch('framework.server.diagnostic_collect', return_value=(sample, None)), \
+                    patch.object(FrameWork, 'cooling_status', return_value={}):
+                await app.sample_stream_indicator()  # The Steam popup is open before Diagnostics.
+                result = await app.rpc('main', {'action': 'diagnostics_status'})
+            self.assertEqual(result['connection']['stream_telemetry']['state'], 'last_seen')
+            self.assertEqual(result['connection']['stream_telemetry']['links'], [link])
+
     async def test_module_toggle_and_status_are_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))

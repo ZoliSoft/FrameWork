@@ -36,7 +36,7 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
 fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
-VERSION='v1.0.9'
+VERSION='v1.0.10'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"

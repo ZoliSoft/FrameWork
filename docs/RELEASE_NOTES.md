@@ -1,3 +1,9 @@
+# FrameWork v1.0.10 — retain recent Steam streaming readings
+
+- FrameWork samples Steam's expanded PC streaming indicator while it is visible,
+  even before Diagnostics opens. If Steam closes the details popup when the panel
+  opens, Diagnostics shows the last observation with its age for up to 30 seconds.
+
 # FrameWork v1.0.9 — Steam streaming diagnostics and panel fit
 
 - Diagnostics reads the Quality, Packet Loss, and Ping values displayed in Steam's

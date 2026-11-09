@@ -1023,7 +1023,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.9', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.10', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';

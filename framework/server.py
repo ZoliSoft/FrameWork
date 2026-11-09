@@ -83,7 +83,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.9', 'config': self.store.snapshot(),
+        return {'version': '1.0.10', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -256,14 +256,8 @@ class FrameWork:
             if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
                 raise ValueError('Diagnostics is disabled')
             snapshot, self._diagnostic_cpu = diagnostic_collect(self._diagnostic_cpu)
-            try:
-                links = await asyncio.wait_for(read_indicator(), 2.5)
-            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
-                LOG.debug('Steam streaming indicator unavailable: %s', exc)
-                links = []
+            links = await self.sample_stream_indicator()
             now = int(time.time())
-            if links:
-                self._stream_last = {'links': links, 'observed_at': now}
             recent = self._stream_last if self._stream_last and \
                 now - self._stream_last['observed_at'] <= 30 else None
             snapshot['connection']['stream_telemetry'] = {
@@ -674,6 +668,25 @@ class FrameWork:
             except TimeoutError:
                 pass
 
+    async def sample_stream_indicator(self):
+        try:
+            links = await asyncio.wait_for(read_indicator(), 2.5)
+        except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+            LOG.debug('Steam streaming indicator unavailable: %s', exc)
+            return []
+        if links:
+            self._stream_last = {'links': links, 'observed_at': int(time.time())}
+        return links
+
+    async def watch_stream_indicator(self):
+        while not self.stop.is_set():
+            if self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+                await self.sample_stream_indicator()
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=3)
+            except TimeoutError:
+                pass
+
     async def run(self):
         if self.store.recovered:
             LOG.warning('Invalid config detected; using backup or defaults. Inspect before modifying settings.')
@@ -685,6 +698,7 @@ class FrameWork:
                 pass
         tasks = [asyncio.create_task(self.watch(t)) for t in TARGETS]
         tasks.append(asyncio.create_task(self.watch_programs()))
+        tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         try:
             await self.stop.wait()
         finally:
