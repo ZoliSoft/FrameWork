@@ -45,7 +45,7 @@ constexpr float kMinRatio = 0.25f, kMaxRatio = 2.5f, kMinZoom = 0.6f, kMaxZoom =
 constexpr float kDensity = 1250.0f;
 // Attached panels render at Steam's own text scale (its window is 720 CSS px tall at any
 // physical size), so the panel magnifies together with the Steam window.
-constexpr float kAttachedPx = 1080.0f, kAttachedZoom = 1.5f, kAttachGap = 0.02f;
+constexpr float kAttachedPx = 1080.0f, kAttachedZoom = 1.5f, kAttachGap = 0.005f;
 
 struct Pixels { int w = 600, h = 720; double zoom = 1.0; };
 // `steamHeight` > 0 when attached: sizes are then relative to the Steam window's height.
@@ -118,11 +118,6 @@ float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float length(V3 a) { return std::sqrt(dot(a, a)); }
 V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 V3 unit(V3 a) { const float l = length(a); return l > 1e-6f ? a * (1.0f / l) : a; }
-// Rotates `v` about the unit axis `k` by `angle` radians (Rodrigues).
-V3 rotate(V3 v, V3 k, float angle) {
-  const float c = std::cos(angle), s = std::sin(angle);
-  return v * c + cross(k, v) * s + k * (dot(k, v) * (1 - c));
-}
 V3 column(const vr::HmdMatrix34_t &m, int c) { return {m.m[0][c], m.m[1][c], m.m[2][c]}; }
 V3 apply(const vr::HmdMatrix34_t &m, V3 p) {
   return column(m, 0) * p.x + column(m, 1) * p.y + column(m, 2) * p.z + column(m, 3);
@@ -430,7 +425,7 @@ class VulkanUploader {
 
 // ---- panel placement and controller grabs ----------------------------------------------
 class PanelPose {
-  struct SteamRect { V3 edge, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}; float height = 0, radius = 0, turn = 1; };
+  struct SteamRect { V3 edge, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}; float height = 0; };
  public:
   PanelPose(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle) : overlay(overlay), handle(handle) {
     sinceTrack.start();
@@ -441,6 +436,9 @@ class PanelPose {
 
   Pixels pixels() const { return pixelsFor(width, height, placement.zoom, attachedNow ? last.height : 0.0f); }
   bool attached() const { return attachedNow; }
+  void setTargets(std::vector<std::string> keys) {
+    if (targetKeys != keys) { targetKeys = std::move(keys); targetDirty = true; }
+  }
 
   // Opens beside Steam's window when attached, else in front of the wearer's current gaze.
   bool placeFromSaved() {
@@ -474,25 +472,15 @@ class PanelPose {
     const float h = std::clamp(r.height, kMinHeight, kMaxHeight);
     const float w = std::clamp(placement.ratio * r.height, kMinWidth, kMaxWidth);
     const V3 lift = r.y * (r.height / 2 - h / 2);  // top-aligned (h == height unless clamped)
-    V3 center, x = r.x, z = r.z;
-    if (r.radius > 0) {
-      // Walk on along the same circle to the panel's centre, then bring the flat panel
-      // forward by its sagitta so both of its side edges lie on the circle.
-      const float along = (kAttachGap + w / 2) / r.radius;
-      z = unit(rotate(r.z, r.y, r.turn * along));
-      const V3 axis = r.edge + r.z * r.radius;  // the curve's centre line, on the wearer's side
-      const float sagitta = r.radius * (1 - std::cos(w / (2 * r.radius)));
-      center = axis - z * (r.radius - sagitta);
-      x = unit(cross(r.y, z));
-      if (dot(x, r.x) < 0) x = x * -1.0f;
-    } else {
-      center = r.edge + r.x * (kAttachGap + w / 2);
-    }
+    // Stay beside the target's actual right edge in its reported plane. Advancing
+    // along SteamVR's curved surface made large windows turn almost sideways.
+    const V3 center = r.edge + r.x * (kAttachGap + w / 2);
     width = w; height = h;
-    current = fromAxes(x, r.y, cross(x, r.y), center + lift);
+    current = fromAxes(r.x, r.y, cross(r.x, r.y), center + lift);
     setTransform(current);
     anchored = true;
     last = r;
+    targetDirty = false;
     setAttached(true);
     applySize();
     return true;
@@ -551,10 +539,9 @@ class PanelPose {
       if (open && placement.attached && sinceTrack.elapsed() > 250) {
         sinceTrack.restart();
         SteamRect r;
-        if (steamRect(r) && (!attachedNow || length(r.edge - last.edge) > 0.003f ||
+        if (steamRect(r) && (!attachedNow || targetDirty || length(r.edge - last.edge) > 0.003f ||
                              std::abs(r.height - last.height) > 0.003f || length(r.x - last.x) > 0.01f ||
-                             length(r.y - last.y) > 0.01f || length(r.z - last.z) > 0.01f ||
-                             std::abs(r.radius - last.radius) > 0.02f || r.turn != last.turn))
+                             length(r.y - last.y) > 0.01f || length(r.z - last.z) > 0.01f))
           layoutAttached(r);
       }
       return;
@@ -635,22 +622,26 @@ class PanelPose {
     anchorOrigin = column(m, 3); anchorForward = forward; anchorRight = {-forward.z, 0, forward.x};
     return true;
   }
-  // Steam's main dashboard window is a dashboard tab that SteamVR places itself; ask
-  // SteamVR where its right-hand corners are in the world.
+  // Steam's selected dashboard frame may be Steam, Desktop, or another app. Use
+  // the first visible surface belonging to that frame, then measure its edge.
   bool steamRect(SteamRect &r) {
-    if (steam == vr::k_ulOverlayHandleInvalid &&
-        overlay->FindOverlay("valve.steam.gamepadui.main", &steam) != vr::VROverlayError_None) {
-      steam = vr::k_ulOverlayHandleInvalid;
-      return false;
+    vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid;
+    std::string key;
+    for (const auto &candidate : targetKeys) {
+      vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
+      if (overlay->FindOverlay(candidate.c_str(), &handle) == vr::VROverlayError_None &&
+          overlay->IsOverlayVisible(handle)) { target = handle; key = candidate; break; }
     }
-    if (!overlay->IsOverlayVisible(steam)) return false;
+    if (target == vr::k_ulOverlayHandleInvalid) {
+      key = "valve.steam.gamepadui.main";
+      if (overlay->FindOverlay(key.c_str(), &target) != vr::VROverlayError_None ||
+          !overlay->IsOverlayVisible(target)) return false;
+    }
     vr::HmdVector2_t scale{};
-    if (overlay->GetOverlayMouseScale(steam, &scale) != vr::VROverlayError_None ||
-        scale.v[0] < 1 || scale.v[1] < 1) { steam = vr::k_ulOverlayHandleInvalid; return false; }
-    // Measure the actual top and bottom corners. Steam can change the dashboard's
-    // transform while it expands; the panel stays upright beside its visible edge.
+    if (overlay->GetOverlayMouseScale(target, &scale) != vr::VROverlayError_None ||
+        scale.v[0] < 1 || scale.v[1] < 1) return false;
     auto flat = [&](float u, float v, vr::HmdMatrix34_t &m) {
-      return overlay->GetTransformForOverlayCoordinates(steam, vr::TrackingUniverseStanding,
+      return overlay->GetTransformForOverlayCoordinates(target, vr::TrackingUniverseStanding,
           {{u * scale.v[0], v * scale.v[1]}}, &m) == vr::VROverlayError_None;
     };
     vr::HmdMatrix34_t top{}, bottom{}, left{}, right{};
@@ -664,77 +655,49 @@ class PanelPose {
     const V3 flatX = unit(cross(r.y, flatZ));
     if (!(r.height > 0.05f && r.height < 5.0f && windowWidth > 0.05f &&
           length(flatX) > 0.5f && length(flatZ) > 0.5f)) return false;
-    r.edge = column(right, 3); r.x = flatX; r.z = flatZ; r.radius = 0; r.turn = 1;
-    // Where the window really is: cast rays at it from the wearer's side near its right edge.
-    struct Hit { V3 point, normal; float u; };
-    auto cast = [&](float u, Hit &hit) {
+    r.edge = column(right, 3); r.x = flatX; r.z = flatZ;
+    // SteamVR curves some surfaces while their reported transform stays flat.
+    // A near-edge hit locates the visible surface without rotating FrameWork
+    // around that curve or enlarging the side gap.
+    for (const float u : {0.995f, 0.99f, 0.98f, 0.96f}) {
       vr::HmdMatrix34_t m{};
-      if (!flat(u, 0.5f, m)) return false;
+      if (!flat(u, 0.5f, m)) continue;
       vr::VROverlayIntersectionParams_t params{};
       params.eOrigin = vr::TrackingUniverseStanding;
       const V3 from = column(m, 3) + flatZ * 1.0f;
       params.vSource = {{from.x, from.y, from.z}};
       params.vDirection = {{-flatZ.x, -flatZ.y, -flatZ.z}};
       vr::VROverlayIntersectionResults_t result{};
-      if (!overlay->ComputeOverlayIntersection(steam, &params, &result)) return false;
-      hit.point = {result.vPoint.v[0], result.vPoint.v[1], result.vPoint.v[2]};
-      hit.normal = unit(V3{result.vNormal.v[0], result.vNormal.v[1], result.vNormal.v[2]});
-      hit.u = result.vUVs.v[0];
-      return length(hit.normal) > 0.5f;
-    };
-    Hit a, b;
-    if (!cast(0.80f, a) || !cast(0.92f, b) || b.u <= a.u + 0.02f)
-      return fitDashboardToBar(r, windowWidth);  // treat as flat
-    // Horizontal parts of the normals give the curve's turn rate along the surface.
-    const V3 na = unit(a.normal - r.y * dot(a.normal, r.y)), nb = unit(b.normal - r.y * dot(b.normal, r.y));
-    const float angle = std::acos(std::clamp(dot(na, nb), -1.0f, 1.0f));
-    const float arc = (b.u - a.u) * windowWidth;
-    if (angle < 0.003f || arc <= 0) {  // flat after all: the edge is in the plane
-      return fitDashboardToBar(r, windowWidth);
+      if (!overlay->ComputeOverlayIntersection(target, &params, &result) ||
+          result.vUVs.v[0] < 0.90f || result.vUVs.v[0] > 1.01f) continue;
+      r.edge = V3{result.vPoint.v[0], result.vPoint.v[1], result.vPoint.v[2]} +
+          flatX * ((1.0f - result.vUVs.v[0]) * windowWidth);
+      break;
     }
-    r.radius = arc / angle;
-    r.turn = dot(cross(na, nb), r.y) >= 0 ? 1.0f : -1.0f;
-    const V3 axis = b.point - r.y * dot(b.point - column(right, 3), r.y) + nb * r.radius;  // at edge height
-    const float rest = std::max(0.0f, 1.0f - b.u) * windowWidth / r.radius;
-    r.z = unit(rotate(nb, r.y, r.turn * rest));
-    r.edge = axis - r.z * r.radius;
-    r.x = unit(cross(r.y, r.z));
-    if (dot(r.x, flatX) < 0) r.x = r.x * -1.0f;
-    if (!(r.radius > 0.2f && r.radius < 20.0f)) {
-      r.radius = 0; r.edge = column(right, 3); r.x = flatX; r.z = flatZ;
-    }
-    return fitDashboardToBar(r, windowWidth);
+    return key == "valve.steam.gamepadui.main" ? fitDashboardToFooter(r) : true;
   }
-  // SteamVR keeps the main texture at a fixed physical size while the Dashboard's visible
-  // body stretches between its top and the bar. Track that span rather than the texture's
-  // unchanged height; otherwise the panel sticks out when collapsed and overlaps when tall.
-  bool fitDashboardToBar(SteamRect &r, float textureWidth) {
-    vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid;
-    if (overlay->FindOverlay("valve.steam.gamepadui.bar", &bar) != vr::VROverlayError_None ||
-        !overlay->IsOverlayVisible(bar)) return true;
-    vr::HmdVector2_t mouse{};
-    vr::HmdMatrix34_t barTop{};
-    if (overlay->GetOverlayMouseScale(bar, &mouse) != vr::VROverlayError_None ||
-        mouse.v[0] < 1 || mouse.v[1] < 1 ||
-        overlay->GetTransformForOverlayCoordinates(bar, vr::TrackingUniverseStanding,
-            {{mouse.v[0] * 0.5f, mouse.v[1]}}, &barTop) != vr::VROverlayError_None) return true;
+  // The main texture's height stays fixed while its visible body stretches. Its floating
+  // footer marks the body bottom; the Dashboard bar is a fallback on Steam versions
+  // without that footer. Changing the height must not shift or rotate the right edge.
+  bool fitDashboardToFooter(SteamRect &r) {
     const float topY = r.edge.y + r.height / 2;
-    const float barY = column(barTop, 3).y;
-    const float displayedHeight = topY - barY;
-    if (!(displayedHeight > 0.20f && displayedHeight < 1.40f)) return true;
-    const float widthChange = textureWidth * (displayedHeight / r.height - 1.0f) / 2;
-    if (r.radius > 0) {
-      const V3 previousX = r.x;
-      const V3 axis = r.edge + r.z * r.radius;
-      r.z = unit(rotate(r.z, r.y, r.turn * widthChange / r.radius));
-      r.edge = axis - r.z * r.radius;
-      r.x = unit(cross(r.y, r.z));
-      if (dot(r.x, previousX) < 0) r.x = r.x * -1.0f;
-    } else {
-      r.edge = r.edge + r.x * widthChange;
+    for (const char *key : {"valve.steam.gamepadui.floatingfooter", "valve.steam.gamepadui.bar"}) {
+      vr::VROverlayHandle_t footer = vr::k_ulOverlayHandleInvalid;
+      if (overlay->FindOverlay(key, &footer) != vr::VROverlayError_None ||
+          !overlay->IsOverlayVisible(footer)) continue;
+      vr::HmdVector2_t mouse{};
+      vr::HmdMatrix34_t footerTop{};
+      if (overlay->GetOverlayMouseScale(footer, &mouse) != vr::VROverlayError_None ||
+          mouse.v[0] < 1 || mouse.v[1] < 1 ||
+          overlay->GetTransformForOverlayCoordinates(footer, vr::TrackingUniverseStanding,
+              {{mouse.v[0] * 0.5f, mouse.v[1]}}, &footerTop) != vr::VROverlayError_None) continue;
+      const float bottomY = column(footerTop, 3).y;
+      const float displayedHeight = topY - bottomY;
+      if (!(displayedHeight > 0.20f && displayedHeight < 1.40f)) continue;
+      r.edge.y = bottomY + displayedHeight / 2;
+      r.height = displayedHeight;
+      break;
     }
-    r.edge.y = barY + displayedHeight / 2;
-    r.height = displayedHeight;
     return true;
   }
   void setAttached(bool on) {
@@ -783,7 +746,8 @@ class PanelPose {
 
   vr::IVROverlay *overlay;
   vr::VROverlayHandle_t handle;
-  vr::VROverlayHandle_t steam = vr::k_ulOverlayHandleInvalid;
+  std::vector<std::string> targetKeys;
+  bool targetDirty = false;
   vr::HmdMatrix34_t current = fromAxes({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {});
   float width = 0.48f, height = 0.576f, startWidth = 0.48f, startHeight = 0.576f;
   bool anchored = false, attachedNow = false;
@@ -963,6 +927,21 @@ int main(int argc, char **argv) {
   view.activateWindow();
   view.setFocus();
 
+  auto setTargetKeys = [&](const QJsonValue &value) {
+    std::vector<std::string> keys;
+    const QJsonArray input = value.toArray();
+    for (const QJsonValue &item : input) {
+      if (keys.size() >= 8) break;
+      const QByteArray bytes = item.toString().toUtf8();
+      if (bytes.isEmpty() || bytes.size() > 200) continue;
+      const bool valid = std::all_of(bytes.begin(), bytes.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+               (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+      });
+      if (valid) keys.emplace_back(bytes.constData(), bytes.size());
+    }
+    panelPose.setTargets(std::move(keys));
+  };
   QByteArray inputBuffer;
   QSocketNotifier inputNotifier(STDIN_FILENO, QSocketNotifier::Read);
   QObject::connect(&inputNotifier, &QSocketNotifier::activated, [&]() {
@@ -981,8 +960,11 @@ int main(int argc, char **argv) {
       const QJsonObject object = message.object();
       const QString type = object.value("type").toString();
       if (type == "state") {
+        setTargetKeys(object.value("state").toObject().value("active_window_keys"));
         page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receiveState(" +
                             jsValue(object.value("state")) + ");");
+      } else if (type == "target") {
+        setTargetKeys(object.value("keys"));
       } else if (type == "reply") {
         page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive(" +
                             QString::number(object.value("id").toInt()) + "," +

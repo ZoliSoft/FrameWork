@@ -142,25 +142,30 @@ def _gpu(sys_root, dev_root):
 
 def collect(previous_cpu=None, *, sys_root=Path('/sys'), proc_root=Path('/proc'),
             runner=subprocess.run, disk_usage=shutil.disk_usage,
-            storage_path=Path.home(), dev_root=Path('/dev/dri')):
+            storage_path=Path.home(), system_storage_path=Path('/'),
+            dev_root=Path('/dev/dri')):
     """Return a bounded snapshot and the CPU counter needed for the next reading."""
     cpu_percent, cpu_ticks = _cpu(proc_root, previous_cpu)
     interface, gateway = _route(proc_root)
     link = _read(sys_root / 'class/net' / interface / 'operstate') if interface else None
     wifi = _wifi(interface, runner) if interface else _wifi(None, runner)
-    try:
-        disk = disk_usage(storage_path)
-        storage = {'free_gib': round(disk.free / 1024**3, 1),
-                   'total_gib': round(disk.total / 1024**3, 1),
-                   'source': f'filesystem ({storage_path})'}
-    except OSError:
-        storage = {'free_gib': None, 'total_gib': None,
-                   'source': f'filesystem ({storage_path})'}
+    def space(path):
+        try:
+            disk = disk_usage(path)
+            return {'free_gib': round(disk.free / 1024**3, 1),
+                    'total_gib': round(disk.total / 1024**3, 1),
+                    'source': f'filesystem ({path})'}
+        except OSError:
+            return {'free_gib': None, 'total_gib': None,
+                    'source': f'filesystem ({path})'}
+    storage = space(storage_path)
+    system_storage = space(system_storage_path)
     return {
         'sampled_at': int(time.time()),
         'system': {'battery': _battery(sys_root), 'cpu_percent': cpu_percent,
                    'cpu_source': '/proc/stat', 'gpu': _gpu(sys_root, dev_root),
-                   'memory': _memory(proc_root), 'storage': storage},
+                   'memory': _memory(proc_root), 'storage': storage,
+                   'system_storage': system_storage},
         'connection': {'interface': interface, 'gateway': gateway, 'link_state': link,
                        'route_source': '/proc/net/route + sysfs', 'wifi': wifi,
                        'stream_telemetry': 'unavailable'},

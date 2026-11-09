@@ -9,10 +9,16 @@ from unittest.mock import patch
 from framework.config import Store
 from framework.diagnostics import collect
 from framework.server import FrameWork
-from framework.stream_indicator import parse_links
+from framework.stream_indicator import parse_links, parse_store
+from framework.steam_frame import valid_keys
 
 
 class CollectorTests(unittest.TestCase):
+    def test_active_frame_keys_are_bounded(self):
+        self.assertEqual(valid_keys(['valve.steam.desktop', 'valve.steam.desktop',
+                                     '../bad', '', 'system.settings']),
+                         ['valve.steam.desktop', 'system.settings'])
+
     def test_collects_bounded_system_and_local_link_readings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -45,17 +51,23 @@ class CollectorTests(unittest.TestCase):
                               ' rx bitrate: 1200.9 MBit/s\n tx bitrate: 900.0 MBit/s\n')
             Disk = namedtuple('Disk', 'total used free')
             storage_path = root / 'home'
+            system_storage_path = root / 'system'
             def usage(path):
-                self.assertEqual(path, storage_path)
-                return Disk(928 * 1024**3, 36 * 1024**3, 892 * 1024**3)
+                if path == storage_path:
+                    return Disk(928 * 1024**3, 36 * 1024**3, 892 * 1024**3)
+                self.assertEqual(path, system_storage_path)
+                return Disk(10 * 1024**3, 4 * 1024**3, 6 * 1024**3)
             first, previous = collect(sys_root=sys_root, proc_root=proc_root, runner=runner,
                                       disk_usage=usage, storage_path=storage_path,
+                                      system_storage_path=system_storage_path,
                                       dev_root=render_node.parent)
             self.assertIsNone(first['system']['cpu_percent'])
             self.assertEqual(first['system']['battery']['percent'], 76)
             self.assertEqual(first['system']['memory']['used_mib'], 2000)
             self.assertEqual(first['system']['storage']['total_gib'], 928)
             self.assertEqual(first['system']['storage']['free_gib'], 892)
+            self.assertEqual(first['system']['system_storage']['total_gib'], 10)
+            self.assertEqual(first['system']['system_storage']['free_gib'], 6)
             self.assertEqual(first['system']['gpu']['percent'], 37)
             self.assertEqual(first['connection']['interface'], 'wlan0')
             self.assertEqual(first['connection']['gateway'], '10.100.10.1')
@@ -64,11 +76,13 @@ class CollectorTests(unittest.TestCase):
             (proc_root / 'stat').write_text('cpu  200 0 200 900 0 0 0 0\n')
             second, _ = collect(previous, sys_root=sys_root, proc_root=proc_root, runner=runner,
                                 disk_usage=usage, storage_path=storage_path,
+                                system_storage_path=system_storage_path,
                                 dev_root=render_node.parent)
             self.assertEqual(second['system']['cpu_percent'], 66.7)
             (gpu_debug / 'load').write_text('101\n')
             invalid, _ = collect(previous, sys_root=sys_root, proc_root=proc_root, runner=runner,
                                  disk_usage=usage, storage_path=storage_path,
+                                 system_storage_path=system_storage_path,
                                  dev_root=render_node.parent)
             self.assertIsNone(invalid['system']['gpu']['percent'])
 
@@ -87,8 +101,39 @@ class CollectorTests(unittest.TestCase):
         self.assertIsNone(links[2]['packet_loss_percent'])
         self.assertIsNone(links[2]['ping_ms'])
 
+    def test_live_steam_store_supplies_both_paths_without_expanded_popup(self):
+        links = parse_store({'bHasInfo': True, 'links': [
+            {'type': 255, 'quality': 1, 'p100': 2.2, 'loss_ratio': 0, 'bActive': True},
+            {'type': 2, 'quality': 1, 'p100': 2.2, 'loss_ratio': 0, 'bActive': True},
+            {'type': 3, 'quality': 2, 'p100': 6.49, 'loss_ratio': 0.012, 'bActive': True}]})
+        self.assertEqual([link['name'] for link in links], ['Wireless Adapter', 'Wi-Fi Connection'])
+        self.assertEqual(links[0]['ping_ms'], 2.2)
+        self.assertEqual(links[1]['packet_loss_percent'], 1.2)
+        self.assertEqual(links[1]['quality'], 'Good')
+        disconnected = parse_store({'bHasInfo': True, 'links': [
+            {'type': 2, 'quality': 0, 'p100': 0, 'loss_ratio': 0, 'bActive': False}]})
+        self.assertIsNone(disconnected[0]['ping_ms'])
+        self.assertFalse(disconnected[1]['connected'])
+        alternate_wifi = parse_store({'bHasInfo': True, 'links': [
+            {'type': 3, 'quality': 0, 'p100': 0, 'loss_ratio': 0, 'bActive': False},
+            {'type': 4, 'quality': 1, 'p100': 8.5, 'loss_ratio': 0, 'bActive': True}]})
+        self.assertEqual(alternate_wifi[1]['ping_ms'], 8.5)
+
 
 class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_selected_steam_frame_updates_native_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            sent = []
+            async def send(message):
+                sent.append(message)
+            app.overlay.send = send
+            with patch('framework.server.read_active_frame', return_value=['valve.steam.desktop']):
+                await app.refresh_active_frame()
+                await app.refresh_active_frame()
+            self.assertEqual(app.state()['active_window_keys'], ['valve.steam.desktop'])
+            self.assertEqual(sent, [{'type': 'target', 'keys': ['valve.steam.desktop']}])
+
     async def test_recent_stream_sample_survives_closing_steam_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))

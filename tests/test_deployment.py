@@ -50,7 +50,8 @@ class RuntimeTargetTests(unittest.IsolatedAsyncioTestCase):
                     sent.append(expr)
                     return True
             app.sessions['main'] = MainSession()
-            result = await app.rpc('bar', {'action':'toggle_menu','arg':{}})
+            with patch.object(FrameWork, 'refresh_active_frame', return_value=None):
+                result = await app.rpc('bar', {'action':'toggle_menu','arg':{}})
             self.assertEqual(result, {'ok': True, 'open': True})
             self.assertEqual(sent, ['window.FrameWorkUI ? FrameWorkUI.toggleMenu() : null'])
             result = await app.rpc('main', {'action':'menu_state','arg':{'open':False}})

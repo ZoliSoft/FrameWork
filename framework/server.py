@@ -16,6 +16,7 @@ from .fan_probe import sample as fan_sample
 from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
 from .diagnostics import collect as diagnostic_collect
 from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator
+from .steam_frame import read_active_frame
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -52,6 +53,7 @@ class FrameWork:
         self.started = time.monotonic()
         self._diagnostic_cpu = None
         self._stream_last = None
+        self.active_window_keys = []
         self.stop = asyncio.Event()
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
@@ -83,7 +85,8 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.10', 'config': self.store.snapshot(),
+        return {'version': '1.0.11', 'config': self.store.snapshot(),
+                'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -286,6 +289,8 @@ class FrameWork:
             return snapshot
         if action == 'toggle_menu' and which == 'bar':
             started = time.monotonic()
+            if not self.overlay.open:
+                await self.refresh_active_frame()
             native_open = await self.overlay.toggle()
             LOG.info('Panel toggle answered in %.0f ms (open=%s)', (time.monotonic() - started) * 1000, native_open)
             if native_open is not None:
@@ -687,6 +692,25 @@ class FrameWork:
             except TimeoutError:
                 pass
 
+    async def refresh_active_frame(self):
+        try:
+            keys = await asyncio.wait_for(read_active_frame(), 2.5)
+        except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+            LOG.debug('Steam active frame unavailable: %s', exc)
+            keys = []
+        if keys != self.active_window_keys:
+            self.active_window_keys = keys
+            await self.overlay.send({'type': 'target', 'keys': keys})
+
+    async def watch_active_frame(self):
+        while not self.stop.is_set():
+            if self.overlay.open:
+                await self.refresh_active_frame()
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=0.7 if self.overlay.open else 1.5)
+            except TimeoutError:
+                pass
+
     async def run(self):
         if self.store.recovered:
             LOG.warning('Invalid config detected; using backup or defaults. Inspect before modifying settings.')
@@ -699,6 +723,7 @@ class FrameWork:
         tasks = [asyncio.create_task(self.watch(t)) for t in TARGETS]
         tasks.append(asyncio.create_task(self.watch_programs()))
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
+        tasks.append(asyncio.create_task(self.watch_active_frame()))
         try:
             await self.stop.wait()
         finally:

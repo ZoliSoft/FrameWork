@@ -1,10 +1,10 @@
-# FrameWork v1.0.10
+# FrameWork v1.0.11
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.10 source release with optional Apps, Cooling, and Diagnostics pages.**
+**Status: v1.0.11 source release with optional Apps, Cooling, and Diagnostics pages.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.10.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.11.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.10.zip
-   cd FrameWork_v1.0.10
+   unzip -o FrameWork_v1.0.11.zip
+   cd FrameWork_v1.0.11
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -84,11 +84,11 @@ fan controller.
 ### Diagnostics
 
 The optional Diagnostics page reads GPU load from the Frame's MSM DRM render-node
-debugfs when available, and measures storage on the user's home filesystem. CPU,
+debugfs when available, and measures both the SteamOS system and user filesystems. CPU,
 memory, battery, fan, temperature, route, and Wi-Fi readings show their actual
-sources. The PC Streaming card copies Quality, Packet Loss, and Ping from Steam's
-expanded streaming indicator, with separate values for each active link. Open that
-indicator to sample it; readings older than 30 seconds are marked unavailable.
+sources. The PC Streaming card reads Quality, Packet Loss, and Ping directly from
+SteamVR's live streaming status for the Wireless Adapter and Wi-Fi Connection, even
+when Steam's details popup is closed. Readings older than 30 seconds are unavailable.
 
 `preflight` is read-only. It requires one reachable main page, one reachable bar page,
 the expected bar DOM landmark, and no debugger listener exposed beyond loopback.
@@ -127,11 +127,10 @@ diagnostic output.
    Settings has a single-row **Text Size** control (**↓**, **↑**) and **Reset Panel**.
    The panel reopens at the same size and the same position
    relative to where you are looking.
-   **Attach:** the **|←** button beside the lock docks the panel to the right of Steam's
-   dashboard window, top-aligned and as tall as it, following the window's curve; the button
-   is lit while attached. The
-   panel then follows that window when it moves or is resized (its width scales with it and
-   its content scales like Steam's), and the corner changes only its width. Select **|←**
+   **Attach:** the **|←** button beside the lock docks the panel to the right of the
+   active SteamVR window, with its top and bottom edges aligned; the button is lit while
+   attached. The panel follows that window when it moves or is resized. Its width and
+   content scale with the window, and the corner changes only its width. Select **|←**
    again, or move the panel with the top bar, to detach it. The choice is remembered.
 2. **Panel apps** are shown at the top. Select a folder to expand its contents in
    the same panel; select it again to collapse. The **Apps** grid at the top of the
@@ -195,7 +194,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-   cd ~/Downloads/FrameWork_v1.0.10
+   cd ~/Downloads/FrameWork_v1.0.11
 bash ./uninstall.sh
 ```
 

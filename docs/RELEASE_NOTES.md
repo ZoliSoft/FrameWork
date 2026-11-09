@@ -1,3 +1,16 @@
+# FrameWork v1.0.11 — active-window fit and live streaming diagnostics
+
+- Attached FrameWork follows the selected SteamVR frame, including Desktop and
+  other app tabs with their own OpenVR surfaces. It uses the target's right edge,
+  top, and bottom, and no longer rotates around SteamVR's curved surface.
+- Reduced the attached side gap to 5 mm and aligned the Steam Dashboard's panel
+  bottom with its floating footer when available. Rounded corners remain.
+- Diagnostics reads both streaming connection paths directly from SteamVR's live
+  status, without opening the details popup. Connection shows Wireless Adapter
+  and Wi-Fi Connection status; PC Streaming shows their Quality, Packet Loss, and
+  Ping. Removed the redundant Link row.
+- System disk and user disk free space now appear on separate rows.
+
 # FrameWork v1.0.10 — retain recent Steam streaming readings
 
 - FrameWork samples Steam's expanded PC streaming indicator while it is visible,

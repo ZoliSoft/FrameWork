@@ -96,14 +96,15 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       action === 'diagnostics_status' ? {sampled_at:1000,system:{battery:{percent:76,state:'Discharging'},
         cpu_percent:28.5,gpu:{percent:29,source:'MSM DRM render-node debugfs load'},
         memory:{used_mib:2000,total_mib:4000},
+        system_storage:{free_gib:6,total_gib:10,source:'filesystem (/)'},
         storage:{free_gib:891.3,total_gib:928.5,source:'filesystem (/home/steamos)'},
         temperature_c:52.5,fan:{rpm:3200,output_percent:31,alarm:0}},
         connection:{interface:'wlan0',gateway:'10.100.10.1',link_state:'up',
           wifi:{connected:true,signal_dbm:-41,frequency_mhz:5500,rx_mbps:1200,tx_mbps:900},
           framework:{dashboard:true,taskbar:true},
-          stream_telemetry:{state:'live',observed_at:1000,source:'Steam Dashboard streaming indicator',
-            links:[{name:'Wireless Adapter',quality:'Excellent connection',packet_loss_percent:0,ping_ms:10.4},
-              {name:'Wi-Fi Connection',quality:'Excellent connection',packet_loss_percent:0,ping_ms:11.2}]}}} : state;
+          stream_telemetry:{state:'live',observed_at:1000,source:'SteamVR streaming status',
+            links:[{name:'Wireless Adapter',connected:true,quality:'Excellent',packet_loss_percent:0,ping_ms:10.4},
+              {name:'Wi-Fi Connection',connected:true,quality:'Excellent',packet_loss_percent:0,ping_ms:11.2}]}}} : state;
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value}));
   }};
   vm.runInNewContext(source, {window,document,setInterval:(callback,delay) => {
@@ -274,9 +275,12 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection'));
   assert.match(panel.textContent, /76%/);
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection.stream'));
-  assert.match(panel.textContent, /User storage free/);
+  assert.match(panel.textContent, /System disk free/);
+  assert.match(panel.textContent, /User disk free/);
   assert.match(panel.textContent, /891.3 \/ 928.5 GiB/);
   assert.match(panel.textContent, /GPU load/);
+  assert.match(panel.textContent, /Wireless AdapterConnected/);
+  assert.match(panel.textContent, /Wi-Fi ConnectionConnected/);
   assert.match(panel.textContent, /Wireless Adapter packet loss/);
   assert.match(panel.textContent, /Wi-Fi Connection ping/);
   const diagnosticsContent = find(panel, el => el.className === 'fw-content');
@@ -383,7 +387,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   window.FrameWorkUI.toggleMenu(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
-  assert.equal(byLabel('Detach from the Steam window').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Detach from the active window').attributes.get('aria-pressed'), 'true');
   byLabel('Cooling').fire('click'); await flush();
   assert.match(panel.textContent, /Fan Control/);
   assert.match(panel.textContent, /Stock cooling is active/);

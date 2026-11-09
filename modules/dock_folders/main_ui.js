@@ -900,7 +900,8 @@
       return box;
     };
     const sys = status.system || {}, net = status.connection || {};
-    const battery = sys.battery || {}, gpu = sys.gpu || {}, memory = sys.memory || {}, storage = sys.storage || {};
+    const battery = sys.battery || {}, gpu = sys.gpu || {}, memory = sys.memory || {};
+    const storage = sys.storage || {}, systemStorage = sys.system_storage || {};
     const fan = sys.fan || {}, wifi = net.wifi || {}, bridge = net.framework || {};
     const stream = net.stream_telemetry && typeof net.stream_telemetry === 'object' ? net.stream_telemetry : {};
     cells.push(card('System Status', 'framework.status', [
@@ -908,37 +909,45 @@
       ['CPU load', sys.cpu_percent == null ? 'Waiting for next reading' : `${sys.cpu_percent}%`],
       ['GPU load', value(gpu.percent, '%')],
       ['Memory used', memory.used_mib == null ? 'Unavailable' : `${memory.used_mib} / ${memory.total_mib} MiB`],
-      ['User storage free', storage.free_gib == null ? 'Unavailable' : `${storage.free_gib} / ${storage.total_gib} GiB`],
+      ['System disk free', systemStorage.free_gib == null ? 'Unavailable' : `${systemStorage.free_gib} / ${systemStorage.total_gib} GiB`],
+      ['User disk free', storage.free_gib == null ? 'Unavailable' : `${storage.free_gib} / ${storage.total_gib} GiB`],
       ['Hottest CPU/GPU', value(sys.temperature_c, ' °C')],
       ['Fan speed', value(fan.rpm, ' RPM')],
       ['Fan output', value(fan.output_percent, '%')],
       ['Fan alarm', fan.alarm == null ? 'Unavailable' : fan.alarm ? 'Alarm' : 'Clear'],
     ]));
-    cells.push(node('p', `Sources: power_supply, /proc, ${gpu.source || 'GPU load unavailable'}, ${storage.source || 'user filesystem'}, ${sys.temperature_source || 'thermal sensors'}, fan hwmon.`, 'fw-muted'));
+    cells.push(node('p', `Sources: power_supply, /proc, ${gpu.source || 'GPU load unavailable'}, ${systemStorage.source || 'system filesystem'}, ${storage.source || 'user filesystem'}, ${sys.temperature_source || 'thermal sensors'}, fan hwmon.`, 'fw-muted'));
+    const streamLinks = Array.isArray(stream.links) ? stream.links : [];
+    const streamLink = name => streamLinks.find(link => link.name === name);
+    const streamConnection = name => {
+      const link = streamLink(name);
+      return link ? link.connected ? 'Connected' : 'Disconnected' : 'Unavailable';
+    };
     cells.push(card('Connection', 'framework.connection', [
       ['Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable'],
-      ['Link', net.link_state || 'Unavailable'],
-      ['Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected'],
+      ['System Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected'],
       ['Signal', value(wifi.signal_dbm, ' dBm')],
       ['Frequency', value(wifi.frequency_mhz, ' MHz')],
       ['Link rate', wifi.rx_mbps == null || wifi.tx_mbps == null ? 'Unavailable' :
         `RX ${wifi.rx_mbps} / TX ${wifi.tx_mbps} Mbit/s`],
+      ['Wireless Adapter', streamConnection('Wireless Adapter')],
+      ['Wi-Fi Connection', streamConnection('Wi-Fi Connection')],
       ['Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected'],
       ['FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected'],
     ]));
     cells.push(node('p', 'Sources: local route, network sysfs, iw link, FrameWork Steam UI bridges. Link rate is Wi-Fi association speed, not stream throughput.', 'fw-muted'));
     const streamRows = [];
-    if (stream.state === 'live') streamRows.push(['Reading', 'Live from Steam Dashboard']);
+    if (stream.state === 'live') streamRows.push(['Reading', 'Live from SteamVR']);
     else if (stream.state === 'last_seen' && stream.observed_at != null)
       streamRows.push(['Reading', `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago`]);
-    else streamRows.push(['Reading', 'Open Steam streaming details to sample']);
-    for (const link of stream.links || []) {
+    else streamRows.push(['Reading', 'Waiting for Steam streaming status']);
+    for (const link of streamLinks) {
       streamRows.push([`${link.name} quality`, link.quality || 'Unavailable']);
       streamRows.push([`${link.name} packet loss`, value(link.packet_loss_percent, '%')]);
       streamRows.push([`${link.name} ping`, value(link.ping_ms, ' ms')]);
     }
     cells.push(card('PC Streaming', 'framework.connection.stream', streamRows));
-    cells.push(node('p', 'Source: Steam Dashboard streaming indicator. Values are live while its details are open; a recent reading is labeled with its age.', 'fw-muted'));
+    cells.push(node('p', 'Source: SteamVR streaming status. Values update while Diagnostics is open; a recent reading is labeled with its age.', 'fw-muted'));
     cells.push(node('p', `Updated ${new Date(status.sampled_at * 1000).toLocaleTimeString()} · Refreshes while this page is open.`, 'fw-muted'));
     return cells;
   }
@@ -1023,7 +1032,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.10', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.11', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
@@ -1070,10 +1079,10 @@
     lock.classList.add('fw-state');
     if (!layoutUnlocked) lock.classList.add('fw-on');
     lock.setAttribute('aria-pressed', String(!layoutUnlocked));
-    // Native panel only: dock beside the Steam window (|<-); lit while attached.
+    // Native panel only: dock beside the selected window (|<-); lit while attached.
     const native = window.frameworkPanel;
-    const attach = native ? iconAction('attach', native.attached ? 'Detach from the Steam window' :
-      'Attach to the Steam window', () => native.attach(!native.attached)) : null;
+    const attach = native ? iconAction('attach', native.attached ? 'Detach from the active window' :
+      'Attach to the active window', () => native.attach(!native.attached)) : null;
     attach?.setAttribute('aria-pressed', String(!!native?.attached));
     attach?.classList.add('fw-state');
     if (native?.attached) attach?.classList.add('fw-on');
