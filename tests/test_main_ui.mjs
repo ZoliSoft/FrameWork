@@ -45,7 +45,7 @@ const flush = () => new Promise(setImmediate);
 
 test('global add, themed controls, long press edit, drag placement, and consolidation', async () => {
   const head = new Element('head'); const body = new Element('body');
-  const handlers = new Map(); let holdTimer = null; let hit = null, coolingTick = null;
+  const handlers = new Map(); let holdTimer = null; let hit = null, coolingTick = null, diagnosticsTick = null;
   const document = {
     head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener(name, handler) { handlers.set(name, handler); },
@@ -54,7 +54,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
   };
   const state = {
-    config:{modules:{cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
+    config:{modules:{diagnostics:{enabled:true},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
@@ -88,14 +88,23 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     else if (action === 'restore_app') state.config.modules.dock_folders.ignored_apps =
       state.config.modules.dock_folders.ignored_apps.filter(item => item.key !== arg.key);
     else if (action === 'set_consolidation') state.config.modules.dock_folders.hide_grouped_icons = arg.enabled;
+    else if (action === 'set_module_enabled') state.config.modules[arg.module_id].enabled = arg.enabled;
     else if (action === 'set_cooling_profile') state.config.modules.cooling.profile = arg.profile;
     else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
     const value = action === 'cooling_status' ? {stock_control:true,framework_controller:false,
-      fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} : state;
+      fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} :
+      action === 'diagnostics_status' ? {sampled_at:1000,system:{battery:{percent:76,state:'Discharging'},
+        cpu_percent:28.5,memory:{used_mib:2000,total_mib:4000},storage:{free_gib:40,total_gib:80},
+        temperature_c:52.5,fan:{rpm:3200,output_percent:31,alarm:0}},
+        connection:{interface:'wlan0',gateway:'10.100.10.1',link_state:'up',
+          wifi:{connected:true,signal_dbm:-41,frequency_mhz:5500,rx_mbps:1200,tx_mbps:900},
+          framework:{dashboard:true,taskbar:true}}} : state;
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value}));
   }};
   vm.runInNewContext(source, {window,document,setInterval:(callback,delay) => {
-    if (delay === 3000) coolingTick = callback; return 1;
+    if (delay === 3000) coolingTick = callback;
+    if (delay === 5000) diagnosticsTick = callback;
+    return 1;
   },clearInterval:() => {},
     setTimeout:(callback,delay) => { if (delay === 500) holdTimer = callback; return 1; },
     clearTimeout:() => { holdTimer = null; },Date,Math});
@@ -113,8 +122,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const rail = find(panel, el => el.className === 'fw-rail');
   assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
   assert.equal(rail.children[1].attributes.get('aria-label'), 'Cooling');
-  assert.equal(rail.children[2].attributes.get('aria-label'), 'FrameWork settings');
-  assert.ok(rail.children[2].className.includes('fw-rail-bottom'));
+  assert.equal(rail.children[2].attributes.get('aria-label'), 'Diagnostics');
+  assert.equal(rail.children[3].attributes.get('aria-label'), 'FrameWork settings');
+  assert.ok(rail.children[3].className.includes('fw-rail-bottom'));
   assert.ok(!headBar.textContent.includes('FrameWork'), 'no FrameWork title text');
   assert.ok(!panel.textContent.includes('+ Add to'));
   assert.ok(!panel.textContent.includes('←'));
@@ -188,6 +198,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   await flush();
   assert.equal(state.config.modules.dock_folders.root_members.length, 0);
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
+  const folderCount = find(panel, el => el.className === 'fw-folder-count');
+  assert.equal(folderCount.textContent, '2');
+  assert.ok(folderCount.parent.className.includes('fw-folder'), 'count is inside the folder bar');
 
   const movedTile = find(panel, el => el.dataset.fwKey === 'overlay:perf');
   hit = find(panel, el => el.dataset.fwKey === 'overlay:aux');
@@ -250,8 +263,37 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.textContent === 'Save curve').fire('click');
   await flush();
   assert.equal(state.config.modules.cooling.custom_curve[0][1], 31);
+  find(panel, el => el.attributes.get('aria-label') === 'Diagnostics').fire('click');
+  await flush();
+  assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.status'));
+  assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection'));
+  assert.match(panel.textContent, /76%/);
+  assert.match(panel.textContent, /Unavailable \(no verified source\)/);
+  const diagnosticsContent = find(panel, el => el.className === 'fw-content');
+  diagnosticsContent.scrollTop = 220;
+  diagnosticsTick(); await flush();
+  assert.equal(find(panel, el => el.className === 'fw-content'), diagnosticsContent);
+  assert.equal(diagnosticsContent.scrollTop, 220);
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
+  const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
+  assert.ok(appsToggle);
+  appsToggle.checked = false; appsToggle.fire('change'); await flush();
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Apps'));
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings'));
+  const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
+  reenable.checked = true; reenable.fire('change'); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
+  for (const label of ['Apps','Cooling','Diagnostics']) {
+    const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
+    toggle.checked = false; toggle.fire('change'); await flush();
+  }
+  assert.equal(find(panel, el => el.className === 'fw-rail').children.length, 1,
+    'Settings remains in the rail when every optional page is disabled');
   find(panel, el => el.attributes.get('aria-label') === 'Close FrameWork').fire('click');
   assert.equal(panel.style.display, 'none');
+  window.FrameWorkUI.toggleMenu(); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module'),
+    'the panel reopens in Settings so disabled modules can be restored');
   window.FrameWorkUI.dispose();
 });
 
@@ -426,7 +468,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities','Games']);
   byLabel('FrameWork settings').fire('click');
   assert.ok(!find(panel, el => el.tag === 'input' && el.placeholder === 'New folder name'));
-  byLabel('Back to Apps').fire('click');
+  byLabel('Apps').fire('click');
   byLabel('Unlock layout').fire('click');
   byLabel('Folder settings for Games').fire('click');
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder'));

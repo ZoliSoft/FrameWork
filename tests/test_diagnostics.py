@@ -1,0 +1,86 @@
+"""Diagnostics readings have explicit sources and do not infer stream health."""
+import asyncio
+import tempfile
+import unittest
+from collections import namedtuple
+from pathlib import Path
+from unittest.mock import patch
+
+from framework.config import Store
+from framework.diagnostics import collect
+from framework.server import FrameWork
+
+
+class CollectorTests(unittest.TestCase):
+    def test_collects_bounded_system_and_local_link_readings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sys_root, proc_root = root / 'sys', root / 'proc'
+            battery = sys_root / 'class/power_supply/bat0'
+            battery.mkdir(parents=True)
+            (battery / 'type').write_text('Battery\n')
+            (battery / 'capacity').write_text('76\n')
+            (battery / 'status').write_text('Discharging\n')
+            (proc_root / 'net').mkdir(parents=True)
+            (proc_root / 'stat').write_text('cpu  100 0 100 800 0 0 0 0\n')
+            (proc_root / 'meminfo').write_text('MemTotal: 4096000 kB\nMemAvailable: 2048000 kB\n')
+            (proc_root / 'net/route').write_text(
+                'Iface Destination Gateway Flags RefCnt Use Metric Mask\n'
+                'wlan0 00000000 010A640A 0003 0 0 600 00000000\n')
+            interface = sys_root / 'class/net/wlan0'
+            interface.mkdir(parents=True)
+            (interface / 'operstate').write_text('up\n')
+            Result = namedtuple('Result', 'returncode stdout')
+            def runner(args, **kwargs):
+                self.assertEqual(args, ['iw', 'dev', 'wlan0', 'link'])
+                return Result(0, 'Connected to aa:bb\n freq: 5500.0\n signal: -41 dBm\n'
+                              ' rx bitrate: 1200.9 MBit/s\n tx bitrate: 900.0 MBit/s\n')
+            Disk = namedtuple('Disk', 'total used free')
+            first, previous = collect(sys_root=sys_root, proc_root=proc_root, runner=runner,
+                                      disk_usage=lambda _: Disk(128 * 1024**3, 64 * 1024**3, 64 * 1024**3))
+            self.assertIsNone(first['system']['cpu_percent'])
+            self.assertEqual(first['system']['battery']['percent'], 76)
+            self.assertEqual(first['system']['memory']['used_mib'], 2000)
+            self.assertEqual(first['connection']['interface'], 'wlan0')
+            self.assertEqual(first['connection']['gateway'], '10.100.10.1')
+            self.assertEqual(first['connection']['wifi']['signal_dbm'], -41)
+            self.assertEqual(first['connection']['stream_telemetry'], 'unavailable')
+            (proc_root / 'stat').write_text('cpu  200 0 200 900 0 0 0 0\n')
+            second, _ = collect(previous, sys_root=sys_root, proc_root=proc_root, runner=runner,
+                                disk_usage=lambda _: Disk(128 * 1024**3, 64 * 1024**3, 64 * 1024**3))
+            self.assertEqual(second['system']['cpu_percent'], 66.7)
+
+
+class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_module_toggle_and_status_are_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            async def no_publish():
+                return None
+            app.publish = no_publish
+            sample = {'sampled_at': 100, 'system': {'battery': {}},
+                      'connection': {'interface': 'wlan0'}}
+            cooling = {'rpm_estimate': 4200, 'pwm': 40, 'pwm_max': 98, 'fan_alarm': 0,
+                       'hottest': {'sensor': 'cpu', 'celsius': 50.5}}
+            with patch('framework.server.diagnostic_collect', return_value=(sample, (10, 5))), \
+                    patch.object(FrameWork, 'cooling_status', return_value=cooling):
+                result = await app.rpc('main', {'action': 'diagnostics_status'})
+            self.assertEqual(result['system']['fan']['rpm'], 4200)
+            self.assertEqual(result['system']['temperature_c'], 50.5)
+            self.assertEqual(result['connection']['framework']['dashboard'], False)
+            self.assertIn('diagnostics', app.store.state['modules'])
+            self.assertEqual(next(m for m in app.state()['modules'] if m['id'] == 'diagnostics')['icon'], 'heartbeat')
+            await app.rpc('main', {'action': 'set_module_enabled',
+                                   'arg': {'module_id': 'diagnostics', 'enabled': False}})
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'diagnostics_status'})
+            await app.rpc('main', {'action': 'set_module_enabled',
+                                   'arg': {'module_id': 'dock_folders', 'enabled': False}})
+            self.assertFalse(Store(app.store.path).state['modules']['dock_folders']['enabled'])
+            await app.rpc('main', {'action': 'set_module_enabled',
+                                   'arg': {'module_id': 'dock_folders', 'enabled': True}})
+            self.assertTrue(Store(app.store.path).state['modules']['dock_folders']['enabled'])
+
+
+if __name__ == '__main__':
+    unittest.main()

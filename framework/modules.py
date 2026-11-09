@@ -11,6 +11,7 @@ PERMISSIONS = {
     'framework.layout.read_write',
     'framework.cooling.read_sensors',
     'framework.cooling.configure_profiles',
+    'framework.diagnostics.read_system',
 }
 
 
@@ -19,7 +20,7 @@ class ModuleRegistry:
         self.base = Path(base)
         self.modules = {}
         # Explicit allowlist: do not execute untrusted plugins in a Steam UI context.
-        for mod_id in ('dock_folders', 'cooling'):
+        for mod_id in ('dock_folders', 'cooling', 'diagnostics'):
             directory = self.base / mod_id
             data = json.loads((directory / 'manifest.json').read_text('utf-8'))
             if (data.get('api_version') != 1 or data.get('id') != mod_id

@@ -15,7 +15,8 @@ MAX_MEMBERS = 64
 
 
 def default():
-    return {'schema': 1, 'modules': {'cooling': {'enabled': True, 'profile': 'stock',
+    return {'schema': 1, 'modules': {'diagnostics': {'enabled': True},
+        'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
         'ignored_apps': [],
@@ -45,6 +46,9 @@ def validate(data):
         raise ValueError('Invalid module toggles')
     cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.
     validate_cooling(cooling)
+    diagnostics = mods.get('diagnostics', {'enabled': True})
+    if not isinstance(diagnostics, dict) or not isinstance(diagnostics.get('enabled'), bool):
+        raise ValueError('Invalid Diagnostics module toggle')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')
@@ -96,6 +100,7 @@ class Store:
                 value['modules']['dock_folders'].setdefault('sound_enabled', True)
                 value['modules']['dock_folders'].setdefault('ignored_apps', [])
                 value['modules'].setdefault('cooling', {'enabled': True})
+                value['modules'].setdefault('diagnostics', {'enabled': True})
                 value['modules']['cooling'].setdefault('profile', 'stock')
                 value['modules']['cooling'].setdefault('custom_curve', copy.deepcopy(DEFAULT_CUSTOM))
                 value['modules']['cooling']['custom_curve'] = upgrade_legacy_curve(

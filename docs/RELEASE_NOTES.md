@@ -1,3 +1,16 @@
+# FrameWork v1.0.8 — optional Apps and Diagnostics
+
+- Folder bars now show their total item count at the right edge.
+- Settings now includes an Apps module switch. Disabling it hides the Apps page
+  and restores original taskbar icons while keeping the FrameWork entry and
+  Settings available to turn Apps back on.
+- Added a heartbeat Diagnostics tab with read-only System Status and Connection
+  cards. Readings come from the Frame's local power, CPU, memory, storage, fan,
+  thermal, route, and Wi-Fi sources. Steam UI bridge status is shown separately;
+  unverified PCVR stream metrics are marked unavailable.
+- Diagnostics polls only while its page is open. The page and scroll position
+  remain in place as values refresh.
+
 # FrameWork v1.0.7 — Settings, Apps picker, Cooling, and attached-panel refinements
 
 - Moved Ignored Apps to a collapsible card at the bottom of Settings, with

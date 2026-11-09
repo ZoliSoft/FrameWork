@@ -33,3 +33,25 @@ test('bar control uses FrameWork tooltip and clears focus after toggle', async (
   assert.equal(open, false);
   assert.equal(sounds, 1);
 });
+
+test('FrameWork taskbar entry remains available when Apps is disabled', () => {
+  const renderStart = source.indexOf('  function render() {');
+  const renderEnd = source.indexOf('  function canHide()', renderStart);
+  assert.ok(renderStart >= 0 && renderEnd > renderStart);
+  const mounted = [], calls = [];
+  const root = {isConnected:true, children:[{hasAttribute:() => false}, {hasAttribute:() => false}],
+    insertBefore(node) { mounted.push(node); }};
+  const testRender = new Function('root', 'current', 'restoreAll', 'removeOwnedButtons',
+    'button', 'call', 'showProgramIcons', 'candidates', 'canHide', 'assignedKeys',
+    'covered', 'hideTarget',
+    'let stopped = false, mountedMenu = null;\n' + source.slice(renderStart, renderEnd) +
+    '\nrender(); return mountedMenu;');
+  const menu = {title:'FrameWork'};
+  const result = testRender(root, {enabled:false,hide_grouped_icons:true},
+    () => calls.push('restore'), () => calls.push('remove'), () => menu,
+    () => {}, () => calls.push('programs'), new Map(), () => false,
+    () => new Set(), () => false, () => {});
+  assert.equal(result, menu);
+  assert.deepEqual(mounted, [menu]);
+  assert.deepEqual(calls, ['remove','restore']);
+});

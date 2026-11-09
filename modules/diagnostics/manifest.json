@@ -1,0 +1,13 @@
+{
+  "id": "diagnostics",
+  "name": "Diagnostics",
+  "icon": "heartbeat",
+  "version": "1.0.8",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "components": ["framework.status", "framework.connection"],
+  "permissions": ["framework.diagnostics.read_system"],
+  "privileged": false,
+  "notes": "Read-only system, local network, and FrameWork connection readings while the Diagnostics page is open."
+}

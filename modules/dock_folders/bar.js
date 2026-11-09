@@ -315,8 +315,8 @@
   }
   function render() {
     if (stopped) return;
-    // Restore icons on any failed mount or if the module is disabled.
-    if (!root || !root.isConnected || !current.enabled) {
+    // Keep the FrameWork entry available when Apps is disabled so Settings can re-enable it.
+    if (!root || !root.isConnected) {
       restoreAll();
       removeOwnedButtons();
       return;
@@ -329,7 +329,8 @@
     const menu = button('FrameWork', () => call('toggle_menu'));
     root.insertBefore(menu, mountAt);
     mountedMenu = menu;
-    showProgramIcons();
+    if (current.enabled) showProgramIcons();
+    else restoreAll();
     // Never hide an icon unless the single replacement menu is mounted and its
     // original click target is known and connected.
     if (canHide()) {

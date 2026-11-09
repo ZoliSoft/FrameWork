@@ -1,10 +1,10 @@
-# FrameWork v1.0.7
+# FrameWork v1.0.8
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.7 source release with Settings, Apps picker, Cooling, and attached-panel refinements.**
+**Status: v1.0.8 source release with optional Apps, Cooling, and Diagnostics pages.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.7.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.8.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.7.zip
-   cd FrameWork_v1.0.7
+   unzip -o FrameWork_v1.0.8.zip
+   cd FrameWork_v1.0.8
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -186,7 +186,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-   cd ~/Downloads/FrameWork_v1.0.7
+   cd ~/Downloads/FrameWork_v1.0.8
 bash ./uninstall.sh
 ```
 

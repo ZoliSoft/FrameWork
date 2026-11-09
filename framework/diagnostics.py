@@ -1,0 +1,141 @@
+"""Low-frequency, read-only system and local connection readings for Diagnostics."""
+import ipaddress
+import re
+import shutil
+import struct
+import subprocess
+import time
+from pathlib import Path
+
+
+def _read(path):
+    try:
+        return path.read_text('utf-8').strip()
+    except (OSError, UnicodeError):
+        return None
+
+
+def _number(path):
+    value = _read(path)
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def _cpu(proc_root, previous):
+    line = next((line for line in (_read(proc_root / 'stat') or '').splitlines()
+                 if line.startswith('cpu ')), None)
+    if not line:
+        return None, previous
+    try:
+        ticks = [int(value) for value in line.split()[1:]]
+    except ValueError:
+        return None, previous
+    if len(ticks) < 4:
+        return None, previous
+    current = (sum(ticks), ticks[3] + (ticks[4] if len(ticks) > 4 else 0))
+    if previous is None:
+        return None, current
+    elapsed = current[0] - previous[0]
+    idle = current[1] - previous[1]
+    if elapsed <= 0 or idle < 0:
+        return None, current
+    return round(max(0, min(100, 100 * (1 - idle / elapsed))), 1), current
+
+
+def _battery(sys_root):
+    try:
+        supplies = sorted((sys_root / 'class/power_supply').iterdir())
+    except OSError:
+        supplies = []
+    for supply in supplies:
+        if _read(supply / 'type') == 'Battery':
+            capacity = _number(supply / 'capacity')
+            return {'percent': capacity if capacity is not None and 0 <= capacity <= 100 else None,
+                    'state': _read(supply / 'status') or 'Unknown',
+                    'source': 'power_supply sysfs'}
+    return {'percent': None, 'state': 'Unavailable', 'source': 'power_supply sysfs'}
+
+
+def _memory(proc_root):
+    data = {}
+    for line in (_read(proc_root / 'meminfo') or '').splitlines():
+        match = re.match(r'^(MemTotal|MemAvailable):\s+(\d+) kB$', line)
+        if match:
+            data[match.group(1)] = int(match.group(2))
+    total = data.get('MemTotal')
+    available = data.get('MemAvailable')
+    if not total or available is None or available > total:
+        return {'used_mib': None, 'total_mib': None, 'source': '/proc/meminfo'}
+    return {'used_mib': round((total - available) / 1024),
+            'total_mib': round(total / 1024), 'source': '/proc/meminfo'}
+
+
+def _route(proc_root):
+    rows = []
+    for line in (_read(proc_root / 'net/route') or '').splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8 or fields[1] != '00000000':
+            continue
+        try:
+            flags, metric = int(fields[3], 16), int(fields[6])
+            if not flags & 1:
+                continue
+            gateway = str(ipaddress.IPv4Address(struct.pack('<I', int(fields[2], 16))))
+        except (ValueError, OverflowError, struct.error):
+            continue
+        rows.append((metric, fields[0], gateway))
+    if not rows:
+        return None, None
+    _, interface, gateway = min(rows)
+    return interface, gateway
+
+
+def _wifi(interface, runner):
+    result = {'connected': None, 'signal_dbm': None, 'frequency_mhz': None,
+              'rx_mbps': None, 'tx_mbps': None, 'source': 'iw link'}
+    if not interface:
+        return result
+    try:
+        output = runner(['iw', 'dev', interface, 'link'], capture_output=True,
+                        text=True, timeout=1.5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return result
+    if output.returncode != 0:
+        return result
+    text = output.stdout
+    result['connected'] = 'Connected to ' in text
+    for key, pattern, conversion in (
+        ('signal_dbm', r'^\s*signal:\s*(-?\d+(?:\.\d+)?) dBm', float),
+        ('frequency_mhz', r'^\s*freq:\s*(\d+(?:\.\d+)?)', float),
+        ('rx_mbps', r'^\s*rx bitrate:\s*(\d+(?:\.\d+)?) MBit/s', float),
+        ('tx_mbps', r'^\s*tx bitrate:\s*(\d+(?:\.\d+)?) MBit/s', float),
+    ):
+        match = re.search(pattern, text, re.MULTILINE)
+        if match:
+            result[key] = conversion(match.group(1))
+    return result
+
+
+def collect(previous_cpu=None, *, sys_root=Path('/sys'), proc_root=Path('/proc'),
+            runner=subprocess.run, disk_usage=shutil.disk_usage):
+    """Return a bounded snapshot and the CPU counter needed for the next reading."""
+    cpu_percent, cpu_ticks = _cpu(proc_root, previous_cpu)
+    interface, gateway = _route(proc_root)
+    link = _read(sys_root / 'class/net' / interface / 'operstate') if interface else None
+    wifi = _wifi(interface, runner) if interface else _wifi(None, runner)
+    try:
+        disk = disk_usage('/')
+        storage = {'free_gib': round(disk.free / 1024**3, 1),
+                   'total_gib': round(disk.total / 1024**3, 1), 'source': 'filesystem'}
+    except OSError:
+        storage = {'free_gib': None, 'total_gib': None, 'source': 'filesystem'}
+    return {
+        'sampled_at': int(time.time()),
+        'system': {'battery': _battery(sys_root), 'cpu_percent': cpu_percent,
+                   'cpu_source': '/proc/stat', 'memory': _memory(proc_root), 'storage': storage},
+        'connection': {'interface': interface, 'gateway': gateway, 'link_state': link,
+                       'route_source': '/proc/net/route + sysfs', 'wifi': wifi,
+                       'stream_telemetry': 'unavailable'},
+    }, cpu_ticks

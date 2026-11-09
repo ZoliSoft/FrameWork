@@ -14,6 +14,7 @@ from .cdp import WebSocket, overlay_pages, pages
 from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
 from .fan_probe import sample as fan_sample
 from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
+from .diagnostics import collect as diagnostic_collect
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -48,6 +49,7 @@ class FrameWork:
         self.verified_keys = set()
         self.reports = 0
         self.started = time.monotonic()
+        self._diagnostic_cpu = None
         self.stop = asyncio.Event()
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
@@ -79,7 +81,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.7', 'config': self.store.snapshot(),
+        return {'version': '1.0.8', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -248,6 +250,29 @@ class FrameWork:
             return self.state()
         if action == 'cooling_status' and which == 'main':
             return await self.cooling_status()
+        if action == 'diagnostics_status' and which == 'main':
+            if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+                raise ValueError('Diagnostics is disabled')
+            snapshot, self._diagnostic_cpu = diagnostic_collect(self._diagnostic_cpu)
+            try:
+                cooling = await self.cooling_status()
+                snapshot['system']['fan'] = {
+                    'rpm': cooling['rpm_estimate'], 'output_percent':
+                    round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None,
+                    'alarm': cooling['fan_alarm'], 'source': 'Frame fan hwmon'}
+                snapshot['system']['temperature_c'] = cooling['hottest']['celsius'] if cooling['hottest'] else None
+                snapshot['system']['temperature_source'] = cooling['hottest']['sensor'] if cooling['hottest'] else 'Frame thermal sensors'
+            except (OSError, ValueError, KeyError, TimeoutError) as exc:
+                LOG.debug('Diagnostics fan reading unavailable: %s', exc)
+                snapshot['system']['fan'] = {'rpm': None, 'output_percent': None,
+                                             'alarm': None, 'source': 'Frame fan hwmon'}
+                snapshot['system']['temperature_c'] = None
+                snapshot['system']['temperature_source'] = 'Frame thermal sensors'
+            snapshot['connection']['framework'] = {
+                'dashboard': 'main' in self.sessions,
+                'taskbar': 'bar' in self.sessions,
+                'panel': self.overlay.process is not None and self.overlay.process.returncode is None}
+            return snapshot
         if action == 'toggle_menu' and which == 'bar':
             started = time.monotonic()
             native_open = await self.overlay.toggle()
@@ -532,14 +557,14 @@ class FrameWork:
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(sound_enabled=enabled))
             elif action == 'set_module_enabled':
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
-                if module_id != 'cooling' or not isinstance(enabled, bool):
+                if module_id not in ('dock_folders', 'cooling', 'diagnostics') or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
-                def toggle_cooling(conf):
-                    cooling = conf['modules']['cooling']
-                    cooling['enabled'] = enabled
-                    if not enabled:
-                        cooling['profile'] = 'stock'
-                self.store.mutate(toggle_cooling)
+                def toggle_module(conf):
+                    conf['modules'].setdefault('diagnostics', {'enabled': True})
+                    conf['modules'][module_id]['enabled'] = enabled
+                    if module_id == 'cooling' and not enabled:
+                        conf['modules']['cooling']['profile'] = 'stock'
+                self.store.mutate(toggle_module)
             elif action == 'set_cooling_profile':
                 profile = arg.get('profile')
                 if profile not in PROFILE_NAMES or not isinstance(profile, str):
