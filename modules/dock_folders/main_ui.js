@@ -900,20 +900,21 @@
       return box;
     };
     const sys = status.system || {}, net = status.connection || {};
-    const battery = sys.battery || {}, memory = sys.memory || {}, storage = sys.storage || {};
+    const battery = sys.battery || {}, gpu = sys.gpu || {}, memory = sys.memory || {}, storage = sys.storage || {};
     const fan = sys.fan || {}, wifi = net.wifi || {}, bridge = net.framework || {};
+    const stream = net.stream_telemetry && typeof net.stream_telemetry === 'object' ? net.stream_telemetry : {};
     cells.push(card('System Status', 'framework.status', [
       ['Battery', battery.percent == null ? 'Unavailable' : `${battery.percent}% · ${battery.state}`],
       ['CPU load', sys.cpu_percent == null ? 'Waiting for next reading' : `${sys.cpu_percent}%`],
-      ['GPU load', 'Unavailable'],
+      ['GPU load', value(gpu.percent, '%')],
       ['Memory used', memory.used_mib == null ? 'Unavailable' : `${memory.used_mib} / ${memory.total_mib} MiB`],
-      ['Storage free', storage.free_gib == null ? 'Unavailable' : `${storage.free_gib} / ${storage.total_gib} GiB`],
+      ['User storage free', storage.free_gib == null ? 'Unavailable' : `${storage.free_gib} / ${storage.total_gib} GiB`],
       ['Hottest CPU/GPU', value(sys.temperature_c, ' °C')],
       ['Fan speed', value(fan.rpm, ' RPM')],
       ['Fan output', value(fan.output_percent, '%')],
       ['Fan alarm', fan.alarm == null ? 'Unavailable' : fan.alarm ? 'Alarm' : 'Clear'],
     ]));
-    cells.push(node('p', `Sources: power_supply, /proc, filesystem, ${sys.temperature_source || 'thermal sensors'}, fan hwmon.`, 'fw-muted'));
+    cells.push(node('p', `Sources: power_supply, /proc, ${gpu.source || 'GPU load unavailable'}, ${storage.source || 'user filesystem'}, ${sys.temperature_source || 'thermal sensors'}, fan hwmon.`, 'fw-muted'));
     cells.push(card('Connection', 'framework.connection', [
       ['Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable'],
       ['Link', net.link_state || 'Unavailable'],
@@ -924,9 +925,20 @@
         `RX ${wifi.rx_mbps} / TX ${wifi.tx_mbps} Mbit/s`],
       ['Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected'],
       ['FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected'],
-      ['PCVR stream metrics', 'Unavailable (no verified source)'],
     ]));
     cells.push(node('p', 'Sources: local route, network sysfs, iw link, FrameWork Steam UI bridges. Link rate is Wi-Fi association speed, not stream throughput.', 'fw-muted'));
+    const streamRows = [];
+    if (stream.state === 'live') streamRows.push(['Reading', 'Live from Steam Dashboard']);
+    else if (stream.state === 'last_seen' && stream.observed_at != null)
+      streamRows.push(['Reading', `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago`]);
+    else streamRows.push(['Reading', 'Open Steam streaming details to sample']);
+    for (const link of stream.links || []) {
+      streamRows.push([`${link.name} quality`, link.quality || 'Unavailable']);
+      streamRows.push([`${link.name} packet loss`, value(link.packet_loss_percent, '%')]);
+      streamRows.push([`${link.name} ping`, value(link.ping_ms, ' ms')]);
+    }
+    cells.push(card('PC Streaming', 'framework.connection.stream', streamRows));
+    cells.push(node('p', 'Source: Steam Dashboard streaming indicator. Values are live while its details are open; a recent reading is labeled with its age.', 'fw-muted'));
     cells.push(node('p', `Updated ${new Date(status.sampled_at * 1000).toLocaleTimeString()} · Refreshes while this page is open.`, 'fw-muted'));
     return cells;
   }
@@ -1011,7 +1023,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.8', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.9', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from framework.config import Store
 from framework.diagnostics import collect
 from framework.server import FrameWork
+from framework.stream_indicator import parse_links
 
 
 class CollectorTests(unittest.TestCase):
@@ -30,25 +31,61 @@ class CollectorTests(unittest.TestCase):
             interface = sys_root / 'class/net/wlan0'
             interface.mkdir(parents=True)
             (interface / 'operstate').write_text('up\n')
+            render_node = root / 'dev/dri/renderD128'
+            render_node.parent.mkdir(parents=True)
+            render_node.touch()
+            gpu_debug = sys_root / 'kernel/debug/dri/128'
+            gpu_debug.mkdir(parents=True)
+            (gpu_debug / 'name').write_text('msm dev=ae01000.display-controller\n')
+            (gpu_debug / 'load').write_text('37\n')
             Result = namedtuple('Result', 'returncode stdout')
             def runner(args, **kwargs):
                 self.assertEqual(args, ['iw', 'dev', 'wlan0', 'link'])
                 return Result(0, 'Connected to aa:bb\n freq: 5500.0\n signal: -41 dBm\n'
                               ' rx bitrate: 1200.9 MBit/s\n tx bitrate: 900.0 MBit/s\n')
             Disk = namedtuple('Disk', 'total used free')
+            storage_path = root / 'home'
+            def usage(path):
+                self.assertEqual(path, storage_path)
+                return Disk(928 * 1024**3, 36 * 1024**3, 892 * 1024**3)
             first, previous = collect(sys_root=sys_root, proc_root=proc_root, runner=runner,
-                                      disk_usage=lambda _: Disk(128 * 1024**3, 64 * 1024**3, 64 * 1024**3))
+                                      disk_usage=usage, storage_path=storage_path,
+                                      dev_root=render_node.parent)
             self.assertIsNone(first['system']['cpu_percent'])
             self.assertEqual(first['system']['battery']['percent'], 76)
             self.assertEqual(first['system']['memory']['used_mib'], 2000)
+            self.assertEqual(first['system']['storage']['total_gib'], 928)
+            self.assertEqual(first['system']['storage']['free_gib'], 892)
+            self.assertEqual(first['system']['gpu']['percent'], 37)
             self.assertEqual(first['connection']['interface'], 'wlan0')
             self.assertEqual(first['connection']['gateway'], '10.100.10.1')
             self.assertEqual(first['connection']['wifi']['signal_dbm'], -41)
             self.assertEqual(first['connection']['stream_telemetry'], 'unavailable')
             (proc_root / 'stat').write_text('cpu  200 0 200 900 0 0 0 0\n')
             second, _ = collect(previous, sys_root=sys_root, proc_root=proc_root, runner=runner,
-                                disk_usage=lambda _: Disk(128 * 1024**3, 64 * 1024**3, 64 * 1024**3))
+                                disk_usage=usage, storage_path=storage_path,
+                                dev_root=render_node.parent)
             self.assertEqual(second['system']['cpu_percent'], 66.7)
+            (gpu_debug / 'load').write_text('101\n')
+            invalid, _ = collect(previous, sys_root=sys_root, proc_root=proc_root, runner=runner,
+                                 disk_usage=usage, storage_path=storage_path,
+                                 dev_root=render_node.parent)
+            self.assertIsNone(invalid['system']['gpu']['percent'])
+
+    def test_stream_indicator_preserves_separate_links_and_rejects_invalid_values(self):
+        links = parse_links([
+            {'name': 'Wireless Adapter', 'quality': 'Excellent connection',
+             'loss': 'Packet Loss: 0.0%', 'ping': 'Ping: 23.0 ms'},
+            {'name': 'Wi-Fi Connection', 'quality': 'Good connection',
+             'loss': 'Packet Loss: 1.2%', 'ping': 'Ping: 10.1 ms'},
+            {'name': 'Broken', 'quality': 'Unknown',
+             'loss': 'Packet Loss: 200%', 'ping': 'Ping: -1 ms'}])
+        self.assertEqual(links[0]['packet_loss_percent'], 0.0)
+        self.assertEqual(links[0]['ping_ms'], 23.0)
+        self.assertEqual(links[1]['name'], 'Wi-Fi Connection')
+        self.assertEqual(links[1]['ping_ms'], 10.1)
+        self.assertIsNone(links[2]['packet_loss_percent'])
+        self.assertIsNone(links[2]['ping_ms'])
 
 
 class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
@@ -63,11 +100,13 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
             cooling = {'rpm_estimate': 4200, 'pwm': 40, 'pwm_max': 98, 'fan_alarm': 0,
                        'hottest': {'sensor': 'cpu', 'celsius': 50.5}}
             with patch('framework.server.diagnostic_collect', return_value=(sample, (10, 5))), \
-                    patch.object(FrameWork, 'cooling_status', return_value=cooling):
+                    patch.object(FrameWork, 'cooling_status', return_value=cooling), \
+                    patch('framework.server.read_indicator', return_value=[]):
                 result = await app.rpc('main', {'action': 'diagnostics_status'})
             self.assertEqual(result['system']['fan']['rpm'], 4200)
             self.assertEqual(result['system']['temperature_c'], 50.5)
             self.assertEqual(result['connection']['framework']['dashboard'], False)
+            self.assertEqual(result['connection']['stream_telemetry']['state'], 'unavailable')
             self.assertIn('diagnostics', app.store.state['modules'])
             self.assertEqual(next(m for m in app.state()['modules'] if m['id'] == 'diagnostics')['icon'], 'heartbeat')
             await app.rpc('main', {'action': 'set_module_enabled',

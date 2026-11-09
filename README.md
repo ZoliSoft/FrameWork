@@ -1,10 +1,10 @@
-# FrameWork v1.0.8
+# FrameWork v1.0.9
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.8 source release with optional Apps, Cooling, and Diagnostics pages.**
+**Status: v1.0.9 source release with optional Apps, Cooling, and Diagnostics pages.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.8.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.9.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.8.zip
-   cd FrameWork_v1.0.8
+   unzip -o FrameWork_v1.0.9.zip
+   cd FrameWork_v1.0.9
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -80,6 +80,15 @@ The first brief active test and its observed readings are recorded in
 [`docs/COOLING_FIRST_TEST.md`](docs/COOLING_FIRST_TEST.md). The one-shot helper
 is `tools/cooling_smoke.py`; it is a development diagnostic, not an installed
 fan controller.
+
+### Diagnostics
+
+The optional Diagnostics page reads GPU load from the Frame's MSM DRM render-node
+debugfs when available, and measures storage on the user's home filesystem. CPU,
+memory, battery, fan, temperature, route, and Wi-Fi readings show their actual
+sources. The PC Streaming card copies Quality, Packet Loss, and Ping from Steam's
+expanded streaming indicator, with separate values for each active link. Open that
+indicator to sample it; readings older than 30 seconds are marked unavailable.
 
 `preflight` is read-only. It requires one reachable main page, one reachable bar page,
 the expected bar DOM landmark, and no debugger listener exposed beyond loopback.
@@ -186,7 +195,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-   cd ~/Downloads/FrameWork_v1.0.8
+   cd ~/Downloads/FrameWork_v1.0.9
 bash ./uninstall.sh
 ```
 

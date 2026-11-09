@@ -118,23 +118,49 @@ def _wifi(interface, runner):
     return result
 
 
+def _gpu(sys_root, dev_root):
+    """Read the Frame's MSM render node load, when debugfs exposes it."""
+    result = {'percent': None, 'source': 'MSM DRM render-node debugfs load'}
+    try:
+        nodes = sorted(dev_root.glob('renderD*'))
+    except OSError:
+        return result
+    for node in nodes:
+        minor = node.name.removeprefix('renderD')
+        if not minor.isdigit():
+            continue
+        debug = sys_root / 'kernel/debug/dri' / minor
+        name = _read(debug / 'name')
+        if not name or not name.startswith('msm '):
+            continue
+        load = _number(debug / 'load')
+        if load is not None and 0 <= load <= 100:
+            result['percent'] = load
+            break
+    return result
+
+
 def collect(previous_cpu=None, *, sys_root=Path('/sys'), proc_root=Path('/proc'),
-            runner=subprocess.run, disk_usage=shutil.disk_usage):
+            runner=subprocess.run, disk_usage=shutil.disk_usage,
+            storage_path=Path.home(), dev_root=Path('/dev/dri')):
     """Return a bounded snapshot and the CPU counter needed for the next reading."""
     cpu_percent, cpu_ticks = _cpu(proc_root, previous_cpu)
     interface, gateway = _route(proc_root)
     link = _read(sys_root / 'class/net' / interface / 'operstate') if interface else None
     wifi = _wifi(interface, runner) if interface else _wifi(None, runner)
     try:
-        disk = disk_usage('/')
+        disk = disk_usage(storage_path)
         storage = {'free_gib': round(disk.free / 1024**3, 1),
-                   'total_gib': round(disk.total / 1024**3, 1), 'source': 'filesystem'}
+                   'total_gib': round(disk.total / 1024**3, 1),
+                   'source': f'filesystem ({storage_path})'}
     except OSError:
-        storage = {'free_gib': None, 'total_gib': None, 'source': 'filesystem'}
+        storage = {'free_gib': None, 'total_gib': None,
+                   'source': f'filesystem ({storage_path})'}
     return {
         'sampled_at': int(time.time()),
         'system': {'battery': _battery(sys_root), 'cpu_percent': cpu_percent,
-                   'cpu_source': '/proc/stat', 'memory': _memory(proc_root), 'storage': storage},
+                   'cpu_source': '/proc/stat', 'gpu': _gpu(sys_root, dev_root),
+                   'memory': _memory(proc_root), 'storage': storage},
         'connection': {'interface': interface, 'gateway': gateway, 'link_state': link,
                        'route_source': '/proc/net/route + sysfs', 'wifi': wifi,
                        'stream_telemetry': 'unavailable'},

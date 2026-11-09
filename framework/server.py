@@ -15,6 +15,7 @@ from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
 from .fan_probe import sample as fan_sample
 from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
 from .diagnostics import collect as diagnostic_collect
+from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -50,6 +51,7 @@ class FrameWork:
         self.reports = 0
         self.started = time.monotonic()
         self._diagnostic_cpu = None
+        self._stream_last = None
         self.stop = asyncio.Event()
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
@@ -81,7 +83,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.8', 'config': self.store.snapshot(),
+        return {'version': '1.0.9', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -254,6 +256,21 @@ class FrameWork:
             if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
                 raise ValueError('Diagnostics is disabled')
             snapshot, self._diagnostic_cpu = diagnostic_collect(self._diagnostic_cpu)
+            try:
+                links = await asyncio.wait_for(read_indicator(), 2.5)
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+                LOG.debug('Steam streaming indicator unavailable: %s', exc)
+                links = []
+            now = int(time.time())
+            if links:
+                self._stream_last = {'links': links, 'observed_at': now}
+            recent = self._stream_last if self._stream_last and \
+                now - self._stream_last['observed_at'] <= 30 else None
+            snapshot['connection']['stream_telemetry'] = {
+                'state': 'live' if links else 'last_seen' if recent else 'unavailable',
+                'links': links if links else recent['links'] if recent else [],
+                'observed_at': recent['observed_at'] if recent else None,
+                'source': STREAM_SOURCE}
             try:
                 cooling = await self.cooling_status()
                 snapshot['system']['fan'] = {

@@ -683,13 +683,14 @@ class PanelPose {
       return length(hit.normal) > 0.5f;
     };
     Hit a, b;
-    if (!cast(0.80f, a) || !cast(0.92f, b) || b.u <= a.u + 0.02f) return true;  // treat as flat
+    if (!cast(0.80f, a) || !cast(0.92f, b) || b.u <= a.u + 0.02f)
+      return fitDashboardToBar(r, windowWidth);  // treat as flat
     // Horizontal parts of the normals give the curve's turn rate along the surface.
     const V3 na = unit(a.normal - r.y * dot(a.normal, r.y)), nb = unit(b.normal - r.y * dot(b.normal, r.y));
     const float angle = std::acos(std::clamp(dot(na, nb), -1.0f, 1.0f));
     const float arc = (b.u - a.u) * windowWidth;
     if (angle < 0.003f || arc <= 0) {  // flat after all: the edge is in the plane
-      return true;
+      return fitDashboardToBar(r, windowWidth);
     }
     r.radius = arc / angle;
     r.turn = dot(cross(na, nb), r.y) >= 0 ? 1.0f : -1.0f;
@@ -699,7 +700,42 @@ class PanelPose {
     r.edge = axis - r.z * r.radius;
     r.x = unit(cross(r.y, r.z));
     if (dot(r.x, flatX) < 0) r.x = r.x * -1.0f;
-    return r.radius > 0.2f && r.radius < 20.0f ? true : (r.radius = 0, r.edge = column(right, 3), r.x = flatX, r.z = flatZ, true);
+    if (!(r.radius > 0.2f && r.radius < 20.0f)) {
+      r.radius = 0; r.edge = column(right, 3); r.x = flatX; r.z = flatZ;
+    }
+    return fitDashboardToBar(r, windowWidth);
+  }
+  // SteamVR keeps the main texture at a fixed physical size while the Dashboard's visible
+  // body stretches between its top and the bar. Track that span rather than the texture's
+  // unchanged height; otherwise the panel sticks out when collapsed and overlaps when tall.
+  bool fitDashboardToBar(SteamRect &r, float textureWidth) {
+    vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid;
+    if (overlay->FindOverlay("valve.steam.gamepadui.bar", &bar) != vr::VROverlayError_None ||
+        !overlay->IsOverlayVisible(bar)) return true;
+    vr::HmdVector2_t mouse{};
+    vr::HmdMatrix34_t barTop{};
+    if (overlay->GetOverlayMouseScale(bar, &mouse) != vr::VROverlayError_None ||
+        mouse.v[0] < 1 || mouse.v[1] < 1 ||
+        overlay->GetTransformForOverlayCoordinates(bar, vr::TrackingUniverseStanding,
+            {{mouse.v[0] * 0.5f, mouse.v[1]}}, &barTop) != vr::VROverlayError_None) return true;
+    const float topY = r.edge.y + r.height / 2;
+    const float barY = column(barTop, 3).y;
+    const float displayedHeight = topY - barY;
+    if (!(displayedHeight > 0.20f && displayedHeight < 1.40f)) return true;
+    const float widthChange = textureWidth * (displayedHeight / r.height - 1.0f) / 2;
+    if (r.radius > 0) {
+      const V3 previousX = r.x;
+      const V3 axis = r.edge + r.z * r.radius;
+      r.z = unit(rotate(r.z, r.y, r.turn * widthChange / r.radius));
+      r.edge = axis - r.z * r.radius;
+      r.x = unit(cross(r.y, r.z));
+      if (dot(r.x, previousX) < 0) r.x = r.x * -1.0f;
+    } else {
+      r.edge = r.edge + r.x * widthChange;
+    }
+    r.edge.y = barY + displayedHeight / 2;
+    r.height = displayedHeight;
+    return true;
   }
   void setAttached(bool on) {
     if (on == attachedNow) return;
@@ -804,8 +840,9 @@ int main(int argc, char **argv) {
 
   QWebEngineView view;
   view.resize(600, 720);
+  view.setAttribute(Qt::WA_TranslucentBackground);
   auto *page = new BridgePage(&view);
-  page->setBackgroundColor(QColor(0x11, 0x1e, 0x2c));
+  page->setBackgroundColor(Qt::transparent);
   view.setPage(page);
   bool open = false, shown = false, leftDown = false, loaded = false;
   QPoint lastMouse(300, 360);
@@ -1001,11 +1038,11 @@ int main(int argc, char **argv) {
     const QImage image = view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
     const int pw = view.width(), ph = view.height();
     if (image.width() != pw || image.height() != ph || image.bytesPerLine() != pw * 4) return;
-    // The panel is fully opaque; a frame with see-through pixels was captured before the
-    // page painted. Never show one, or the scene behind flashes through.
+    // The rounded corners are transparent; require the centre to be fully painted before
+    // showing a new frame so a partially rendered page cannot flash through the panel.
     const uchar *pixels = image.constBits();
-    for (int y = 4; y < ph; y += 79)
-      for (int x = 4; x < pw; x += 73)
+    for (int y = std::min(32, ph / 4); y < ph - std::min(32, ph / 4); y += 79)
+      for (int x = std::min(32, pw / 4); x < pw - std::min(32, pw / 4); x += 73)
         if (pixels[(y * pw + x) * 4 + 3] != 255) return;
     const QByteArray bytes(reinterpret_cast<const char *>(pixels), image.sizeInBytes());
     const QByteArray hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1);

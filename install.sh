@@ -36,7 +36,7 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
 fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
-VERSION='v1.0.8'
+VERSION='v1.0.9'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -95,7 +95,7 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
 fi
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
-python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cooling.py" "$STAGE/framework/diagnostics.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/framework/fan_probe.py" "$STAGE/frameworkctl.py"
+python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cooling.py" "$STAGE/framework/diagnostics.py" "$STAGE/framework/stream_indicator.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/framework/fan_probe.py" "$STAGE/frameworkctl.py"
 chmod -R u+rwX,go-rwx "$STAGE"
 mv -- "$STAGE" "$RELEASE"
 ln -s "$RELEASE" "$TMP_LINK"

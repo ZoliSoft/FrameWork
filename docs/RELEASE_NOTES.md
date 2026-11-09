@@ -1,3 +1,17 @@
+# FrameWork v1.0.9 — Steam streaming diagnostics and panel fit
+
+- Diagnostics reads the Quality, Packet Loss, and Ping values displayed in Steam's
+  expanded PC streaming indicator. Multi-Link connections remain separate: the
+  Wireless Adapter and Wi-Fi connection each show their own readings. Samples are
+  labeled live while the indicator is open; the last observation remains visible
+  for at most 30 seconds with its age, then becomes unavailable.
+- GPU load now reads the Frame's MSM DRM render-node load when available. User storage
+  now measures the home filesystem rather than the small SteamOS root partition.
+  Battery, CPU, memory, Wi-Fi, fan, and temperature values retain their named sources.
+- The docked panel fits the Dashboard's changing visible height between its top and
+  bottom bar, including the corresponding width and right edge. The panel uses
+  transparent rounded corners to match the Steam Dashboard style.
+
 # FrameWork v1.0.8 — optional Apps and Diagnostics
 
 - Folder bars now show their total item count at the right edge.
