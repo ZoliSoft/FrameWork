@@ -1,3 +1,11 @@
+# FrameWork v1.0.12 — rendered-edge attachment
+
+- Attached panels now locate the visible right edge of the selected SteamVR
+  window by intersecting its rendered surface. The reported flat transform
+  placed FrameWork far beyond small windows and inside large curved windows.
+- The panel follows that edge as the Dashboard changes size. Its rotation follows
+  the curve gently, so the right side stays visible without turning sideways.
+
 # FrameWork v1.0.11 — active-window fit and live streaming diagnostics
 
 - Attached FrameWork follows the selected SteamVR frame, including Desktop and

@@ -461,8 +461,8 @@ class PanelPose {
     return overlay->SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &relative)
         == vr::VROverlayError_None;
   }
-  // Snaps to the right edge of Steam's dashboard window, top-aligned and as tall as it,
-  // continuing the window's curve so it sits beside it rather than behind its edge.
+  // Snaps to the visible right edge of the selected Steam window, top-aligned and
+  // as tall as its displayed body.
   bool attachToSteam() {
     SteamRect r;
     if (!steamRect(r)) return false;
@@ -472,8 +472,7 @@ class PanelPose {
     const float h = std::clamp(r.height, kMinHeight, kMaxHeight);
     const float w = std::clamp(placement.ratio * r.height, kMinWidth, kMaxWidth);
     const V3 lift = r.y * (r.height / 2 - h / 2);  // top-aligned (h == height unless clamped)
-    // Stay beside the target's actual right edge in its reported plane. Advancing
-    // along SteamVR's curved surface made large windows turn almost sideways.
+    // The measured edge is on the rendered surface, not SteamVR's flat reported plane.
     const V3 center = r.edge + r.x * (kAttachGap + w / 2);
     width = w; height = h;
     current = fromAxes(r.x, r.y, cross(r.x, r.y), center + lift);
@@ -603,11 +602,9 @@ class PanelPose {
 
  private:
   enum Mode { None, Move, Resize, ResizeX };
-  // Steam's right edge as actually drawn. SteamVR curves dashboard windows around the wearer
-  // (while reporting curvature 0), so the edge sits in front of the window's flat plane and
-  // turned toward the wearer. `edge` is the middle of that edge on the curved surface; x is
-  // the surface direction continuing to the right there, z faces the wearer; `radius` is the
-  // curve's radius about the vertical axis y (0 when flat) and `turn` its rotation sense.
+  // SteamVR reports a flat transform for Dashboard surfaces even when it draws them
+  // curved and changes their visible width. `edge` is the rendered right edge, not
+  // the transform's nominal right-hand coordinate.
   void rememberRatio(float w) {
     if (last.height > 0) placement.ratio = std::clamp(w / last.height, kMinRatio, kMaxRatio);
   }
@@ -656,23 +653,50 @@ class PanelPose {
     if (!(r.height > 0.05f && r.height < 5.0f && windowWidth > 0.05f &&
           length(flatX) > 0.5f && length(flatZ) > 0.5f)) return false;
     r.edge = column(right, 3); r.x = flatX; r.z = flatZ;
-    // SteamVR curves some surfaces while their reported transform stays flat.
-    // A near-edge hit locates the visible surface without rotating FrameWork
-    // around that curve or enlarging the side gap.
-    for (const float u : {0.995f, 0.99f, 0.98f, 0.96f}) {
-      vr::HmdMatrix34_t m{};
-      if (!flat(u, 0.5f, m)) continue;
+    // GetTransformForOverlayCoordinates describes Steam's nominal flat plane. At a
+    // small Dashboard size its right coordinate can be well past the visible edge;
+    // at a large size it can be inside the visible Dashboard. Find the last ray
+    // which intersects the rendered surface instead of assuming u=1 is the edge.
+    const V3 flatLeft = column(left, 3), flatSpan = column(right, 3) - flatLeft;
+    auto intersect = [&](float u, vr::VROverlayIntersectionResults_t &result) {
       vr::VROverlayIntersectionParams_t params{};
       params.eOrigin = vr::TrackingUniverseStanding;
-      const V3 from = column(m, 3) + flatZ * 1.0f;
+      const V3 from = flatLeft + flatSpan * u + flatZ * 1.0f;
       params.vSource = {{from.x, from.y, from.z}};
       params.vDirection = {{-flatZ.x, -flatZ.y, -flatZ.z}};
-      vr::VROverlayIntersectionResults_t result{};
-      if (!overlay->ComputeOverlayIntersection(target, &params, &result) ||
-          result.vUVs.v[0] < 0.90f || result.vUVs.v[0] > 1.01f) continue;
-      r.edge = V3{result.vPoint.v[0], result.vPoint.v[1], result.vPoint.v[2]} +
-          flatX * ((1.0f - result.vUVs.v[0]) * windowWidth);
-      break;
+      return overlay->ComputeOverlayIntersection(target, &params, &result);
+    };
+    vr::VROverlayIntersectionResults_t edgeHit{};
+    if (intersect(0.5f, edgeHit)) {
+      float inside = 0.5f, outside = 0.5f;
+      for (int i = 1; i <= 20; ++i) {
+        const float u = 0.5f + i * 0.1f;
+        vr::VROverlayIntersectionResults_t hit{};
+        if (!intersect(u, hit)) { outside = u; break; }
+        inside = u;
+        edgeHit = hit;
+      }
+      if (outside > inside) {
+        for (int i = 0; i < 12; ++i) {
+          const float middle = (inside + outside) * 0.5f;
+          vr::VROverlayIntersectionResults_t hit{};
+          if (intersect(middle, hit)) { inside = middle; edgeHit = hit; }
+          else outside = middle;
+        }
+      }
+      r.edge = {edgeHit.vPoint.v[0], edgeHit.vPoint.v[1], edgeHit.vPoint.v[2]};
+      const V3 surfaceZ = unit(V3{edgeHit.vNormal.v[0], 0, edgeHit.vNormal.v[2]});
+      if (dot(surfaceZ, flatZ) > 0.3f) {
+        const V3 surfaceX = unit(cross(r.y, surfaceZ));
+        // A full tangent made the large Dashboard's attached panel turn nearly
+        // sideways. Continue its curve gently, while keeping the panel's right
+        // edge from falling behind its left edge.
+        const float turn = std::clamp(dot(surfaceX, flatZ),
+                                      key == "valve.steam.gamepadui.main" ? 0.10f : 0.0f,
+                                      0.20f);
+        r.x = unit(flatX + flatZ * turn);
+        r.z = cross(r.x, r.y);
+      }
     }
     return key == "valve.steam.gamepadui.main" ? fitDashboardToFooter(r) : true;
   }
