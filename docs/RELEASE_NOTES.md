@@ -12,6 +12,11 @@
 - Added an optional root installer and `--restore-stock` command. Controller
   code lives under SteamOS's writable `/var/lib` partition. The normal
   FrameWork installer remains user-level.
+- Frame check: Qt WebEngine measured 48 px between move grip and header, and
+  56 px between Settings and resize. A timed Balanced profile set PWM 33 and
+  tach changed from 8523 to 7091 raw; a timed Custom curve set PWM 37 and tach
+  changed from 6632 to 7816 raw. Both tests reported no fan alarm and returned
+  to Stock. Actual reboot behavior still needs a headset test.
 
 # FrameWork v1.0.4 — optional Cooling readout
 
