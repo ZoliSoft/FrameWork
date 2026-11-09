@@ -92,7 +92,7 @@ systemctl restart deckard-fan-control.service
 for _ in {1..12}; do
   if systemctl is-active --quiet deckard-fan-control.service &&
      [[ -f /run/framework-cooling/status.json ]] &&
-     python3 -c 'import json,sys; from pathlib import Path; s=json.loads(Path("/run/framework-cooling/status.json").read_text()); assert s["mode"] in ("stock", "custom") and s["updated_at"] >= int(sys.argv[1])' "$START_TIME"; then
+     python3 -c 'import json,sys; from pathlib import Path; s=json.loads(Path("/run/framework-cooling/status.json").read_text()); sys.exit(0 if s.get("mode") in ("stock", "custom") and s.get("updated_at", 0) >= int(sys.argv[1]) else 1)' "$START_TIME"; then
     COMMITTED=true
     echo 'FrameWork Cooling controller installed and active.'
     exit 0

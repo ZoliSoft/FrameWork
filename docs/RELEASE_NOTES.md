@@ -11,6 +11,8 @@
   button from Add App.
 - Reduced the native move-grip/header and Settings/resize clearances to
   approximately 16 px each.
+- The root installer now waits through an initial stale controller status
+  without printing a Python traceback before its successful health check.
 
 # FrameWork v1.0.5 — grip clearance and Cooling profiles
 
