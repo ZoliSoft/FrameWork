@@ -54,10 +54,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
   };
   const state = {
-    config:{modules:{cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,43],[80,52],[90,55]]},dock_folders:{enabled:true,hide_grouped_icons:false,
+    config:{modules:{cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
-      {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'}],
+      {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
+      {key:'overlay:spare',label:'Spare',icon:''}],
     recovered:false,
   };
   let opened = [];
@@ -81,6 +82,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     } else if (action === 'remove_member') {
       const group = destination(arg.folder_id); group.splice(group.findIndex(m => m.key === arg.key),1);
     } else if (action === 'activate_member') opened.push(arg.key);
+    else if (action === 'ignore_app') state.config.modules.dock_folders.ignored_apps.push(
+      {key:arg.key,label:state.candidates.find(c => c.key === arg.key).label});
+    else if (action === 'restore_app') state.config.modules.dock_folders.ignored_apps =
+      state.config.modules.dock_folders.ignored_apps.filter(item => item.key !== arg.key);
     else if (action === 'set_consolidation') state.config.modules.dock_folders.hide_grouped_icons = arg.enabled;
     else if (action === 'set_cooling_profile') state.config.modules.cooling.profile = arg.profile;
     else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
@@ -115,7 +120,12 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.match(panel.textContent, /Add app/);
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose app').textContent, /Select App\.\.\./);
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Add app').disabled);
+  assert.ok(!panel.textContent.includes('Select icon from left bar'));
   find(panel, el => el.attributes.get('aria-label') === 'Choose app').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Ignore Spare').fire('click');
+  await flush();
+  assert.deepEqual(state.config.modules.dock_folders.ignored_apps.map(item => item.key), ['overlay:spare']);
+  assert.ok(!find(panel, el => el.dataset.fwChoice === 'overlay:spare'));
   find(panel, el => el.dataset.fwChoice === 'overlay:aux').fire('click');
   const name = find(panel, el => el.tag === 'input' && el.placeholder === 'Optional display name');
   name.value = 'Aux'; name.fire('input');
@@ -189,6 +199,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
+  assert.ok(panel.textContent.includes('Ignored Apps'));
+  find(panel, el => el.attributes.get('aria-label') === 'Restore Spare').fire('click');
+  await flush();
+  assert.equal(state.config.modules.dock_folders.ignored_apps.length, 0);
   assert.ok(!panel.textContent.includes('Save name'));
   const checkbox = find(panel, el => el.attributes.get('aria-label') === 'Hide assigned original icons');
   checkbox.checked = true; checkbox.fire('change'); await flush();
@@ -196,10 +210,16 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.attributes.get('aria-label') === 'Cooling').fire('click');
   await flush();
   find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Full').fire('click');
+  await flush();
+  assert.equal(state.config.modules.cooling.profile, 'full');
+  find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Custom').fire('click');
   await flush();
   assert.equal(state.config.modules.cooling.profile, 'custom');
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve'));
+  assert.match(panel.textContent, /Custom fan output \(% of max\)/);
+  assert.match(panel.textContent, /31%/);
   assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native Cooling picker stays inside the panel');
   find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Save curve').fire('click');

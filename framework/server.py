@@ -13,7 +13,7 @@ from pathlib import Path
 from .cdp import WebSocket, overlay_pages, pages
 from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
 from .fan_probe import sample as fan_sample
-from .cooling import PROFILE_NAMES, controller_state, validate_curve
+from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
@@ -79,7 +79,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.5', 'config': self.store.snapshot(),
+        return {'version': '1.0.6', 'config': self.store.snapshot(),
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'modules': self.registry.list(self.store.state['modules']),
@@ -128,6 +128,7 @@ class FrameWork:
             'override_present': override,
             'rpm_estimate': data['rpm_estimate'],
             'pwm': data['pwm_raw'],
+            'pwm_max': MAX_PWM,
             'fan_alarm': data['fan_alarm'],
             'hottest': {'sensor': hottest[0], 'celsius': hottest[1]} if hottest else None,
             'temperatures_c': data['temperatures_c'],
@@ -363,6 +364,29 @@ class FrameWork:
             self._members(folder_id)
             ok = await self.send_js('bar', 'Boolean(window.FrameWorkBar&&FrameWorkBar.arm(' + json.dumps(folder_id) + '))', True)
             return {'ok': ok}
+        if action == 'ignore_app' and which == 'main':
+            key = arg.get('key')
+            candidate = next((c for c in [*self.candidates, *self.programs.public()]
+                              if c['key'] == key), None)
+            if candidate is None:
+                raise ValueError('App is not available')
+            def ignore(conf):
+                ignored = conf['modules']['dock_folders'].setdefault('ignored_apps', [])
+                if not any(item['key'] == key for item in ignored):
+                    ignored.append({'key': key, 'label': candidate['label']})
+            self.store.mutate(ignore)
+            await self.publish()
+            return self.state()
+        if action == 'restore_app' and which == 'main':
+            key = arg.get('key')
+            if not isinstance(key, str) or not any(item['key'] == key for item in
+                    self.store.state['modules']['dock_folders'].get('ignored_apps', [])):
+                raise ValueError('App is not ignored')
+            self.store.mutate(lambda conf: conf['modules']['dock_folders'].update(
+                ignored_apps=[item for item in conf['modules']['dock_folders'].get('ignored_apps', [])
+                              if item['key'] != key]))
+            await self.publish()
+            return self.state()
         if action in ('capture', 'add_member'):
             if action == 'capture' and which != 'bar':
                 raise PermissionError('Capture must come from bar')
@@ -382,6 +406,8 @@ class FrameWork:
                 m['key'] == key for folder in dock['folders'] for m in folder['members'])
             if not candidate and not (action == 'add_member' and assigned):
                 raise ValueError('Item is not in current dashboard discovery')
+            if action == 'add_member' and any(item['key'] == key for item in dock.get('ignored_apps', [])):
+                raise ValueError('Restore this app in Settings before adding it')
             async with self.lock:
                 def mutate(conf):
                     dock = conf['modules']['dock_folders']

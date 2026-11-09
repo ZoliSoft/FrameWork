@@ -119,6 +119,23 @@
     const tab = tabInfo(node);
     if (!img && tab.name && /^gamescope\.[A-Za-z0-9._-]{1,200}$/.test(tab.overlay))
       return { key:'overlay:' + tab.overlay, label:tab.name, icon:'' };
+    // Computer Streaming exposes Desktop and Steam as adjacent running tabs with
+    // no thumbnail URL. Recognize the pair from Steam's own tab metadata, and
+    // keep stable IDs across streaming reconnects (the numeric tab IDs change).
+    if (!img && !tab.overlay && (tab.name === 'Desktop' || tab.name === 'Steam') &&
+        Number.isSafeInteger(tab.tabId) && Number.isSafeInteger(tab.frameId) && appStrip) {
+      const peerName = tab.name === 'Desktop' ? 'Steam' : 'Desktop';
+      const peer = Array.from(appStrip.querySelectorAll('[role="button"]')).some(el => {
+        if (el === node) return false;
+        const other = tabInfo(el);
+        return other.name === peerName && !other.overlay &&
+          Number.isSafeInteger(other.tabId) && Number.isSafeInteger(other.frameId) &&
+          Math.abs(other.tabId - tab.tabId) === 1 &&
+          Math.abs(other.frameId - tab.frameId) === 1;
+      });
+      if (peer) return {key:'stream:' + tab.name.toLowerCase(),
+        label:'Computer ' + tab.name, icon:''};
+    }
     const lookup = (el) => el && (el.getAttribute('aria-label') || el.getAttribute('title') ||
       el.getAttribute('data-tooltip-text') || el.getAttribute('data-tooltip') || '');
     let label = lookup(node) || lookup(img) || (img && img.getAttribute('alt')) || '';
@@ -161,7 +178,7 @@
         if (!tab || typeof tab !== 'object') continue;
         const name = typeof tab.display_name === 'string' ? tab.display_name.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
         const overlay = typeof tab.icon?.overlay === 'string' ? tab.icon.overlay : '';
-        return {name, overlay};
+        return {name, overlay, tabId:tab.tab_id, frameId:tab.associated_frame_id};
       }
     } catch (_) {}
     return {name:'', overlay:''};

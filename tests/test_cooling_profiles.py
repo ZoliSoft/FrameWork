@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from framework.config import Store
-from framework.cooling import DEFAULT_CUSTOM, target_pwm, validate_curve
+from framework.cooling import DEFAULT_CUSTOM, MAX_PWM, PROFILES, target_pwm, upgrade_legacy_curve, validate_curve
 from framework.server import FrameWork
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
@@ -19,17 +19,20 @@ spec.loader.exec_module(controller)
 
 class CurveTests(unittest.TestCase):
     def test_curve_interpolation_charging_and_emergency_floor(self):
-        points = [[40, 30], [55, 35], [70, 43], [80, 50], [90, 55]]
-        self.assertEqual(target_pwm(points, 62.5), 39)
-        self.assertEqual(target_pwm(points, 62.5, charging=True), 40)
-        self.assertEqual(target_pwm(points, 79.9), 50)
-        self.assertEqual(target_pwm(points, 95), 55)
+        points = [[40, 30], [55, 40], [70, 58], [80, 78], [90, 98]]
+        self.assertEqual(target_pwm(points, 62.5), 49)
+        self.assertEqual(target_pwm(points, 40, charging=True), 40)
+        self.assertEqual(target_pwm(points, 79.9), 78)
+        self.assertEqual(target_pwm(points, 95), 98)
+        self.assertEqual(MAX_PWM, 98)
+        for temperature in (20, 40, 55, 75, 95):
+            self.assertEqual(target_pwm(PROFILES['full'], temperature), 98)
 
     def test_invalid_curve_rejects_low_hot_speed_and_reversal(self):
         for bad in (
-            [[40, 30], [55, 35], [70, 43], [80, 49], [90, 55]],
-            [[40, 30], [55, 35], [70, 34], [80, 50], [90, 55]],
-            [[40, 30], [55, 35], [70, 43], [80, 50], [90, 54]],
+            [[40, 30], [55, 40], [70, 58], [80, 77], [90, 98]],
+            [[40, 30], [55, 40], [70, 39], [80, 78], [90, 98]],
+            [[40, 30], [55, 40], [70, 58], [80, 78], [90, 97]],
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_curve(bad)
@@ -52,6 +55,21 @@ class CurveTests(unittest.TestCase):
             path.write_text('{"modules":{"dock_folders":{}}}', encoding='utf-8')
             self.assertEqual(controller.read_profile(path, os.getuid()), ('stock', None))
 
+    def test_legacy_custom_curve_migrates_without_losing_folder_layout(self):
+        legacy = [[40, 30], [55, 35], [70, 43], [80, 52], [90, 55]]
+        upgraded = [[40, 30], [55, 35], [70, 58], [80, 78], [90, 98]]
+        self.assertEqual(upgrade_legacy_curve(legacy), upgraded)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'layout.json'
+            base = Store(path)
+            base.state['modules']['cooling'].update(profile='custom', custom_curve=legacy)
+            base.state['modules']['dock_folders']['folders'][0]['name'] = 'Kept Folder'
+            base.write(base.state)
+            loaded = Store(path)
+            self.assertEqual(loaded.state['modules']['cooling']['custom_curve'], upgraded)
+            self.assertEqual(loaded.state['modules']['dock_folders']['folders'][0]['name'], 'Kept Folder')
+            self.assertEqual(controller.read_profile(path, os.getuid()), ('custom', upgraded))
+
 
 class ProfileRpcTests(unittest.IsolatedAsyncioTestCase):
     async def test_profile_and_curve_persist_and_disabling_restores_stock(self):
@@ -62,9 +80,31 @@ class ProfileRpcTests(unittest.IsolatedAsyncioTestCase):
             app.publish = no_publish
             await app.rpc('main', {'action':'set_cooling_profile','arg':{'profile':'quiet'}})
             self.assertEqual(app.store.state['modules']['cooling']['profile'], 'quiet')
+            await app.rpc('main', {'action':'set_cooling_profile','arg':{'profile':'full'}})
+            self.assertEqual(app.store.state['modules']['cooling']['profile'], 'full')
             await app.rpc('main', {'action':'set_cooling_curve','arg':{'points':DEFAULT_CUSTOM}})
             self.assertEqual(app.store.state['modules']['cooling']['profile'], 'custom')
             await app.rpc('main', {'action':'set_module_enabled','arg':{'module_id':'cooling','enabled':False}})
             self.assertEqual(app.store.state['modules']['cooling']['profile'], 'stock')
             with self.assertRaises(ValueError):
                 await app.rpc('main', {'action':'set_cooling_curve','arg':{'points':[[40,30]]}})
+
+    async def test_ignored_app_persists_and_can_be_restored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'layout.json'
+            app = FrameWork(Store(path))
+            async def no_publish():
+                return None
+            app.publish = no_publish
+            app.candidates = [{'key':'stream:desktop','label':'Computer Desktop','icon':''}]
+            await app.rpc('main', {'action':'ignore_app','arg':{'key':'stream:desktop'}})
+            self.assertEqual(Store(path).state['modules']['dock_folders']['ignored_apps'],
+                             [{'key':'stream:desktop','label':'Computer Desktop'}])
+            with self.assertRaisesRegex(ValueError, 'Restore this app'):
+                await app.rpc('main', {'action':'add_member','arg':{
+                    'folder_id':'@panel','key':'stream:desktop'}})
+            await app.rpc('main', {'action':'restore_app','arg':{'key':'stream:desktop'}})
+            await app.rpc('main', {'action':'add_member','arg':{
+                'folder_id':'@panel','key':'stream:desktop'}})
+            self.assertEqual(Store(path).state['modules']['dock_folders']['root_members'][0]['key'],
+                             'stream:desktop')

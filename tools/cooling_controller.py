@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from cooling import curve_for, target_pwm
+from cooling import MAX_PWM, curve_for, target_pwm
 
 STOCK = '/usr/share/deckard-fan-control/fancontrol.py'
 STATUS = Path('/run/framework-cooling/status.json')
@@ -143,7 +143,7 @@ def run(config_path, user_id):
             if profile == 'stock' or time.monotonic() < retry_custom_at:
                 if mode != 'stock':
                     try:
-                        write_pwm(fan_path(sensor_paths()), 55)
+                        write_pwm(fan_path(sensor_paths()), MAX_PWM)
                     except (OSError, ValueError, RuntimeError):
                         pass
                     child = launch_stock()
@@ -180,7 +180,7 @@ def run(config_path, user_id):
                     print('Custom Cooling fault; restoring stock:', error, flush=True)
                     try:
                         if child is None:
-                            write_pwm(fan_path(sensor_paths()), 55)
+                            write_pwm(fan_path(sensor_paths()), MAX_PWM)
                     except (OSError, ValueError, RuntimeError):
                         pass
                     child = launch_stock()
@@ -194,7 +194,7 @@ def run(config_path, user_id):
             end_stock(child)
         elif mode == 'custom':
             try:
-                write_pwm(fan_path(sensor_paths()), 55)
+                write_pwm(fan_path(sensor_paths()), MAX_PWM)
             except (OSError, ValueError, RuntimeError):
                 pass
         report('stopped', 'stock')

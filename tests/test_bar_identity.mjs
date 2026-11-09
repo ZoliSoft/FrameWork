@@ -49,3 +49,21 @@ test('a program window without a thumbnail is identified by its tab overlay key'
   const item = describe(node, null);
   assert.deepEqual({...item}, {key:'overlay:gamescope.gamescope-0.window.168', label:'New Tab - Chromium', icon:''});
 });
+
+test('paired Computer Streaming tabs get stable Desktop and Steam identities', () => {
+  const tabNode = (name, id) => ({getAttribute:() => '', querySelector:() => null,
+    __reactFiber$tab:{memoizedProps:{tab:{display_name:name, icon:{}, tab_id:id,
+      associated_frame_id:id - 2}}}});
+  const desktop = tabNode('Desktop', 101), steam = tabNode('Steam', 100);
+  const streamingDescribe = new Function('nodes', 'window', 'document',
+    'const appStrip = {querySelectorAll: () => nodes};\n' +
+    'const protectedLabels = new Set(["desktop", "steam"]);\n' +
+    source.slice(start, end) + '\nreturn describe;')(
+      [desktop, steam], {}, {baseURI:'https://steam.local/'});
+  assert.deepEqual(streamingDescribe(desktop, null),
+    {key:'stream:desktop',label:'Computer Desktop',icon:''});
+  assert.deepEqual(streamingDescribe(steam, null),
+    {key:'stream:steam',label:'Computer Steam',icon:''});
+  const unrelated = tabNode('Steam', 500);
+  assert.equal(streamingDescribe(unrelated, null), null);
+});

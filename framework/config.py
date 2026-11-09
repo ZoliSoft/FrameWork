@@ -5,7 +5,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from .cooling import DEFAULT_CUSTOM, validate_cooling
+from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework'
 CONFIG = ROOT / 'layout.json'
@@ -18,6 +18,7 @@ def default():
     return {'schema': 1, 'modules': {'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
+        'ignored_apps': [],
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]
     }}}
@@ -50,6 +51,11 @@ def validate(data):
     root_members = dock.get('root_members', [])
     if not isinstance(root_members, list) or len(root_members) > MAX_MEMBERS:
         raise ValueError('Invalid panel members')
+    ignored = dock.get('ignored_apps', [])
+    if (not isinstance(ignored, list) or len(ignored) > 128 or
+            any(not valid_member(item) for item in ignored) or
+            len({item['key'] for item in ignored}) != len(ignored)):
+        raise ValueError('Invalid ignored apps')
     seen_ids, seen_keys = set(), set()
     for member in root_members:
         if not valid_member(member) or member['key'] in seen_keys:
@@ -88,9 +94,12 @@ class Store:
                 validate(value)
                 value['modules']['dock_folders'].setdefault('root_members', [])
                 value['modules']['dock_folders'].setdefault('sound_enabled', True)
+                value['modules']['dock_folders'].setdefault('ignored_apps', [])
                 value['modules'].setdefault('cooling', {'enabled': True})
                 value['modules']['cooling'].setdefault('profile', 'stock')
                 value['modules']['cooling'].setdefault('custom_curve', copy.deepcopy(DEFAULT_CUSTOM))
+                value['modules']['cooling']['custom_curve'] = upgrade_legacy_curve(
+                    value['modules']['cooling']['custom_curve'])
                 if candidate != self.path:
                     self.recovered = True
                 return value

@@ -1,3 +1,17 @@
+# FrameWork v1.0.6 — Full Cooling, Apps discovery, and panel spacing
+
+- Added a Full Cooling preset that commands the Frame fan's maximum PWM value,
+  98, at every temperature. Custom curve output now displays as a percentage
+  of that maximum, with the existing charging and hot-temperature floors kept.
+  Existing 30–55 Custom curves migrate to safe high-temperature points.
+- Added Computer Streaming's Desktop and Steam tabs to Apps discovery while
+  preserving their original Steam click behavior.
+- The Add App dropdown has a small ignore control beside each item. Settings
+  lists ignored apps and lets them be restored. Removed the bar-icon capture
+  button from Add App.
+- Reduced the native move-grip/header and Settings/resize clearances to
+  approximately 16 px each.
+
 # FrameWork v1.0.5 — grip clearance and Cooling profiles
 
 - Fixed the native panel stylesheet cascade that let the later UI stylesheet

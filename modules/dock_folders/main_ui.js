@@ -101,6 +101,13 @@
   #framework-main button.fw-picker-option{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:transparent}
   #framework-main button.fw-picker-option[aria-selected="true"]{background:var(--fw-theme-selected,#353365);border-color:var(--fw-accent)}
   #framework-main .fw-picker-option span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main .fw-picker-app-row{display:flex;align-items:center;gap:4px}
+  #framework-main .fw-picker-app-row .fw-picker-option{flex:1;min-width:0}
+  #framework-main button.fw-ignore-app{flex:none;width:30px;min-width:30px;padding:4px;border-radius:7px;
+    color:var(--fw-theme-inactive,#aab3bf);background:transparent}
+  #framework-main button.fw-ignore-app:hover{color:var(--fw-accent);border-color:var(--fw-accent)}
+  #framework-main .fw-ignored-row{display:flex;align-items:center;gap:8px;margin:5px 0}
+  #framework-main .fw-ignored-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-compact-row{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin:8px 0}
   #framework-main .fw-compact-row .fw-grow{flex:1;min-width:0}
   #framework-main button.fw-compact{width:42px;min-width:42px;padding:5px}
@@ -186,7 +193,7 @@
   let content = null, dragHint = null;
   let audioContext = null;
   let press = null, suppressClick = null, dropMarked = null;
-  let stopped = false, error = '', pickInstruction = false, lease = Date.now();
+  let stopped = false, error = '', lease = Date.now();
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   function node(tag, text, cls) {
@@ -299,6 +306,7 @@
   function dock() { return snapshot.config.modules.dock_folders; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
+  function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
   async function refreshCooling() {
     if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
     coolingLoading = true;
@@ -370,11 +378,18 @@
       placeholder.setAttribute('role', 'option'); placeholder.setAttribute('aria-selected', String(!value));
       list.appendChild(placeholder);
       for (const item of items) {
+        const row = node('div', null, 'fw-picker-app-row');
         const option = action(null, () => { appPickerOpen = false; onChange(item.key); }, 'fw-picker-option');
         option.dataset.fwChoice = item.key;
         option.setAttribute('role', 'option'); option.setAttribute('aria-selected', String(item.key === value));
         append(option, iconFrame(item.label, item.icon), node('span', item.label));
-        list.appendChild(option);
+        const ignore = action('−', async () => {
+          const result = await request('ignore_app', {key:item.key});
+          if (result) { if (addChoice === item.key) addChoice = ''; render(); }
+        }, 'fw-ignore-app');
+        ignore.setAttribute('aria-label', 'Ignore ' + item.label);
+        ignore.title = 'Ignore ' + item.label;
+        list.appendChild(append(row, option, ignore));
       }
       wrap.appendChild(list);
     }
@@ -639,12 +654,14 @@
   function availableCandidates() {
     const assigned = new Set([...members(PANEL), ...folders().flatMap(f => f.members)].map(m => m.key));
     const aliased = new Set(Object.keys(snapshot.aliases || {}));
+    const ignored = new Set((dock().ignored_apps || []).map(item => item.key));
     return [...(snapshot.programs || []),
-      ...(snapshot.candidates || []).filter(c => !aliased.has(c.key))].filter(c => !assigned.has(c.key));
+      ...(snapshot.candidates || []).filter(c => !aliased.has(c.key))]
+      .filter(c => !assigned.has(c.key) && !ignored.has(c.key));
   }
   function renderAdd() {
     content.appendChild(choices('Add type', [{id:'app',name:'App'}, {id:'folder',name:'Folder'}],
-      addMode, value => { addMode = value; pickInstruction = false; render(); }));
+      addMode, value => { addMode = value; render(); }));
     if (addMode === 'folder') {
       const form = node('div', null, 'fw-form');
       const name = field('Folder name', newFolderName); name.maxLength = 42;
@@ -675,16 +692,10 @@
       if (!addChoice) return;
       const result = await request('add_member', {folder_id:addDestination,key:addChoice,
         ...(addName.trim() ? {name:addName.trim()} : {})});
-      if (result) { page = 'home'; addName = ''; pickInstruction = false;
+      if (result) { page = 'home'; addName = '';
         if (addDestination !== PANEL) expandedFolder = addDestination; render(); }
     }, 'fw-primary', !candidate));
     content.appendChild(form);
-    content.appendChild(action('Select icon from left bar', async () => {
-      const result = await request('arm_capture', {folder_id:addDestination});
-      if (result?.ok) { pickInstruction = true; render(); }
-    }));
-    if (pickInstruction) content.appendChild(node('p',
-      'Select an ungrouped app icon beside Steam within 30 seconds. This captures it without launching it. Use its tile gear to rename it.', 'fw-muted'));
   }
   function renderEdit() {
     const member = members(edit?.location).find(m => m.key === edit?.key);
@@ -741,11 +752,11 @@
     append(grid,
       card(status.rpm_estimate == null ? '—' : '≈' + status.rpm_estimate.toLocaleString() + ' RPM', 'Fan speed'),
       card(status.hottest ? status.hottest.celsius.toFixed(1) + ' °C' : '—', 'Hottest sampled CPU/GPU'),
-      card(status.pwm == null ? '—' : String(status.pwm), 'PWM output'),
+      card(status.pwm == null ? '—' : fanPercent(status.pwm, status.pwm_max || 98), 'Fan output setting'),
       card(status.fan_alarm == null ? '—' : status.fan_alarm === 0 ? 'Clear' : 'Alarm', 'Fan alarm'));
     content.appendChild(grid);
     const profiles = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],
-      ['performance','Performance'],['custom','Custom']];
+      ['performance','Performance'],['full','Full'],['custom','Custom']];
     const selected = coolingConfig().profile || 'stock';
     const profileBox = node('div', null, 'fw-cooling-profile');
     const selectedLabel = profiles.find(([id]) => id === selected)?.[1] || 'Stock';
@@ -773,30 +784,30 @@
     else if (status.controller_detail)
       content.appendChild(node('p', status.controller_detail, 'fw-muted'));
     else
-      content.appendChild(node('p', 'Live readings refresh every few seconds. The active profile adjusts PWM from the hottest CPU, GPU, or board sensor.', 'fw-muted'));
+      content.appendChild(node('p', 'Live readings refresh every few seconds. Fan output is a percentage of the maximum controller setting; actual RPM may differ.', 'fw-muted'));
     if (selected === 'custom') renderCoolingCurve();
   }
   function renderCoolingCurve() {
     if (!coolingDraft || !coolingDirty)
-      coolingDraft = (coolingConfig().custom_curve || [[40,30],[55,35],[70,43],[80,52],[90,55]])
+      coolingDraft = (coolingConfig().custom_curve || [[40,30],[55,40],[70,58],[80,80],[90,98]])
         .map(point => [...point]);
-    content.appendChild(node('div', 'Custom fan curve', 'fw-section'));
+    content.appendChild(node('div', 'Custom fan output (% of max)', 'fw-section'));
     const plot = svgNode('svg', {viewBox:'0 0 320 98',class:'fw-curve-preview',
       role:'img','aria-label':'Custom fan speed curve'});
     const graph = svgNode('polyline', {fill:'none',stroke:'var(--fw-accent)',
       'stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'});
     plot.appendChild(graph); content.appendChild(plot);
     const updateGraph = () => graph.setAttribute('points', coolingDraft.map(([temp,pwm]) =>
-      `${12 + (temp - 40) * 5.9},${83 - (pwm - 30) * 2.8}`).join(' '));
+      `${12 + (temp - 40) * 5.9},${83 - (pwm - 30)}`).join(' '));
     updateGraph();
     coolingDraft.forEach((point, index) => {
       const row = node('div', null, 'fw-curve-row');
-      const value = node('span', String(point[1]), 'fw-curve-pwm');
-      const floor = index === 3 ? 50 : index === 4 ? 55 : index ? coolingDraft[index - 1][1] : 30;
-      const ceiling = index === 4 ? 55 : index < 4 ? coolingDraft[index + 1][1] : 55;
+      const value = node('span', fanPercent(point[1]), 'fw-curve-pwm');
+      const floor = index === 3 ? 78 : index === 4 ? 98 : index ? coolingDraft[index - 1][1] : 30;
+      const ceiling = index === 4 ? 98 : index < 4 ? coolingDraft[index + 1][1] : 98;
       const step = (delta) => {
         point[1] = Math.max(floor, Math.min(ceiling, point[1] + delta));
-        coolingDirty = true; value.textContent = String(point[1]); updateGraph(); render();
+        coolingDirty = true; value.textContent = fanPercent(point[1]); updateGraph(); render();
       };
       const down = action('−', () => step(-1), 'fw-curve-step');
       const up = action('+', () => step(1), 'fw-curve-step');
@@ -806,7 +817,7 @@
       append(content, append(row, node('span', `${point[0]} °C`, 'fw-curve-temp'), down,
         value, up));
     });
-    content.appendChild(node('p', 'PWM range 30–55. At 80 °C the minimum is 50; at 90 °C it is 55. Charging keeps at least 40.', 'fw-muted'));
+    content.appendChild(node('p', 'Available output: 31–100%. At 80 °C the minimum is 80%; at 90 °C it is 100%. Charging keeps at least 41%.', 'fw-muted'));
     const save = action('Save curve', async () => {
       const result = await request('set_cooling_curve', {points:coolingDraft});
       if (result) { coolingDirty = false; coolingDraft = null; render(); }
@@ -832,6 +843,15 @@
       request('set_consolidation', {enabled}); });
     append(content, append(node('label', null, 'fw-row'), checkbox,
       node('span', 'Hide original icons for assigned apps')));
+    content.appendChild(node('div', 'Ignored Apps', 'fw-section'));
+    const ignored = dock().ignored_apps || [];
+    if (!ignored.length) content.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
+    for (const item of ignored) {
+      const restore = action('Restore', async () => { await request('restore_app', {key:item.key}); }, 'fw-compact');
+      restore.setAttribute('aria-label', 'Restore ' + item.label);
+      content.appendChild(append(node('div', null, 'fw-ignored-row'),
+        node('span', item.label), restore));
+    }
     content.appendChild(node('div', 'Interface', 'fw-section'));
     const sounds = node('input'); sounds.type = 'checkbox';
     sounds.checked = dock().sound_enabled !== false;
@@ -866,7 +886,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.5', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.6', 'fw-muted'));
   }
   function render() {
     panel.style.display = visible ? 'flex' : 'none';
@@ -909,7 +929,7 @@
     attach?.setAttribute('aria-pressed', String(!!native?.attached));
     attach?.classList.add('fw-state');
     if (native?.attached) attach?.classList.add('fw-on');
-    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; pickInstruction = false; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
+    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close FrameWork', hide, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(attach ? [attach] : []), lock, add, close);
     content.appendChild(header);

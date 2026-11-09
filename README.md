@@ -1,10 +1,10 @@
-# FrameWork v1.0.5
+# FrameWork v1.0.6
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.5 source release with Cooling profiles and custom fan curves.**
+**Status: v1.0.6 source release with Full Cooling and Apps picker controls.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -22,7 +22,7 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
 1. Transfer the ZIP to the Frame (example from your desktop):
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.5.zip steamos@frame:/home/steamos/Downloads/
+   scp /mnt/Data/FrameWork/FrameWork_v1.0.6.zip steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
@@ -30,8 +30,8 @@ tests. Preserve the ability to remove the service if the UI is changed by an upd
    ```sh
    ssh steamos@frame
    cd ~/Downloads
-   unzip -o FrameWork_v1.0.5.zip
-   cd FrameWork_v1.0.5
+   unzip -o FrameWork_v1.0.6.zip
+   cd FrameWork_v1.0.6
    sha256sum -c SHA256SUMS.txt
    python3 frameworkctl.py preflight
    bash ./install.sh
@@ -53,10 +53,12 @@ estimate, raw PWM feedback, and named CPU/GPU
 temperatures. It does not change fan speed. The command reports a failed baseline
 while the stock service is inactive or a Frame Fan override still owns it.
 The optional **Cooling** rail tab presents live readings and a profile picker.
-Profiles are Stock, Quiet, Balanced, Performance, and Custom. The Custom editor
-sets PWM at 40, 55, 70, 80, and 90 °C; the controller interpolates between points.
-Its safety rules require PWM 30–55, at least 50 by 80 °C, 55 by 90 °C, and at
-least 40 while charging. Disabling Cooling selects Stock. Saved profiles only
+Profiles are Stock, Quiet, Balanced, Performance, Full, and Custom. Full commands
+the fan's maximum PWM setting (98). The Custom editor shows output as a percentage
+of that maximum at 40, 55, 70, 80, and 90 °C; the controller interpolates between
+points. Percentages describe controller output, not measured RPM. Its safety rules
+require PWM 30–98, at least 78 by 80 °C, 98 by 90 °C, and at least 40 while
+charging. Disabling Cooling selects Stock. Saved profiles only
 take control after the optional root-owned controller is installed:
 
 ```sh
@@ -127,11 +129,10 @@ diagnostic output.
    right rail returns here, and the gear at the bottom opens Settings.
 3. Select the global **+** at the top. Choose **App** or **Folder**. For an app, open the
    app and destination dropdowns, optionally give it a display name, then select **Add app**.
-   The list holds running
-   dashboard items plus every program in Steam's own **+ → Launch program** menu
-   (Chromium, SteamOS Desktop, …), whether or not it is running.
-   If an icon is missing, use **Select icon from left bar** and tap the original
-   icon within 30 seconds. Capture consumes that click without launching the app.
+   The list holds running dashboard items, including Computer Streaming's Desktop
+   and Steam views, plus every program in Steam's own **+ → Launch program** menu
+   (Chromium, SteamOS Desktop, …), whether or not it is running. Use the small
+   **−** beside an entry to hide it from this list.
 4. Tap an app's icon tile to invoke its existing taskbar action. A launch-menu program
    keeps its icon after it is closed. While it is open its tile shows a blue line (and a
    count when it has several windows) and a small **×** that runs Steam's own Close for its
@@ -153,7 +154,8 @@ diagnostic output.
    The choice is saved and kept across restarts and updates. While no FrameWork menu
    is reachable (Steam's bar or dashboard page disconnected and the native panel closed),
    originals are shown again temporarily; hiding resumes when the menu is back.
-7. Settings manages consolidation, interface sounds, and panel controls. Sounds are on
+7. Settings manages consolidation, ignored apps, interface sounds, and panel controls. Use
+   **Ignored Apps → Restore** to return an entry to the Add App list. Sounds are on
    by default and can be turned off with **Interface Sounds**. One initial **Utilities** folder exists.
    **Exit FrameWork** asks for confirmation, then stops the service until the next login
    or a manual start.
@@ -184,7 +186,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-cd ~/Downloads/FrameWork_v1.0.5
+   cd ~/Downloads/FrameWork_v1.0.6
 bash ./uninstall.sh
 ```
 
