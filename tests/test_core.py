@@ -78,6 +78,14 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.mutate(lambda state: state['modules']['dock_folders'].update(sound_enabled='off'))
 
+    def test_icon_size_persists_and_rejects_invalid_values(self):
+        store = Store(self.path)
+        self.assertEqual(store.state['modules']['dock_folders']['icon_size'], 'medium')
+        store.mutate(lambda state: state['modules']['dock_folders'].update(icon_size='small'))
+        self.assertEqual(Store(self.path).state['modules']['dock_folders']['icon_size'], 'small')
+        with self.assertRaises(ValueError):
+            store.mutate(lambda state: state['modules']['dock_folders'].update(icon_size='tiny'))
+
     def test_panel_and_folder_cannot_duplicate_an_app(self):
         base = default()
         member = {'key': 'overlay:aux', 'label': 'Aux'}
@@ -118,6 +126,25 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.app.stop.is_set())
         self.assertEqual(await self.app.rpc('main', {'action':'exit_framework','arg':{}}), {'ok':True})
         await asyncio.wait_for(self.app.stop.wait(), timeout=1)
+
+    async def test_desktop_status_has_live_battery_and_transfer_listing(self):
+        battery = {'percent': 37, 'state': 'On battery', 'charging': False, 'plugged': False}
+        with patch('framework.server.frame_battery', return_value=battery):
+            status = await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}})
+        self.assertEqual(status['battery'], battery)
+        self.assertEqual(status['config'], self.app.store.snapshot())
+        with patch('framework.server.list_transfer_files', return_value={'files': [], 'directories': []}) as listing:
+            await self.app.rpc('main', {'action': 'list_transfer_files', 'arg': {'relative': 'subfolder'}})
+        listing.assert_called_once_with(self.app.store.state['modules']['customization']['transfer_folder'], 'subfolder')
+        with patch('framework.server.transfer_folder', return_value=Path(self.tmp.name)):
+            with patch('framework.server.create_directory') as create:
+                with patch('framework.server.list_transfer_files', return_value={'relative': '', 'files': []}):
+                    await self.app.rpc('main', {'action': 'create_transfer_directory', 'arg': {'name': 'new'}})
+            create.assert_called_once_with(Path(self.tmp.name), '', 'new')
+            with patch('framework.server.delete_entries') as delete:
+                with patch('framework.server.list_transfer_files', return_value={'relative': '', 'files': []}):
+                    await self.app.rpc('main', {'action': 'delete_transfer_entries', 'arg': {'names': ['old.zip']}})
+            delete.assert_called_once_with(Path(self.tmp.name), '', ['old.zip'])
 
     async def test_cooling_status_and_optional_module_toggle(self):
         reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}
@@ -280,6 +307,14 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         await self.app.rpc('main', {'action':'set_sounds','arg':{'enabled':False}})
         self.assertFalse(Store(self.app.store.path).state['modules']['dock_folders']['sound_enabled'])
 
+    async def test_icon_size_requires_main_panel_and_valid_choice(self):
+        with self.assertRaises(PermissionError):
+            await self.app.rpc('bar', {'action':'set_icon_size','arg':{'size':'small'}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action':'set_icon_size','arg':{'size':'tiny'}})
+        await self.app.rpc('main', {'action':'set_icon_size','arg':{'size':'large'}})
+        self.assertEqual(Store(self.app.store.path).state['modules']['dock_folders']['icon_size'], 'large')
+
     async def test_role_and_available_member_validation(self):
         with self.assertRaises(PermissionError):
             await self.app.rpc('bar', {'action':'create_folder','arg':{'name':'test'}})
@@ -363,6 +398,10 @@ class CDPSecurityTests(unittest.TestCase):
     def test_discovered_host_is_replaced_with_loopback(self):
         self.assertEqual(local_discovery_url('ws://frame.local:80/devtools/page/mock'),
                          'ws://127.0.0.1:8080/devtools/page/mock')
+        self.assertEqual(local_discovery_url('ws://frame.local:80/devtools/page/mock', 8087),
+                         'ws://127.0.0.1:8087/devtools/page/mock')
+        with self.assertRaises(ValueError):
+            local_discovery_url('ws://frame.local:80/devtools/page/mock', 9222)
         for uri in ('wss://frame.local/devtools/page/mock',
                     'ws://frame.local/other/page/mock',
                     'ws://frame.local/devtools/page/mock\r\nInjected: yes'):

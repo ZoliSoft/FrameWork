@@ -19,6 +19,26 @@ class CollectorTests(unittest.TestCase):
                                      '../bad', '', 'system.settings']),
                          ['valve.steam.desktop', 'system.settings'])
 
+    def test_battery_reports_the_real_power_state(self):
+        from framework.diagnostics import _battery
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = Path(tmp)
+            gauge = sys_root / 'class/power_supply/max1720x_bat'
+            charger = sys_root / 'class/power_supply/pm8550b-charger'
+            gauge.mkdir(parents=True); charger.mkdir(parents=True)
+            (gauge / 'type').write_text('Battery\n'); (charger / 'type').write_text('Unknown\n')
+            def reading(capacity, status, online):
+                (gauge / 'capacity').write_text(f'{capacity}\n'); (gauge / 'status').write_text(status + '\n')
+                (charger / 'online').write_text(online + '\n')
+                return _battery(sys_root)
+            paused = reading(97, 'Discharging', '1')
+            self.assertEqual((paused['percent'], paused['state'], paused['charging'], paused['plugged']),
+                             (97, 'Plugged in · not charging (full)', False, True),
+                             'charging paused near full is not "Discharging"')
+            self.assertEqual(reading(60, 'Not charging', '1')['state'], 'Plugged in · not charging')
+            self.assertEqual(reading(60, 'Charging', '1')['state'], 'Charging')
+            self.assertEqual(reading(60, 'Discharging', '0')['state'], 'On battery')
+
     def test_collects_bounded_system_and_local_link_readings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -63,6 +83,7 @@ class CollectorTests(unittest.TestCase):
                                       dev_root=render_node.parent)
             self.assertIsNone(first['system']['cpu_percent'])
             self.assertEqual(first['system']['battery']['percent'], 76)
+            self.assertEqual(first['system']['battery']['state'], 'On battery')
             self.assertEqual(first['system']['memory']['used_mib'], 2000)
             self.assertEqual(first['system']['storage']['total_gib'], 928)
             self.assertEqual(first['system']['storage']['free_gib'], 892)

@@ -19,6 +19,7 @@
   let aliases = {};
   let programIcons = {};
   let programNames = [];
+  let themeColors = {};
   let menuOpen = false;
   let audioContext = null;
   function playToggleSound(opening) {
@@ -184,6 +185,76 @@
     return {name:'', overlay:''};
   }
   function tabName(node) { return tabInfo(node).name; }
+  // SteamVR's own tray buttons that the Control Strip can carry, found by the tooltip Steam
+  // gives them (not by build-specific class names or positions).
+  const TRAY = {room_view: t => t === 'Toggle Room View', playspace: t => t === 'Playspace Menu',
+                streaming: t => t === 'Streaming Status' || t === 'VR Streaming Ready' ||
+                  t === 'No Streaming Hosts' || /^Streaming (from|to) /.test(t)};
+  let trayHide = false, lastTray = '';
+  function trayProps(node) {
+    try {
+      const fiberKey = Object.keys(node).find(k => k.startsWith('__reactFiber'));
+      let fiber = fiberKey && node[fiberKey];
+      let found = null;
+      for (let i = 0; fiber && i < 10; i++, fiber = fiber.return) {
+        const props = fiber.memoizedProps || {};
+        if (typeof props.tooltip === 'string') found = found || {tooltip:props.tooltip, active:false};
+        if (found && props.active === true) found.active = true;
+      }
+      return found;
+    } catch (_) { return null; }
+  }
+  function trayButtons() {
+    const out = {};
+    for (const node of document.querySelectorAll('[role="button"],button,.VRDashboardBarSmallButton')) {
+      if (node.closest('[data-framework]')) continue;
+      const props = trayProps(node);
+      if (!props) continue;
+      for (const [name, match] of Object.entries(TRAY))
+        if (!out[name] && match(props.tooltip)) out[name] = {node, ...props};
+    }
+    return out;
+  }
+  // The button's own icon as plain shapes (path data and fill rule only), so the Control
+  // Strip can draw SteamVR's original icon, in its current state, in FrameWork's colours.
+  function trayIcon(node) {
+    const svg = node.querySelector('svg');
+    if (!svg || svg.getAttribute('viewBox') !== '0 0 36 36') return [];
+    return Array.from(svg.querySelectorAll('path')).slice(0, 8).map(path => ({
+      d:String(path.getAttribute('d') || '').slice(0, 6000),
+      evenodd:path.getAttribute('fill-rule') === 'evenodd'})).filter(path => path.d);
+  }
+  function reportTray(found) {
+    const report = {};
+    for (const name of Object.keys(TRAY)) {
+      const item = found[name];
+      report[name] = item ? {present:true, active:item.active, icon:trayIcon(item.node),
+        label:name === 'streaming' ? item.tooltip.slice(0, 80) : ''} : {present:false, active:false, label:'', icon:[]};
+    }
+    const data = JSON.stringify(report);
+    if (data !== lastTray) { lastTray = data; call('tray', report); }
+  }
+  function hideTray(found) {
+    if (trayHide && mountedMenu && mountedMenu.isConnected)
+      for (const item of Object.values(found)) hideTarget(item.node);
+  }
+  // Press a tray button for the Control Strip. A hidden button is shown for the click so
+  // Steam's handler (and any popup it anchors to the button) behaves as if pressed in place.
+  function pressTray(name) {
+    if (!TRAY[name]) return false;
+    const item = trayButtons()[name];
+    if (!item || !item.node.isConnected) return false;
+    const previous = hidden.get(item.node);
+    if (previous) {
+      if (previous.value) item.node.style.setProperty('display', previous.value, previous.priority);
+      else item.node.style.removeProperty('display');
+      hidden.delete(item.node);
+      item.node.removeAttribute('data-framework-hidden');
+    }
+    try { item.node.click(); } catch (e) { lastError = String(e); return false; }
+    setTimeout(() => schedule(), name === 'room_view' ? 300 : 900);
+    return true;
+  }
   function candidateNode(start, bar) {
     if (!start || !bar || (start.closest && start.closest('[data-framework]'))) return null;
     let el = start;
@@ -265,7 +336,8 @@
     gradient.setAttribute('id', 'fw-puzzle-blue-purple');
     gradient.setAttribute('x1', '0%'); gradient.setAttribute('y1', '0%');
     gradient.setAttribute('x2', '100%'); gradient.setAttribute('y2', '100%');
-    for (const [offset, color] of [['0%', '#30b9ff'], ['100%', '#9d66ff']]) {
+    for (const [offset, color] of [['0%', 'var(--fw-theme-blue,#30b9ff)'],
+                                   ['100%', 'var(--fw-theme-accent,#9d66ff)']]) {
       const stop = document.createElementNS(ns, 'stop');
       stop.setAttribute('offset', offset); stop.setAttribute('stop-color', color);
       gradient.appendChild(stop);
@@ -294,6 +366,7 @@
     el.title = title; el.setAttribute('aria-label', title);
     el.setAttribute('data-tooltip-text', title);
     el.setAttribute('aria-pressed', String(menuOpen));
+    applyBarTheme(el);
     el.appendChild(logo());
     const activate = () => { el.blur(); playToggleSound(!menuOpen); click().then(reply => {
       if (reply?.ok && reply.value?.ok && typeof reply.value.open === 'boolean')
@@ -304,6 +377,10 @@
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
     });
     return el;
+  }
+  function applyBarTheme(el) {
+    for (const name of ['accent', 'blue', 'inactive'])
+      el.style?.setProperty?.('--fw-theme-' + name, themeColors[name] || '');
   }
   function removeOwnedButtons() {
     mountedMenu = null;
@@ -338,6 +415,10 @@
       for (const item of candidates.values())
         if (covered(item, assigned)) hideTarget(item.target);
     }
+    const tray = trayButtons();
+    reportTray(tray);
+    // Only while FrameWork's own button is mounted, so the controls are never just lost.
+    hideTray(tray);
   }
   function canHide() {
     return !!(current.enabled && current.hide_grouped_icons && mountedMenu && mountedMenu.isConnected);
@@ -366,8 +447,15 @@
     return assigned.has(item.key) || assigned.has(programFor(item.key, item.label));
   }
   function hideTarget(target) {
-    if (!target || !target.isConnected || hidden.has(target)) return false;
+    if (!target || !target.isConnected) return false;
     if (target.contains(mountedMenu) || target.closest('[data-framework]')) return false;
+    if (hidden.has(target)) {
+      // Steam may reuse a button and reset its inline style without replacing the node.
+      if (target.style.getPropertyValue('display') !== 'none' ||
+          target.style.getPropertyPriority('display') !== 'important')
+        target.style.setProperty('display', 'none', 'important');
+      return true;
+    }
     hidden.set(target, {value:target.style.getPropertyValue('display'),
                         priority:target.style.getPropertyPriority('display')});
     target.style.setProperty('display', 'none', 'important');
@@ -461,11 +549,21 @@
       if (el.nodeType !== 1) return false;
       return !(el.hasAttribute('data-framework') || (el.closest && el.closest('[data-framework]')));
     }));
-    if (external) quickHide(records);
+    if (external) {
+      quickHide(records);
+      hideTray(trayButtons());
+    }
     if (external || (mountedMenu && !mountedMenu.isConnected)) schedule();
   });
   observer.observe(document.body || document.documentElement, {childList:true,subtree:true});
-  watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
+  watchdog = setInterval(() => {
+    if (Date.now() - lease > 18000) { dispose(); return; }
+    try {
+      const tray = trayButtons();
+      reportTray(tray);
+      hideTray(tray);  // Steam can restore a reused button's inline style without adding a node.
+    } catch (_) {}
+  }, 4000);
   function dispose() {
     if (stopped) return;
     stopped = true;
@@ -484,8 +582,10 @@
       element.setAttribute('aria-pressed', String(menuOpen));
   }
   const api = { receive, dispose, setMenuOpen, heartbeat:() => {lease = Date.now();},
-    setState: (state, verifiedKeys, windowAliases, icons, programs) => {if (!state || !Array.isArray(state.folders)) return;
-      current = state; verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);
+    setState: (state, verifiedKeys, windowAliases, icons, programs, strip) => {if (!state || !Array.isArray(state.folders)) return;
+      current = state; trayHide = !!(strip && strip.hide_tray === true); verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);
+      themeColors = strip?.theme && typeof strip.theme === 'object' ? strip.theme : {};
+      for (const element of owned) if (element.className === 'fw-bar-button') applyBarTheme(element);
       aliases = windowAliases && typeof windowAliases === 'object' ? windowAliases : {};
       programIcons = {};
       programNames = Array.isArray(programs) ? programs.filter(p => p && typeof p.key === 'string' &&
@@ -493,7 +593,7 @@
       if (icons && typeof icons === 'object') for (const [key, icon] of Object.entries(icons))
         if (typeof icon === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(icon)) programIcons[key] = icon;
       lease = Date.now(); scan();},
-    arm, activate };
+    arm, activate, pressTray };
   window.FrameWorkBar = api;
   schedule();
 })();

@@ -72,12 +72,30 @@ class CurveTests(unittest.TestCase):
 
 
 class ProfileRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_conflict_blocks_custom_cooling_but_allows_stock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            async def no_publish():
+                return None
+            async def fan_conflict(fresh=False):
+                return {'fan_safe': False, 'issues': [{'name': 'Other fan override'}]}
+            app.publish = no_publish
+            app.conflicts_status = fan_conflict
+            with self.assertRaisesRegex(ValueError, 'fan-control conflict'):
+                await app.rpc('main', {'action': 'set_cooling_profile', 'arg': {'profile': 'quiet'}})
+            with self.assertRaisesRegex(ValueError, 'fan-control conflict'):
+                await app.rpc('main', {'action': 'set_cooling_curve', 'arg': {'points': DEFAULT_CUSTOM}})
+            await app.rpc('main', {'action': 'set_cooling_profile', 'arg': {'profile': 'stock'}})
+
     async def test_profile_and_curve_persist_and_disabling_restores_stock(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))
             async def no_publish():
                 return None
+            async def safe_conflicts(fresh=False):
+                return {'fan_safe': True, 'issues': []}
             app.publish = no_publish
+            app.conflicts_status = safe_conflicts
             await app.rpc('main', {'action':'set_cooling_profile','arg':{'profile':'quiet'}})
             self.assertEqual(app.store.state['modules']['cooling']['profile'], 'quiet')
             await app.rpc('main', {'action':'set_cooling_profile','arg':{'profile':'full'}})

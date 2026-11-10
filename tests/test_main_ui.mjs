@@ -11,7 +11,8 @@ class Element {
     this.classList = {add: name => classes.add(name), remove: name => classes.delete(name),
       contains: name => classes.has(name)};
     this.children = []; this.handlers = new Map(); this.attributes = new Map();
-    this.dataset = {}; this.style = {}; this.isConnected = true; this.ownText = '';
+    this.dataset = {}; this.style = {setProperty(name, value) { this[name] = value; },
+      removeProperty(name) { delete this[name]; }}; this.isConnected = true; this.ownText = '';
   }
   set textContent(value) { this.ownText = String(value); this.children = []; }
   get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
@@ -54,17 +55,38 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     fire(name, extra = {}) { handlers.get(name)?.({clientX:0,clientY:0,target:hit,...extra}); },
   };
   const state = {
-    config:{modules:{diagnostics:{enabled:true},tweaks:{enabled:true},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
+    config:{modules:{diagnostics:{enabled:true},tweaks:{enabled:true},devices:{enabled:true},customization:{enabled:true,theme:'classic'},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
+    themes:[{id:'classic',name:'Classic',colors:{}},
+      {id:'ember',name:'Ember',colors:{accent:'#ffae70',blue:'#f47b73',surface:'#251a1b'}}],
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
       {key:'overlay:spare',label:'Spare',icon:''},
       {key:'overlay:extra',label:'Extra',icon:''}],
     recovered:false,
   };
-  let opened = [], repairs = 0;
+  let opened = [], repairs = 0, clears = 0;
+  const stoppedGames = [];
   const pc = {capture:{state:'stuck',reason:'Steam could not start a new capture thread',hangs_detected:1,last_hang:1000},
-    repair:{state:'idle',message:''},prevention:{installed:true},steam:{running:true}};
+    repair:{state:'idle',message:''},prevention:{installed:true},steam:{running:true},
+    games:[{app_id:620,scope:'app-steam-app620-4.scope',name:'Portal 2'}],
+    vr:{values:{multilink:true,foveated_angle:0,encode_sharpening:true,encode_sharpening_strength:0.45,
+      share_eye_tracking:false,osc:false,osc_face:false}}};
+  const stream = {active:true, links:2};
+  const frameVr = {values:{foveated_sharpening:true,highlight_foveated:0,eye_tracking:true,dominant_eye:1,dominant_eye_only:false}};
+  const btCalls = [], stripCalls = [];
+  const strip = {battery:{percent:98,state:'Plugged in · not charging (full)',charging:false,plugged:true},
+    health:{state:'degraded',issues:['Wi-Fi Connection packet loss']},
+    bluetooth:{available:true,enabled:true,connected:1}, radios:{wifi:true,airplane:false},
+    stream_links:1, tray:{room_view:{present:true,active:false,label:'',icon:[{d:'M1 1L35 35Z',evenodd:true}]},playspace:{present:true,active:false,label:''},
+      streaming:{present:true,active:false,label:'Streaming from Veratus-PC',icon:[{d:'M2 2L30 30Z',evenodd:false}]}}, pc_stuck:false};
+  const bt = {available:true,enabled:true,scanning:false,
+    paired:[{id:7,name:'MX Keys',mac:'AA:BB:CC:DD:EE:FF',kind:'keyboard',paired:true,connected:true,pairing:false,busy:false,battery:15,signal:-50}],
+    nearby:[{id:9,name:'Pro Controller',mac:'11:22:33:44:55:66',kind:'gamepad',paired:false,connected:false,pairing:false,busy:false,battery:null,signal:-60},
+      {id:11,name:'Tactosy2_L',mac:'11:22:33:44:55:77',kind:'haptic_arms',side:'left',paired:false,connected:false,pairing:false,busy:false,battery:null,signal:-70}],
+    vr:[{id:'vr-frame-H',name:'Steam Frame',kind:'vr_headset',side:null,source:'frame',connected:true,battery:97,charging:false,power:'Plugged in · not charging (full)'},
+      {id:'vr-frame-R',name:'Steam Frame Controller',kind:'vr_controller',side:'right',source:'frame',connected:true,battery:63,charging:false},
+      {id:'vr-pc-T',name:'VIVE Tracker',kind:'vr_tracker',side:null,source:'pc',connected:true,battery:18,charging:false}]};
   function groups() { return [state.config.modules.dock_folders.root_members,
     ...state.config.modules.dock_folders.folders.map(f => f.members)]; }
   function destination(id) { return id === '@panel' ? groups()[0] :
@@ -94,18 +116,104 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     else if (action === 'restore_app') state.config.modules.dock_folders.ignored_apps =
       state.config.modules.dock_folders.ignored_apps.filter(item => item.key !== arg.key);
     else if (action === 'set_consolidation') state.config.modules.dock_folders.hide_grouped_icons = arg.enabled;
-    else if (action === 'set_module_enabled') state.config.modules[arg.module_id].enabled = arg.enabled;
+    else if (action === 'set_icon_size') state.config.modules.dock_folders.icon_size = arg.size;
+    else if (action === 'set_module_enabled') (state.config.modules[arg.module_id] ||= {enabled:true}).enabled = arg.enabled;
+    else if (action === 'set_theme') state.config.modules.customization.theme = arg.theme;
+    else if (action === 'set_system_theme') state.config.modules.customization.system_wide = arg.enabled;
+    else if (action === 'save_theme') {
+      const id = arg.id || 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      state.config.modules.customization.profiles ||= [];
+      const profile = {id,name:arg.name,colors:arg.colors};
+      state.config.modules.customization.profiles = state.config.modules.customization.profiles.filter(p => p.id !== id).concat(profile);
+      state.themes = state.themes.filter(p => p.id !== id).concat({...profile,builtin:false});
+    } else if (action === 'delete_theme') {
+      state.config.modules.customization.profiles = state.config.modules.customization.profiles.filter(p => p.id !== arg.id);
+      state.themes = state.themes.filter(p => p.id !== arg.id);
+      if (state.config.modules.customization.theme === arg.id) state.config.modules.customization.theme = 'classic';
+    }
+    else if (action === 'set_strip_collapsed') (state.config.modules.control_strip ||= {enabled:true}).collapsed = arg.collapsed;
+    if (['strip_status','set_strip_collapsed'].includes(action)) stripCalls.push([action, arg]);
+    if (action === 'set_bluetooth') strip.bluetooth.enabled = arg.enabled;
+    if (action === 'strip_action') { stripCalls.push([action, arg]);
+      if (arg.name === 'wifi') strip.radios.wifi = arg.enabled;
+      if (arg.name === 'airplane') strip.radios.airplane = arg.enabled;
+      if (arg.name === 'room_view') strip.tray.room_view.active = !strip.tray.room_view.active; }
     else if (action === 'set_cooling_profile') state.config.modules.cooling.profile = arg.profile;
     else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
-    const value = action === 'cooling_status' ? {stock_control:true,framework_controller:false,
+    if (['devices_status','device_action','devices_scan','set_bluetooth','set_vr_setting'].includes(action)) btCalls.push([action, arg]);
+    if (action === 'device_action' && arg.action === 'disconnect') bt.paired[0].connected = false;
+    if (action === 'device_action' && arg.action === 'forget') bt.paired = bt.paired.filter(d => d.id !== arg.id);
+    if (action === 'devices_scan') bt.scanning = arg.enabled;
+    if (action === 'set_vr_setting') (arg.name in frameVr.values ? frameVr.values : pc.vr.values)[arg.name] = arg.value;
+    if (action === 'stop_pc_game') {
+      stoppedGames.push(arg);
+      pc.games = pc.games.filter(game => game.scope !== arg.scope);
+    }
+    const btView = () => ({...bt, nearby: bt.scanning ? bt.nearby : []});
+    const value = ['strip_status','strip_action'].includes(action) ? JSON.parse(JSON.stringify(strip)) :
+      ['devices_status','device_action','devices_scan','set_bluetooth'].includes(action) ? btView() :
+      ['set_vr_setting','stop_pc_game'].includes(action) ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
+      action === 'cooling_status' ? {stock_control:true,framework_controller:false,
       fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} :
-      action === 'tweaks_status' ? {paired:true,status:pc} :
+      action === 'tweaks_status' ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
+      ['splash_status','set_splash_folder','set_splash_image','restore_splash_image'].includes(action) ? (() => {
+        state.splashCalls = [...(state.splashCalls || []), [action, arg]];
+        if (action === 'set_splash_folder') state.splashFolder = arg.path;
+        if (action === 'set_splash_image') state.splashSlot = arg.slot;
+        if (action === 'restore_splash_image') state.splashSlot = '';
+        return {folder:state.splashFolder || '~/Pictures',
+          images:[{path:'/home/steamos/Pictures/moon.png',name:'Moon',bytes:1500000,
+            file_url:'file:///home/steamos/Pictures/moon.png'}],
+          slots:{background:{installed:state.splashSlot === 'background',managed:state.splashSlot === 'background'},
+            logo:{installed:state.splashSlot === 'logo',managed:state.splashSlot === 'logo'}}};
+      })() :
+      ['customization_status','set_movie_folder','download_startup_movie','import_startup_movie','select_startup_movie','remove_startup_movie'].includes(action) ? (() => {
+        state.movieCalls = [...(state.movieCalls || []), [action, arg]];
+        state.customMovies ||= [{id:'custom:intro.webm',filename:'intro.webm',name:'Steamframe Startup',
+          source:'Custom',bytes:1000000,selectable:true,managed:false,
+          steam_url:'/uioverrides/movies/intro.webm',file_url:'file:///tmp/intro.webm'}];
+        state.ownedMovie ||= {id:'owned:26962494458',item_id:'26962494458',name:'Paddles',source:'Owned',
+          downloaded:false,selectable:true,managed:false,bytes:0,
+          steam_url:'https://shared.steamstatic.com/community_assets/images/items/1675200/a.webm',
+          file_url:'https://shared.steamstatic.com/community_assets/images/items/1675200/a.webm'};
+        const local = '/communityitemscache/startupmovies/26962494458_abc.webm';
+        if (action === 'download_startup_movie' && arg.id === state.ownedMovie.id)
+          Object.assign(state.ownedMovie, {downloaded:true, steam_url:local, file_url:'file:///tmp/paddles.webm'});
+        if (action === 'set_movie_folder') state.movieFolder = arg.path;
+        if (action === 'select_startup_movie' && arg.id === state.ownedMovie.id) {
+          state.movieSelection = {path:local,id:'26962494458',shuffle:false};
+        } else if (action === 'select_startup_movie') state.movieSelection =
+          {path:state.customMovies.find(m => m.id === arg.id)?.steam_url || '',id:'0',shuffle:false};
+        if (action === 'remove_startup_movie' && arg.id === state.ownedMovie.id) {
+          Object.assign(state.ownedMovie, {downloaded:false, steam_url:'https://x/a.webm', file_url:'https://x/a.webm'});
+          if (state.movieSelection?.id === '26962494458') state.movieSelection = {path:'',id:'0',shuffle:false};
+        }
+        if (action === 'import_startup_movie') state.customMovies.push({id:'custom:framework_clip_0123456789abcdef.webm',
+          filename:'framework_clip_0123456789abcdef.webm',name:'Clip',source:'Custom',bytes:2000000,selectable:true,
+          managed:true,steam_url:'/uioverrides/movies/framework_clip_0123456789abcdef.webm',file_url:'file:///tmp/clip.webm'});
+        if (action === 'remove_startup_movie') state.customMovies = state.customMovies.filter(m => m.id !== arg.id);
+        return {movies:[{id:'steam:startup_machine.webm',filename:'startup_machine.webm',name:'Startup machine',
+          source:'Steam',bytes:3000000,selectable:false,managed:false,steam_url:'/movies/startup_machine.webm',
+          file_url:'file:///tmp/startup_machine.webm'}, ...state.customMovies, {...state.ownedMovie}],
+          importable:[{path:'/home/steamos/Videos/clip.webm',name:'Clip',folder:'Videos',bytes:2000000}],
+          movie_folder:state.movieFolder || '~/Videos',
+          imported_movie:action === 'import_startup_movie' ? 'framework_clip_0123456789abcdef.webm' : undefined,
+          selection:state.movieSelection ||= {path:'',id:'0',shuffle:false},selection_available:true,
+          system_theme:{active:!!state.config.modules.customization.system_wide,surfaces:9}};
+      })() :
       action === 'repair_pc_desktop' ? (repairs++, pc.repair = {state:'restarting',message:'Closing Steam'},
         pc.capture = {state:'idle',hangs_detected:1,last_hang:1000}, {paired:true,status:pc}) :
       action === 'search_icons' ? {results:[{path:'/usr/share/icons/hicolor/48x48/apps/gauge.png',
         name:'gauge',preview:'data:image/png;base64,BB==',too_large:false},
         {path:'/home/steamos/Pictures/huge.png',name:'huge',preview:'',too_large:true}]} :
-      action === 'diagnostics_status' ? {sampled_at:1000,system:{battery:{percent:76,state:'Discharging'},
+      action === 'connection_clear' ? (clears++, {summary:{state:'good',links:['Wi-Fi Connection'],issues:[],recent_warnings:0,recent_minutes:10},
+        events:[],retention_hours:24}) :
+      action === 'diagnostics_status' ? {sampled_at:1000,conflicts:{fan_safe:false,issues:[
+        {name:'Other fan override',detail:'Fan service has another drop-in'}]},health:{retention_hours:24,
+        summary:{state:'degraded',links:['Wireless Adapter','Wi-Fi Connection'],issues:['Wi-Fi Connection packet loss'],recent_warnings:2,recent_minutes:10},
+        events:[{at:990,source:'stream',level:'warn',text:'Wi-Fi Connection packet loss 2%',count:3,
+          nearby:[{source:'wifi',text:'Wi-Fi roamed to another access point (5 GHz)',offset:-4}]},
+          {at:986,source:'wifi',level:'warn',text:'Wi-Fi roamed to another access point (5 GHz)',count:1,nearby:[]}]},system:{battery:{percent:76,state:'Discharging'},
         cpu_percent:28.5,gpu:{percent:29,source:'MSM DRM render-node debugfs load'},
         memory:{used_mib:2000,total_mib:4000},
         system_storage:{free_gib:6,total_gib:10,source:'filesystem (/)'},
@@ -131,6 +239,66 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(panel);
   window.FrameWorkUI.toggleMenu(); await flush();
   assert.equal(panel.style.display, 'flex');
+  assert.equal(find(panel, el => el.className === 'fw-head')?.textContent.includes('Apps'), true);
+  assert.ok(!find(panel, el => el.className === 'fw-section' && ['Panel apps','Folders'].includes(el.textContent)));
+
+  // Control Strip: its own card above the panel body, with live readings and quick toggles.
+  await flush();
+  const stripCard = () => find(panel, el => el.dataset?.fwComponent === 'framework.control_strip');
+  assert.ok(stripCard(), 'the Control Strip is on by default');
+  assert.equal(panel.children[0], stripCard(), 'it sits above the panel');
+  assert.equal(panel.children[1].className, 'fw-body');
+  assert.equal(panel.className, 'fw-with-strip');
+  assert.ok(!/Stream issues|Streaming well/.test(stripCard().textContent), 'no separate health chip');
+  assert.match(stripCard().textContent, /98%/);
+  const meter = find(stripCard(), el => el.className?.includes?.('fw-battery-meter'));
+  assert.equal(meter.children.length, 4, 'Frame battery has four diagonal 25% sections');
+  assert.deepEqual(meter.children.map(el => el.style['--fw-battery-fill']),
+    ['100%', '100%', '100%', '92%'], 'the last section shows the exact partial charge');
+  const stripButtons = () => descendants(stripCard()).filter(el => el.className?.includes?.('fw-strip-btn'));
+  assert.deepEqual(stripButtons().map(el => el.children[0].tag), Array(6).fill('svg'), 'six icon-only buttons');
+  assert.ok(stripButtons().every(el => el.children[0].children[1].attributes.get('d') === 'M20 3H44L61 20V44L44 61H20L3 44V20Z'),
+    'each sits in the octagon frame');
+  assert.ok(stripButtons().every(el => !el.ownText), 'no text labels');
+  const lastStripAction = () => stripCalls.filter(([a]) => a === 'strip_action').at(-1);
+  const stripBtn = label => stripButtons().find(el => el.attributes.get('aria-label')?.startsWith(label));
+  assert.ok(!stripBtn('Eye tracking') && !stripBtn('Multi-Link'));
+  assert.equal(stripBtn('Bluetooth on').attributes.get('aria-pressed'), 'true');
+  assert.ok(stripBtn('Bluetooth on').className.includes('fw-on'));
+  // Turning Wi-Fi off cuts the PC stream, so the first tap only arms it.
+  stripBtn('Wi-Fi on').fire('click'); await flush();
+  assert.ok(!stripCalls.some(([a]) => a === 'strip_action'), 'first tap does not turn Wi-Fi off');
+  assert.ok(stripBtn('Tap again to turn off Wi-Fi').className.includes('fw-armed'));
+  stripBtn('Tap again to turn off Wi-Fi').fire('click'); await flush(); await flush();
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'wifi', enabled:false}]);
+  assert.equal(stripBtn('Wi-Fi off').attributes.get('aria-pressed'), 'false');
+  stripBtn('Wi-Fi off').fire('click'); await flush(); await flush();
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'wifi', enabled:true}], 'turning it back on is immediate');
+  stripBtn('Airplane mode off').fire('click'); await flush();
+  assert.ok(stripBtn('Tap again to turn on airplane mode'), 'airplane mode asks first');
+  stripBtn('Room View off').fire('click'); await flush(); await flush();
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'room_view'}]);
+  assert.ok(stripBtn('Room View on').className.includes('fw-on'));
+  stripBtn('Playspace menu').fire('click'); await flush(); await flush();
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'playspace'}]);
+  stripBtn('Streaming from Veratus-PC').fire('click'); await flush(); await flush();
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'streaming'}]);
+  stripBtn('Bluetooth on').fire('click'); await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['set_bluetooth', {enabled:false}]);
+  assert.ok(stripBtn('Bluetooth off'));
+  find(stripCard(), el => el.attributes.get('aria-label') === 'Collapse Control Strip').fire('click'); await flush();
+  assert.deepEqual(stripCalls.at(-1), ['set_strip_collapsed', {collapsed:true}]);
+  assert.ok(stripCard().className.includes('fw-collapsed'));
+  assert.equal(stripButtons().length, 1, 'collapsed keeps battery and the streaming indicator');
+  assert.match(stripCard().textContent, /98%/);
+  find(stripCard(), el => el.attributes.get('aria-label') === 'Expand Control Strip').fire('click'); await flush();
+  const roomIcon = descendants(stripBtn('Room View')).find(el => el.attributes?.get?.('d') === 'M1 1L35 35Z');
+  assert.ok(roomIcon, 'Room View keeps SteamVR\'s own icon');
+  assert.equal(stripBtn('Streaming from').children[0].children.at(-1).children[0].attributes.get('fill'), 'var(--fw-accent-blue)',
+    'single link is blue');
+  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
+  strip.bluetooth.enabled = true; strip.tray.room_view.active = false;
+
   const headBar = find(panel, el => el.className === 'fw-head');
   const headerIcons = descendants(headBar).filter(el => el.className?.includes('fw-symbol-button'));
   assert.equal(headerIcons.length, 3);
@@ -141,15 +309,251 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(rail.children[0].attributes.get('aria-label'), 'Apps');
   assert.equal(rail.children[1].attributes.get('aria-label'), 'Cooling');
   assert.equal(rail.children[2].attributes.get('aria-label'), 'Diagnostics');
-  assert.equal(rail.children[3].attributes.get('aria-label'), 'Tweaks');
-  for (const tab of rail.children.slice(0, 4))
+  assert.equal(rail.children[3].attributes.get('aria-label'), 'Devices');
+  assert.equal(rail.children[4].attributes.get('aria-label'), 'Customization');
+  assert.ok(descendants(rail.children[4]).filter(el => el.tag === 'circle').length >= 5,
+    'Customization uses a painter palette with paint wells');
+  assert.equal(rail.children[5].attributes.get('aria-label'), 'Tweaks');
+  for (const tab of rail.children.slice(0, 6))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
-  assert.equal(rail.children[4].attributes.get('aria-label'), 'FrameWork settings');
-  assert.ok(rail.children[4].className.includes('fw-rail-bottom'));
+  assert.equal(rail.children[6].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[6].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+    'Settings has the same octagon frame');
+  assert.ok(rail.children[6].className.includes('fw-rail-bottom'));
+
+  rail.children[4].fire('click'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('Startup Videos'));
+  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').parent,
+    find(panel, el => el.tag === 'button' && el.textContent === 'Apply').parent);
+  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').parent,
+    find(panel, el => el.tag === 'button' && el.textContent === 'Preview').parent);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Customize Splash Images').fire('click');
+  await flush(); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Splash Images'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Moon · 1.4 MB').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Set background').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(state.splashCalls.at(-1), ['set_splash_image',
+    {slot:'background',path:'/home/steamos/Pictures/moon.png'}]);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Restore').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(state.splashCalls.at(-1), ['restore_splash_image', {slot:'background'}]);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close Splash Images').fire('click');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Splash Images'));
+  assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
+  assert.ok(!panel.textContent.includes('Steamframe Startup'), 'movie list starts collapsed');
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  assert.ok(panel.textContent.includes('Steamframe Startup'));
+  assert.ok(panel.textContent.includes('Steam default · current'));
+  assert.ok(panel.textContent.includes('Steam clips · preview only'), 'built-in clips are grouped');
+  find(panel, el => el.textContent === 'Startup machine').fire('click');
+  assert.ok(find(panel, el => el.textContent === 'Set').disabled, 'built-in clips are preview only');
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  find(panel, el => el.textContent === 'Steamframe Startup').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Remove'), 'hand-placed clips are not removable');
+  find(panel, el => el.textContent === 'Preview').fire('click');
+  const previewVideo = find(panel, el => el.tag === 'video');
+  assert.equal(previewVideo.src, '/uioverrides/movies/intro.webm');
+  previewVideo.videoWidth = 1186; previewVideo.videoHeight = 544; previewVideo.fire('loadedmetadata');
+  assert.ok(panel.textContent.includes('Steam may crop this'), 'wide videos show a fit warning');
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.equal(find(panel, el => el.tag === 'video'), previewVideo, 'a background re-render keeps the playing video');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'video'));
+  find(panel, el => el.textContent === 'Set').fire('click'); await flush(); await flush();
+  assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm');
+  assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'));
+  // Custom videos are configured in a modal; importing previews without setting.
+  assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'import-startup-movie'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').fire('click');
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom Boot Videos'));
+  assert.ok(panel.textContent.includes('up to 2 minutes'));
+  const movieFolderField = find(panel, el => el.dataset?.fwKeyboardField === 'custom-boot-video-folder');
+  movieFolderField.value = '~/Videos/Boot Clips'; movieFolderField.fire('input');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save folder').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.movieCalls.at(-1), ['set_movie_folder', {path:'~/Videos/Boot Clips'}]);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Clip · 1.9 MB').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Add and Preview').fire('click'); await flush(); await flush();
+  assert.ok(find(panel, el => el.tag === 'video'), 'adding a custom clip opens its preview');
+  assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm', 'preview does not set the new clip');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
+  assert.deepEqual(state.movieCalls.at(-1), ['import_startup_movie', {path:'/home/steamos/Videos/clip.webm'}]);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close Custom Boot Videos').fire('click');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Custom Boot Videos'));
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Clip/);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Remove').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Confirm remove').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'custom:framework_clip_0123456789abcdef.webm'}]);
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Steam default/);
+  // Owned Points Shop movies: listed, previewable from Steam, downloaded on use, removable.
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  assert.ok(panel.textContent.includes('Owned on Steam'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Paddles · download').fire('click');
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Download and Preview'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Remove download'), 'nothing to remove yet');
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Set').disabled);
+  find(panel, el => el.textContent === 'Download and Preview').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.movieCalls.at(-1), ['download_startup_movie', {id:'owned:26962494458'}]);
+  assert.equal(find(panel, el => el.tag === 'video').src, '/communityitemscache/startupmovies/26962494458_abc.webm');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
+  assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'), 'preview kept the prior selection');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Set').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(state.movieCalls.at(-1), ['select_startup_movie', {id:'owned:26962494458'}]);
+  assert.ok(panel.textContent.includes('Now playing at startup: Paddles'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Set').disabled, 'already in use');
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Paddles · current'));
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Remove download').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Confirm remove').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'owned:26962494458'}]);
+  assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Download and Preview'), 'still owned, can download again');
+  find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme').fire('click');
+  assert.equal(panel.style['--fw-theme-accent'], '#ffae70');
+  assert.ok(!panel.textContent.includes('Restore Classic'));
+  find(panel, el => el.textContent === 'Apply').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.theme, 'ember');
+  const wide = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
+  assert.equal(wide.checked, false, 'System-Wide is opt-in');
+  assert.ok(!panel.textContent.includes('Also recolor Steam and SteamVR menus'));
+  wide.checked = true; wide.fire('change'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.system_wide, true);
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide').checked, true);
+  assert.ok(!panel.textContent.includes('Steam and SteamVR use this theme on 9 surfaces'));
+  const wideOff = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
+  wideOff.checked = false; wideOff.fire('change'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.system_wide, false);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom Themes'));
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'New theme').fire('click'); await flush();
+  const themeName = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
+  themeName.value = 'Sunset'; themeName.fire('input');
+  assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'theme-accent'), 'no hex text field');
+  find(panel, el => el.attributes.get('aria-label') === 'Pick Accent color').fire('click');
+  const brightness = find(panel, el => el.attributes.get('aria-label') === 'Brightness');
+  brightness.fire('pointerdown');
+  brightness.value = 80; brightness.fire('input');
+  assert.match(panel.style['--fw-theme-accent'], /^#[0-9a-f]{6}$/);
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Brightness'), brightness,
+    'a state push during a slider drag waits for the drag to end');
+  brightness.fire('change');
+  assert.notEqual(find(panel, el => el.attributes.get('aria-label') === 'Brightness'), brightness,
+    'the held render runs once the drag ends');
+  find(panel, el => el.attributes.get('aria-label') === 'Choose color #8e0b0b').fire('click');
+  assert.equal(panel.style['--fw-theme-accent'], '#8e0b0b');
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Choose color #8e0b0b').attributes.get('aria-pressed'),
+    'true', 'the picker stays open on the chosen preset for fine-tuning');
+  const nameField = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
+  nameField.value = '  '; nameField.fire('input');
+  assert.ok(find(panel, el => el.textContent === 'Save').disabled, 'a blank name cannot be saved');
+  nameField.value = 'Sunset'; nameField.fire('input');
+  assert.ok(!find(panel, el => el.textContent === 'Save').disabled);
+  find(panel, el => el.textContent === 'Save').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.profiles[0].name, 'Sunset');
+  assert.equal(state.config.modules.customization.profiles[0].colors.accent, '#8e0b0b');
+  find(panel, el => el.textContent === 'Apply').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.theme, 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
+  descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Sunset').at(-1).fire('click'); await flush();
+  const rename = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
+  rename.value = 'Evening'; rename.fire('input');
+  find(panel, el => el.textContent === 'Save').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.profiles[0].name, 'Evening');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
+  descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Evening').at(-1).fire('click'); await flush();
+  find(panel, el => el.textContent === 'Delete').fire('click'); await flush();
+  find(panel, el => el.textContent === 'Confirm delete').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.theme, 'classic');
+  assert.equal(state.config.modules.customization.profiles.length, 0);
+  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
+
+  // Devices: paired devices with battery, a confirmed Forget, and a scan that stops on leaving.
+  find(panel, el => el.attributes.get('aria-label') === 'Devices').fire('click'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('MX Keys'));
+  assert.ok(panel.textContent.includes('Keyboard · Connected'));
+  assert.ok(panel.textContent.includes('VR & Controllers'));
+  assert.ok(panel.textContent.includes('Steam Frame ControllerVR controller · Right · Connected · 63%'));
+  assert.ok(panel.textContent.includes('VR headset · Connected · 97% · Plugged in · not charging (full)'));
+  assert.ok(panel.textContent.includes('Tracker · On PC · Connected · 18%'));
+  assert.ok(panel.textContent.indexOf('VR & Controllers') < panel.textContent.indexOf('Bluetooth Devices'));
+  const battery = find(panel, el => el.className?.includes?.('fw-battery') && el.textContent === '15%');
+  assert.ok(battery.className.includes('fw-low'), 'low battery is highlighted');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Disconnect').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['device_action', {action:'disconnect', id:7}]);
+  assert.ok(panel.textContent.includes('Not connected'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Forget').fire('click');
+  assert.ok(!btCalls.some(([a, arg]) => a === 'device_action' && arg.action === 'forget'), 'first press only asks');
+  assert.ok(!panel.textContent.includes('Pro Controller'), 'nearby devices only while searching');
+  const power = find(panel, el => el.attributes.get('aria-label') === 'Bluetooth');
+  assert.equal(power.attributes.get('role'), 'switch');
+  assert.ok(power.className.includes('fw-switch'), 'Bluetooth power is a slider switch');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Search for devices').fire('click');
+  await flush(); await flush();
+  assert.ok(panel.textContent.includes('Pro Controller'));
+  assert.ok(panel.textContent.includes('bHaptics sleeves · Left'));
+  assert.ok(find(panel, el => el.className === 'fw-device fw-haptic'), 'bHaptics devices get their own styling');
+  const searching = find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Stop searching');
+  assert.equal(searching.attributes.get('aria-pressed'), 'true');
+  assert.ok(searching.className.includes('fw-searching'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Pair').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['device_action', {action:'pair', id:9}]);
+  find(panel, el => el.attributes.get('aria-label') === 'Cooling').fire('click'); await flush();
+  assert.deepEqual(btCalls.at(-1), ['devices_scan', {enabled:false}], 'leaving Devices stops the search');
+  find(panel, el => el.attributes.get('aria-label') === 'Devices').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.textContent === 'Forget').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Forget' && el.className.includes('fw-danger')).fire('click');
+  await flush(); await flush();
+  assert.ok(panel.textContent.includes('No paired devices yet.'));
 
   // Tweaks: a stuck PC Desktop capture asks before restarting Steam on the PC.
-  rail.children[3].fire('click'); await flush(); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
+  assert.ok(!panel.textContent.includes('Running PC games'));
+  const multi = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
+  assert.equal(multi.checked, true);
+  multi.checked = false; multi.fire('change'); await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'multilink', value:false}]);
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming').checked, false);
+  assert.ok(panel.textContent.includes('Default'), 'foveated area starts at the default');
+  find(panel, el => el.attributes.get('aria-label') === 'Foveated area: More area').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'foveated_angle', value:2}]);
+  assert.ok(panel.textContent.includes('+2°'));
+  assert.ok(panel.textContent.includes('Sharpening strength'), 'strength shows while sharpening is on');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Left').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'dominant_eye', value:0}]);
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Left').disabled, 'current choice is selected');
+  const allSwitches = root => { const out = []; (function walk(el) {
+    if (el.tag === 'input' && el.type === 'checkbox') out.push(el); (el.children || []).forEach(walk); })(root); return out; };
+  assert.ok(allSwitches(panel).length >= 5);
+  for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
+    `${box.attributes.get('aria-label')} is a slider switch`);
+  const eyes = find(panel, el => el.attributes.get('aria-label') === 'Eye tracking');
+  eyes.checked = false; eyes.fire('change'); await flush(); await flush();
+  assert.ok(!panel.textContent.includes('Dominant eye'), 'eye options hide while eye tracking is off');
+  // Without a PC stream, streaming settings keep their values but cannot be changed.
+  stream.active = false; stream.links = 0;
+  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('Not streaming'));
+  const lockedMulti = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
+  assert.equal(lockedMulti.checked, false, 'shows the configured value');
+  assert.ok(lockedMulti.disabled && lockedMulti.parent.className.includes('fw-locked'));
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated sharpening').disabled);
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated area: More area').disabled);
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Solid').disabled);
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Eye tracking').disabled,
+    "the Frame's own eye tracking stays editable");
+  stream.active = true; stream.links = 2;
+  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
+  assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Tweaks page only');
+  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
   assert.ok(panel.textContent.includes('PC Desktop capture is stuck'));
   assert.equal(repairs, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
@@ -265,6 +669,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
+  const smallIcons = find(panel, el => el.attributes.get('aria-label') === 'Small icons');
+  assert.equal(smallIcons.textContent, 'S');
+  smallIcons.fire('click'); await flush();
+  assert.equal(state.config.modules.dock_folders.icon_size, 'small');
+  assert.equal(panel.style['--fw-tile-min'], '70px');
+  assert.equal(panel.style['--fw-tile-icon'], '28px');
+  assert.equal(panel.style['--fw-rail-icon'], '27px');
   assert.ok(panel.textContent.includes('Ignored Apps'));
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
@@ -308,6 +719,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(state.config.modules.cooling.custom_curve[0][1], 31);
   find(panel, el => el.attributes.get('aria-label') === 'Diagnostics').fire('click');
   await flush();
+  const diagnosticsHead = find(panel, el => el.classList.contains('fw-diagnostics-head'));
+  assert.equal(diagnosticsHead.children[1].textContent,
+    `Updated: ${new Date(1000 * 1000).toLocaleTimeString()}`);
+  assert.ok(find(panel, el => el.className === 'fw-home-divider'), 'module title has a divider');
+  assert.ok(!panel.textContent.includes('Sources:'));
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.status'));
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection'));
   assert.match(panel.textContent, /76%/);
@@ -316,10 +732,25 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.match(panel.textContent, /User disk free/);
   assert.match(panel.textContent, /891.3 \/ 928.5 GiB/);
   assert.match(panel.textContent, /GPU load/);
-  assert.match(panel.textContent, /Wireless AdapterConnected/);
-  assert.match(panel.textContent, /Wi-Fi ConnectionConnected/);
-  assert.match(panel.textContent, /Wireless Adapter packet loss/);
-  assert.match(panel.textContent, /Wi-Fi Connection ping/);
+  assert.match(panel.textContent, /Wireless AdapterConnected · Excellent/);
+  assert.match(panel.textContent, /Wi-Fi Connection loss · ping0% · 11.2 ms/);
+  assert.match(panel.textContent, /Signal-41 dBm · 5 GHz \(5500 MHz\)/);
+  const cards = [];
+  (function walk(el) { if (el.className === 'fw-diagnostic-card') cards.push(el); (el.children || []).forEach(walk); })(panel);
+  assert.equal(cards.length, 3, 'System Status, Compatibility and Connection cards');
+  assert.match(panel.textContent, /Compatibility/);
+  assert.match(panel.textContent, /Other fan overrideFan service has another drop-in/);
+  assert.equal((panel.textContent.match(/Wireless Adapter/g) || []).length, 2, 'each link appears once plus its loss · ping row');
+  assert.ok(panel.textContent.indexOf('PC Streaming') < panel.textContent.indexOf('Frame Wi-Fi'));
+  assert.ok(panel.textContent.indexOf('Frame Wi-Fi') < panel.textContent.indexOf('Recent events'));
+  assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection.health'));
+  assert.match(panel.textContent, /Streaming with issues/);
+  assert.match(panel.textContent, /Wi-Fi Connection packet loss 2% \(×3\)/);
+  assert.match(panel.textContent, /Nearby: Wi-Fi · Wi-Fi roamed to another access point \(5 GHz\) \(-4s\)/);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Clear history').fire('click');
+  await flush();
+  assert.equal(clears, 1);
+  assert.match(panel.textContent, /No connection events recorded yet/);
   const diagnosticsContent = find(panel, el => el.className === 'fw-content');
   diagnosticsContent.scrollTop = 220;
   diagnosticsTick(); await flush();
@@ -327,6 +758,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(diagnosticsContent.scrollTop, 220);
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
   const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
+  const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Strip module');
+  stripToggle.checked = false; stripToggle.fire('change'); await flush();
+  assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
+  assert.equal(panel.children[0].className, 'fw-body', 'the panel takes back the space');
+  const stripBack = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Strip module');
+  stripBack.checked = true; stripBack.fire('change'); await flush();
+  for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
+    `${box.attributes.get('aria-label')} is a slider switch`);
   assert.ok(appsToggle);
   appsToggle.checked = false; appsToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Apps'));
@@ -334,7 +773,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   reenable.checked = true; reenable.fire('change'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
-  for (const label of ['Apps','Cooling','Diagnostics','Tweaks']) {
+  for (const label of ['Apps','Cooling','Diagnostics','Devices','Customization','Tweaks']) {
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
   }
@@ -426,7 +865,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the active window').attributes.get('aria-pressed'), 'true');
   byLabel('Cooling').fire('click'); await flush();
-  assert.match(panel.textContent, /Fan Control/);
+  assert.match(panel.textContent, /Cooling/);
   assert.match(panel.textContent, /Stock cooling is active/);
   assert.match(panel.textContent, /3,325 RPM/);
   assert.equal(byLabel('Cooling').attributes.get('aria-current'), 'page');
@@ -528,7 +967,10 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click');
   assert.ok(!actions.includes('delete_folder'));
   const rename = find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name');
-  rename.value = 'Favorites';
+  rename.value = 'Favorites'; rename.fire('input');
+  window.FrameWorkUI.receiveState(state);
+  assert.equal(find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name').value,
+    'Favorites', 'a state refresh preserves the folder rename draft');
   find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
   await flush();
   assert.equal(state.config.modules.dock_folders.folders[1].name, 'Favorites');

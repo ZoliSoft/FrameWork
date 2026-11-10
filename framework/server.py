@@ -5,7 +5,9 @@ No root, no device settings changes, no dependency on Framey.
 import asyncio
 import json
 import logging
+import re
 import signal
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -17,16 +19,52 @@ from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
 from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
-from .diagnostics import collect as diagnostic_collect
+from .conflicts import scan as scan_conflicts
+from .diagnostics import collect as diagnostic_collect, _route as wifi_route, _wifi as wifi_link, _battery as frame_battery
+from .connection import Health
 from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator
 from .steam_frame import read_active_frame
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from .programs import PREFIX as PROGRAM, Programs
+from .devices import Devices
+from .radios import Radios
+from . import vrsettings
+from .customization import (theme_catalog, theme_colors, save_theme, delete_theme, movie_catalog,
+                            import_movie, importable_movies, remove_movie, save_movie_folder, DEFAULT_MOVIE_FOLDER)
+from .steam_movies import SteamMovieSettings
+from .system_theme import SystemTheme, theme_config
+from . import splash
+from . import desktop_rpc
+from .desktop_utilities import (list_files as list_transfer_files, transfer_folder, validate_pc_folder,
+                                create_directory, delete_entries)
 
 LAUNCH_SECONDS = 30
+STRIP_CACHE = 4  # seconds; the Control Strip polls every 5 s while the panel is open
+TRAY_NAMES = ('room_view', 'playspace', 'streaming')  # SteamVR tray buttons the strip carries
+SVG_PATH = re.compile(r'^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]{1,6000}$')
+
+
+def clean_icon(paths):
+    """A tray button's icon as SVG path data only; nothing else from the page is drawn."""
+    if not isinstance(paths, list):
+        return []
+    return [{'d': p['d'], 'evenodd': p.get('evenodd') is True} for p in paths[:8]
+            if isinstance(p, dict) and isinstance(p.get('d'), str) and SVG_PATH.match(p['d'])]
 LOG = logging.getLogger('framework')
 ROOT = Path(__file__).resolve().parents[1]
+STEAM_CONFIG = Path.home() / '.local/share/Steam/config'
+
+
+def owned_movie(item):
+    """An owned Points Shop movie in the startup catalog's shape. Until it is downloaded it
+    previews from Steam's CDN; choosing it downloads it through Steam first."""
+    local = item['local']
+    return {'id': 'owned:' + item['item_id'], 'item_id': item['item_id'], 'name': item['title'],
+            'filename': '', 'source': 'Owned', 'downloaded': bool(local), 'selectable': True,
+            'managed': False, 'bytes': 0, 'image': item['image'],
+            'steam_url': local or item['preview'],
+            'file_url': (STEAM_CONFIG / local.lstrip('/')).as_uri() if local else item['preview']}
 JS = ROOT / 'modules' / 'dock_folders'
 TARGETS = {
     'main': 'valve.steam.gamepadui.main',
@@ -56,15 +94,33 @@ class FrameWork:
         self.started = time.monotonic()
         self._diagnostic_cpu = None
         self._stream_last = None
+        self._conflicts = None
+        self._conflicts_at = 0
+        self._conflict_lock = asyncio.Lock()
         self.active_window_keys = []
         self.stop = asyncio.Event()
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
         self.overlay = OverlayWorker(self)
         self.programs = Programs()
+        self.devices = Devices(self.programs._evaluate, sources=[
+            ('frame', self.frame_tracked),
+            ('pc', self.pc_tracked)])
+        self.frame_vr = vrsettings.Catalog(vrsettings.FRAME_SETTINGS)
+        self.health = Health(self.store.path.parent / 'connection_log.json')
         self.icons = Icons(directory=self.store.path.parent / "icons")
         self.pc = Companion(self.store.path.parent / 'pc_companion.json')
         self.pc_stuck = False  # last PC Desktop capture verdict, for the Tweaks badge
+        # The PC's streaming settings as last read, shown (read-only) while the PC is unreachable.
+        self.pc_vr_path = self.store.path.parent / 'pc_vr_saved.json'
+        self.pc_vr_saved = self.load_pc_vr_saved()
+        self.frame_vr_path = self.store.path.parent / 'frame_vr_saved.json'
+        self.frame_vr_saved = self.load_frame_vr_saved()
+        self._strip = None     # (monotonic time, Control Strip readings)
+        self.tray = {}         # SteamVR tray buttons the Control Strip carries, as the bar reports them
+        self.radios = Radios(self.programs._evaluate)
+        self.system_theme = SystemTheme()
+        self.update_system_theme()
         # Running gamescope window key -> program key, e.g. a "New Tab - Chromium" window
         # belongs to the Chromium entry of Steam's launch menu whatever its window number.
         self.aliases = {}
@@ -94,7 +150,8 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.13', 'config': self.store.snapshot(),
+        return {'version': '1.0.14', 'config': self.store.snapshot(),
+                'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
@@ -104,6 +161,38 @@ class FrameWork:
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
                 'recovered': self.store.recovered}
+
+    def update_system_theme(self):
+        """Steam's and SteamVR's UI follow the applied theme only while Apply System-Wide is on."""
+        conf = self.store.state['modules'].get('customization', {})
+        wanted = conf.get('system_wide') is True and self.module_enabled('customization')
+        self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
+
+    async def customization_status(self):
+        folder = self.store.state['modules']['customization'].get('movie_folder', DEFAULT_MOVIE_FOLDER)
+        movies = movie_catalog()
+        try:
+            importable, folder_error = importable_movies(folder=folder), ''
+        except (OSError, ValueError):
+            importable, folder_error = [], 'This video folder is unavailable. Choose another folder.'
+        try:
+            async with SteamMovieSettings() as settings:
+                selected = await settings.read()
+                try:
+                    owned, owned_error = [owned_movie(item) for item in await settings.owned()], ''
+                except (ConnectionError, TimeoutError, RuntimeError, ValueError) as exc:
+                    LOG.warning('Owned startup movies unavailable: %s', exc)
+                    owned, owned_error = [], 'Your Steam startup movies could not be listed right now'
+            return {'movies': movies + owned, 'importable': importable, 'movie_folder': folder,
+                    'folder_error': folder_error, 'selection': selected,
+                    'selection_available': True, 'owned_error': owned_error,
+                    'system_theme': self.system_theme.status()}
+        except (OSError, ConnectionError, TimeoutError, RuntimeError, ValueError) as exc:
+            LOG.warning('Startup movie selection unavailable: %s', exc)
+            return {'movies': movies, 'importable': importable, 'movie_folder': folder,
+                    'folder_error': folder_error, 'selection_available': False,
+                    'selection_error': 'Steam startup settings are unavailable right now',
+                    'system_theme': self.system_theme.status()}
 
     @staticmethod
     async def cooling_status():
@@ -152,6 +241,13 @@ class FrameWork:
             'temperatures_c': data['temperatures_c'],
         }
 
+    async def conflicts_status(self, fresh=False):
+        async with self._conflict_lock:
+            if fresh or self._conflicts is None or time.monotonic() - self._conflicts_at > 20:
+                self._conflicts = await asyncio.to_thread(scan_conflicts)
+                self._conflicts_at = time.monotonic()
+            return self._conflicts
+
     async def send_js(self, which, expression, require_truthy=False):
         session = self.sessions.get(which)
         if session:
@@ -177,13 +273,119 @@ class FrameWork:
                 json.dumps(sorted(self.verified_keys)) + ',' + json.dumps(self.aliases) + ',' +
                 json.dumps(self.alias_icons()) + ',' +
                 json.dumps([{'key': p['key'], 'label': p['label']} for p in self.programs.items],
-                           ensure_ascii=False) + ')')
+                           ensure_ascii=False) + ',' + json.dumps({'hide_tray': self.hide_tray(),
+                           'theme': theme_colors(self.store.state['modules'].get('customization', {}))
+                           if self.module_enabled('customization') else {}}) + ')')
+
+    def hide_tray(self):
+        """Hide the tray buttons the Control Strip carries: only while the strip is on."""
+        strip = self.store.state['modules'].get('control_strip', {})
+        return strip.get('enabled', True) and strip.get('hide_tray', True)
 
     def alias_icons(self):
         """Icons for programs with a running window, to fill Steam's blank placeholder."""
         # Any assigned or running program: the bar may meet a new window before the service.
         wanted = set(self.aliases.values()) | self.assigned_keys()
         return {p['key']: p['icon'] for p in self.programs.items if p['key'] in wanted and p['icon']}
+
+    def module_enabled(self, module_id):
+        return self.store.state['modules'].get(module_id, {}).get('enabled', True)
+
+    async def strip_status(self, fresh=False):
+        """The Control Strip's few live readings, cheap enough to poll while the panel is open:
+        only what the enabled modules would show anyway."""
+        if not fresh and self._strip and time.monotonic() - self._strip[0] < STRIP_CACHE:
+            return self._strip[1]
+        battery = await asyncio.to_thread(frame_battery, Path('/sys'))
+        out = {'battery': {key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+        if self.module_enabled('devices'):
+            try:
+                bt = await self.devices.state(tracked=False)
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                bt = {'available': False}
+            out['bluetooth'] = {'available': bt.get('available') is True, 'enabled': bt.get('enabled') is True,
+                                'connected': sum(1 for d in bt.get('paired', []) if d['connected'])}
+        try:
+            out['radios'] = await self.radios.state()
+        except (OSError, ConnectionError, RuntimeError, TimeoutError):
+            out['radios'] = {}
+        out['tray'] = {name: dict(self.tray[name]) for name in TRAY_NAMES if name in self.tray}
+        # Connected stream links, so the strip can tell single-link from Multi-Link streaming.
+        out['stream_links'] = sum(1 for link in self.health.links.values() if link['connected']) \
+            if self.health.streaming else 0
+        if self.module_enabled('tweaks'):
+            out['pc_stuck'] = self.pc_stuck
+        self._strip = (time.monotonic(), out)
+        return out
+
+    def devices_enabled(self):
+        return self.store.state['modules'].get('devices', {}).get('enabled', True)
+
+    def load_pc_vr_saved(self):
+        try:
+            saved = json.loads(self.pc_vr_path.read_text('utf-8'))
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(saved, dict) or not isinstance(saved.get('values'), dict) or
+                not isinstance(saved.get('saved_at'), int)):
+            return None
+        values = {k: v for k, v in saved['values'].items()
+                  if k in vrsettings.PC_SETTING_NAMES and isinstance(v, (bool, int, float))}
+        return {'values': values, 'saved_at': saved['saved_at']}
+
+    def remember_pc_vr(self, values):
+        """Keep the PC's last-read streaming settings so Tweaks can show them when it is offline."""
+        values = {k: v for k, v in values.items()
+                  if k in vrsettings.PC_SETTING_NAMES and isinstance(v, (bool, int, float))}
+        if not values or values == (self.pc_vr_saved or {}).get('values'):
+            return
+        self.pc_vr_saved = {'values': values, 'saved_at': int(time.time())}
+        try:
+            temp = self.pc_vr_path.with_suffix('.tmp')
+            temp.write_text(json.dumps(self.pc_vr_saved), 'utf-8')
+            temp.replace(self.pc_vr_path)
+        except OSError as exc:
+            LOG.debug('Could not save PC streaming settings: %s', exc)
+
+    def load_frame_vr_saved(self):
+        try:
+            saved = json.loads(self.frame_vr_path.read_text('utf-8'))
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(saved, dict) or not isinstance(saved.get('values'), dict) or
+                not isinstance(saved.get('saved_at'), int)):
+            return None
+        values = {k: v for k, v in saved['values'].items()
+                  if k in vrsettings.FRAME_SETTINGS and isinstance(v, (bool, int, float))}
+        return {'values': values, 'saved_at': saved['saved_at']}
+
+    def remember_frame_vr(self, values):
+        values = {k: v for k, v in values.items()
+                  if k in vrsettings.FRAME_SETTINGS and isinstance(v, (bool, int, float))}
+        if not values or values == (self.frame_vr_saved or {}).get('values'):
+            return
+        self.frame_vr_saved = {'values': values, 'saved_at': int(time.time())}
+        try:
+            temp = self.frame_vr_path.with_suffix('.tmp')
+            temp.write_text(json.dumps(self.frame_vr_saved), 'utf-8')
+            temp.replace(self.frame_vr_path)
+        except OSError as exc:
+            LOG.debug('Could not save Frame SteamVR settings: %s', exc)
+
+    async def streaming_active(self):
+        """Whether a PC stream is running now, from Steam's own stream indicator."""
+        links = await self.sample_stream_indicator()
+        return {'active': any(link.get('connected') is True for link in links),
+                'links': sum(1 for link in links if link.get('connected') is True)}
+
+    async def frame_vr_settings(self):
+        """The Frame's eye-tracking and foveation settings for the Tweaks page."""
+        try:
+            values = await asyncio.to_thread(self.frame_vr.read)
+            self.remember_frame_vr(values)
+            return {'values': values}
+        except RuntimeError as exc:
+            return {'values': None, 'reason': str(exc)}
 
     def tweaks_enabled(self):
         return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
@@ -197,6 +399,8 @@ class FrameWork:
                 result = {'paired': True, 'status': await asyncio.to_thread(self.pc.call, 'GET', '/status')}
             except (ConnectionError, ValueError, LookupError) as exc:
                 result = {'paired': True, 'error': str(exc)[:200]}
+        if 'status' in result:
+            self.health.observe_pc(result['status'])
         stuck = result.get('status', {}).get('capture', {}).get('state') == 'stuck'
         if 'error' not in result and stuck != self.pc_stuck:
             self.pc_stuck = stuck
@@ -325,7 +529,212 @@ class FrameWork:
             if which == 'main':
                 asyncio.create_task(self.refresh_programs())
             return self.state()
-        if action in ('tweaks_status', 'set_desktop_fix', 'repair_pc_desktop') and which == 'main':
+        if action == 'desktop_status' and which == 'main':
+            # One small read-only reply for the PC header and theme sync. Avoid the
+            # broader state refresh and Control Strip's radio/device probes.
+            battery = frame_battery(Path('/sys'))
+            return {'version': '1.0.14', 'config': self.store.snapshot(), 'battery': {
+                key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+        if action == 'list_transfer_files' and which == 'main':
+            folder = self.store.state['modules']['customization'].get('transfer_folder')
+            return list_transfer_files(folder, arg.get('relative', ''))
+        if action in ('create_transfer_directory', 'delete_transfer_entries') and which == 'main':
+            folder = self.store.state['modules']['customization'].get('transfer_folder')
+            root = transfer_folder(folder, create=True)
+            relative = arg.get('relative', '')
+            if action == 'create_transfer_directory':
+                create_directory(root, relative, arg.get('name'))
+            else:
+                delete_entries(root, relative, arg.get('names'))
+            return list_transfer_files(folder, relative)
+        if action == 'set_transfer_folder' and which == 'main':
+            path = arg.get('path')
+            await asyncio.to_thread(transfer_folder, path, True)
+            async with self.lock:
+                self.store.mutate(lambda c: c['modules']['customization'].update(transfer_folder=path))
+            await self.publish()
+            return self.state()
+        if action == 'set_pc_transfer_folder' and which == 'main':
+            path = arg.get('path')
+            validate_pc_folder(path)  # the PC creates its own destination
+            async with self.lock:
+                self.store.mutate(lambda c: c['modules']['customization'].update(pc_transfer_folder=path))
+            await self.publish()
+            return self.state()
+        if action in ('customization_status', 'set_movie_folder', 'download_startup_movie',
+                      'import_startup_movie', 'select_startup_movie',
+                      'remove_startup_movie', 'set_theme', 'save_theme', 'delete_theme',
+                      'set_system_theme', 'splash_status', 'set_splash_folder',
+                      'set_splash_image', 'restore_splash_image') and which == 'main':
+            if not self.module_enabled('customization'):
+                raise ValueError('Customization is disabled')
+            if action in ('splash_status', 'set_splash_folder', 'set_splash_image', 'restore_splash_image'):
+                folder = self.store.state['modules']['customization'].get('splash_folder', splash.DEFAULT_SPLASH_FOLDER)
+                if action == 'set_splash_folder':
+                    folder = await asyncio.to_thread(splash.save_folder, arg.get('path'))
+                    async with self.lock:
+                        self.store.mutate(lambda c: c['modules']['customization'].update(splash_folder=folder))
+                elif action == 'set_splash_image':
+                    return await asyncio.to_thread(splash.set_image, arg.get('slot'), arg.get('path'), folder)
+                elif action == 'restore_splash_image':
+                    return await asyncio.to_thread(splash.restore_image, arg.get('slot'), folder)
+                return await asyncio.to_thread(splash.status, folder)
+            if action == 'set_theme':
+                theme = arg.get('theme')
+                conf = self.store.state['modules']['customization']
+                if not isinstance(theme, str) or theme not in {item['id'] for item in theme_catalog(conf)}:
+                    raise ValueError('Unknown theme')
+                async with self.lock:
+                    self.store.mutate(lambda c: c['modules']['customization'].update(theme=theme))
+                self.update_system_theme()
+                await self.publish()
+                return self.state()
+            if action == 'set_system_theme':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid System-Wide setting')
+                async with self.lock:
+                    self.store.mutate(lambda c: c['modules']['customization'].update(system_wide=enabled))
+                self.update_system_theme()
+                await self.publish()
+                return self.state()
+            if action == 'save_theme':
+                async with self.lock:
+                    self.store.mutate(lambda c: save_theme(c['modules']['customization'],
+                                            arg.get('name'), arg.get('colors'), arg.get('id')))
+                self.update_system_theme()
+                await self.publish()
+                return self.state()
+            if action == 'delete_theme':
+                async with self.lock:
+                    self.store.mutate(lambda c: delete_theme(c['modules']['customization'], arg.get('id')))
+                self.update_system_theme()
+                await self.publish()
+                return self.state()
+            if action == 'set_movie_folder':
+                folder = save_movie_folder(arg.get('path'))
+                async with self.lock:
+                    self.store.mutate(lambda c: c['modules']['customization'].update(movie_folder=folder))
+                return await self.customization_status()
+            if action == 'download_startup_movie':
+                movie_id = str(arg.get('id', ''))
+                if not movie_id.startswith('owned:'):
+                    raise ValueError('Choose an owned Steam video')
+                item_id = movie_id[6:]
+                async with self.lock:
+                    async with SteamMovieSettings() as settings:
+                        movie = next((item for item in await settings.owned() if item['item_id'] == item_id), None)
+                        if not movie:
+                            raise ValueError('You do not own that startup video')
+                        if not movie['local']:
+                            await settings.download(item_id)
+                return await self.customization_status()
+            if action == 'import_startup_movie':
+                try:
+                    imported_movie = await asyncio.to_thread(import_movie, arg.get('path'))
+                except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+                    raise ValueError('Could not read or validate that WebM video') from exc
+            if action == 'select_startup_movie' and str(arg.get('id', '')).startswith('owned:'):
+                item_id = arg['id'][6:]
+                async with self.lock:
+                    async with SteamMovieSettings() as settings:
+                        movie = next((item for item in await settings.owned() if item['item_id'] == item_id), None)
+                        if not movie:
+                            raise ValueError('You do not own that startup movie')
+                        if not movie['local']:
+                            raise ValueError('Download this video before setting it for startup')
+                        await settings.select(movie['local'], item_id)
+            elif action == 'select_startup_movie':
+                movie_id = arg.get('id')
+                if movie_id == 'default':
+                    url = ''
+                else:
+                    movie = next((item for item in movie_catalog()
+                                  if item['source'] == 'Custom' and item['id'] == movie_id), None)
+                    if not movie:
+                        raise ValueError('Choose an installed custom movie')
+                    url = movie['steam_url']
+                async with self.lock:
+                    async with SteamMovieSettings() as settings:
+                        await settings.select(url)
+            if action == 'remove_startup_movie' and str(arg.get('id', '')).startswith('owned:'):
+                async with self.lock:
+                    async with SteamMovieSettings() as settings:
+                        await settings.remove_download(arg['id'][6:])
+            elif action == 'remove_startup_movie':
+                movie = next((item for item in movie_catalog()
+                              if item['managed'] and item['id'] == arg.get('id')), None)
+                if not movie:
+                    raise ValueError('Only videos FrameWork imported can be removed here')
+                async with self.lock:
+                    # Never leave Steam pointing at a deleted file: fall back to Steam's default first.
+                    async with SteamMovieSettings() as settings:
+                        if (await settings.read())['path'] == movie['steam_url']:
+                            await settings.select('')
+                    remove_movie(movie['filename'])
+            result = await self.customization_status()
+            if action == 'import_startup_movie':
+                result['imported_movie'] = imported_movie
+            return result
+        if action == 'tray' and which == 'bar':
+            tray = {}
+            for name in TRAY_NAMES:
+                item = arg.get(name) if isinstance(arg, dict) else None
+                if isinstance(item, dict):
+                    label = item.get('label') if isinstance(item.get('label'), str) else ''
+                    tray[name] = {'present': item.get('present') is True, 'active': item.get('active') is True,
+                                  'label': label[:80], 'icon': clean_icon(item.get('icon'))}
+            if tray != self.tray:
+                self.tray, self._strip = tray, None
+            return {'ok': True}
+        if action == 'strip_action' and which == 'main':
+            if not self.module_enabled('control_strip'):
+                raise ValueError('Control Strip is disabled')
+            name = arg.get('name')
+            try:
+                if name in ('wifi', 'airplane'):
+                    await self.radios.set(name, arg.get('enabled'))
+                elif name in TRAY_NAMES:
+                    if not await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray(%s)' % json.dumps(name),
+                                              require_truthy=True):
+                        raise ValueError('That SteamVR button is not available right now')
+                else:
+                    raise ValueError('Invalid Control Strip action')
+            except (OSError, ConnectionError, RuntimeError, TimeoutError) as exc:
+                raise ValueError('Steam is not reachable') from exc
+            return await self.strip_status(fresh=True)
+        if action == 'set_strip_hide_tray' and which == 'main':
+            hide = arg.get('enabled')
+            if not isinstance(hide, bool):
+                raise ValueError('Invalid Control Strip setting')
+            def set_hide(conf):
+                conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
+                conf['modules']['control_strip']['hide_tray'] = hide
+            self.store.mutate(set_hide)
+            await self.publish()
+            return self.state()
+        if action == 'streaming_status' and which == 'main':
+            # Read-only; the desktop's VR Link page uses it to lock settings outside a stream.
+            return await self.streaming_active()
+        if action == 'strip_status' and which == 'main':
+            if not self.module_enabled('control_strip'):
+                raise ValueError('Control Strip is disabled')
+            return await self.strip_status(fresh=arg.get('fresh') is True)
+        if action in ('devices_status', 'device_action', 'devices_scan', 'set_bluetooth') and which == 'main':
+            if not self.devices_enabled():
+                raise ValueError('Devices is disabled')
+            try:
+                if action == 'device_action':
+                    await self.devices.act(arg.get('action'), arg.get('id'))
+                elif action == 'devices_scan':
+                    await self.devices.scan(arg.get('enabled'))
+                elif action == 'set_bluetooth':
+                    await self.devices.set_enabled(arg.get('enabled'))
+                return await self.devices.state()
+            except (OSError, ConnectionError, RuntimeError, TimeoutError) as exc:
+                raise ValueError('Steam Bluetooth is not reachable') from exc
+        if action in ('tweaks_status', 'set_desktop_fix', 'set_vr_setting',
+                      'repair_pc_desktop', 'stop_pc_game') and which == 'main':
             if not self.tweaks_enabled():
                 raise ValueError('Tweaks is disabled')
             if action == 'set_desktop_fix':
@@ -333,19 +742,53 @@ class FrameWork:
                 if not isinstance(enabled, bool):
                     raise ValueError('Invalid setting')
                 await asyncio.to_thread(self.pc.call, 'POST', '/prevention', {'enabled': enabled})
+            elif action == 'set_vr_setting':
+                name, value = arg.get('name'), arg.get('value')
+                if name in vrsettings.STREAMING_SETTINGS and not (await self.streaming_active())['active']:
+                    raise ValueError('Start streaming from your PC to change this setting')
+                if name in vrsettings.FRAME_SETTINGS:
+                    try:
+                        await asyncio.to_thread(self.frame_vr.write, name, value)
+                    except RuntimeError as exc:
+                        raise ValueError(str(exc)) from exc
+                elif name in vrsettings.PC_SETTING_NAMES:
+                    await asyncio.to_thread(self.pc.call, 'POST', '/vr-setting', {'name': name, 'value': value})
+                else:
+                    raise ValueError('Unknown setting')
             elif action == 'repair_pc_desktop':
                 if arg.get('confirm') is not True:
                     raise ValueError('Restarting Steam on the PC needs confirmation')
                 await asyncio.to_thread(self.pc.call, 'POST', '/repair', {'confirm': True})
-            return await self.pc_status()
+            elif action == 'stop_pc_game':
+                if arg.get('confirm') is not True:
+                    raise ValueError('Stopping a PC game needs confirmation')
+                await asyncio.to_thread(self.pc.call, 'POST', '/stop-game', {
+                    'app_id': arg.get('app_id'), 'scope': arg.get('scope'), 'confirm': True})
+            status = dict(await self.pc_status())
+            status['frame_vr'] = await self.frame_vr_settings()
+            if status['frame_vr']['values'] is None:
+                status['frame_vr_saved'] = self.frame_vr_saved
+            status['streaming'] = await self.streaming_active()
+            values = ((status.get('status') or {}).get('vr') or {}).get('values')
+            if isinstance(values, dict):
+                self.remember_pc_vr(values)
+            else:
+                status['pc_vr_saved'] = self.pc_vr_saved
+            return status
         if action == 'search_icons' and which == 'main':
             return {'results': await asyncio.to_thread(self.icons.search, arg.get('source'), arg.get('query', ''))}
         if action == 'cooling_status' and which == 'main':
             return await self.cooling_status()
+        if action == 'conflicts_status' and which == 'main':
+            return await self.conflicts_status(fresh=True)
         if action == 'diagnostics_status' and which == 'main':
             if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
                 raise ValueError('Diagnostics is disabled')
             snapshot, self._diagnostic_cpu = diagnostic_collect(self._diagnostic_cpu)
+            wifi = (snapshot.get('connection') or {}).get('wifi')
+            if isinstance(wifi, dict):
+                self.health.observe_wifi(wifi)
+                wifi.pop('access_point', None)
             links = await self.sample_stream_indicator()
             now = int(time.time())
             recent = self._stream_last if self._stream_last and \
@@ -373,7 +816,15 @@ class FrameWork:
                 'dashboard': 'main' in self.sessions,
                 'taskbar': 'bar' in self.sessions,
                 'panel': self.overlay.process is not None and self.overlay.process.returncode is None}
+            snapshot['conflicts'] = await self.conflicts_status()
+            snapshot['health'] = self.health.public(limit=30)
             return snapshot
+        if action == 'connection_clear' and which == 'main':
+            if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+                raise ValueError('Diagnostics is disabled')
+            self.health.clear()
+            self.health.save()
+            return self.health.public(limit=30)
         if action == 'toggle_menu' and which == 'bar':
             started = time.monotonic()
             if not self.overlay.open:
@@ -681,29 +1132,51 @@ class FrameWork:
                 if not isinstance(enabled, bool):
                     raise ValueError('Invalid toggle')
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(hide_grouped_icons=enabled))
+            elif action == 'set_strip_collapsed':
+                collapsed = arg.get('collapsed')
+                if not isinstance(collapsed, bool):
+                    raise ValueError('Invalid Control Strip setting')
+                def collapse(conf):
+                    conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
+                    conf['modules']['control_strip']['collapsed'] = collapsed
+                self.store.mutate(collapse)
             elif action == 'set_sounds':
                 enabled = arg.get('enabled')
                 if not isinstance(enabled, bool):
                     raise ValueError('Invalid sound toggle')
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(sound_enabled=enabled))
+            elif action == 'set_icon_size':
+                size = arg.get('size')
+                if size not in ('small', 'medium', 'large') or not isinstance(size, str):
+                    raise ValueError('Invalid icon size')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(icon_size=size))
             elif action == 'set_module_enabled':
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
-                if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks') or not isinstance(enabled, bool):
+                if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices',
+                                     'control_strip', 'customization') or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
                 def toggle_module(conf):
                     conf['modules'].setdefault('diagnostics', {'enabled': True})
                     conf['modules'].setdefault('tweaks', {'enabled': True})
+                    conf['modules'].setdefault('devices', {'enabled': True})
+                    conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
+                    conf['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
                     conf['modules'][module_id]['enabled'] = enabled
                     if module_id == 'cooling' and not enabled:
                         conf['modules']['cooling']['profile'] = 'stock'
                 self.store.mutate(toggle_module)
+                self.update_system_theme()
             elif action == 'set_cooling_profile':
                 profile = arg.get('profile')
                 if profile not in PROFILE_NAMES or not isinstance(profile, str):
                     raise ValueError('Invalid Cooling profile')
+                if profile != 'stock' and not (await self.conflicts_status(fresh=True))['fan_safe']:
+                    raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
                 self.store.mutate(lambda c: c['modules']['cooling'].update(profile=profile))
             elif action == 'set_cooling_curve':
                 points = validate_curve(arg.get('points'))
+                if not (await self.conflicts_status(fresh=True))['fan_safe']:
+                    raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
                 self.store.mutate(lambda c: c['modules']['cooling'].update(
                     profile='custom', custom_curve=points))
             elif action == 'reorder_member':
@@ -795,9 +1268,47 @@ class FrameWork:
         except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
             LOG.debug('Steam streaming indicator unavailable: %s', exc)
             return []
+        self.health.observe_links(links)  # only readings that succeeded; [] means no PC stream
         if links:
             self._stream_last = {'links': links, 'observed_at': int(time.time())}
         return links
+
+    def frame_tracked(self):
+        """SteamVR's devices on this Frame. The headset's own battery comes from its fuel gauge,
+        as on Diagnostics: SteamVR reports 100% whenever charging has paused near full."""
+        items = vrsettings.clean_tracked(vrsettings.tracked(), 'frame')
+        battery = frame_battery(Path('/sys'))
+        for item in items:
+            if item['class'] == 'headset' and battery['percent'] is not None:
+                item.update(battery=battery['percent'], charging=battery['charging'], power=battery['state'])
+        return items
+
+    def pc_tracked(self):
+        """SteamVR devices the PC sees (trackers plugged into it); none without a paired companion."""
+        if not self.pc.paired():
+            return []
+        reply = self.pc.call('GET', '/vr-devices')
+        return vrsettings.clean_tracked(reply.get('devices') if isinstance(reply, dict) else None, 'pc')
+
+    async def watch_connection(self):
+        """The Frame's Wi-Fi for Connection Health, every few seconds, saved now and then."""
+        saved = time.monotonic()
+        while not self.stop.is_set():
+            if self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+                def sample():
+                    interface, _ = wifi_route(Path('/proc'))
+                    return wifi_link(interface, subprocess.run) if interface else {'connected': False}
+                try:
+                    self.health.observe_wifi(await asyncio.to_thread(sample))
+                except Exception as exc:  # a sampling fault must never end the watcher
+                    LOG.debug('Wi-Fi sample unavailable: %s', exc)
+            if time.monotonic() - saved > 30:
+                await asyncio.to_thread(self.health.save)
+                saved = time.monotonic()
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=5)
+            except TimeoutError:
+                pass
 
     async def watch_stream_indicator(self):
         while not self.stop.is_set():
@@ -841,6 +1352,9 @@ class FrameWork:
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         tasks.append(asyncio.create_task(self.watch_active_frame()))
         tasks.append(asyncio.create_task(self.watch_pc()))
+        tasks.append(asyncio.create_task(self.watch_connection()))
+        tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
+        tasks.append(asyncio.create_task(desktop_rpc.serve(self, self.stop)))
         try:
             await self.stop.wait()
         finally:
@@ -851,6 +1365,8 @@ class FrameWork:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self.system_theme.restore()  # leave Steam with its own colors
+            self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
 
 
@@ -945,10 +1461,6 @@ class Session:
         try:
             await self.command('Runtime.addBinding', {'name': 'frameworkCall'})
             await self.inject()
-            if self.which == 'bar':
-                # Warm start: launch the native panel now so the first press opens it at once
-                # instead of waiting for Qt WebEngine to start.
-                asyncio.create_task(self.app.overlay.start())
             ticker = asyncio.create_task(self.periodic())
             done, _ = await asyncio.wait((reader, ticker), return_when=asyncio.FIRST_COMPLETED)
             for task in done:

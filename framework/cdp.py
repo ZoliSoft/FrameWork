@@ -12,6 +12,9 @@ import struct
 import urllib.parse
 
 MAX_FRAME = 2 * 1024 * 1024
+STEAM_PORT = 8080    # steamwebhelper: Steam's own UI, including every headset dashboard surface
+STEAMVR_PORT = 8087  # vrwebhelper: SteamVR's settings, keyboard and binding pages
+PORTS = (STEAM_PORT, STEAMVR_PORT)
 
 
 def overlay_key(page):
@@ -29,17 +32,21 @@ def overlay_pages(tabs, key):
             and page.get('webSocketDebuggerUrl') and overlay_key(page) == key]
 
 
-def local_discovery_url(advertised):
+def local_discovery_url(advertised, port=STEAM_PORT):
     """Use a target path discovered on local CDP without trusting its advertised host."""
+    if port not in PORTS:
+        raise ValueError('Unexpected CDP port')
     if not isinstance(advertised, str) or any(c in advertised for c in '\r\n\t'):
         raise ValueError('Invalid discovered CDP socket URL')
     parsed = urllib.parse.urlsplit(advertised)
     if parsed.scheme != 'ws' or not parsed.path.startswith('/devtools/') or parsed.fragment:
         raise ValueError('Invalid discovered CDP socket URL')
-    return urllib.parse.urlunsplit(('ws', '127.0.0.1:8080', parsed.path, parsed.query, ''))
+    return urllib.parse.urlunsplit(('ws', f'127.0.0.1:{port}', parsed.path, parsed.query, ''))
 
 
-async def pages(port=8080):
+async def pages(port=STEAM_PORT):
+    if port not in PORTS:
+        raise ValueError('Unexpected CDP port')
     reader, writer = await asyncio.wait_for(asyncio.open_connection('127.0.0.1', port), 3)
     try:
         writer.write((f'GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
@@ -71,20 +78,20 @@ class WebSocket:
         self.closed = False
 
     @classmethod
-    async def connect_discovered(cls, advertised):
-        return await cls.connect(local_discovery_url(advertised))
+    async def connect_discovered(cls, advertised, port=STEAM_PORT):
+        return await cls.connect(local_discovery_url(advertised, port))
 
     @classmethod
     async def connect(cls, url):
         u = urllib.parse.urlsplit(url)
-        if u.scheme != 'ws' or u.hostname not in ('127.0.0.1', 'localhost') or u.port != 8080:
+        if u.scheme != 'ws' or u.hostname not in ('127.0.0.1', 'localhost') or u.port not in PORTS:
             raise ValueError('Refusing non-loopback or unexpected CDP socket')
         if not u.path.startswith('/devtools/'):
             raise ValueError('Invalid CDP socket path')
-        reader, writer = await asyncio.wait_for(asyncio.open_connection('127.0.0.1', 8080), 3)
+        reader, writer = await asyncio.wait_for(asyncio.open_connection('127.0.0.1', u.port), 3)
         key = base64.b64encode(os.urandom(16)).decode('ascii')
         request = (f'GET {u.path}{"?" + u.query if u.query else ""} HTTP/1.1\r\n'
-                   f'Host: 127.0.0.1:8080\r\nUpgrade: websocket\r\n'
+                   f'Host: 127.0.0.1:{u.port}\r\nUpgrade: websocket\r\n'
                    f'Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n'
                    f'Sec-WebSocket-Version: 13\r\n\r\n')
         try:

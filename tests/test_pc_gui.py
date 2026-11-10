@@ -1,0 +1,125 @@
+"""Desktop theme and connection input checks without opening a GUI session."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+try:
+    import PySide6.QtWebEngineWidgets  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest('PySide6 WebEngine is not installed')
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
+from framework_gui import (HOST, ICON_TEMPLATE, Window, battery_fill_levels, parse_frame_status,
+                           parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
+
+
+class PcGuiTests(unittest.TestCase):
+    def test_update_banner_names_only_outdated_installations(self):
+        class Widget:
+            def __init__(self):
+                self.visible = False
+                self.text = ''
+
+            def setText(self, value):
+                self.text = value
+
+            def show(self):
+                self.visible = True
+
+            def hide(self):
+                self.visible = False
+
+        for frame, pc, label in ((None, '1.0.12', 'PC companion'),
+                                 ('1.0.12', '1.0.13', 'Frame'),
+                                 ('1.0.12', '1.0.12', 'Frame and PC companion')):
+            with self.subTest(frame=frame, pc=pc):
+                fake = SimpleNamespace(latest_release='v1.0.13', frame_version=frame, pc_version=pc,
+                                       dismissed_update={}, update_text=Widget(), update_banner=Widget(),
+                                       message=Widget())
+                Window._refresh_update_offer(fake)
+                self.assertTrue(fake.update_banner.visible)
+                self.assertEqual(fake.update_targets, {'frame', 'pc'} if label == 'Frame and PC companion'
+                                 else {label.lower().split()[0]})
+                self.assertTrue(fake.update_text.text.startswith(label + ' update'))
+                fake.dismissed_update = {target: 'v1.0.13' for target in fake.update_targets}
+                Window._refresh_update_offer(fake)
+                self.assertFalse(fake.update_banner.visible)
+
+    def test_four_battery_sections_keep_exact_fraction(self):
+        self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
+        self.assertEqual(battery_fill_levels(13), (0.52, 0, 0, 0))
+        self.assertEqual(battery_fill_levels(25), (1, 0, 0, 0))
+        self.assertEqual(battery_fill_levels(99), (1, 1, 1, 0.96))
+
+    def test_live_frame_status_validates_battery_and_theme(self):
+        value = {'config': {'modules': {'customization': {'theme': 'hev', 'profiles': []}}},
+                 'battery': {'percent': 86, 'state': 'On battery', 'charging': False, 'plugged': False}}
+        config, name, colors, battery, version = parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())
+        self.assertEqual((name, battery['percent'], config['modules']['customization']['theme']), ('HEV', 86, 'hev'))
+        self.assertIsNone(version)
+        value['version'] = '1.0.13'
+        self.assertEqual(parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())[4], '1.0.13')
+        self.assertEqual(colors['accent'], '#ffb454')
+        for invalid in (-1, 101, '86', True):
+            value['battery']['percent'] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())
+        value['battery']['percent'] = None
+        self.assertIsNone(parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())[3]['percent'])
+        with self.assertRaises(ValueError):
+            parse_frame_status(b'{"ok":false,"error":"Frame unavailable"}')
+
+    def test_builtin_and_custom_frame_palettes(self):
+        config = {'modules': {'customization': {'theme': 'hev', 'profiles': []}}}
+        name, colors = parse_frame_theme(json.dumps(config).encode())
+        self.assertEqual(name, 'HEV')
+        self.assertEqual(colors['accent'], '#ffb454')
+        config['modules']['customization'] = {'theme': 'user_123', 'profiles': [
+            {'id': 'user_123', 'name': 'My palette', 'colors': {'accent': '#112233'}}]}
+        name, colors = parse_frame_theme(json.dumps(config).encode())
+        self.assertEqual(name, 'My palette')
+        self.assertEqual(colors['accent'], '#112233')
+        self.assertEqual(colors['text'], '#f4f8ff')
+
+    def test_invalid_colors_and_hosts_are_rejected(self):
+        config = {'modules': {'customization': {'theme': 'user_123', 'profiles': [
+            {'id': 'user_123', 'name': 'Bad', 'colors': {'accent': 'red; background: white'}}]}}}
+        with self.assertRaises(ValueError):
+            parse_frame_theme(json.dumps(config).encode())
+        self.assertIsNone(HOST.fullmatch('steamos@frame;reboot'))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'gui.json'
+            path.write_text(json.dumps({'frame_host': 'steamos@frame;reboot'}))
+            self.assertEqual(read_settings(path)['frame_host'], 'steamos@frame')
+            path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
+            self.assertEqual(read_settings(path)['dismissed_update'], {'frame': 'v1.0.14', 'pc': 'v1.0.14'})
+
+    def test_vr_link_settings_change_only_while_the_frame_streams(self):
+        vr = {'values': {'multilink': True, 'foveated_angle': 4}}
+        values, editable, note = vr_link_state(vr, True)
+        self.assertEqual(values, vr['values'])
+        self.assertTrue(editable)
+        for streaming in (False, None):
+            values, editable, note = vr_link_state(vr, streaming)
+            self.assertEqual(values, vr['values'], 'still shown as configured')
+            self.assertFalse(editable)
+        self.assertIn('Not streaming', vr_link_state(vr, False)[2])
+        values, editable, note = vr_link_state({'values': None, 'reason': 'SteamVR is not running'}, True)
+        self.assertEqual((values, editable, note), ({}, False, 'SteamVR is not running'))
+        self.assertFalse(vr_link_state(None, True)[1])
+
+    def test_icon_uses_active_frame_palette(self):
+        template = ICON_TEMPLATE.read_text('utf-8')
+        name, colors = parse_frame_theme(json.dumps({'modules': {'customization': {
+            'theme': 'hev', 'profiles': []}}}).encode())
+        self.assertEqual(name, 'HEV')
+        svg = themed_svg(template, colors)
+        self.assertIn('stop-color="#ff8c32"', svg)
+        self.assertIn('stop-color="#ffb454"', svg)
+        self.assertIn('fill="#252321"', svg)
+        self.assertNotIn('#30b9ff', svg)
+        with self.assertRaises(ValueError):
+            themed_svg(template, {**colors, 'blue': 'red'})

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#111e2c; }
+    #framework-main { top:0!important; right:0!important; width:100%!important;
+      height:100%!important; max-height:100%!important; transform:none!important;
+      border-radius:0!important; box-shadow:none!important; }
+    #framework-main .fw-body, #framework-main .fw-strip { border-radius:0!important; box-shadow:none!important; }
+    #framework-main .fw-content { padding-top:18px!important; }
+    #framework-main .fw-rail { padding-top:18px!important; }
+  </style>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script>
+    window.FrameWorkDesktop = true;
+    window.FrameWorkDesktopReady = false;
+    new QWebChannel(qt.webChannelTransport, channel => {
+      const bridge = channel.objects.frameBridge;
+      window.frameworkCall = payload => bridge.request(payload);
+      const previews = new Map();
+      window.frameworkPreview = (movie, callback) => {
+        previews.set(movie.id, callback);
+        bridge.preview(movie.id, movie.file_url || '');
+      };
+      window.FrameWorkDesktopPreviewReady = (id, url, error) => {
+        const callback = previews.get(id);
+        previews.delete(id);
+        callback?.(url, error);
+      };
+      const script = document.createElement('script');
+      script.src = '__FRAMEWORK_SCRIPT__';
+      script.onload = () => {
+        window.FrameWorkDesktopReady = true;
+        window.FrameWorkUI?.toggleMenu();
+        setInterval(() => window.FrameWorkUI?.heartbeat(), 5000);
+      };
+      document.head.appendChild(script);
+    });
+  </script>
+</head>
+<body></body>
+</html>

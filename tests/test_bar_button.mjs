@@ -43,14 +43,14 @@ test('FrameWork taskbar entry remains available when Apps is disabled', () => {
     insertBefore(node) { mounted.push(node); }};
   const testRender = new Function('root', 'current', 'restoreAll', 'removeOwnedButtons',
     'button', 'call', 'showProgramIcons', 'candidates', 'canHide', 'assignedKeys',
-    'covered', 'hideTarget',
+    'covered', 'hideTarget', 'trayButtons', 'reportTray', 'hideTray',
     'let stopped = false, mountedMenu = null;\n' + source.slice(renderStart, renderEnd) +
     '\nrender(); return mountedMenu;');
   const menu = {title:'FrameWork'};
   const result = testRender(root, {enabled:false,hide_grouped_icons:true},
     () => calls.push('restore'), () => calls.push('remove'), () => menu,
     () => {}, () => calls.push('programs'), new Map(), () => false,
-    () => new Set(), () => false, () => {});
+    () => new Set(), () => false, () => {}, () => ({}), () => {}, () => {});
   assert.equal(result, menu);
   assert.deepEqual(mounted, [menu]);
   assert.deepEqual(calls, ['remove','restore']);
@@ -61,5 +61,49 @@ test('toggled-on puzzle piece and rim use the blue/purple gradient', () => {
   assert.match(css, /\[aria-pressed="true"\] \.fw-bar-piece\{fill:url\(#fw-puzzle-blue-purple\)/);
   assert.match(css, /\[aria-pressed="true"\] \.fw-bar-rim\{stroke:url\(#fw-puzzle-blue-purple\)/);
   assert.match(source, /setAttribute\('id', 'fw-puzzle-blue-purple'\)/);
-  assert.match(source, /\['0%', '#30b9ff'\], \['100%', '#9d66ff'\]/);
+  assert.match(source, /var\(--fw-theme-blue,#30b9ff\)/);
+  assert.match(source, /var\(--fw-theme-accent,#9d66ff\)/);
+});
+
+test('tray buttons are found by tooltip, hidden only with the menu mounted, and pressed in place', () => {
+  const start = source.indexOf('  const TRAY = {');
+  const end = source.indexOf('  function restoreAll()', start) > 0 ? source.indexOf('  function restoreAll()', start)
+    : source.indexOf('  function scan()', start);
+  assert.ok(start >= 0 && end > start);
+  const fiberFor = (tooltip, active = false) => ({memoizedProps:{}, return:{memoizedProps:{tooltip, active}, return:null}});
+  const makeButton = (tooltip, active) => {
+    const style = new Map();
+    return {isConnected:true, clicked:0, attrs:new Map(), __reactFiber$x:fiberFor(tooltip, active),
+      closest:() => null, querySelector:() => null, click() { this.clicked++; }, removeAttribute(name) { this.attrs.delete(name); },
+      style:{setProperty:(k, v) => style.set(k, v), removeProperty:k => style.delete(k), get display() { return style.get('display'); }}};
+  };
+  const room = makeButton('Toggle Room View', true), play = makeButton('Playspace Menu'),
+    stream = makeButton('Streaming from Veratus-PC'), launch = makeButton('Launch Program');
+  let buttons = [launch, room, play, stream];
+  const document = {querySelectorAll: () => buttons};
+  const calls = [], hidden = new Map([[play, {value:'', priority:''}]]);
+  let scheduled = 0;
+  const api = new Function('document', 'call', 'hidden', 'schedule', 'setTimeout', 'lastError',
+    source.slice(start, end) + '\nreturn {trayButtons, reportTray, pressTray};')(
+      document, (action, arg) => calls.push([action, arg]), hidden, () => scheduled++, fn => fn(), '');
+  const found = api.trayButtons();
+  assert.deepEqual(Object.keys(found).sort(), ['playspace', 'room_view', 'streaming']);
+  assert.equal(found.room_view.active, true);
+  const idleStream = makeButton('Streaming Status');
+  buttons = [launch, room, play, idleStream];
+  assert.equal(api.trayButtons().streaming.node, idleStream,
+    'Steam keeps the streaming tray button when the stream becomes idle');
+  buttons = [launch, room, play, stream];
+  api.reportTray(found);
+  assert.deepEqual(calls[0], ['tray', {room_view:{present:true, active:true, label:'', icon:[]},
+    playspace:{present:true, active:false, label:'', icon:[]},
+    streaming:{present:true, active:false, label:'Streaming from Veratus-PC', icon:[]}}]);
+  api.reportTray(found);
+  assert.equal(calls.length, 1, 'unchanged tray state is not re-sent');
+  assert.equal(api.pressTray('playspace'), true);
+  assert.equal(play.clicked, 1);
+  assert.ok(!hidden.has(play), 'a hidden button is shown for the click');
+  assert.equal(scheduled, 1, 'and hidden again by the next scan');
+  assert.equal(api.pressTray('launch'), false, 'only the three known buttons can be pressed');
+  assert.equal(launch.clicked, 0);
 });

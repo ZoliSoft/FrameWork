@@ -1,0 +1,13 @@
+{
+  "id": "devices",
+  "name": "Devices",
+  "icon": "bluetooth",
+  "version": "1.0.14",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "components": ["framework.bluetooth"],
+  "permissions": ["framework.devices.bluetooth"],
+  "privileged": false,
+  "notes": "Lists, pairs, connects, disconnects and forgets Bluetooth devices through Steam's own Bluetooth manager, with battery levels where devices report them. Pairing prompts stay Steam's."
+}

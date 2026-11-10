@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from framework.config import Store
 from framework.overlay import OverlayWorker
@@ -11,6 +12,21 @@ from framework.server import FrameWork
 
 
 class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_closed_panel_releases_worker_after_idle_timeout(self):
+        class App:
+            sessions = {}
+        worker = OverlayWorker(App())
+        worker._stop_process = AsyncMock()
+        with patch('framework.overlay.IDLE_STOP_SECONDS', 0.01):
+            worker.idle_task = asyncio.create_task(worker._stop_when_idle())
+            await asyncio.sleep(0.03)
+        worker._stop_process.assert_awaited_once()
+        worker.open = True
+        with patch('framework.overlay.IDLE_STOP_SECONDS', 0.01):
+            worker.idle_task = asyncio.create_task(worker._stop_when_idle())
+            await asyncio.sleep(0.03)
+        worker._stop_process.assert_awaited_once()
+
     async def test_native_state_copies_same_origin_thumbnail_without_mutating_main_state(self):
         class Bar:
             async def evaluate(self, expression):

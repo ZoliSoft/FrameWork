@@ -1,5 +1,7 @@
 # FrameWork — Modular Steam Frame Customization Platform
 
+> Historical plan. [Roadmap v0.5](FrameWork_Master_Roadmap_v0.5.md) records the current application state and November 9 dossier decisions. The release targets and pre-install status below are superseded.
+
 **Consolidated master roadmap v0.4 — 2026-11-07 (Pacific)**  
 **Target:** Steam Frame / ARM64 SteamOS / SteamVR  
 **Maturity:** Research and architecture. No FrameWork installation or live-device proof has been performed.  

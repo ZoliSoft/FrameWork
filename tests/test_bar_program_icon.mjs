@@ -70,3 +70,16 @@ test('a grouped program window is hidden in the same mutation callback that adds
   second.quickHide([{addedNodes:[tab]}]);
   assert.equal(tab.style.getPropertyValue('display'), '');
 });
+
+test('a reused Steam tray button is hidden again after Steam resets its style', () => {
+  const target = new El('div'); target.closest = () => null;
+  const hidden = new Map();
+  const hideTarget = new Function('hidden', 'mountedMenu', code + '\nreturn hideTarget;')(
+    hidden, new El('div'));
+  assert.equal(hideTarget(target), true);
+  assert.equal(target.style.getPropertyValue('display'), 'none');
+  target.style.removeProperty('display');
+  assert.equal(hideTarget(target), true);
+  assert.equal(target.style.getPropertyValue('display'), 'none');
+  assert.equal(hidden.size, 1);
+});

@@ -11,7 +11,23 @@ state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
 install -d "$units"
 install -m 644 "$here/framework_pc.py" "$dest/framework_pc.py"
+python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
+  echo 'The FrameWork GUI needs PySide6 with Qt WebEngine and WebChannel.' >&2
+  exit 1
+}
+install -m 644 "$here/framework_gui.py" "$dest/framework_gui.py"
+install -m 644 "$here/frame_panel.html" "$dest/frame_panel.html"
+install -m 644 "$here/../modules/dock_folders/main_ui.js" "$dest/main_ui.js"
+install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
+install -m 644 "$here/../framework/desktop_utilities.py" "$dest/desktop_utilities.py"
+install -m 644 "$here/frame_install.py" "$dest/frame_install.py"
+tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh
+install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
+install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
+install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
+install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi
@@ -19,7 +35,34 @@ fi
 systemctl --user daemon-reload
 systemctl --user enable --now framework-pc.service
 systemctl --user restart framework-pc.service
-echo "FrameWork PC companion is running on TCP 47621."
+# Ask any launcher-started GUI to quit before taking over its single-instance socket.
+python3 -c 'import os; from PySide6.QtNetwork import QLocalSocket
+s=QLocalSocket(); s.connectToServer(f"framework-pc-gui-{os.getuid()}")
+if s.waitForConnected(250):
+    s.write(b"quit"); s.waitForBytesWritten(500)' || true
+systemctl --user stop framework-pc-gui.service
+systemctl --user enable framework-pc-gui.service
+systemctl --user start framework-pc-gui.service
+sleep 0.3
+if [[ "$(systemctl --user is-active framework-pc-gui.service)" != active ]]; then
+  echo 'The GUI service did not take over its single-instance socket. Close any older FrameWork PC window and rerun this installer.' >&2
+  exit 1
+fi
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+install -d "$apps"
+cat > "$apps/org.framework.PCCompanion.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=FrameWork PC
+GenericName=Steam Frame companion
+Comment=Open the FrameWork workstation controls
+Exec=/usr/bin/python3 $dest/framework_gui.py
+Icon=$dest/framework.svg
+Terminal=false
+Categories=Utility;Settings;
+StartupWMClass=org.framework.PCCompanion
+DESKTOP
+echo "FrameWork PC companion and tray are running. Open FrameWork PC from the app launcher."
 if [[ $# -ge 1 ]]; then
   scp -q "$state/pairing.json" "$1:.config/framework/pc_companion.json"
   ssh "$1" 'chmod 600 ~/.config/framework/pc_companion.json'

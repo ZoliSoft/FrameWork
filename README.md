@@ -1,10 +1,12 @@
-# FrameWork v1.0.13
+# FrameWork v1.0.14
+
+Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.13 source release with optional Apps, Cooling, and Diagnostics pages.**
+**Status: v1.0.14 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -15,11 +17,67 @@ reliable taskbar selectors,
 Steam controller navigation, or no performance impact. Those are release acceptance
 tests. Preserve the ability to remove the service if the UI is changed by an update.
 
+## CachyOS/Linux workstation companion
+
+On a workstation with PySide6 WebEngine/WebChannel and SSH access to the Frame, run
+`bash pc/install-pc.sh steamos@frame`. This installs the existing capture-recovery
+service plus a **FrameWork PC** app launcher and system tray icon. The optional SSH
+argument pairs the Frame with the PC service; omit it if already paired. Opening
+the launcher raises the existing tray window.
+
+The Overview page shows capture, Steam and SteamVR state and offers a confirmed
+Steam + SteamVR restart. Its cards, and those in Utilities and Settings, can be
+reordered from the centered bar grip; a placement marker shows where each card
+will land. **Frame Controls** embeds the headset
+configuration UI in the same window. It is prepared before the window appears so
+opening its tab does not recreate the window on Wayland. Commands travel over SSH to a private socket in the
+FrameWork service; VR Link settings are there. The **Utilities** tab sends text
+clipboard content in either direction, browses PC and Frame transfer folders side
+by side, transfers selected files (including ZIPs, icons and videos) with the
+arrows between them, creates folders, deletes selected files or folders after
+confirmation, and saves a ZIP of Frame and PC logs.
+Enter each transfer folder directly above its file list on the desktop; press Enter
+or Go to apply it. The Frame-side Settings page can also set both folders. The
+window, tray and desktop
+icons follow the Frame's active palette. The header shows live Frame connection
+and an exact battery percentage beside four diagonal 25% sections; the Frame
+Control Strip uses the same battery display. Changes made in the desktop Frame
+controls apply immediately; changes
+made on the Frame are checked every five seconds.
+Closing the window restarts the lightweight tray service to release Qt WebEngine's
+browser memory. The hidden tray does not load Frame controls until the window opens.
+
+The desktop Overview cards can be dragged by their centered top bars and resized
+independently in width and height from the lower right corner. They wrap when the
+window is narrow. Settings → Frame Connection opens the guided Frame
+installer at any time. It also runs on window startup when the Frame service is
+absent or unhealthy. Enable Developer Mode on the Frame, set the `steamos` password,
+enable SSH, and authorize this PC's SSH key first. The readiness check verifies
+the session, build dependencies and Steam UI before enabling Install. The PC
+installer bundles the Frame source for this workflow. At every desktop window
+launch, FrameWork checks GitHub tags against the installed Frame and PC versions
+separately. A dismissible banner lists only the installation(s) with an available
+update. When both need updating, the guided flow updates the Frame first, then
+offers the PC companion update. Settings → Frame Connection → Check for updates
+repeats the check and restores any dismissed offer. The Overview cards' lower-right
+resize grips use the same two diagonal strokes as the Frame panel.
+FrameWork's Diagnostics page and the desktop Frame Connection card also check for
+known competing services and fan-service overrides. A fan ownership conflict
+blocks custom Cooling changes and is shown for review; FrameWork does not stop
+another application automatically.
+
+`systemctl --user status framework-pc.service framework-pc-gui.service` checks both
+workstation services. Frame theme/configuration control needs working SSH to the
+address in Settings; the PC capture and restart page remains local if SSH is down.
+The older Frame-to-PC HTTP channel still uses a bearer token without encryption,
+so private clipboard, log and general file transfer are not exposed through it.
+
 ## Install on the Frame (fish-compatible terminal commands)
 
 0. Developer Mode must be enabled; use the `steamos` user. Remove other fan controllers
    before installing the optional Cooling controller. Do not expose the debugger on the LAN.
-1. Transfer the ZIP to the Frame (example from your desktop):
+1. Transfer the v1.0.13 ZIP to the Frame (older archive example from your desktop), or use
+   the PC companion's guided installer for the latest tagged release:
 
    ```sh
    scp /mnt/Data/FrameWork/FrameWork_v1.0.13.zip steamos@frame:/home/steamos/Downloads/
@@ -102,9 +160,8 @@ The service attempts to attach only to Steam's local CDP port `127.0.0.1:8080`.
 Its native OpenVR panel uses Qt WebEngine and a private child-process pipe; it does
 not open a network port. The installer compiles that helper against the Frame's
 existing SteamVR and Qt libraries. It does not enable developer debugging,
-forward ports, or install packages. Framey
-already relies on this port, so an existing functioning Framey deployment is a useful
-compatibility indicator. If the puzzle-piece button doesn't show, use `doctor` before changing anything.
+forward ports, or install packages. If the puzzle-piece button doesn't show,
+use `doctor` before changing anything.
 No SteamVR restart is performed by the installer. If preflight or health checks fail,
 restart SteamVR using its own interface and rerun the installer after reviewing the
 diagnostic output.
@@ -199,11 +256,11 @@ bash ./uninstall.sh
 ```
 
 Use `bash ./uninstall.sh --purge-data` to also erase the saved FrameWork layout.
-Neither command removes Framey, changes fan control, or writes to the OS root partition.
+Neither command changes fan control or writes to the OS root partition.
 
 ## If something fails
 
-1. Stop FrameWork (command above). Verify native Steam and Framey operations still work.
+1. Stop FrameWork (command above). Verify native Steam operations still work.
 2. Run `python3 frameworkctl.py preflight` from the extracted package to check Steam
    targets and debugger listeners. If installation succeeded, run the installed
    `frameworkctl.py doctor` to check both injections. If preflight blocked the
@@ -218,7 +275,7 @@ Neither command removes Framey, changes fan control, or writes to the OS root pa
    UI structure/labels, not the browser's URL or credentials. **Review before sharing**:
    application names may be present.
 4. Review logs: `journalctl --user -u framework.service -b -n 150 --no-pager`.
-5. Please note the SteamOS build, SteamVR build, and whether Framey still worked.
+5. Please note the SteamOS build, SteamVR build, and any competing services reported by Diagnostics.
 
 When SSH lacks the user D-Bus session, activation fails and the installer rolls back.
 Re-run the installer **from a logged-in Steam Frame desktop session as `steamos`**.

@@ -21,6 +21,7 @@ ICON_LIMIT = 100_000
 # Aggregate thumbnail bytes per state message, well under PIPE_LIMIT so the layout
 # itself (bounded by the server's request limits) always fits alongside the icons.
 ICON_BUDGET = 1_200_000
+IDLE_STOP_SECONDS = 90
 # Panel size (metres), gaze-relative offsets, text zoom and Steam-window attachment;
 # mirrors Placement::load in frame_overlay.cpp.
 PLACEMENT_LIMITS = {'width': (0.22, 1.40), 'right': (-2.0, 2.0), 'up': (-2.0, 2.0), 'ahead': (0.3, 3.0)}
@@ -59,6 +60,24 @@ class OverlayWorker:
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
+        self.idle_task = None
+
+    def _cancel_idle_stop(self):
+        task = self.idle_task
+        self.idle_task = None
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+    async def _stop_when_idle(self):
+        try:
+            await asyncio.sleep(IDLE_STOP_SECONDS)
+            if not self.open:
+                await self._stop_process()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if self.idle_task is asyncio.current_task():
+                self.idle_task = None
 
     def placement_path(self):
         store = getattr(self.app, 'store', None)
@@ -148,6 +167,9 @@ class OverlayWorker:
                     self.ready.set_result(True)
                 elif kind == 'menu':
                     self.open = bool(message.get('open'))
+                    self._cancel_idle_stop()
+                    if not self.open:
+                        self.idle_task = asyncio.create_task(self._stop_when_idle())
                     if self.toggle_reply and not self.toggle_reply.done():
                         self.toggle_reply.set_result(self.open)
                 elif kind == 'rpc':
@@ -265,6 +287,7 @@ class OverlayWorker:
         A press while the helper is starting or answering a previous press is ignored
         instead of falling back, which used to open the dashboard panel alongside it.
         """
+        self._cancel_idle_stop()
         if self.toggle_reply and not self.toggle_reply.done():
             return self.open
         if self.lock.locked():  # Another press is starting the helper.
@@ -305,4 +328,5 @@ class OverlayWorker:
             await asyncio.gather(self.stderr_task, return_exceptions=True)
 
     async def stop(self):
+        self._cancel_idle_stop()
         await self._stop_process()

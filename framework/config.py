@@ -6,6 +6,10 @@ import re
 import tempfile
 from pathlib import Path
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
+from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, DEFAULT_MOVIE_FOLDER
+from .splash import DEFAULT_SPLASH_FOLDER
+from .desktop_utilities import (DEFAULT_TRANSFER_FOLDER, DEFAULT_PC_TRANSFER_FOLDER,
+                                transfer_folder, validate_pc_folder)
 
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework'
 CONFIG = ROOT / 'layout.json'
@@ -16,9 +20,12 @@ MAX_MEMBERS = 64
 
 def default():
     return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
-        'cooling': {'enabled': True, 'profile': 'stock',
+        'devices': {'enabled': True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
+        'movie_folder': DEFAULT_MOVIE_FOLDER, 'splash_folder': DEFAULT_SPLASH_FOLDER,
+        'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
+        'control_strip': {'enabled': True, 'collapsed': False, 'hide_tray': True}, 'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
-        'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True,
+        'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True, 'icon_size': 'medium',
         'ignored_apps': [],
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]
@@ -46,7 +53,8 @@ def validate(data):
         raise ValueError('Missing dock module')
     if (not isinstance(dock.get('enabled'), bool) or
         not isinstance(dock.get('hide_grouped_icons'), bool) or
-        not isinstance(dock.get('sound_enabled', True), bool)):
+        not isinstance(dock.get('sound_enabled', True), bool) or
+        dock.get('icon_size', 'medium') not in ('small', 'medium', 'large')):
         raise ValueError('Invalid module toggles')
     cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.
     validate_cooling(cooling)
@@ -56,6 +64,44 @@ def validate(data):
     tweaks = mods.get('tweaks', {'enabled': True})  # Older layouts predate Tweaks.
     if not isinstance(tweaks, dict) or not isinstance(tweaks.get('enabled'), bool):
         raise ValueError('Invalid Tweaks module toggle')
+    devices = mods.get('devices', {'enabled': True})  # Older layouts predate Devices.
+    if not isinstance(devices, dict) or not isinstance(devices.get('enabled'), bool):
+        raise ValueError('Invalid Devices module toggle')
+    customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
+    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'pc_transfer_folder'} or
+            not isinstance(customization.get('enabled'), bool) or
+            not isinstance(customization.get('system_wide', False), bool) or
+            not isinstance(customization.get('theme', 'classic'), str)):
+        raise ValueError('Invalid Customization settings')
+    movie_folder = customization.get('movie_folder', DEFAULT_MOVIE_FOLDER)
+    if (not isinstance(movie_folder, str) or len(movie_folder) > 512 or
+            not movie_folder.startswith('~/') or
+            any(part in ('', '.', '..') for part in movie_folder[2:].split('/'))):
+        raise ValueError('Invalid custom video folder')
+    splash_folder = customization.get('splash_folder', DEFAULT_SPLASH_FOLDER)
+    if (not isinstance(splash_folder, str) or len(splash_folder) > 512 or
+            not splash_folder.startswith('~/') or
+            any(part in ('', '.', '..') for part in splash_folder[2:].split('/'))):
+        raise ValueError('Invalid splash image folder')
+    transfer_folder(customization.get('transfer_folder', DEFAULT_TRANSFER_FOLDER))
+    validate_pc_folder(customization.get('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER))
+    profiles = customization.get('profiles', [])
+    if not isinstance(profiles, list) or len(profiles) > MAX_USER_THEMES:
+        raise ValueError('Invalid theme profiles')
+    for profile in profiles:
+        validate_theme_profile(profile)
+    if (len({profile['id'] for profile in profiles}) != len(profiles) or
+            len({profile['name'].casefold() for profile in profiles}) != len(profiles) or
+            {profile['name'].casefold() for profile in profiles} &
+            {theme['name'].casefold() for theme in THEMES.values()} or
+            customization.get('theme', 'classic') not in THEMES and
+            customization['theme'] not in {profile['id'] for profile in profiles}):
+        raise ValueError('Invalid or duplicate theme')
+    strip = mods.get('control_strip', {'enabled': True, 'collapsed': False})  # Older layouts predate it.
+    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray'} or
+            not isinstance(strip.get('enabled'), bool) or not isinstance(strip.get('collapsed', False), bool) or
+            not isinstance(strip.get('hide_tray', True), bool)):
+        raise ValueError('Invalid Control Strip settings')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')
@@ -105,10 +151,22 @@ class Store:
                 validate(value)
                 value['modules']['dock_folders'].setdefault('root_members', [])
                 value['modules']['dock_folders'].setdefault('sound_enabled', True)
+                value['modules']['dock_folders'].setdefault('icon_size', 'medium')
                 value['modules']['dock_folders'].setdefault('ignored_apps', [])
                 value['modules'].setdefault('cooling', {'enabled': True})
                 value['modules'].setdefault('diagnostics', {'enabled': True})
                 value['modules'].setdefault('tweaks', {'enabled': True})
+                value['modules'].setdefault('devices', {'enabled': True})
+                value['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
+                value['modules']['customization'].setdefault('theme', 'classic')
+                value['modules']['customization'].setdefault('profiles', [])
+                value['modules']['customization'].setdefault('movie_folder', DEFAULT_MOVIE_FOLDER)
+                value['modules']['customization'].setdefault('splash_folder', DEFAULT_SPLASH_FOLDER)
+                value['modules']['customization'].setdefault('transfer_folder', DEFAULT_TRANSFER_FOLDER)
+                value['modules']['customization'].setdefault('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER)
+                value['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
+                value['modules']['control_strip'].setdefault('collapsed', False)
+                value['modules']['control_strip'].setdefault('hide_tray', True)
                 value['modules']['cooling'].setdefault('profile', 'stock')
                 value['modules']['cooling'].setdefault('custom_curve', copy.deepcopy(DEFAULT_CUSTOM))
                 value['modules']['cooling']['custom_curve'] = upgrade_legacy_curve(

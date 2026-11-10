@@ -78,7 +78,8 @@ trap rollback EXIT
 install -d -m 0755 "$ROOT_DIR" "$DROPIN_DIR"
 install -m 0644 "$SOURCE_DIR/tools/cooling_controller.py" "$ROOT_DIR/controller.py"
 install -m 0644 "$SOURCE_DIR/framework/cooling.py" "$ROOT_DIR/cooling.py"
-python3 -m py_compile "$ROOT_DIR/controller.py" "$ROOT_DIR/cooling.py"
+install -m 0644 "$SOURCE_DIR/framework/conflicts.py" "$ROOT_DIR/conflicts.py"
+python3 -m py_compile "$ROOT_DIR/controller.py" "$ROOT_DIR/cooling.py" "$ROOT_DIR/conflicts.py"
 cat > "$DROPIN" <<UNIT
 # FrameWork Cooling managed override
 [Service]

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from cooling import MAX_PWM, curve_for, target_pwm
+from conflicts import scan as scan_conflicts
 
 STOCK = '/usr/share/deckard-fan-control/fancontrol.py'
 STATUS = Path('/run/framework-cooling/status.json')
@@ -129,10 +130,18 @@ def run(config_path, user_id):
     last_pwm = None
     last_change = 0
     retry_custom_at = 0
+    conflict_checked_at = 0
+    fan_safe = False
+    conflict_detail = ''
     try:
         child = launch_stock()
         report('stock', 'stock')
         while not STOP:
+            if time.monotonic() - conflict_checked_at > 5:
+                conflicts = scan_conflicts(include_user=False)
+                fan_safe = conflicts['fan_safe']
+                conflict_detail = '; '.join(item['name'] for item in conflicts['issues'] if item['area'] == 'fan')
+                conflict_checked_at = time.monotonic()
             try:
                 profile, curve = read_profile(config_path, user_id)
             except (OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as error:
@@ -140,6 +149,9 @@ def run(config_path, user_id):
                 detail = str(error)[:120]
             else:
                 detail = ''
+            if not fan_safe:
+                profile, curve = 'stock', None
+                detail = 'Fan-control conflict: ' + conflict_detail
             if profile == 'stock' or time.monotonic() < retry_custom_at:
                 if mode != 'stock':
                     try:

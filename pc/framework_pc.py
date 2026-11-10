@@ -20,13 +20,14 @@ import re
 import secrets
 import signal
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = '1.0.13'
+VERSION = '1.0.14'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
@@ -192,6 +193,7 @@ STEAM_UNIT = re.compile(r'^(app-steam(@[A-Za-z0-9_-]*)?\.service|app-steam-app25
 CONTAINER = '/usr/lib/pressure-vessel/from-host/'
 STARTED_AFTER = 120.0    # a relaunched Steam must be up (owning steam.pipe) within this
 STEAMVR_APP = 250820
+GAME_SCOPE = re.compile(r'^app-steam-app([1-9][0-9]*)-[0-9]+\.scope$')
 STEAMVR_SETTLE = 10.0    # let Steam finish signing in before asking it to launch SteamVR
 STEAMVR_AFTER = 60.0     # SteamVR's vrserver must be running within this, per attempt
 
@@ -225,6 +227,44 @@ def steam_pids(proc='/proc'):
         if exe.startswith(str(STEAM_ROOT) + '/') and Path(exe).name == 'steam':
             found.append(pid)
     return found
+
+
+def running_games(proc='/proc', steam=STEAM_ROOT):
+    """Steam game scopes safe to stop without touching Steam or SteamVR."""
+    scopes = {}
+    for pid in _pids(proc):
+        try:
+            cgroup = Path(f'{proc}/{pid}/cgroup').read_text()
+        except OSError:
+            continue
+        unit = next((part for part in cgroup.strip().split('/') if GAME_SCOPE.fullmatch(part)), '')
+        match = GAME_SCOPE.fullmatch(unit)
+        if not match or int(match.group(1)) == STEAMVR_APP:
+            continue
+        exe = _exe(pid, proc)
+        if not exe:
+            continue
+        entry = scopes.setdefault(unit, {'app_id': int(match.group(1)), 'scope': unit,
+                                          'pids': 0, 'protected': False})
+        entry['pids'] += 1
+        if (Path(exe).name in ('steam', 'steamwebhelper', 'vrserver', 'vrcompositor') or
+                '/SteamVR/' in exe):
+            entry['protected'] = True
+    games = []
+    for entry in scopes.values():
+        if entry['protected'] or entry['pids'] < 1:
+            continue
+        app_id = entry['app_id']
+        name = 'Steam app ' + str(app_id)
+        manifest = Path(steam) / 'steamapps' / ('appmanifest_%d.acf' % app_id)
+        try:
+            match = re.search(r'"name"\s+"([^"\r\n]{1,100})"', manifest.read_text('utf-8'), re.I)
+            if match:
+                name = match.group(1)
+        except OSError:
+            pass
+        games.append({'app_id': app_id, 'scope': entry['scope'], 'name': name})
+    return sorted(games, key=lambda game: (game['name'].lower(), game['scope']))
 
 
 def steam_related(proc='/proc'):
@@ -441,6 +481,33 @@ def keep_share_grants(steam=None, run=subprocess.run):
     return covered
 
 
+# ---- SteamVR settings ------------------------------------------------------------------
+# VR Link's settings live in the PC's SteamVR: Multi-Link Streaming, the foveated area,
+# sharpening before encoding, and sharing eye/face tracking with other PC apps. They are
+# changed through OpenVR's settings interface (framework/vrsettings.py, installed next to
+# this file) so the running vrserver applies and saves them, never by editing its files.
+
+HERE = Path(__file__).resolve().parent
+for _place in (HERE, HERE.parent / 'framework'):
+    if (_place / 'vrsettings.py').is_file():
+        sys.path.insert(0, str(_place))
+        break
+import vrsettings  # noqa: E402
+
+# name: (section, key, kind, default, low, high)
+PC_SETTINGS = {
+    'multilink': ('driver_vrlink', 'allowMultipleLinks', 'bool', True, None, None),
+    'foveated_angle': ('steamvr', 'preferredFoveatedAngle', 'int', 0, -20, 20),
+    'encode_sharpening': ('driver_vrlink', 'useSharpening', 'bool', True, None, None),
+    'encode_sharpening_strength': ('driver_vrlink', 'sharpeningStrength', 'float', 0.45, 0.0, 1.0),
+    'share_eye_tracking': ('driver_vrlink', 'shareEyeTrackingData', 'bool', False, None, None),
+    'osc': ('driver_vrlink', 'useOSC', 'bool', False, None, None),
+    'osc_face': ('driver_vrlink', 'useOSCFace', 'bool', False, None, None),
+}
+VR_CACHE = 15.0
+TRACKED_CACHE = 5.0
+
+
 # ---- HTTP API ----------------------------------------------------------------------------
 
 def load_token():
@@ -460,6 +527,9 @@ class Service:
         self.rules = rules
         self.steam, self.run = STEAM_ROOT, subprocess.run
         self.share_stamps, self.share_remembered = None, False
+        self.vr = vrsettings.Catalog(PC_SETTINGS)
+        self.vr_cache = (-VR_CACHE, None)
+        self.tracked_cache = (-TRACKED_CACHE, [])
 
     def status(self):
         with LOCK:
@@ -468,17 +538,75 @@ class Service:
         return {'version': VERSION, 'capture': capture, 'repair': repair,
                 'prevention': {'installed': rule_installed(self.rules)},
                 'share_prompt': {'remembered': self.share_remembered},
-                'steam': {'running': bool(steam_pids())}}
+                'vr': self.vr_settings(),
+                'steam': {'running': bool(steam_pids())},
+                'steamvr': {'running': steamvr_up()},
+                'games': running_games()}
+
+    def vr_settings(self):
+        """{'values': {name: value}} or {'values': None, 'reason': ...}; cached between Frame polls."""
+        at, value = self.vr_cache
+        if value is None or time.monotonic() - at > VR_CACHE:
+            try:
+                value = {'values': self.vr.read()}
+            except RuntimeError as exc:
+                value = {'values': None, 'reason': str(exc)}
+            self.vr_cache = (time.monotonic(), value)
+        return value
+
+    def vr_devices(self):
+        """SteamVR's tracked devices on this PC (headset, controllers, trackers, base stations)."""
+        at, devices = self.tracked_cache
+        if time.monotonic() - at > TRACKED_CACHE:
+            try:
+                devices = vrsettings.tracked()
+            except RuntimeError:
+                devices = []
+            self.tracked_cache = (time.monotonic(), devices)
+        return {'devices': devices}
+
+    def set_vr_setting(self, name, value):
+        try:
+            self.vr.write(name, value)
+        except RuntimeError as exc:
+            raise ValueError(str(exc))
+        self.vr_cache = (-VR_CACHE, None)
+        return self.status()
+
+    def stop_game(self, app_id, scope):
+        if (isinstance(app_id, bool) or not isinstance(app_id, int) or app_id == STEAMVR_APP or
+                not isinstance(scope, str) or not GAME_SCOPE.fullmatch(scope)):
+            raise ValueError('Invalid game identity')
+        if not any(game['app_id'] == app_id and game['scope'] == scope for game in running_games()):
+            raise ValueError('That game is no longer running in a verified Steam game scope')
+        # A scope contains one Steam game and its runtime. Steam, SteamVR (250820), and the
+        # VR Link session live in other scopes and are never signalled here.
+        self.run(['systemctl', '--user', 'kill', '--signal=TERM', '--kill-whom=all', scope],
+                 check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return self.status()
 
     def handle(self, method, path, body):
         if method == 'GET' and path == '/status':
             return self.status()
+        if method == 'GET' and path == '/vr-devices':
+            return self.vr_devices()
+        if method == 'POST' and path == '/stop-game':
+            if body.get('confirm') is not True:
+                raise ValueError('Stopping a PC game needs confirmation')
+            return self.stop_game(body.get('app_id'), body.get('scope'))
         if method == 'POST' and path == '/prevention':
             enabled = body.get('enabled')
             if not isinstance(enabled, bool):
                 raise ValueError('enabled must be true or false')
             set_rule(enabled, self.rules)
             return self.status()
+        if method == 'POST' and path == '/multilink':  # 1.0.14 Frames
+            enabled = body.get('enabled')
+            if not isinstance(enabled, bool):
+                raise ValueError('enabled must be true or false')
+            return self.set_vr_setting('multilink', enabled)
+        if method == 'POST' and path == '/vr-setting':
+            return self.set_vr_setting(body.get('name'), body.get('value'))
         if method == 'POST' and path == '/repair':
             if body.get('confirm') is not True:
                 raise ValueError('Restarting Steam needs confirmation')

@@ -5,12 +5,16 @@ import asyncio
 import json
 import os
 import platform
+import select
 import subprocess
+import sys
 from pathlib import Path
 
 from framework.cdp import WebSocket, overlay_key, overlay_pages, pages
 from framework.config import Store
 from framework.fan_probe import sample as fan_sample
+from framework.desktop_rpc import call as control_call
+from framework.desktop_utilities import MAX_CLIPBOARD, diagnostic_archive, list_files, DEFAULT_TRANSFER_FOLDER
 
 TARGETS = {
     'main': 'valve.steam.gamepadui.main',
@@ -90,11 +94,18 @@ async def preflight():
             print(service + ':', result.stdout.strip() or 'inactive/unavailable')
         except (OSError, subprocess.TimeoutExpired):
             print(service + ': unable to query user service')
+    from framework.conflicts import scan as scan_conflicts
+    conflicts = scan_conflicts()
+    for issue in conflicts['issues']:
+        print('Conflict:', issue['detail'])
+    if conflicts['issues']:
+        raise RuntimeError('Resolve FrameWork ownership conflicts before installing')
+    print('Conflicting services and fan overrides: none detected')
     print('Preflight passed; no files or services were changed.')
 
 
 async def diagnose():
-    print('FrameWork v1.0.13 diagnostics')
+    print('FrameWork v1.0.14 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']
@@ -121,6 +132,13 @@ async def diagnose():
             print(service + ':', p.stdout.strip() or 'unavailable')
         except (OSError, subprocess.TimeoutExpired):
             print(service + ': unable to query user service')
+    from framework.conflicts import scan as scan_conflicts
+    conflicts = scan_conflicts()
+    for issue in conflicts['issues']:
+        print('Conflict:', issue['detail'])
+    if conflicts['issues']:
+        raise RuntimeError('FrameWork ownership conflict detected')
+    print('Conflicting services and fan overrides: none detected')
     print('No debug ports or services were changed by this diagnostic.')
 
 
@@ -139,6 +157,42 @@ def fan_probe():
         raise RuntimeError('Cooling baseline failed: stock service or fan reading unavailable')
     if data['frame_fan_override']:
         raise RuntimeError('Cooling baseline failed: Frame Fan still owns the controller override')
+
+
+def desktop_utility(kind):
+    if kind == 'list-files':
+        config = Store().state['modules']['customization']
+        print(json.dumps(list_files(config.get('transfer_folder', DEFAULT_TRANSFER_FOLDER)), ensure_ascii=False))
+        return
+    if kind == 'diagnostics':
+        sys.stdout.buffer.write(diagnostic_archive())
+        return
+    helper = Path(__file__).resolve().parent / 'native/framework_clipboard'
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise RuntimeError('Frame clipboard helper is not installed')
+    env = dict(os.environ)
+    env.setdefault('DISPLAY', ':0')
+    if kind == 'clipboard-get':
+        result = subprocess.run([str(helper), 'get'], capture_output=True, timeout=8, env=env, check=True)
+        if len(result.stdout) > MAX_CLIPBOARD:
+            raise ValueError('Clipboard text is too large')
+        sys.stdout.buffer.write(result.stdout)
+        return
+    if kind == 'clipboard-set':
+        data = sys.stdin.buffer.read(MAX_CLIPBOARD + 1)
+        if len(data) > MAX_CLIPBOARD:
+            raise ValueError('Clipboard text is too large')
+        process = subprocess.Popen([str(helper), 'set'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+        process.stdin.write(data)
+        process.stdin.close()
+        if not select.select([process.stdout], [], [], 8)[0] or process.stdout.readline().strip() != b'ready':
+            process.kill()
+            raise RuntimeError('Frame clipboard did not accept the text')
+        process.stdout.close()
+        print('Clipboard sent to Frame')
+        return
+    raise ValueError('Unknown desktop utility')
 
 
 async def snapshot(out):
@@ -223,13 +277,21 @@ async def snapshot(out):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='FrameWork diagnostics (read-only)')
-    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe'],
+    parser = argparse.ArgumentParser(description='FrameWork diagnostics and local desktop control')
+    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility'],
                         nargs='?', default='doctor')
+    parser.add_argument('--kind', choices=['list-files', 'diagnostics', 'clipboard-get', 'clipboard-set'])
     parser.add_argument('--output', default=str(Path.home() / 'Downloads/FrameWork_dashboard_snapshot.json'))
     args = parser.parse_args()
     try:
-        if args.command == 'fan-probe':
+        if args.command == 'rpc':
+            raw = sys.stdin.buffer.readline(65537)
+            if not raw.endswith(b'\n') or len(raw) > 65536:
+                raise ValueError('Invalid desktop control request')
+            print(json.dumps(asyncio.run(control_call(json.loads(raw))), ensure_ascii=False))
+        elif args.command == 'utility':
+            desktop_utility(args.kind)
+        elif args.command == 'fan-probe':
             fan_probe()
         else:
             asyncio.run(snapshot(args.output) if args.command == 'snapshot' else

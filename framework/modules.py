@@ -13,6 +13,10 @@ PERMISSIONS = {
     'framework.cooling.configure_profiles',
     'framework.diagnostics.read_system',
     'framework.tweaks.pc_companion',
+    'framework.devices.bluetooth',
+    'framework.control_strip.quick_controls',
+    'framework.customization.theme',
+    'framework.customization.local_movies',
 }
 
 
@@ -21,7 +25,7 @@ class ModuleRegistry:
         self.base = Path(base)
         self.modules = {}
         # Explicit allowlist: do not execute untrusted plugins in a Steam UI context.
-        for mod_id in ('dock_folders', 'cooling', 'diagnostics', 'tweaks'):
+        for mod_id in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices', 'control_strip', 'customization'):
             directory = self.base / mod_id
             data = json.loads((directory / 'manifest.json').read_text('utf-8'))
             if (data.get('api_version') != 1 or data.get('id') != mod_id

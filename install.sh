@@ -29,14 +29,14 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
     command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
   done
   if [[ ! -r "$OPENVR_HEADERS/openvr.h" ]] || [[ ! -r /usr/lib/libopenvr_api.so ]] ||
-     ! pkg-config --exists Qt6WebEngineWidgets vulkan; then
+     ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
     echo 'ERROR: Native OpenVR, Vulkan, or Qt WebEngine build dependencies are missing.' >&2
     exit 1
   fi
 fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
-VERSION='v1.0.13'
+VERSION='v1.0.14'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -89,16 +89,29 @@ mkdir -p "$STAGE/modules/diagnostics"
 cp "$SOURCE_DIR/modules/diagnostics/manifest.json" "$STAGE/modules/diagnostics/"
 mkdir -p "$STAGE/modules/tweaks"
 cp "$SOURCE_DIR/modules/tweaks/manifest.json" "$STAGE/modules/tweaks/"
+mkdir -p "$STAGE/modules/devices"
+cp "$SOURCE_DIR/modules/devices/manifest.json" "$STAGE/modules/devices/"
+mkdir -p "$STAGE/modules/control_strip"
+cp "$SOURCE_DIR/modules/control_strip/manifest.json" "$STAGE/modules/control_strip/"
+mkdir -p "$STAGE/modules/customization"
+cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
-cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
+cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
+   "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
+mkdir -p "$STAGE/tools"
+cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" "$STAGE/tools/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
   read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets vulkan)"
   g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
+  read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
+  g++ -std=c++17 -O2 "$STAGE/native/framework_clipboard.cpp" \
+    "${CLIP_FLAGS[@]}" -o "$STAGE/native/framework_clipboard"
 fi
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
-python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/framework/server.py" "$STAGE/framework/config.py" "$STAGE/framework/cooling.py" "$STAGE/framework/diagnostics.py" "$STAGE/framework/stream_indicator.py" "$STAGE/framework/steam_frame.py" "$STAGE/framework/cdp.py" "$STAGE/framework/programs.py" "$STAGE/framework/fan_probe.py" "$STAGE/framework/icons.py" \
-  "$STAGE/framework/pc_companion.py" "$STAGE/framework/windows.py" "$STAGE/frameworkctl.py"
+# Compile every runtime module so a syntax error fails the install, not the service.
+python3 -m compileall -q "$STAGE/framework" >/dev/null
+python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/frameworkctl.py"
 chmod -R u+rwX,go-rwx "$STAGE"
 mv -- "$STAGE" "$RELEASE"
 ln -s "$RELEASE" "$TMP_LINK"

@@ -20,6 +20,27 @@ The test is intended to be reversible and to preserve existing Framey functional
       opens the native FrameWork panel over each without switching dashboards.
 - [ ] The native panel accepts controller clicks, long press, drag, scrolling, and
       text entry through the SteamOS system keyboard (no FrameWork-drawn keyboard).
+- [ ] Customization has a painter's palette icon. Preview Ember, Cancel, then Apply;
+      confirm the panel and taskbar control use the chosen colors. Open Custom Themes,
+      create and name two themes, change a color through the picker, then restart
+      FrameWork and confirm both remain. Delete the active theme and confirm Classic
+      becomes active.
+- [ ] Owned Points Shop movies appear under Owned on Steam. Choose Download and Preview,
+      confirm the preview plays while the prior startup choice stays active, then Set the
+      video and cold boot to see it play. Choose Remove download
+      and confirm Steam default is selected.
+- [ ] Apply a non-Classic theme and turn on Apply System-Wide. Within a few seconds the
+      Steam dashboard, taskbar, a menu, a tooltip, the keyboard, the volume popup and
+      SteamVR settings use the theme; text and warning colors stay legible. Switch themes
+      and confirm Steam follows. Turn the switch off (and separately choose Classic) and
+      confirm Steam's own blue look returns everywhere. With it on, restart FrameWork and
+      confirm the theme returns; exit FrameWork and confirm Steam's colors return.
+- [ ] Startup videos appear in a closed dropdown with the current clip marked. Open
+      Custom Boot Videos, save a folder on the Frame, and add a WebM from that folder.
+      Confirm it previews with video and audio in the native panel before choosing Set.
+      Reopen the tab and confirm the selection
+      remains. Check an actual cold boot for playback, then remove the clip, confirm
+      Steam default is selected, and verify a second boot.
 - [ ] Hovering, clicking, and dragging do not make the panel flash or show the scene behind it.
 - [ ] The move handle and resize corner follow the controller; Text Size and Reset Panel work;
       size and relative position are the same after closing, reopening, and restarting SteamVR.
@@ -88,6 +109,19 @@ The test is intended to be reversible and to preserve existing Framey functional
 - [ ] Test removal; no Steam or other app files removed, layout retained by default.
 - [ ] Reinstall; previous layout returns.
 - [ ] Test a real SteamOS/SteamVR update on a recoverable test setup and rerun all checks.
+
+## Streaming-only Tweaks
+
+- With no PC stream, Tweaks shows the "Not streaming" note; Multi-Link, foveated area,
+  foveated sharpening, sharpening, highlight, eye-tracking sharing and OSC show their
+  configured values but cannot be changed. Eye tracking, dominant eye and dominant-eye-only
+  stay editable. Start a stream: the same controls become editable within one refresh.
+- `set_vr_setting` for a streaming setting outside a stream returns "Start streaming from
+  your PC to change this setting" and writes nothing.
+- With the PC companion offline, Tweaks shows the last-read PC values, read-only, with
+  their read time.
+- Desktop app VR Link page: controls are disabled with a note until the Frame reports a
+  stream (`streaming_status`), then enabled.
 
 ## Performance acceptance
 

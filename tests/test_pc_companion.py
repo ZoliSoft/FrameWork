@@ -107,6 +107,18 @@ class ApiTests(unittest.TestCase):
         (self.tmp / 'log.txt').write_text(HANG)
         self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
         self.service.follower.poll()
+        self.vr = {'store': {('driver_vrlink', 'allowMultipleLinks'): True}, 'calls': [], 'down': False}
+        def fake_call(ops):
+            self.vr['calls'].append(ops)
+            if self.vr['down']:
+                raise RuntimeError('SteamVR is not running')
+            replies = []
+            for section, key, kind, value in ops:
+                if value is not None:
+                    self.vr['store'][(section, key)] = value
+                replies.append({'value': self.vr['store'].get((section, key))})
+            return replies
+        self.service.vr.call = fake_call
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), pc.make_handler(self.service))
         self.addCleanup(self.server.server_close)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -133,6 +145,64 @@ class ApiTests(unittest.TestCase):
             start.assert_not_called()
             self.client.call('POST', '/repair', {'confirm': True})
             start.assert_called_once()
+
+    def test_stop_game_endpoint_requires_confirmation_and_exact_scope(self):
+        calls = []
+        self.service.run = lambda command, **kwargs: calls.append(command)
+        game = {'app_id': 620, 'scope': 'app-steam-app620-4.scope', 'name': 'Portal 2'}
+        with patch.object(pc, 'running_games', return_value=[game]):
+            with self.assertRaisesRegex(ValueError, 'confirmation'):
+                self.client.call('POST', '/stop-game', {'app_id': 620, 'scope': game['scope']})
+            with self.assertRaisesRegex(ValueError, 'no longer running'):
+                self.client.call('POST', '/stop-game', {'app_id': 620,
+                    'scope': 'app-steam-app620-5.scope', 'confirm': True})
+            self.assertEqual(calls, [])
+            self.client.call('POST', '/stop-game', {'app_id': 620,
+                'scope': game['scope'], 'confirm': True})
+        self.assertEqual(calls[-1][-1], game['scope'])
+
+    def test_vr_settings_read_with_defaults_and_write(self):
+        values = self.client.call('GET', '/status')['vr']['values']
+        self.assertTrue(values['multilink'])
+        self.assertEqual(values['foveated_angle'], 0, 'unset settings report their default')
+        self.assertEqual(values['encode_sharpening_strength'], 0.45)
+        status = self.client.call('POST', '/vr-setting', {'name': 'foveated_angle', 'value': -6})
+        self.assertEqual(status['vr']['values']['foveated_angle'], -6)
+        self.assertIn([['steamvr', 'preferredFoveatedAngle', 'int', -6]], self.vr['calls'])
+        status = self.client.call('POST', '/multilink', {'enabled': False})
+        self.assertFalse(status['vr']['values']['multilink'], 'the 1.0.14 Multi-Link endpoint still works')
+
+    def test_vr_settings_are_allowlisted_and_range_checked(self):
+        for body, message in (({'name': 'steamvr/anything', 'value': True}, 'Unknown setting'),
+                              ({'name': 'foveated_angle', 'value': 45}, 'out of range'),
+                              ({'name': 'foveated_angle', 'value': 1.5}, 'whole number'),
+                              ({'name': 'osc', 'value': 'yes'}, 'on or off'),
+                              ({'name': 'encode_sharpening_strength', 'value': True}, 'number')):
+            with self.assertRaisesRegex(ValueError, message):
+                self.client.call('POST', '/vr-setting', body)
+        self.assertFalse([ops for ops in self.vr['calls'] if ops[0][3] is not None], 'nothing invalid was written')
+
+    def test_vr_settings_when_steamvr_is_down(self):
+        self.vr['down'] = True
+        self.service.vr_cache = (-1e9, None)
+        self.assertEqual(self.client.call('GET', '/status')['vr'],
+                         {'values': None, 'reason': 'SteamVR is not running'})
+        with self.assertRaisesRegex(ValueError, 'not running'):
+            self.client.call('POST', '/vr-setting', {'name': 'osc', 'value': True})
+
+    def test_vr_devices_endpoint_is_cached_and_survives_steamvr_down(self):
+        calls = []
+        def tracked():
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError('SteamVR is not running')
+            return [{'index': 3, 'class': 'tracker', 'model': 'VIVE Tracker'}]
+        with patch.object(pc.vrsettings, 'tracked', tracked):
+            self.assertEqual(self.client.call('GET', '/vr-devices')['devices'][0]['model'], 'VIVE Tracker')
+            self.client.call('GET', '/vr-devices')
+            self.assertEqual(len(calls), 1, 'Frame polls reuse a recent reading')
+            self.service.tracked_cache = (-1e9, [])
+            self.assertEqual(self.client.call('GET', '/vr-devices'), {'devices': []})
 
     def test_unreachable_is_connection_error(self):
         self.server.shutdown(); self.server.server_close()
@@ -218,6 +288,29 @@ class RepairTests(unittest.TestCase):
         pids, units = pc.steam_related(self.sys.proc)
         self.assertEqual(sorted(pids), [100, 101, 102, 200, 201])
         self.assertEqual(units, ['app-steam-app250820-9.scope', 'app-steam@c1d1.service'])
+
+    def test_running_games_excludes_steamvr_and_protected_processes(self):
+        self.assertEqual(pc.running_games(self.sys.proc), [
+            {'app_id': 620, 'scope': 'app-steam-app620-4.scope', 'name': 'Steam app 620'}])
+        self.sys.add(302, self.sys.steam / 'steamapps/common/SteamVR/bin/linux64/vrserver',
+                     'app-steam-app620-4.scope')
+        self.assertEqual(pc.running_games(self.sys.proc), [])
+
+    def test_stop_game_rechecks_exact_scope_before_signalling(self):
+        service = pc.Service('x' * 32)
+        commands = []
+        service.run = lambda command, **kwargs: commands.append(command)
+        service.status = lambda: {'ok': True}
+        with patch.object(pc, 'running_games', lambda: [
+                {'app_id': 620, 'scope': 'app-steam-app620-4.scope', 'name': 'Steam app 620'}]):
+            with self.assertRaisesRegex(ValueError, 'no longer running'):
+                service.stop_game(620, 'app-steam-app620-5.scope')
+            with self.assertRaisesRegex(ValueError, 'Invalid game identity'):
+                service.stop_game(250820, 'app-steam-app250820-9.scope')
+            self.assertEqual(service.stop_game(620, 'app-steam-app620-4.scope'), {'ok': True})
+        self.assertEqual(commands, [[
+            'systemctl', '--user', 'kill', '--signal=TERM', '--kill-whom=all',
+            'app-steam-app620-4.scope']])
 
     def test_stalled_steam_and_steamvr_are_closed_then_steam_is_verified_up(self):
         r = self.sys.repairer()
@@ -312,11 +405,39 @@ class ClientTests(unittest.TestCase):
 
 
 class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_pc_game_requires_confirmation_and_passes_exact_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            calls = []
+            app.pc.call = lambda method, path, body=None: calls.append((method, path, body)) or {}
+            async def pc_status():
+                return {'paired': True, 'status': {'games': []}}
+            async def frame_vr_settings():
+                return {'values': None}
+            app.pc_status = pc_status
+            app.frame_vr_settings = frame_vr_settings
+            with self.assertRaisesRegex(ValueError, 'confirmation'):
+                await app.rpc('main', {'action': 'stop_pc_game', 'arg': {
+                    'app_id': 620, 'scope': 'app-steam-app620-4.scope'}})
+            self.assertEqual(calls, [])
+            await app.rpc('main', {'action': 'stop_pc_game', 'arg': {
+                'app_id': 620, 'scope': 'app-steam-app620-4.scope', 'confirm': True}})
+            self.assertEqual(calls, [('POST', '/stop-game', {
+                'app_id': 620, 'scope': 'app-steam-app620-4.scope', 'confirm': True})])
+
     async def test_unpaired_and_disabled(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))
             app.publish = lambda: asyncio.sleep(0)
-            self.assertEqual(await app.rpc('main', {'action': 'tweaks_status'}), {'paired': False})
+            def frame_down(ops):
+                raise RuntimeError('SteamVR is not running')
+            app.frame_vr.call = frame_down
+            async def not_streaming():
+                return {'active': False, 'links': 0}
+            app.streaming_active = not_streaming
+            self.assertEqual(await app.rpc('main', {'action': 'tweaks_status'}),
+                     {'paired': False, 'frame_vr': {'values': None, 'reason': 'SteamVR is not running'},
+                      'frame_vr_saved': None, 'streaming': {'active': False, 'links': 0}, 'pc_vr_saved': None})
             with self.assertRaisesRegex(ValueError, 'confirmation'):
                 await app.rpc('main', {'action': 'repair_pc_desktop', 'arg': {}})
             await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'tweaks', 'enabled': False}})

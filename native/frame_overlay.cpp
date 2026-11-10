@@ -428,10 +428,16 @@ class VulkanUploader {
 class PanelPose {
   // `axis`/`radius` describe the vertical cylinder SteamVR renders the window on
   // (radius 0: flat). `edge` is the rendered right edge at the window's mid-height.
-  struct SteamRect { V3 edge, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, axis; float height = 0, radius = 0; };
+  struct SteamRect {
+    V3 edge, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, axis;
+    float height = 0, radius = 0;
+    vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid;
+    vr::HmdVector2_t scale{};
+    vr::HmdMatrix34_t reference{};
+  };
  public:
   PanelPose(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle) : overlay(overlay), handle(handle) {
-    sinceTrack.start();
+    sinceTrack.start(); sinceMotion.start();
   }
   Placement placement;
   std::function<void()> resized;  // pixel size or zoom may have changed
@@ -475,6 +481,7 @@ class PanelPose {
     const float h = std::clamp(r.height, kMinHeight, kMaxHeight);
     const float w = std::clamp(placement.ratio * r.height, kMinWidth, kMaxWidth);
     const V3 lift = r.y * (r.height / 2 - h / 2);  // top-aligned (h == height unless clamped)
+    const bool sizeChanged = !attachedNow || std::abs(width - w) > 0.0005f || std::abs(height - h) > 0.0005f;
     width = w; height = h;
     if (r.radius > 0) {
       // Continue Steam's cylinder: same axis and radius, starting one gap past its
@@ -486,19 +493,22 @@ class PanelPose {
       const V3 x = unit(along * std::cos(angle) - out * std::sin(angle));
       const V3 center = V3{r.axis.x, r.edge.y, r.axis.z} + normal * r.radius;
       current = fromAxes(x, r.y, cross(x, r.y), center + lift);
-      overlay->SetOverlayCurvature(handle, std::clamp(w / (2 * kPi * r.radius), 0.0f, 1.0f));
+      const float curvature = std::clamp(w / (2 * kPi * r.radius), 0.0f, 1.0f);
+      if (std::abs(curvature - appliedCurvature) > 0.001f) {
+        overlay->SetOverlayCurvature(handle, curvature); appliedCurvature = curvature;
+      }
     } else {
       // The measured edge is on the rendered surface, not SteamVR's flat reported plane.
       const V3 center = r.edge + r.x * (kAttachGap + w / 2);
       current = fromAxes(r.x, r.y, cross(r.x, r.y), center + lift);
-      overlay->SetOverlayCurvature(handle, 0.0f);
+      if (appliedCurvature != 0.0f) { overlay->SetOverlayCurvature(handle, 0.0f); appliedCurvature = 0.0f; }
     }
     setTransform(current);
     anchored = true;
     last = r;
     targetDirty = false;
     setAttached(true);
-    applySize();
+    if (sizeChanged) applySize();
     return true;
   }
   // Page "Attach"/"Detach". Detaching leaves the panel where it is, at its current size.
@@ -550,9 +560,18 @@ class PanelPose {
   }
   void update(bool open) {
     if (mode == None) {
-      // Follow the Steam window while attached: it can be moved or resized at any time. If it
-      // was not showing when the panel opened, attach as soon as it appears.
-      if (open && placement.attached && sinceTrack.elapsed() > 250) {
+      // Reproject the measured edge from Steam's current pose every event frame. Full surface
+      // scans are expensive and wait until movement settles or the source size changes.
+      if (open && placement.attached) {
+        bool needMeasure = !attachedNow || targetDirty;
+        if (attachedNow && !targetDirty) {
+          const int fast = followFast();
+          if (fast < 0) needMeasure = true;
+          if (fast > 0) sinceMotion.restart();
+        }
+        if (!needMeasure && sinceMotion.elapsed() > 500 && sinceTrack.elapsed() > 1000)
+          needMeasure = true;
+        if (!needMeasure) return;
         sinceTrack.restart();
         SteamRect r;
         if (steamRect(r) && (!attachedNow || targetDirty || length(r.edge - last.edge) > 0.003f ||
@@ -639,6 +658,31 @@ class PanelPose {
   }
   // Steam's selected dashboard frame may be Steam, Desktop, or another app. Use
   // the first visible surface belonging to that frame, then measure its edge.
+  // -1: source changed or unavailable; 0: unchanged; 1: panel moved this frame.
+  int followFast() {
+    if (last.target == vr::k_ulOverlayHandleInvalid || !overlay->IsOverlayVisible(last.target)) return -1;
+    vr::HmdVector2_t scale{};
+    if (overlay->GetOverlayMouseScale(last.target, &scale) != vr::VROverlayError_None ||
+        std::abs(scale.v[0] - last.scale.v[0]) > 0.5f ||
+        std::abs(scale.v[1] - last.scale.v[1]) > 0.5f) return -1;
+    vr::HmdMatrix34_t reference{};
+    if (overlay->GetTransformForOverlayCoordinates(last.target, vr::TrackingUniverseStanding,
+          {{0.5f * scale.v[0], 0.5f * scale.v[1]}}, &reference) != vr::VROverlayError_None) return -1;
+    auto movedPoint = [&](V3 point) { return apply(reference, applyInverse(last.reference, point)); };
+    auto movedAxis = [&](V3 axis) {
+      return unit(apply(reference, applyInverse(last.reference, column(last.reference, 3) + axis)) -
+                  column(reference, 3));
+    };
+    SteamRect r = last;
+    r.edge = movedPoint(last.edge);
+    r.axis = movedPoint(last.axis);
+    r.x = movedAxis(last.x); r.y = movedAxis(last.y); r.z = movedAxis(last.z);
+    r.reference = reference;
+    const bool changed = length(r.edge - last.edge) > 0.0005f ||
+                         length(r.x - last.x) > 0.0005f || length(r.y - last.y) > 0.0005f;
+    if (changed) layoutAttached(r);
+    return changed ? 1 : 0;
+  }
   bool steamRect(SteamRect &r) {
     vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid;
     std::string key;
@@ -655,11 +699,13 @@ class PanelPose {
     vr::HmdVector2_t scale{};
     if (overlay->GetOverlayMouseScale(target, &scale) != vr::VROverlayError_None ||
         scale.v[0] < 1 || scale.v[1] < 1) return false;
+    r.target = target; r.scale = scale;
     auto flat = [&](float u, float v, vr::HmdMatrix34_t &m) {
       return overlay->GetTransformForOverlayCoordinates(target, vr::TrackingUniverseStanding,
           {{u * scale.v[0], v * scale.v[1]}}, &m) == vr::VROverlayError_None;
     };
     vr::HmdMatrix34_t top{}, bottom{}, left{}, right{};
+    if (!flat(0.5f, 0.5f, r.reference)) return false;
     if (!flat(1, 1, top) || !flat(1, 0, bottom) || !flat(0, 0.5f, left) || !flat(1, 0.5f, right)) return false;
     const V3 vertical = column(top, 3) - column(bottom, 3);
     r.height = std::abs(vertical.y);
@@ -774,7 +820,9 @@ class PanelPose {
     return true;
   }
   void setAttached(bool on) {
-    if (!on) overlay->SetOverlayCurvature(handle, 0.0f);  // free panels are flat
+    if (!on && appliedCurvature != 0.0f) {
+      overlay->SetOverlayCurvature(handle, 0.0f); appliedCurvature = 0.0f;
+    }
     if (on == attachedNow) return;
     attachedNow = on;
     if (changed) changed();
@@ -825,12 +873,13 @@ class PanelPose {
   vr::HmdMatrix34_t current = fromAxes({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {});
   float width = 0.48f, height = 0.576f, startWidth = 0.48f, startHeight = 0.576f;
   bool anchored = false, attachedNow = false;
+  float appliedCurvature = -1.0f;
   SteamRect last;
   V3 anchorOrigin, anchorForward{0, 0, -1}, anchorRight{1, 0, 0};
   Mode mode = None;
   vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
   V3 hitLocal, hitInController, topLeft, axisX, axisY, gripFromCorner;
-  QElapsedTimer sinceGrabEvent, sinceTrack;
+  QElapsedTimer sinceGrabEvent, sinceTrack, sinceMotion;
 };
 }
 
@@ -924,6 +973,11 @@ int main(int argc, char **argv) {
     sendLine(QJsonObject{{"type", "placement"}, {"placement", panelPose.placement.json()}});
   };
   bool keyboardShown = false;
+  QString keyboardField;
+  uint64_t keyboardGeneration = 0;
+  int keyboardTraceCount = 0;
+  QString lastKeyboardText;
+  QElapsedTimer keyboardOpened;
   auto jsString = [](const QString &text) {
     const QByteArray json = QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.mid(1, json.size() - 2));
@@ -931,14 +985,60 @@ int main(int argc, char **argv) {
   auto keyboardText = [&](bool finished) {
     char buffer[512] = {};
     overlay->GetKeyboardText(buffer, sizeof(buffer));
-    page->runJavaScript("window.fwKeyboard&&fwKeyboard.text(" + jsString(QString::fromUtf8(buffer)) + ")");
-    if (finished) { keyboardShown = false; page->runJavaScript("window.fwKeyboard&&fwKeyboard.done()"); }
+    const QString value = QString::fromUtf8(buffer);
+    // Buffered keyboards can change without a per-key overlay event. Also avoid applying a
+    // transient empty buffer immediately after opening an existing, nonempty field.
+    const bool initialEmpty = value.isEmpty() && !lastKeyboardText.isEmpty() &&
+        keyboardOpened.isValid() && keyboardOpened.elapsed() < 250;
+    if ((finished || !initialEmpty) && value != lastKeyboardText) {
+      lastKeyboardText = value;
+      page->runJavaScript("window.fwKeyboard&&fwKeyboard.text(" + jsString(value) + ")",
+                          [](const QVariant &result) {
+        if (!result.toBool()) std::fprintf(stderr, "SteamVR keyboard field is no longer available\n");
+      });
+    }
+    if (finished) {
+      keyboardShown = false;
+      keyboardField.clear();
+      page->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
+    }
+  };
+  auto keyboardEvent = [&](const vr::VREvent_t &event, bool global) {
+    switch (event.eventType) {
+      case vr::VREvent_KeyboardCharInput:
+      case vr::VREvent_KeyboardDone:
+      case vr::VREvent_KeyboardClosed:
+      case vr::VREvent_KeyboardClosed_Global: break;
+      default: return;
+    }
+    if (keyboardTraceCount < 24) {
+      ++keyboardTraceCount;
+      std::fprintf(stderr, "FrameWork keyboard event type=%u queue=%s owner=%llu self=%llu token=%llu current=%llu shown=%d\n",
+                   event.eventType, global ? "global" : "overlay",
+                   static_cast<unsigned long long>(event.data.keyboard.overlayHandle),
+                   static_cast<unsigned long long>(handle),
+                   static_cast<unsigned long long>(event.data.keyboard.uUserValue),
+                   static_cast<unsigned long long>(keyboardGeneration), keyboardShown);
+    }
+    if (!open || !keyboardShown || (global && event.data.keyboard.overlayHandle != handle) ||
+        (event.data.keyboard.uUserValue && event.data.keyboard.uUserValue != keyboardGeneration)) return;
+    switch (event.eventType) {
+      case vr::VREvent_KeyboardCharInput: keyboardText(false); break;
+      case vr::VREvent_KeyboardDone: keyboardText(true); break;
+      case vr::VREvent_KeyboardClosed:
+      case vr::VREvent_KeyboardClosed_Global:
+        keyboardShown = false;
+        keyboardField.clear();
+        page->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
+        break;
+      default: break;
+    }
   };
   auto setOpen = [&](bool next) {
     if (next && !open) { panelPose.placeFromSaved(); sinceInput.restart(); }
     if (!next && panelPose.endGrab()) savePlacement();
     open = next;
-    if (!open && keyboardShown) { overlay->HideKeyboard(); keyboardShown = false; }
+    if (!open && keyboardShown) { overlay->HideKeyboard(); keyboardShown = false; keyboardField.clear(); }
     if (!open && shown) { overlay->HideOverlay(handle); shown = false; }
     if (!open) previousImageHash.clear();
     sendLine(QJsonObject{{"type", "menu"}, {"open", open}});
@@ -964,6 +1064,8 @@ int main(int argc, char **argv) {
         if (factor >= 0.5 && factor <= 2.0) { panelPose.scale(float(factor)); savePlacement(); }
       } else if (action == "keyboard") {
         // The SteamOS/SteamVR system keyboard, shown for this overlay; text comes back as events.
+        const QString field = object.value("id").toString();
+        if (field.isEmpty() || field.size() > 240) return;
         const QByteArray text = object.value("text").toString().left(100).toUtf8();
         const QByteArray description = object.value("description").toString().left(60).toUtf8();
         const int max = std::clamp(object.value("max").toInt(100), 1, 100);
@@ -972,10 +1074,26 @@ int main(int argc, char **argv) {
                                {"description", QString::fromUtf8(description)}});
           return;
         }
+        if (keyboardShown && field == keyboardField) {
+          std::fprintf(stderr, "FrameWork keyboard reused for current field\n");
+          return;
+        }
+        if (keyboardShown) { overlay->HideKeyboard(); keyboardShown = false; }
+        ++keyboardGeneration;
         const vr::EVROverlayError error = overlay->ShowKeyboardForOverlay(
-            handle, vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeSingleLine, 0,
-            description.constData(), uint32_t(max), text.constData(), 0);
+            handle, vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeSingleLine,
+            0,
+            description.constData(), uint32_t(max), text.constData(), keyboardGeneration);
         keyboardShown = error == vr::VROverlayError_None;
+        keyboardTraceCount = 0;
+        std::fprintf(stderr, "FrameWork keyboard opened result=%d token=%llu\n", int(error),
+                     static_cast<unsigned long long>(keyboardGeneration));
+        if (keyboardShown) {
+          keyboardField = field;
+          lastKeyboardText = QString::fromUtf8(text);
+          keyboardOpened.restart();
+          page->runJavaScript("window.fwKeyboard&&fwKeyboard.sync(" + jsString(lastKeyboardText) + ")");
+        }
         if (!keyboardShown) std::fprintf(stderr, "ShowKeyboardForOverlay failed: %d\n", int(error));
       } else if (action == "zoom") {
         const double factor = object.value("factor").toDouble();
@@ -1134,6 +1252,18 @@ int main(int argc, char **argv) {
           app.quit();
           return;
         }
+        if (event.eventType == vr::VREvent_KeyboardOpened_Global) {
+          std::fprintf(stderr, "FrameWork keyboard opened globally owner=%llu self=%llu shown=%d\n",
+                       static_cast<unsigned long long>(event.data.keyboard.overlayHandle),
+                       static_cast<unsigned long long>(handle), keyboardShown);
+          if (keyboardShown && event.data.keyboard.overlayHandle != handle) {
+            keyboardShown = false;
+            keyboardField.clear();
+            page->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
+          }
+        }
+        // Keyboard events may be delivered globally, as overlay events, or both.
+        keyboardEvent(event, true);
       }
     }
     while (overlay->PollNextOverlayEvent(handle, &event, sizeof(event))) {
@@ -1169,16 +1299,10 @@ int main(int argc, char **argv) {
           if (panelPose.endGrab()) savePlacement();
           break;
         case vr::VREvent_KeyboardCharInput:
-          if (keyboardShown) keyboardText(false);
-          break;
         case vr::VREvent_KeyboardDone:
-          if (keyboardShown) keyboardText(true);
-          break;
         case vr::VREvent_KeyboardClosed:
-          if (keyboardShown) {
-            keyboardShown = false;
-            page->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
-          }
+        case vr::VREvent_KeyboardClosed_Global:
+          keyboardEvent(event, false);
           break;
         case vr::VREvent_ScrollSmooth:
           sinceInput.restart();
@@ -1197,6 +1321,15 @@ int main(int argc, char **argv) {
     if (pixelsPending && (!panelPose.grabbing() || sinceRelayout.elapsed() > 150)) applyPixelsNow();
   });
   eventTimer.start();
+
+  // Buffered SteamVR keyboards do not always send a character event for each edit. Polling
+  // their current text also catches Delete while the keyboard remains open.
+  QTimer keyboardTimer;
+  keyboardTimer.setInterval(100);
+  QObject::connect(&keyboardTimer, &QTimer::timeout, [&]() {
+    if (open && keyboardShown) keyboardText(false);
+  });
+  keyboardTimer.start();
 
   const int result = app.exec();
   if (shown) overlay->HideOverlay(handle);

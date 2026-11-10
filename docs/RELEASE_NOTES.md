@@ -1,3 +1,195 @@
+# FrameWork v1.0.14 — Frame and PC companion update
+
+- Desktop Utilities uses themed icons for refresh, folder navigation, browsing,
+  new folder, and delete actions. Settings groups Frame Connection,
+  Compatibility, and Capture Protection with a dedicated conflict details area
+  and a slider matching the Frame controls. Capture Protection changes refresh
+  across both surfaces. The Frame Controls tab uses title capitalization.
+- Desktop card headings are left aligned, with Overview's Refresh and Restart
+  actions on the same row as their headings. Frame Controls has a Refresh button
+  in the navigation row. Settings uses a shorter Install FrameWork label and
+  buttons sized to their text; the PC Companion subtitle sits closer to the title.
+- Frame module titles now share the Apps divider; Fan Control is labeled Cooling.
+  Customization, Settings, and Tweaks use clearer section dividers and title
+  capitalization. Theme controls, diagnostics timestamps, and status copy have
+  been simplified. Icon size choices show themed S, M, and L octagons; Settings
+  and Apps icons follow the same themed octagon styling. Tweaks remembers the
+  Frame's SteamVR settings across restarts and shows the saved toggle states
+  when SteamVR cannot be read. Desktop Overview resize grips sit at card corners.
+- Utilities now accepts PC and Frame transfer folders directly above their file
+  browsers. Enter or Go applies a path; the PC Browse button applies a selected
+  folder. The transfer settings card and redundant helper copy are removed from
+  desktop Settings. Overview cards now keep independent widths and heights and
+  wrap as the window narrows. The shared Frame and desktop Apps page has one
+  aligned Apps header, separators around the app tiles, and a persisted Small,
+  Medium, or Large icon setting. Smaller icons allow more tiles per row.
+- Desktop Overview now has two resizable cards that can be reordered with their
+  top grips; a placement marker shows the destination. Headings are centered
+  above a divider, actions are in the card headers, and redundant helper text
+  and the PC Games card are removed. Panel borders and corners have more room.
+  The Frame Controls WebEngine surface is activated while the window is hidden
+  so its first visible tab switch does not remap the Wayland window.
+- Frame Connection now opens a guided Frame installer. It runs at desktop window
+  startup if the Frame service is absent or unhealthy, checks passwordless SSH,
+  session, native dependencies and the package preflight, and requires Developer
+  Mode confirmation before installation. Each desktop window launch and the
+  Settings check compare GitHub tags with the installed Frame and PC versions
+  separately. A dismissible banner names only the applicable target(s); the
+  guided flow updates Frame then PC when both are behind. Overview resize grips
+  now match the Frame panel's two diagonal corner strokes.
+- Compatibility diagnostics now identify active Framey/Frame Fan services and
+  unknown fan-service overrides. Custom Cooling changes are blocked when fan
+  ownership is uncertain; the root Cooling wrapper falls back to stock mode on
+  a detected fan conflict. The Framey service and user files were already absent
+  in the November 10 Frame inventory. The new root wrapper needs a sudo-authenticated
+  reinstall on the Frame before this fallback is active there. Desktop dialogs, file pickers and menus
+  now share the active Frame theme.
+- New CachyOS/Linux PC companion window and KDE tray icon use the FrameWork icon.
+  Its icon colors follow the active Frame palette in the window, tray and launcher.
+  The window follows the Frame's active theme, shows capture and SteamVR status,
+  and keeps the confirmed Steam + SteamVR repair action. Frame controls now load
+  inside the main window, and the redundant VR Link tab is replaced by Utilities.
+  Utilities manually transfers text clipboard content, browses PC and Frame
+  transfer folders side by side, transfers selected regular files and ZIPs over
+  SSH with arrows between the panes, creates folders, deletes selected content
+  after confirmation, and pulls Frame and PC logs into a ZIP. Transfer folders
+  are configurable from either device. The header shows live Frame connection
+  and an exact battery percentage beside a four-section diagonal meter, matching
+  the Frame Control Strip. Frame controls preload while the desktop window is
+  hidden, avoiding a Wayland hide/show transition when that tab opens.
+  Cards in Overview, Utilities and Settings use centered bar grips and show a
+  placement marker while moving. The desktop navigation has rounded
+  theme-colored borders; the extra header labels were removed. Changes made on the
+  Frame sync within about five seconds; changes made through Frame controls apply
+  to the desktop theme and icon immediately. Custom boot videos can be copied into
+  a local preview cache on demand. Closing the window releases Qt WebEngine
+  memory as the tray service restarts.
+- The attached native panel now follows Steam dashboard pose changes each event
+  frame while dragging. It measures the rendered edge and curvature again after
+  motion settles or the dashboard size changes, avoiding repeated expensive
+  surface scans during movement. Headset movement acceptance remains to be repeated.
+- Custom boot video imports now accept WebM clips up to two minutes. The existing
+  80 MB and 1920 × 1200 limits remain in place.
+- Customization adds Nature, Ocean, Moonlight and HEV themes. Custom theme and boot
+  video controls now sit at the right end of their action rows. Video preview shows
+  its resolution and warns when Steam may crop an unusual aspect ratio.
+- Splash Images can install or restore 2048 × 2048 PNG background and logo overrides
+  from a chosen folder. SteamOS processes these during boot, so changes may appear
+  on the following boot. FrameWork preserves a pre-existing user override for restore.
+- The native Qt panel now starts when first opened and exits after 90 seconds closed,
+  reducing boot-time work and idle memory use. A cold first panel open may take longer.
+- The November 9 long pre-video startup coincided with Steam installing a pending
+  client update for about 24 seconds; the boot log does not implicate video playback.
+
+- New Devices tab for Bluetooth, built on Steam's own Bluetooth manager. It lists
+  paired devices with their type, connection state and battery level (highlighted
+  at 20% or lower), connects, disconnects and forgets them (Forget asks first),
+  and turns Bluetooth on or off. Search for devices finds nearby ones to pair;
+  the search stops when you leave the tab or after 60 seconds, and never cancels
+  a search Steam's own Bluetooth page started. Pairing codes are confirmed in
+  Steam's own prompt.
+  - VR & controllers lists the headset, each controller (left/right), full-body
+    trackers and base stations from SteamVR, with connection, battery and charging,
+    and any other Steam Input controller. Devices SteamVR sees only on the PC, such
+    as trackers plugged into it, are included and marked "On PC" (needs the updated
+    PC companion). Each device appears once, even when several sources report it.
+  - bHaptics wearables (TactSuit vests, Tactosy sleeves, hands and feet, Tactal and
+    TactVisor, TactGlove) are recognised in the Bluetooth list with their own icons,
+    type and side.
+  - Search finds each nearby device once (devices that rotate their address are
+    grouped by name, strongest signal first) and drops devices no longer heard.
+  - Bluetooth power is a switch with search as a magnifier button beside it.
+- All on/off options across FrameWork are slider switches instead of checkboxes.
+- New Control Strip: a separate card above the FrameWork panel, which makes room
+  for it below. It shows connection health (tap for Diagnostics) and the Frame's
+  battery, then octagon icon buttons for Wi-Fi, Bluetooth, airplane mode, Room View,
+  the Playspace menu and the PC streaming menu. A lit button is on. Turning Wi-Fi
+  off or airplane mode on asks for a second tap, since either stops PC streaming.
+  A Fix PC Desktop button appears only when the PC Desktop capture is stuck. It
+  collapses to a slim bar with health and battery, and can be turned off in
+  Settings, giving the space back to the panel.
+- Room View, Playspace and Streaming are moved out of the SteamVR tray into the
+  Control Strip, which presses SteamVR's own buttons, so their menus open where
+  they always did. The tray buttons come back whenever the Control Strip is off,
+  and a Settings switch keeps them in the tray.
+- The idle Streaming Status button remains consolidated after a streamed game
+  exits, including when SteamVR reuses and restyles its taskbar button.
+- New Customization tab with a painter's palette icon. Classic, Ember, Mint and
+  High Contrast themes preview live and apply to FrameWork's panel and taskbar
+  control; the theme buttons are Apply and Cancel. Create, name, edit, save and
+  delete up to 20 custom themes through one Custom Themes dialog. Choose colors
+  with swatches and sliders; no hex entry is needed. Saved palettes persist
+  across restarts and can be previewed before applying. A compact dropdown lists
+  installed startup clips, shows which one Steam plays now, and previews them in
+  the panel; preview keeps playing through background refreshes. WebM files in
+  a saved folder on the Frame are listed in the Custom Boot Videos dialog for
+  one-click import and preview. The folder defaults to `~/Videos` and can be changed
+  in the dialog. Custom WebM files
+  (up to 2 minutes, 80 MB, 1920 × 1200) import to the Frame's verified Steam
+  movie folder and can be removed again; removing the selected clip switches
+  Steam back to its default first. A discovered custom clip can be selected for
+  startup through Steam's setting, with readback and rollback on failure. The
+  firmware splash and Steam Points Shop movie picker remain with Steam.
+- Startup movies you own from the Steam Points Shop are listed under **Owned on Steam**.
+  **Download and Preview** has Steam download the clip into its own cache and opens a
+  local preview without changing the startup choice. **Set** selects the downloaded
+  clip. **Remove download**
+  frees the space (switching to Steam default first if it was selected). The Frame's
+  dashboard has no screen for this, but Steam's client supports it.
+- **Apply System-Wide** (opt-in, under Customization → Themes) carries the applied
+  theme into Steam's and SteamVR's own UI: dashboard, taskbar, menus, footer,
+  tooltips, keyboard, volume, notifications, SteamVR settings and window controls.
+  Steam's blues take the theme accent and its blue-grey surfaces take the theme
+  background. Text, warnings and status colors keep their contrast and meaning.
+  Turning it off, choosing Classic, or exiting FrameWork restores Steam's exact
+  colors; nothing on disk is changed.
+- Text fields open the SteamVR keyboard on pointer press and keep it open while
+  the field is clicked again to move the caret or select text. The bridge clears
+  the field when Steam reports empty text and preserves the unsaved name and caret
+  through a form refresh.
+- Tweaks lists running PC games that have a verified Steam game process group.
+  Stop on PC asks for confirmation and signals only that game's group; SteamVR,
+  Steam and VR Link stay running. Games without a verified group are not offered.
+- The Frame's battery is the fuel gauge's measured charge everywhere, with what the
+  power is really doing: Charging, Plugged in · not charging (full), or On battery.
+  Steam and SteamVR report 100% whenever charging pauses near full, so Devices no
+  longer disagrees with Diagnostics.
+- Tweaks gains Streaming, Foveated streaming and Eye tracking sections. They change
+  SteamVR's own settings on whichever device owns them, through SteamVR's settings
+  interface, so they apply immediately as in SteamVR's settings pages:
+  - On the PC (needs the PC companion): Multi-Link streaming (Wireless Adapter and
+    Wi-Fi at once), the foveated area (more detail or more area, ±20°), sharpening
+    before encoding and its strength, sharing eye tracking with PC apps, and eye
+    and face tracking over OSC.
+  - On the Frame: foveated sharpening, highlighting the foveated areas while
+    tuning, eye tracking on or off, the dominant eye, and tracking it only.
+  A setting whose device cannot answer stays visible, disabled, with the reason.
+  Settings that only act on a PC stream (Multi-Link, the foveated area and
+  sharpening, highlighting, eye-tracking sharing and OSC) keep their configured
+  values but are greyed out until a PC stream is running; the Frame's own eye
+  tracking, dominant eye and dominant-eye-only stay editable at all times. The
+  service refuses those changes outside a stream too. When the PC is offline,
+  Tweaks shows the PC's last-read settings, read-only, with when they were read.
+  The desktop VR Link page follows the same rule, using the Frame's stream state.
+- Customization dialogs (Custom Themes, Custom Boot Videos, Splash Images and video
+  preview) close from an icon beside their title instead of a separate Close row.
+  Folder fields share one row with Save and a refresh icon, New theme is a card
+  beside the saved themes, and the color picker's Done sits in its header.
+- The PC Desktop repair lives on the Tweaks page only; other pages no longer show
+  the stuck-capture banner. The Tweaks icon still gets its alert ring.
+- Diagnostics merges Connection, PC Streaming and the new Connection Health into one
+  Connection card, grouped top to bottom: overall health, PC Streaming links (state,
+  quality, loss and ping per link), the Frame's Wi-Fi, FrameWork's Steam bridges,
+  then recent events. Duplicate rows are gone. Health shows whether PC streaming is
+  running well or with issues, what is wrong right now, and a timeline
+  of stream, Wi-Fi and PC events (link drops, quality changes, packet loss and
+  ping spikes, weak signal, access point roams and band changes, Steam and PC
+  Desktop capture problems). Each warning lists events from other sources within
+  15 seconds as "nearby", which are not necessarily the cause. Thresholds have
+  hysteresis so borderline readings don't flap. The history stays on the Frame,
+  is kept for 24 hours (up to 300 events) and can be cleared. Access point
+  addresses are never stored.
+
 # FrameWork v1.0.13 — curved attachment and resize handle clearance
 
 - Attached panels now continue the selected window's rendered curve. FrameWork

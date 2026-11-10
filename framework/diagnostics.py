@@ -44,18 +44,40 @@ def _cpu(proc_root, previous):
     return round(max(0, min(100, 100 * (1 - idle / elapsed))), 1), current
 
 
+def power_state(percent, status, plugged):
+    """What the battery is really doing. The gauge's own status says "Discharging" or "Not
+    charging" while the charger pauses near full to spare the battery, even though the
+    headset is plugged in, so the external supply decides between plugged in and on battery."""
+    if status == 'Charging':
+        return 'Charging', True
+    if not plugged:
+        return 'On battery', False
+    if status == 'Full' or (percent is not None and percent >= 95):
+        return 'Plugged in · not charging (full)', False
+    return 'Plugged in · not charging', False
+
+
 def _battery(sys_root):
+    """The fuel gauge's measured charge, the real figure. Steam (and SteamVR, which shows it
+    for the headset) reports 100% whenever charging has paused near full."""
     try:
         supplies = sorted((sys_root / 'class/power_supply').iterdir())
     except OSError:
         supplies = []
+    battery, plugged = None, False
     for supply in supplies:
         if _read(supply / 'type') == 'Battery':
-            capacity = _number(supply / 'capacity')
-            return {'percent': capacity if capacity is not None and 0 <= capacity <= 100 else None,
-                    'state': _read(supply / 'status') or 'Unknown',
-                    'source': 'power_supply sysfs'}
-    return {'percent': None, 'state': 'Unavailable', 'source': 'power_supply sysfs'}
+            battery = battery or supply
+        elif _read(supply / 'online') == '1':
+            plugged = True
+    if battery is None:
+        return {'percent': None, 'state': 'Unavailable', 'charging': False, 'plugged': plugged,
+                'source': 'power_supply sysfs'}
+    capacity = _number(battery / 'capacity')
+    percent = capacity if capacity is not None and 0 <= capacity <= 100 else None
+    state, charging = power_state(percent, _read(battery / 'status'), plugged)
+    return {'percent': percent, 'state': state, 'charging': charging, 'plugged': plugged,
+            'source': 'power_supply sysfs'}
 
 
 def _memory(proc_root):
@@ -106,6 +128,9 @@ def _wifi(interface, runner):
         return result
     text = output.stdout
     result['connected'] = 'Connected to ' in text
+    # Only Connection Health sees this, as a one-way token; it is never shown or sent.
+    access_point = re.search(r'^Connected to ([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})', text, re.MULTILINE)
+    result['access_point'] = access_point.group(1) if access_point else None
     for key, pattern, conversion in (
         ('signal_dbm', r'^\s*signal:\s*(-?\d+(?:\.\d+)?) dBm', float),
         ('frequency_mhz', r'^\s*freq:\s*(\d+(?:\.\d+)?)', float),

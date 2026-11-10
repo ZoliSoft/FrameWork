@@ -8,10 +8,17 @@
     :root{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-inactive:var(--fw-theme-inactive,#8795a5)}
     #framework-main{top:0!important;right:0!important;width:100%!important;height:100%!important;
       max-height:100%!important;transform:none!important;border-radius:18px!important;
-      overflow:hidden!important;border:0!important}
+      overflow:hidden!important;border:0!important;background:transparent!important}
+    /* Each card (Control Strip and panel) is its own rounded surface; the gap between them shows
+       through, so the strip reads as a separate panel above. */
+    #framework-main .fw-body,#framework-main .fw-strip{border-radius:18px!important;border:0!important;box-shadow:none!important}
     /* main_ui.js appends its stylesheet later, so these native grip clearances must win. */
     #framework-main .fw-content{padding-top:40px!important}
     #framework-main .fw-rail{padding-top:40px!important;padding-bottom:56px!important}
+    /* With the Control Strip on top, the move grip sits in the strip instead of the panel. */
+    #framework-main.fw-with-strip .fw-strip{padding-top:24px!important}
+    #framework-main.fw-with-strip .fw-content{padding-top:16px!important}
+    #framework-main.fw-with-strip .fw-rail{padding-top:14px!important}
     /* Move bar and resize corner, matching Commander's card grip (.fg-grip) and corner (.fg-resize).
        The hit areas are larger than the marks so a laser pointer can catch them. */
     #fw-grip{position:fixed;top:0;left:50%;transform:translateX(-50%);width:132px;height:24px;z-index:100001;
@@ -49,29 +56,66 @@
     // Text fields use the SteamOS/SteamVR system keyboard. The native helper asks SteamVR to
     // show it for this panel (IVROverlay::ShowKeyboardForOverlay) and hands typed text back.
     (() => {
-      let field = null, placeholder = '';
+      let field = null, keyboardId = '', keyboardBuffer = '';
       function current() {
-        // A state update may re-render the form; find its replacement by placeholder.
-        if (field && field.isConnected) return field;
+        // A state update may re-render the form; only reconnect to the same logical field.
+        if (!keyboardId) return null;
+        if (field && field.isConnected && field.dataset.fwKeyboardField === keyboardId) return field;
+        const start = field?.selectionStart, end = field?.selectionEnd;
         field = [...document.querySelectorAll('#framework-main input[type="text"]')]
-          .find(e => e.placeholder === placeholder) || null;
+          .find(e => e.dataset.fwKeyboardField === keyboardId) || null;
+        if (field && start != null && end != null)
+          field.setSelectionRange(Math.min(start, field.value.length), Math.min(end, field.value.length));
         return field;
       }
       function open(target) {
-        field = target; placeholder = target.placeholder;
-        console.log('FW_PANEL:' + JSON.stringify({action:'keyboard', text:target.value,
-          description:placeholder || 'Text', max:target.maxLength > 0 ? target.maxLength : 100}));
+        const id = target.dataset.fwKeyboardField || '';
+        if (keyboardId !== id) keyboardBuffer = target.value;
+        field = target; keyboardId = id;
+        if (!keyboardId) return;
+        console.log('FW_PANEL:' + JSON.stringify({action:'keyboard', id:keyboardId, text:target.value,
+          description:target.placeholder || 'Text', max:target.maxLength > 0 ? target.maxLength : 100}));
       }
+      function sync(value) { keyboardBuffer = value; }
       function text(value) {
         const f = current();
         if (!f || typeof value !== 'string') return false;
-        f.value = value.slice(0, f.maxLength > 0 ? f.maxLength : 100);
+        const before = keyboardBuffer;
+        keyboardBuffer = value;
+        if (before === value) return true;
+        // Steam's text buffer is authoritative when it has been cleared. A caret mapping
+        // cannot leave a stale character visible after the keyboard itself is empty.
+        if (!value) {
+          f.value = '';
+          f.setSelectionRange(0, 0);
+          f.dispatchEvent(new Event('input', {bubbles:true}));
+          return true;
+        }
+        let start = 0;
+        while (start < before.length && start < value.length && before[start] === value[start]) start++;
+        let tail = 0;
+        while (tail < before.length - start && tail < value.length - start &&
+               before[before.length - 1 - tail] === value[value.length - 1 - tail]) tail++;
+        const removed = before.length - start - tail;
+        const insert = value.slice(start, value.length - tail);
+        const selectionStart = f.selectionStart ?? f.value.length;
+        const selectionEnd = f.selectionEnd ?? selectionStart;
+        const selected = selectionStart !== selectionEnd;
+        const changedBeforeEnd = tail > 0;
+        const from = selected ? selectionStart : changedBeforeEnd || (removed && !selectionStart)
+          ? start : removed ? Math.max(0, selectionStart - removed) : selectionStart;
+        const to = selected ? selectionEnd : changedBeforeEnd || (removed && !selectionStart)
+          ? start + removed : selectionEnd;
+        if (f.value.length - (to - from) + insert.length > (f.maxLength > 0 ? f.maxLength : 100)) return true;
+        f.setRangeText(insert, from, to, 'end');
         f.dispatchEvent(new Event('input', {bubbles:true}));
         return true;
       }
-      function done() { current()?.blur?.(); field = null; }
-      window.fwKeyboard = {open, text, done};
-      document.addEventListener('click', event => {
+      function done() { field = null; keyboardId = ''; keyboardBuffer = ''; }
+      window.fwKeyboard = {open, sync, text, done};
+      // Open before WebEngine changes focus. With a VR pointer, showing the system keyboard
+      // can consume the matching release, so a click listener may never run.
+      document.addEventListener('pointerdown', event => {
         const target = event.target.closest?.('#framework-main input[type="text"]');
         if (target && !target.disabled) open(target);
       }, true);

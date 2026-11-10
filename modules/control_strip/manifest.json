@@ -1,0 +1,13 @@
+{
+  "id": "control_strip",
+  "name": "Control Strip",
+  "icon": "sliders",
+  "version": "1.0.14",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "components": ["framework.control_strip"],
+  "permissions": ["framework.control_strip.quick_controls"],
+  "privileged": false,
+  "notes": "A small panel above the main FrameWork panel with the most-used controls: connection health, the Frame's battery, Bluetooth, Multi-Link and eye tracking, and the PC Desktop fix when it is needed. It only shows controls for modules that are turned on, and uses their own validated actions."
+}
