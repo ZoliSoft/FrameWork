@@ -154,29 +154,40 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         conf = result['config']['modules']['customization']
         self.assertEqual(conf['transfer_folder'], '~/Documents/FrameWork/Transfer')
         self.assertEqual(conf['movie_folder'], '~/Documents/FrameWork/Boot_Videos')
-        self.assertEqual(conf['splash_folder'], '~/Documents/FrameWork/Splash_Images')
+        self.assertEqual(conf['splash_folder'], '~/Documents/FrameWork')
         self.assertEqual(conf['pc_transfer_folder'], '/home/pc/Documents/FrameWork/Transfer')
-        for name in ('Transfer', 'Logs', 'Boot_Videos', 'Splash_Images'):
+        for name in ('Transfer', 'Logs', 'Boot_Videos'):
             self.assertTrue((Path(self.tmp.name) / 'Documents/FrameWork' / name).is_dir())
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
                 'frame_root': '~/Documents/../escape', 'pc_transfer_folder': '/home/pc/Transfer'}})
 
-    async def test_independent_frame_content_folders(self):
+    async def test_mismatched_frame_content_folders_are_rejected(self):
         folders = {'transfer': '~/Documents/FrameWork/Transfer', 'logs': '~/Logs/FrameWork',
                    'boot_videos': '~/Videos/Boot_Videos', 'splash_images': '~/Pictures/Splash_Images'}
-        with patch('pathlib.Path.home', return_value=Path(self.tmp.name)):
-            result = await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
-                'frame_folders': folders, 'pc_transfer_folder': '/home/pc/FrameWork/Transfer'}})
-        conf = result['config']['modules']['customization']
-        self.assertEqual(conf['logs_folder'], folders['logs'])
-        self.assertEqual(conf['movie_folder'], folders['boot_videos'])
-        self.assertEqual(conf['splash_folder'], folders['splash_images'])
-        self.assertTrue((Path(self.tmp.name) / 'Videos/Boot_Videos').is_dir())
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
-                'frame_folders': {**folders, 'logs': '~/Documents/../outside'},
+                'frame_folders': folders,
                 'pc_transfer_folder': '/home/pc/FrameWork/Transfer'}})
+
+    async def test_panel_dock_state_is_shared_with_desktop_controls(self):
+        with patch.object(self.app.overlay, 'native_available', return_value=True), \
+                patch.object(self.app.overlay, 'send', new_callable=AsyncMock) as send:
+            state = await self.app.rpc('main', {'action': 'set_panel_attachment', 'arg': {'attached': True}})
+        self.assertTrue(state['panel_attachment']['attached'])
+        self.assertTrue(self.app.overlay.load_placement()['attached'])
+        send.assert_awaited_once_with({'type': 'attach', 'attached': True})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_panel_attachment', 'arg': {'attached': 'true'}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_panel_attachment', 'arg': {'attached': False}})
+
+    async def test_dashboard_status_limits_requested_modules(self):
+        with patch.object(self.app, 'cooling_status', new_callable=AsyncMock, return_value={'rpm_estimate': 3200}):
+            result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['cooling']}})
+        self.assertEqual(result, {'cooling': {'rpm_estimate': 3200}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['secret']}})
 
     async def test_cooling_status_and_optional_module_toggle(self):
         reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}

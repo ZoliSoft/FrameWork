@@ -11,7 +11,12 @@ state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
-  "$content_root/Boot_Videos" "$content_root/Splash_Images"
+  "$content_root/Boot_Videos"
+for image in "$content_root"/Splash_Images/*; do
+  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$content_root/${image##*/}" ]]; then
+    mv -- "$image" "$content_root/"
+  fi
+done
 install -d "$units"
 install -m 644 "$here/framework_pc.py" "$dest/framework_pc.py"
 python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {

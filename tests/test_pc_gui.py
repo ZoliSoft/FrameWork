@@ -32,10 +32,36 @@ class PcGuiTests(unittest.TestCase):
         board.show()
         app.processEvents()
         board.preview(cards[0], board.mapToGlobal(cards[2].geometry().center() + QPoint(100, 0)))
-        self.assertEqual(board.target, 2)
+        self.assertEqual(board.target, (cards[2], 'right'))
         board.commit(cards[0])
         self.assertEqual([item.title for item in board.cards], ['Two', 'Three', 'One'])
         board.close()
+
+    def test_four_sided_card_placement_shows_landing_box(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        for side, offset in (('left', QPoint(-150, 0)), ('right', QPoint(150, 0)),
+                             ('above', QPoint(0, -120)), ('below', QPoint(0, 120))):
+            with self.subTest(side=side):
+                cards = [MovableCard(title) for title in ('Source', 'Target')]
+                for item in cards:
+                    item.enable_resize({'width': 320, 'height': 320})
+                board = OverviewBoard(cards, lambda: None)
+                board.resize(1000, 350)
+                board.show()
+                app.processEvents()
+                source = cards[0]
+                target = cards[1]
+                board.preview(source, board.mapToGlobal(target.geometry().center() + offset))
+                self.assertEqual(board.target, (target, side))
+                expected = board._rectangles(board._placed_rows(source, target, side))[0][source]
+                self.assertEqual((board.marker.x(), board.marker.y(), board.marker.width(), board.marker.height()), expected)
+                self.assertTrue(board.marker.isVisible())
+                board.commit(source)
+                self.assertEqual((source.x(), source.y(), source.width(), source.height()), expected)
+                board.close()
 
     def test_pc_file_browser_can_move_from_transfer_to_content_parent(self):
         fake = SimpleNamespace(pc_browser_root='/tmp/FrameWork', pc_relative='Transfer',
@@ -195,14 +221,14 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(read_settings(path)['frame_host'], 'steamos@frame')
             path.write_text(json.dumps({'pc_folder': '/tmp/my-existing-transfer',
                                         'frame_content_root': '~/Videos/Boot_Videos'}))
-            self.assertEqual(read_settings(path)['pc_folder'], '/tmp/my-existing-transfer')
+            self.assertEqual(read_settings(path)['pc_folder'], str(Path.home() / 'Documents/FrameWork/Transfer'))
             self.assertEqual(read_settings(path)['frame_content_root'], '~/Videos/Boot_Videos')
             path.write_text(json.dumps({'dashboard_widgets': ['cooling', 'cooling', 'invalid'],
                                         'pc_content_folders': {'logs': '/tmp/my-logs'},
                                         'frame_content_folders': {'boot_videos': '~/Videos/Custom'}}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'])
-            self.assertEqual(read_settings(path)['pc_content_folders']['logs'], '/tmp/my-logs')
-            self.assertEqual(read_settings(path)['frame_content_folders']['boot_videos'], '~/Videos/Custom')
+            self.assertEqual(read_settings(path)['pc_content_folders']['logs'], str(Path.home() / 'Documents/FrameWork/Logs'))
+            self.assertEqual(read_settings(path)['frame_content_folders']['boot_videos'], '~/Documents/FrameWork/Boot_Videos')
             path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
             self.assertEqual(read_settings(path)['dismissed_update'], {'frame': 'v1.0.14', 'pc': 'v1.0.14'})
 

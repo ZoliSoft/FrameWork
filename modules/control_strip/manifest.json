@@ -1,8 +1,8 @@
 {
   "id": "control_strip",
-  "name": "Control Strip",
+  "name": "Control Bar",
   "icon": "sliders",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

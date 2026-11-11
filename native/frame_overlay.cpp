@@ -311,7 +311,10 @@ class VulkanUploader {
     vkResetFences(device, 1, &fence);
     if (!done) return false;
     written[index] = true;
-    vr::VRVulkanTextureData_t data{};
+    // Keep the descriptor and Texture_t alive for as long as SteamVR may sample
+    // this image. A stack descriptor is unsafe when an unchanged page skips uploads.
+    auto &data = textureData[index];
+    data = {};
     data.m_nImage = uint64_t(reinterpret_cast<uintptr_t>(images[index]));
     data.m_pDevice = reinterpret_cast<VkDevice_T *>(device);
     data.m_pPhysicalDevice = reinterpret_cast<VkPhysicalDevice_T *>(physical);
@@ -320,8 +323,8 @@ class VulkanUploader {
     data.m_nQueueFamilyIndex = family;
     data.m_nWidth = uint32_t(w); data.m_nHeight = uint32_t(h);
     data.m_nFormat = VK_FORMAT_R8G8B8A8_SRGB; data.m_nSampleCount = 1;
-    vr::Texture_t texture = {&data, vr::TextureType_Vulkan, vr::ColorSpace_Auto};
-    const auto error = overlay->SetOverlayTexture(handle, &texture);
+    textures[index] = {&data, vr::TextureType_Vulkan, vr::ColorSpace_Auto};
+    const auto error = overlay->SetOverlayTexture(handle, &textures[index]);
     if (error != vr::VROverlayError_None) {
       std::fprintf(stderr, "SetOverlayTexture failed: %d; using raw uploads\n", int(error));
       ready = false;
@@ -422,6 +425,8 @@ class VulkanUploader {
   void *mapped = nullptr;
   VkImage images[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
   VkDeviceMemory imageMemory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+  vr::VRVulkanTextureData_t textureData[2]{};
+  vr::Texture_t textures[2]{};
 };
 
 // ---- panel placement and controller grabs ----------------------------------------------
@@ -1164,6 +1169,11 @@ int main(int argc, char **argv) {
       } else if (type == "placement") {
         if (panelPose.placement.load(object.value("placement").toObject()) && !open)
           panelPose.placeFromSaved();
+      } else if (type == "attach") {
+        if (panelPose.setAttach(object.value("attached").toBool())) {
+          savePlacement();
+          pushPanelState();
+        }
       } else if (type == "toggle" && loaded) {
         page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false",
             [&](const QVariant &result) { setOpen(result.toBool()); });

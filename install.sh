@@ -24,10 +24,14 @@ fi
 echo 'Checking Steam UI and debugger exposure before changing files...'
 python3 "$SOURCE_DIR/frameworkctl.py" preflight
 OPENVR_HEADERS='/opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers'
-if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
-  for program in g++ pkg-config; do
-    command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
-  done
+for program in g++ pkg-config; do
+  command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
+done
+if ! pkg-config --exists Qt6Gui; then
+  echo 'ERROR: Qt GUI build dependencies are missing.' >&2
+  exit 1
+fi
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   if [[ ! -r "$OPENVR_HEADERS/openvr.h" ]] || [[ ! -r /usr/lib/libopenvr_api.so ]] ||
      ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
     echo 'ERROR: Native OpenVR, Vulkan, or Qt WebEngine build dependencies are missing.' >&2
@@ -38,8 +42,13 @@ fi
 mkdir -p "$RELEASES" "$USER_UNITS"
 CONTENT_ROOT="$HOME/Documents/FrameWork"
 install -d -m 700 "$CONTENT_ROOT" "$CONTENT_ROOT/Transfer" "$CONTENT_ROOT/Logs" \
-  "$CONTENT_ROOT/Boot_Videos" "$CONTENT_ROOT/Splash_Images"
-VERSION='v1.0.17'
+  "$CONTENT_ROOT/Boot_Videos"
+for image in "$CONTENT_ROOT"/Splash_Images/*; do
+  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$CONTENT_ROOT/${image##*/}" ]]; then
+    mv -- "$image" "$CONTENT_ROOT/"
+  fi
+done
+VERSION='v1.0.18'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -103,14 +112,14 @@ cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboar
    "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" "$STAGE/tools/"
-if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets vulkan)"
-  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
+  g++ -std=c++17 -O2 -fPIC -no-pie -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
-  read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
-  g++ -std=c++17 -O2 "$STAGE/native/framework_clipboard.cpp" \
-    "${CLIP_FLAGS[@]}" -o "$STAGE/native/framework_clipboard"
 fi
+read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
+g++ -std=c++17 -O2 -fPIC -no-pie "$STAGE/native/framework_clipboard.cpp" \
+  "${CLIP_FLAGS[@]}" -o "$STAGE/native/framework_clipboard"
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
 # Compile every runtime module so a syntax error fails the install, not the service.
 python3 -m compileall -q "$STAGE/framework" >/dev/null

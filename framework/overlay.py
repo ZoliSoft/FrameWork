@@ -83,6 +83,9 @@ class OverlayWorker:
         store = getattr(self.app, 'store', None)
         return Path(store.path).parent / 'native_panel.json' if store else None
 
+    def native_available(self):
+        return BINARY.is_file() and HTML.is_file()
+
     def load_placement(self):
         path = self.placement_path()
         try:

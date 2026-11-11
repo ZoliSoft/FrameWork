@@ -1,4 +1,24 @@
-# FrameWork v1.0.17 — Dashboard and themed controls
+# FrameWork v1.0.18 — Dashboard layout and stable Frame fallback
+
+- Dashboard widgets now show live summaries for the selected PC and Frame modules.
+  Dashboard, Utilities, and Settings cards can be resized and placed above,
+  below, left, or right of other cards. Placement previews and layouts persist.
+- Frame and PC content roots derive Transfer, Logs, Boot_Videos, and Splash
+  Images locations together. Splash PNGs use the root folder; valid new images
+  appear in Customization without a reboot. PNG content is checked before Set.
+- The shared Frame UI calls quick controls the Control Bar. Its Dock control is
+  left of Wi-Fi, battery and percentage use the current theme on the right, and
+  the collapse chevron is gone. A module X closes its content while the Control
+  Bar and navigation remain; the puzzle-piece button hides the whole panel.
+  Control Bar actions no longer wait through a fixed 2.5-second delay.
+- File browser loading and path status sits beside the trash icon on both sides.
+- The native OpenVR panel remains a headset acceptance gate after a visibility
+  regression in v1.0.17. This release installs the working Steam dashboard
+  fallback by default, with Dock shown unavailable there. An updated native
+  renderer can be built with `FRAMEWORK_NATIVE_OVERLAY=build` for controlled
+  testing after the headset is ready.
+
+## v1.0.17 — Dashboard and themed controls
 
 - Desktop Overview is now Dashboard. Add Widget offers Frame controls and useful
   PC tools; cards can be added, removed, collapsed, resized, and reordered.

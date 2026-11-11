@@ -286,12 +286,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   stripBtn('Bluetooth on').fire('click'); await flush(); await flush();
   assert.deepEqual(btCalls.at(-1), ['set_bluetooth', {enabled:false}]);
   assert.ok(stripBtn('Bluetooth off'));
-  find(stripCard(), el => el.attributes.get('aria-label') === 'Collapse Control Strip').fire('click'); await flush();
-  assert.deepEqual(stripCalls.at(-1), ['set_strip_collapsed', {collapsed:true}]);
-  assert.ok(stripCard().className.includes('fw-collapsed'));
-  assert.equal(stripButtons().length, 1, 'collapsed keeps battery and the streaming indicator');
+  assert.ok(!find(stripCard(), el => el.attributes.get('aria-label') === 'Collapse Control Bar'));
+  assert.equal(stripCard().children.at(-1).attributes.get('aria-label').startsWith('Frame battery'), true,
+    'battery reading is at the right end of the Control Bar');
   assert.match(stripCard().textContent, /98%/);
-  find(stripCard(), el => el.attributes.get('aria-label') === 'Expand Control Strip').fire('click'); await flush();
   const roomIcon = descendants(stripBtn('Room View')).find(el => el.attributes?.get?.('d') === 'M1 1L35 35Z');
   assert.ok(roomIcon, 'Room View keeps SteamVR\'s own icon');
   assert.equal(stripBtn('Streaming from').children[0].children.at(-1).children[0].attributes.get('fill'), 'var(--fw-accent-blue)',
@@ -758,11 +756,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(diagnosticsContent.scrollTop, 220);
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
   const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
-  const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Strip module');
+  const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Bar module');
   stripToggle.checked = false; stripToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
   assert.equal(panel.children[0].className, 'fw-body', 'the panel takes back the space');
-  const stripBack = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Strip module');
+  const stripBack = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Bar module');
   stripBack.checked = true; stripBack.fire('change'); await flush();
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
@@ -779,7 +777,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   }
   assert.equal(find(panel, el => el.className === 'fw-rail').children.length, 1,
     'Settings remains in the rail when every optional page is disabled');
-  find(panel, el => el.attributes.get('aria-label') === 'Close FrameWork').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Close Settings module').fire('click');
+  assert.equal(panel.style.display, 'flex');
+  assert.ok(find(panel, el => el.className === 'fw-rail'));
+  assert.ok(stripCard());
+  window.FrameWorkUI.toggleMenu();
   assert.equal(panel.style.display, 'none');
   window.FrameWorkUI.toggleMenu(); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module'),

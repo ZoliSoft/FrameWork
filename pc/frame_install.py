@@ -2,7 +2,7 @@
 import re
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.17'
+SOURCE_VERSION = '1.0.18'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 
@@ -45,8 +45,7 @@ def preflight_script(archive):
 test "$(id -un)" = steamos || {{ echo 'Use the steamos account on the Frame.'; exit 2; }}
 test -S "/run/user/$(id -u)/bus" || {{ echo 'Log into the Frame desktop first; the user session is unavailable.'; exit 2; }}
 command -v python3 >/dev/null && command -v systemctl >/dev/null && command -v ss >/dev/null || {{ echo 'Frame system tools are missing.'; exit 2; }}
-command -v g++ >/dev/null && command -v pkg-config >/dev/null || {{ echo 'Frame native build tools are missing.'; exit 2; }}
-test -r /opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers/openvr.h && test -r /usr/lib/libopenvr_api.so && pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan || {{ echo 'Frame OpenVR, Qt WebEngine or Vulkan development files are missing.'; exit 2; }}
+command -v g++ >/dev/null && command -v pkg-config >/dev/null && pkg-config --exists Qt6Gui || {{ echo 'Frame clipboard build tools or Qt GUI files are missing.'; exit 2; }}
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 tar -xzf {archive} -C "$stage"

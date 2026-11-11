@@ -104,11 +104,11 @@
   #framework-main .fw-device-name{overflow-wrap:anywhere}
   #framework-main .fw-device-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
   #framework-main .fw-device-actions button{min-height:36px;padding:6px 10px;font-size:15px}
-  #framework-main .fw-battery{color:#9df0b4}
-  #framework-main .fw-battery.fw-low{color:#ffb1af}
+  #framework-main .fw-battery{color:var(--fw-accent)}
+  #framework-main .fw-battery.fw-low{color:var(--fw-accent-blue)}
   #framework-main .fw-battery-meter{display:inline-flex;align-items:center;gap:2px;width:58px;height:16px;
     flex:0 0 58px;--fw-battery-fill-color:var(--fw-accent)}
-  #framework-main .fw-battery-meter.fw-low{--fw-battery-fill-color:#ff9999}
+  #framework-main .fw-battery-meter.fw-low{--fw-battery-fill-color:var(--fw-accent-blue)}
   #framework-main .fw-battery-segment{position:relative;display:block;flex:0 0 13px;height:14px;
     background:var(--fw-control);clip-path:polygon(28% 0,100% 0,72% 100%,0 100%)}
   #framework-main .fw-battery-segment::before{content:'';position:absolute;left:0;top:0;bottom:0;
@@ -356,7 +356,7 @@
   panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'FrameWork panel');
   (document.body || document.documentElement).appendChild(panel);
   const callbacks = new Map();
-  let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, page = 'home';
+  let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, moduleClosed = false, page = 'home';
   let expandedFolder = '', addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
@@ -707,18 +707,17 @@
     stripBusy = name; updateStrip();
     const reply = await call(act, arg);
     if (!reply.ok) setError(reply.error || 'Action failed');
-    if (reply.ok && ['room_view', 'playspace', 'stream_pc'].includes(name)) {
-      // SteamVR takes a moment to apply a tray press and ignores another press meanwhile,
-      // so the button stays busy until the new state has had time to show.
-      setTimeout(() => { if (stripBusy === name) stripBusy = ''; refreshStrip(true); }, 2500);
-    } else stripBusy = '';
-    await refreshStrip(true);
+    stripBusy = '';
+    if (reply.ok && act === 'strip_action' && reply.value) {
+      stripStatus = reply.value;
+      updateStrip();
+    } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
     if (page === 'tweaks') refreshTweaks();
   }
   function openPage(target) {
     if (!['home','cooling','diagnostics','devices','customization','tweaks'].includes(target)) return;
-    leavePage(); page = target; error = ''; render();
+    leavePage(); page = target; moduleClosed = false; error = ''; render();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
     if (target === 'tweaks') refreshTweaks();
@@ -762,12 +761,12 @@
     return btn;
   }
   function renderStrip() {
-    const collapsed = stripCollapsed(), status = stripStatus || {};
-    const strip = node('div', null, 'fw-strip' + (collapsed ? ' fw-collapsed' : ''));
+    const status = stripStatus || {};
+    const strip = node('div', null, 'fw-strip');
     strip.dataset.fwComponent = 'framework.control_strip';
-    strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Control Strip');
+    strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Control Bar');
     const battery = status.battery;
-    if (battery?.percent != null) {
+    const batteryChip = battery?.percent != null ? (() => {
       const power = node('span', null, 'fw-chip');
       power.title = `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
       const low = battery.percent <= 20 && !battery.charging;
@@ -779,10 +778,19 @@
         meter.appendChild(slice);
       }
       append(power, meter, node('span', `${battery.percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
-      strip.appendChild(power);
-    }
-    if (!collapsed) {
-      strip.appendChild(node('span', null, 'fw-strip-gap'));
+      return power;
+    })() : null;
+    const native = window.frameworkPanel;
+    const canDock = !!native || !!snapshot?.panel_attachment;
+    const dockAvailable = !!native || !!snapshot?.panel_attachment?.available;
+    const attached = native ? !!native.attached : !!snapshot?.panel_attachment?.attached;
+    if (canDock) strip.appendChild(stripButton('attach', !dockAvailable ?
+      'Dock is unavailable while the dashboard fallback is in use' : attached ?
+      'Detach from the active window' : 'Dock beside the active window', attached, async () => {
+        if (native) native.attach(!attached);
+        else await request('set_panel_attachment', {attached:!attached});
+      }, '', !dockAvailable));
+    {
       const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
       const airplane = radios.airplane === true;
       if ('wifi' in radios) strip.appendChild(stripButton('wifi', radios.wifi ? 'Wi-Fi on' : 'Wi-Fi off', radios.wifi,
@@ -806,9 +814,7 @@
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
-    const toggle = iconAction(collapsed ? 'chevron_down' : 'chevron_up', collapsed ? 'Expand Control Strip' : 'Collapse Control Strip',
-      () => request('set_strip_collapsed', {collapsed:!collapsed}), 'fw-strip-toggle');
-    strip.appendChild(toggle);
+    if (batteryChip) strip.appendChild(batteryChip);
     return strip;
   }
   async function refreshDevices() {
@@ -869,7 +875,7 @@
   }
   function toggleMenu() {
     if (visible) { hide(); return false; }
-    visible = true; page = snapshot ? firstPage() : 'home'; error = ''; render();
+    visible = true; moduleClosed = false; page = snapshot ? firstPage() : 'home'; error = ''; render();
     if (page === 'cooling') refreshCooling();
     if (page === 'diagnostics') refreshDiagnostics();
     if (page === 'tweaks') refreshTweaks();
@@ -2075,13 +2081,19 @@
     panel.appendChild(append(backdrop, dialog));
     dialog.scrollTop = movieModalScroll;
   }
+  let splashRefreshing = false;
   async function refreshSplash() {
+    if (splashRefreshing) return;
+    splashRefreshing = true;
     const reply = await call('splash_status');
+    splashRefreshing = false;
     if (!reply.ok) { setError(reply.error || 'Could not read splash images'); return; }
+    const changed = JSON.stringify(splashStatus) !== JSON.stringify(reply.value);
     splashStatus = reply.value;
     if (!splashFolderDraft) splashFolderDraft = reply.value.folder;
-    render();
+    if (changed) render();
   }
+  const splashPoll = setInterval(() => { if (splashModalOpen && !splashBusy) refreshSplash(); }, 3000);
   async function splashAction(name, arg) {
     splashBusy = true; render();
     const reply = await call(name, arg, 20000);
@@ -2299,7 +2311,7 @@
       ['devices', 'Devices', devicesEnabled()],
       ['customization', 'Customization', customizationEnabled()],
       ['tweaks', 'Tweaks', tweaksEnabled()],
-      ['control_strip', 'Control Strip', stripEnabled()],
+      ['control_strip', 'Control Bar', stripEnabled()],
     ]) {
       const toggle = switchInput(enabled, `Enable ${label} module`);
       toggle.addEventListener('change', () => {
@@ -2316,11 +2328,11 @@
       node('span', 'Hide original icons for assigned apps')));
     if (stripEnabled()) {
       const trayToggle = switchInput(snapshot.config.modules.control_strip?.hide_tray !== false,
-        'Hide tray buttons moved to the Control Strip');
+        'Hide tray buttons moved to the Control Bar');
       trayToggle.addEventListener('change', () => { const enabled = trayToggle.checked; trayToggle.disabled = true;
         request('set_strip_hide_tray', {enabled}); });
       append(content, append(node('label', null, 'fw-row'), trayToggle,
-        node('span', 'Hide Room View, Playspace and Streaming in the SteamVR tray (they are in the Control Strip)')));
+        node('span', 'Hide Room View, Playspace and Streaming in the SteamVR tray (they are in the Control Bar)')));
     }
     content.appendChild(node('div', 'Interface', 'fw-section fw-section-break'));
     const sounds = switchInput(dock().sound_enabled !== false, 'Interface sounds');
@@ -2386,7 +2398,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.17', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.18', 'fw-muted'));
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
@@ -2413,31 +2425,31 @@
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
-      leavePage(); page = 'home'; error = ''; appPickerOpen = false; locationOpen = false; render();
+      leavePage(); page = 'home'; moduleClosed = false; error = ''; appPickerOpen = false; locationOpen = false; render();
     }, 'fw-rail-tab' + (['home','add','edit','folder_edit'].includes(page) ? ' fw-active' : ''), 'tab') : null;
     appsTab?.setAttribute('aria-current', ['home','add','edit','folder_edit'].includes(page) ? 'page' : 'false');
     const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
-      leavePage(); page = 'cooling'; error = ''; render(); refreshCooling();
+      leavePage(); page = 'cooling'; moduleClosed = false; error = ''; render(); refreshCooling();
     }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
     coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
     const diagnosticsTab = diagnosticsEnabled() ? iconAction('heartbeat', 'Diagnostics', () => {
-      leavePage(); page = 'diagnostics'; error = ''; render(); refreshDiagnostics();
+      leavePage(); page = 'diagnostics'; moduleClosed = false; error = ''; render(); refreshDiagnostics();
     }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
     diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
     const devicesTab = devicesEnabled() ? iconAction('bluetooth', 'Devices', () => {
-      leavePage(); page = 'devices'; error = ''; render(); refreshDevices();
+      leavePage(); page = 'devices'; moduleClosed = false; error = ''; render(); refreshDevices();
     }, 'fw-rail-tab' + (page === 'devices' ? ' fw-active' : ''), 'tab') : null;
     devicesTab?.setAttribute('aria-current', page === 'devices' ? 'page' : 'false');
     const customizationTab = customizationEnabled() ? iconAction('palette', 'Customization', () => {
-      leavePage(); page = 'customization'; error = ''; render(); refreshCustomization();
+      leavePage(); page = 'customization'; moduleClosed = false; error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
     const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
-      leavePage(); page = 'tweaks'; error = ''; repairConfirm = false; render(); refreshTweaks();
+      leavePage(); page = 'tweaks'; moduleClosed = false; error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
     tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
-      leavePage(); page = 'manage'; error = ''; exitConfirm = false; render();
+      leavePage(); page = 'manage'; moduleClosed = false; error = ''; exitConfirm = false; render();
     }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     append(rail, ...(appsTab ? [appsTab] : []), ...(coolingTab ? [coolingTab] : []),
@@ -2445,6 +2457,11 @@
       ...(customizationTab ? [customizationTab] : []),
       ...(tweaksTab ? [tweaksTab] : []), settingsTab);
     body.appendChild(rail);
+    if (moduleClosed) {
+      body.classList.add('fw-module-closed');
+      content.style.display = 'none';
+      return;
+    }
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
@@ -2462,16 +2479,11 @@
     lock.classList.add('fw-state');
     if (!layoutUnlocked) lock.classList.add('fw-on');
     lock.setAttribute('aria-pressed', String(!layoutUnlocked));
-    // Native panel only: dock beside the selected window (|<-); lit while attached.
-    const native = window.frameworkPanel;
-    const attach = native ? iconAction('attach', native.attached ? 'Detach from the active window' :
-      'Attach to the active window', () => native.attach(!native.attached)) : null;
-    attach?.setAttribute('aria-pressed', String(!!native?.attached));
-    attach?.classList.add('fw-state');
-    if (native?.attached) attach?.classList.add('fw-on');
     const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
-    const close = iconAction('close', 'Close FrameWork', hide, '', 'close');
-    append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []), ...(attach ? [attach] : []),
+    const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
+      leavePage(); moduleClosed = true; render();
+    }, '', 'close');
+    append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
       ...(appPage ? [lock, add] : []), close);
     content.appendChild(header);
     updateDiagnosticsTime();
@@ -2518,7 +2530,7 @@
   }
   function dispose() {
     if (stopped) return;
-    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(stripPoll);
+    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);

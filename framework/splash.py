@@ -1,15 +1,18 @@
 """User-owned SteamOS boot image overrides for Steam Frame."""
 import hashlib
+import itertools
 import json
 import os
 import shutil
 import struct
 import tempfile
+import zlib
 from pathlib import Path
 
-DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork/Splash_Images'
+DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork'
 MAX_SPLASH_BYTES = 20 * 1024 * 1024
 SLOTS = {'background': 'bg.png', 'logo': 'logo.png'}
+_IMAGE_CACHE = {}
 
 
 def source_dir(folder=DEFAULT_SPLASH_FOLDER, home=None):
@@ -29,19 +32,79 @@ def save_folder(folder, home=None):
 
 
 def image_info(path):
-    """Check the PNG header without decoding untrusted or oversized images."""
+    """Validate the complete PNG before offering it for a boot image."""
     path = Path(path)
-    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_SPLASH_BYTES:
+    if path.is_symlink() or not path.is_file():
         raise ValueError('Choose a PNG image up to 20 MB')
+    stat = path.stat()
+    if not 0 < stat.st_size <= MAX_SPLASH_BYTES:
+        raise ValueError('Choose a PNG image up to 20 MB')
+    key = (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    if key in _IMAGE_CACHE:
+        return dict(_IMAGE_CACHE[key])
     with path.open('rb') as stream:
-        header = stream.read(33)
-    if (len(header) < 33 or header[:8] != b'\x89PNG\r\n\x1a\n' or
-            header[12:16] != b'IHDR'):
-        raise ValueError('Choose a valid PNG image')
-    width, height, depth, color = struct.unpack('>IIBB', header[16:26])
+        if stream.read(8) != b'\x89PNG\r\n\x1a\n':
+            raise ValueError('Choose a valid PNG image')
+        header = stream.read(8)
+        if len(header) != 8 or header[:4] != struct.pack('>I', 13) or header[4:] != b'IHDR':
+            raise ValueError('Choose a valid PNG image')
+        ihdr = stream.read(13)
+        crc = stream.read(4)
+        if len(ihdr) != 13 or crc != struct.pack('>I', zlib.crc32(b'IHDR' + ihdr)):
+            raise ValueError('Choose a valid PNG image')
+        width, height, depth, color, compression, filter_method, interlace = struct.unpack('>IIBBBBB', ihdr)
+        if compression or filter_method or interlace not in (0, 1):
+            raise ValueError('Choose a valid PNG image')
+        compressed = bytearray()
+        ended = False
+        while stream.tell() < stat.st_size:
+            chunk_header = stream.read(8)
+            if len(chunk_header) != 8:
+                break
+            length, kind = struct.unpack('>I4s', chunk_header)
+            if length > MAX_SPLASH_BYTES or length > stat.st_size - stream.tell() - 4:
+                break
+            data = stream.read(length)
+            checksum = stream.read(4)
+            if len(data) != length or checksum != struct.pack('>I', zlib.crc32(kind + data)):
+                break
+            if kind == b'IDAT':
+                compressed.extend(data)
+            elif kind == b'IEND':
+                ended = length == 0 and stream.tell() == stat.st_size
+                break
+        if not ended or not compressed:
+            raise ValueError('Choose a complete PNG image')
     if (width, height) != (2048, 2048) or depth != 8 or color not in (2, 6):
         raise ValueError('Use a 2048 × 2048, 8-bit RGB or RGBA PNG')
-    return {'width': width, 'height': height, 'bytes': path.stat().st_size}
+    channels = 3 if color == 2 else 4
+    passes = ((0, 0, 1, 1),) if interlace == 0 else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+    rows = []
+    for x, y, dx, dy in passes:
+        pw = max(0, (width - x + dx - 1) // dx)
+        ph = max(0, (height - y + dy - 1) // dy)
+        if pw and ph:
+            rows.extend([1 + pw * channels] * ph)
+    expected = sum(rows)
+    decoder = zlib.decompressobj()
+    try:
+        pixels = decoder.decompress(compressed, expected + 1)
+    except zlib.error as exc:
+        raise ValueError('Choose a complete PNG image') from exc
+    if len(pixels) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError('Choose a complete PNG image')
+    offset = 0
+    for row_length in rows:
+        if pixels[offset] > 4:
+            raise ValueError('Choose a valid PNG image')
+        offset += row_length
+    result = {'width': width, 'height': height, 'bytes': stat.st_size}
+    if len(_IMAGE_CACHE) > 64:
+        _IMAGE_CACHE.clear()
+    _IMAGE_CACHE[key] = result
+    return dict(result)
 
 
 def image_list(folder=DEFAULT_SPLASH_FOLDER, home=None):
@@ -49,7 +112,7 @@ def image_list(folder=DEFAULT_SPLASH_FOLDER, home=None):
     if not base.is_dir():
         return []
     found = []
-    for path in base.iterdir():
+    for path in itertools.islice(base.iterdir(), 300):
         if path.suffix.lower() != '.png':
             continue
         try:

@@ -3,6 +3,7 @@
 No root, no device settings changes, no dependency on Framey.
 """
 import asyncio
+import itertools
 import json
 import logging
 import re
@@ -36,7 +37,7 @@ from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from . import splash
 from . import desktop_rpc
-from .desktop_utilities import (CONTENT_SUBFOLDERS, list_files as list_transfer_files,
+from .desktop_utilities import (CONTENT_SUBFOLDERS, content_folders, list_files as list_transfer_files,
                                 transfer_folder, validate_pc_folder,
                                 create_directory, delete_entries)
 
@@ -151,7 +152,9 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.17', 'config': self.store.snapshot(),
+        return {'version': '1.0.18', 'config': self.store.snapshot(),
+                'panel_attachment': {'attached': bool((self.overlay.load_placement() or {}).get('attached')),
+                                     'available': self.overlay.native_available()},
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
@@ -534,8 +537,60 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.17', 'config': self.store.snapshot(), 'battery': {
+            return {'version': '1.0.18', 'config': self.store.snapshot(), 'battery': {
                 key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+        if action == 'set_panel_attachment' and which == 'main':
+            attached = arg.get('attached')
+            if not isinstance(attached, bool):
+                raise ValueError('Choose whether to dock the Frame panel')
+            if not self.overlay.native_available():
+                raise ValueError('Native panel docking is unavailable on the Frame')
+            placement = self.overlay.load_placement() or {
+                'width': 0.48, 'height': 0.576, 'zoom': 0.81,
+                'right': 0.0, 'up': -0.10, 'ahead': 0.85, 'ratio': 0.55}
+            placement['attached'] = attached
+            if not self.overlay.save_placement(placement):
+                raise ValueError('Could not save Frame panel placement')
+            await self.overlay.send({'type': 'attach', 'attached': attached})
+            return self.state()
+        if action == 'dashboard_status' and which == 'main':
+            requested = arg.get('widgets', [])
+            allowed = {'cooling', 'diagnostics', 'devices', 'files', 'customization'}
+            if not isinstance(requested, list) or len(requested) > len(allowed) or any(
+                    not isinstance(name, str) or name not in allowed for name in requested):
+                raise ValueError('Invalid dashboard widgets')
+            result = {}
+            if 'cooling' in requested:
+                result['cooling'] = await self.cooling_status()
+            if 'diagnostics' in requested:
+                sample, self._diagnostic_cpu = await asyncio.to_thread(diagnostic_collect, self._diagnostic_cpu)
+                system = sample['system']
+                result['diagnostics'] = {'cpu_percent': system['cpu_percent'],
+                                         'memory': system['memory'], 'storage': system['storage']}
+            if 'devices' in requested:
+                result['devices'] = (await self.strip_status()).get('bluetooth', {'available': False})
+            if 'files' in requested:
+                folder = self.store.state['modules']['customization'].get('transfer_folder')
+                try:
+                    listing = await asyncio.to_thread(list_transfer_files, folder)
+                    result['files'] = {'files': len(listing['files']),
+                                       'folders': len(listing['directories'])}
+                except (OSError, ValueError):
+                    result['files'] = {'unavailable': True}
+            if 'customization' in requested:
+                conf = self.store.state['modules']['customization']
+                try:
+                    movie_dir = transfer_folder(conf.get('movie_folder'), create=False)
+                    movie_count = sum(1 for item in itertools.islice(movie_dir.iterdir(), 300)
+                                      if item.is_file() and not item.is_symlink() and item.suffix.lower() == '.webm')
+                except (OSError, ValueError):
+                    movie_count = 0
+                try:
+                    splash_count = len(splash.image_list(conf.get('splash_folder', splash.DEFAULT_SPLASH_FOLDER)))
+                except (OSError, ValueError):
+                    splash_count = 0
+                result['customization'] = {'boot_videos': movie_count, 'splash_images': splash_count}
+            return result
         if action == 'list_transfer_files' and which == 'main':
             folder = self.store.state['modules']['customization'].get('transfer_folder')
             return list_transfer_files(folder, arg.get('relative', ''))
@@ -569,11 +624,13 @@ class FrameWork:
             if requested is None:
                 root = arg.get('frame_root')
                 transfer_folder(root)
-                requested = {kind: root + '/' + name for kind, name in CONTENT_SUBFOLDERS.items()}
+                requested = content_folders(root)
             if not isinstance(requested, dict) or set(requested) != set(CONTENT_SUBFOLDERS):
                 raise ValueError('Provide every Frame content folder')
             pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))
             paths = {kind: requested[kind] for kind in CONTENT_SUBFOLDERS}
+            if paths != content_folders(paths['splash_images']):
+                raise ValueError('Frame content folders must share one root')
             for folder in paths.values():
                 transfer_folder(folder)  # validate every path before creating any directories
             for folder in paths.values():

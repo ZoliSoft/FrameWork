@@ -12,7 +12,14 @@ DEFAULT_CONTENT_ROOT = '~/Documents/FrameWork'
 DEFAULT_TRANSFER_FOLDER = DEFAULT_CONTENT_ROOT + '/Transfer'
 DEFAULT_PC_TRANSFER_FOLDER = DEFAULT_TRANSFER_FOLDER
 CONTENT_SUBFOLDERS = {'transfer': 'Transfer', 'logs': 'Logs',
-                      'boot_videos': 'Boot_Videos', 'splash_images': 'Splash_Images'}
+                      'boot_videos': 'Boot_Videos', 'splash_images': ''}
+
+
+def content_folders(root):
+    """Keep content paths tied to one configurable root on either device."""
+    root = root.rstrip('/')
+    return {kind: root + '/' + name if name else root
+            for kind, name in CONTENT_SUBFOLDERS.items()}
 MAX_CLIPBOARD = 256 * 1024
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 

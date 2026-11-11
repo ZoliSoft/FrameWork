@@ -1,4 +1,4 @@
-# FrameWork v1.0.17
+# FrameWork v1.0.18
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,13 +6,15 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.17 source release with the Frame and PC companion modules.**
+**Status: v1.0.18 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
-worked. Later builds removed the panel flashing, made the panel movable and resizable
+worked. Later builds made the panel movable and resizable
 (remembered between sessions), added persistent launch-menu programs, and use the
 SteamOS system keyboard for text. See docs/RELEASE_NOTES.md for each build.
-It still needs a headset retest. It cannot guarantee SteamOS update compatibility,
+The native panel in v1.0.17 showed a visibility regression on the headset, so v1.0.18
+uses the readable Steam dashboard panel by default while native docking is retested.
+It cannot guarantee SteamOS update compatibility,
 reliable taskbar selectors,
 Steam controller navigation, or no performance impact. Those are release acceptance
 tests. Preserve the ability to remove the service if the UI is changed by an update.
@@ -63,8 +65,8 @@ offers the PC companion update. Settings → Frame Connection → Check for upda
 repeats the check and restores any dismissed offer. The Overview cards' lower-right
 resize grips use the same two diagonal strokes as the Frame panel.
 Settings → Content Folders sets the PC and Frame roots for Transfer, Logs,
-Boot_Videos, and Splash_Images. Both installers create the default tree under
-`~/Documents/FrameWork`. Custom boot videos and splash images use their matching
+Boot_Videos, and Splash Images. Both installers create the default tree under
+`~/Documents/FrameWork`; splash PNGs reside in that root. Custom boot videos and splash images use their matching
 Frame folders; the Diagnostics card can open the PC Logs folder.
 FrameWork's Diagnostics page and the desktop Frame Connection card also check for
 known competing services and fan-service overrides. A fan ownership conflict
@@ -162,9 +164,10 @@ preflight while the Steam dashboard is running. A failed check is a request for 
 dashboard snapshot and selector review, not a reason to enable new debug forwarding.
 
 The service attempts to attach only to Steam's local CDP port `127.0.0.1:8080`.
-Its native OpenVR panel uses Qt WebEngine and a private child-process pipe; it does
-not open a network port. The installer compiles that helper against the Frame's
-existing SteamVR and Qt libraries. It does not enable developer debugging,
+Its optional native OpenVR panel uses Qt WebEngine and a private child-process pipe; it does
+not open a network port. The installer uses the dashboard fallback by default in v1.0.18.
+Set `FRAMEWORK_NATIVE_OVERLAY=build` only for a controlled native-panel retest.
+It does not enable developer debugging,
 forward ports, or install packages. If the puzzle-piece button doesn't show,
 use `doctor` before changing anything.
 No SteamVR restart is performed by the installer. If preflight or health checks fail,
@@ -175,10 +178,9 @@ diagnostic output.
 
 1. Select the **puzzle piece inside an octagon** in Steam's bottom bar to
    open the panel. Select it again to close it. Hovering shows **FrameWork**. The
-   control is grey while closed and glows purple while open. This build
-   starts a separate OpenVR panel on first open so it can appear over Desktop, games,
-   and other utilities. If the native renderer cannot start, the dashboard panel
-   remains available as a fallback. Controller input over other apps needs a headset test.
+   control is grey while closed and glows purple while open. This build uses the
+   Steam dashboard panel. The optional native renderer can place the panel over
+   Desktop, games, and other utilities after headset testing. Controller input over other apps needs a headset test.
    The native panel appears in front of where you are looking when it opens and stays
    fixed in place. Point and pull the trigger to select; scroll with the thumbstick/trackpad.
    Tapping a text field opens the SteamOS (SteamVR) system keyboard for the panel; the

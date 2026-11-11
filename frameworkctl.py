@@ -105,7 +105,7 @@ async def preflight():
 
 
 async def diagnose():
-    print('FrameWork v1.0.17 diagnostics')
+    print('FrameWork v1.0.18 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']
@@ -114,9 +114,10 @@ async def diagnose():
           len(config.state['modules']['dock_folders'].get('root_members', [])) +
           sum(len(f['members']) for f in folders))
     native = Path(__file__).resolve().parent / 'native' / 'frame_overlay'
-    if not native.is_file() or not os.access(native, os.X_OK):
-        raise RuntimeError('Native OpenVR panel renderer is missing or not executable')
-    print('Native OpenVR panel renderer: installed (starts on first open)')
+    if native.is_file() and os.access(native, os.X_OK):
+        print('Native OpenVR panel renderer: installed (starts on first open)')
+    else:
+        print('Native OpenVR panel renderer: dashboard fallback active')
     found = target_pages(await pages(8080))
     for name, tab in found.items():
         expression = ("Boolean(window.FrameWorkUI && document.getElementById('framework-main'))"
