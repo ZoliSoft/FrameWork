@@ -14,11 +14,33 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, Window, battery_fill_levels, parse_frame_status,
+from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, Window, battery_fill_levels, parse_frame_status,
                            parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
+    def test_card_titles_actions_and_move_bar_share_one_row(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication, QPushButton
+        app = QApplication.instance() or QApplication([])
+        for title, action in (('Content Folders', None), ('Desktop capture', 'Restart')):
+            with self.subTest(title=title):
+                card = MovableCard(title)
+                button = QPushButton(action) if action else None
+                if button:
+                    card.set_header_action(button)
+                card.resize(500, 220)
+                card.show()
+                app.processEvents()
+                heading = card.findChild(type(card.handle), 'cardHeading')
+                self.assertLessEqual(abs(card.handle.geometry().center().x() - card.width() / 2), 1)
+                self.assertLessEqual(abs(card.handle.geometry().center().y() - heading.geometry().center().y()), 5)
+                if button:
+                    button_y = button.mapTo(card, QPoint()).y() + button.height() / 2
+                    self.assertLessEqual(abs(button_y - heading.geometry().center().y()), 5)
+                card.close()
+
     def test_first_frame_install_fetches_latest_github_release(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
@@ -31,16 +53,16 @@ class PcGuiTests(unittest.TestCase):
             dialog._prepare_bundle()
             self.assertEqual(calls[0][0:2], ('git', ['ls-remote', '--tags', '--refs',
                                                         'https://github.com/ZoliSoft/FrameWork.git']))
-            dialog._last_process_output = b'abc\trefs/tags/v1.0.15\n'
+            dialog._last_process_output = b'abc\trefs/tags/v1.0.16\n'
             calls[0][2]()
-            self.assertEqual(calls[1][1][0:6], ['clone', '--quiet', '--depth', '1', '--branch', 'v1.0.15'])
+            self.assertEqual(calls[1][1][0:6], ['clone', '--quiet', '--depth', '1', '--branch', 'v1.0.16'])
             (Path(root) / 'pairing.json').write_text('{"token":"test","port":47621}')
             installed = []
             dialog.window = SimpleNamespace(frame_host='steamos@frame', refresh_theme=lambda: None,
                                             refresh_status=lambda: None,
                                             _update_installed_target=lambda *args: installed.append(args))
             dialog._installed()
-            self.assertEqual(installed, [('frame', 'v1.0.15')])
+            self.assertEqual(installed, [('frame', 'v1.0.16')])
             self.assertEqual(calls[2][0], 'ssh')
             calls[2][2]()
             self.assertEqual(calls[3][0], 'scp')

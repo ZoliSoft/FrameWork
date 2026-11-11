@@ -23,7 +23,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager,
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsOpacityEffect,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
                                QMainWindow, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
@@ -333,17 +333,19 @@ class MovableCard(QFrame):
         self.handle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.handle.setToolTip('Drag to reorder this card; Alt+Up or Alt+Down also moves it')
         self.handle.installEventFilter(self)
-        header_row = QHBoxLayout()
-        header_row.setSpacing(7)
+        header_row = QGridLayout()
+        header_row.setHorizontalSpacing(7)
+        header_row.setColumnStretch(0, 1)
+        header_row.setColumnStretch(2, 1)
         heading = QLabel(title, objectName='cardHeading')
         heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header_row.addWidget(heading)
-        header_row.addStretch(1)
-        header_row.addWidget(self.handle, alignment=Qt.AlignmentFlag.AlignVCenter)
-        header_row.addStretch(1)
-        self.header = QHBoxLayout()
+        header_row.addWidget(heading, 0, 0, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header_row.addWidget(self.handle, 0, 1, alignment=Qt.AlignmentFlag.AlignCenter)
+        actions = QWidget()
+        self.header = QHBoxLayout(actions)
+        self.header.setContentsMargins(0, 0, 0, 0)
         self.header.setSpacing(7)
-        header_row.addLayout(self.header)
+        header_row.addWidget(actions, 0, 2, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(header_row)
         divider = QFrame(objectName='cardDivider')
         divider.setFixedHeight(1)

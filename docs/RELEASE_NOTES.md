@@ -1,4 +1,9 @@
-# FrameWork v1.0.15 — Content folders and first install
+# FrameWork v1.0.16 — Centered card header grip
+
+- Card move bars stay centered on cards with and without header actions while
+  titles and actions remain on the same compact row.
+
+## v1.0.15 — Content folders and first install
 
 - Card titles, move bars, and header actions now share one row, reducing unused
   vertical space. Utilities Diagnostics can open the local Logs folder directly.
