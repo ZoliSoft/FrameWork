@@ -146,6 +146,22 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
                     await self.app.rpc('main', {'action': 'delete_transfer_entries', 'arg': {'names': ['old.zip']}})
             delete.assert_called_once_with(Path(self.tmp.name), '', ['old.zip'])
 
+    async def test_content_folders_are_created_and_mapped_together(self):
+        with patch('pathlib.Path.home', return_value=Path(self.tmp.name)):
+            result = await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
+                'frame_root': '~/Documents/FrameWork',
+                'pc_transfer_folder': '/home/pc/Documents/FrameWork/Transfer'}})
+        conf = result['config']['modules']['customization']
+        self.assertEqual(conf['transfer_folder'], '~/Documents/FrameWork/Transfer')
+        self.assertEqual(conf['movie_folder'], '~/Documents/FrameWork/Boot_Videos')
+        self.assertEqual(conf['splash_folder'], '~/Documents/FrameWork/Splash_Images')
+        self.assertEqual(conf['pc_transfer_folder'], '/home/pc/Documents/FrameWork/Transfer')
+        for name in ('Transfer', 'Logs', 'Boot_Videos', 'Splash_Images'):
+            self.assertTrue((Path(self.tmp.name) / 'Documents/FrameWork' / name).is_dir())
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
+                'frame_root': '~/Documents/../escape', 'pc_transfer_folder': '/home/pc/Transfer'}})
+
     async def test_cooling_status_and_optional_module_toggle(self):
         reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}
         with patch.object(FrameWork, 'cooling_status', return_value=reading):

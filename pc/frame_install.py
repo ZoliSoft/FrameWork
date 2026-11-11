@@ -2,7 +2,7 @@
 import re
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.14'
+SOURCE_VERSION = '1.0.15'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 
@@ -21,6 +21,14 @@ def available_updates(tag, frame_version, pc_version):
     """Return only installations older than a validated release tag."""
     return frozenset(name for name, version in (('frame', frame_version), ('pc', pc_version))
                      if newer_release(tag, version))
+
+
+def latest_release_tag(raw):
+    """Choose the newest numbered release tag from GitHub's refs response."""
+    if not isinstance(raw, bytes) or len(raw) > 128 * 1024:
+        raise ValueError('Tag list is too large')
+    tags = re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+)\s*$', raw, re.MULTILINE)
+    return max((item.decode('ascii') for item in tags), key=version_tuple, default=None)
 
 
 def install_archive_name(token):

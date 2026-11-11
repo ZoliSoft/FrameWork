@@ -45,7 +45,7 @@ class CustomizationTest(unittest.TestCase):
     def test_theme_config_and_catalog(self):
         config = default()
         self.assertEqual(config['modules']['customization']['theme'], 'classic')
-        self.assertEqual(config['modules']['customization']['movie_folder'], '~/Videos')
+        self.assertEqual(config['modules']['customization']['movie_folder'], '~/Documents/FrameWork/Boot_Videos')
         self.assertIn('ember', {theme['id'] for theme in theme_catalog()})
         config['modules']['customization']['theme'] = 'ember'
         validate(config)

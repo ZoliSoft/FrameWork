@@ -36,7 +36,10 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-build}" != skip ]]; then
 fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
-VERSION='v1.0.14'
+CONTENT_ROOT="$HOME/Documents/FrameWork"
+install -d -m 700 "$CONTENT_ROOT" "$CONTENT_ROOT/Transfer" "$CONTENT_ROOT/Logs" \
+  "$CONTENT_ROOT/Boot_Videos" "$CONTENT_ROOT/Splash_Images"
+VERSION='v1.0.15'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"

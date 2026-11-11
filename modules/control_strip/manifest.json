@@ -2,7 +2,7 @@
   "id": "control_strip",
   "name": "Control Strip",
   "icon": "sliders",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

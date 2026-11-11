@@ -4,16 +4,18 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from frame_install import available_updates, install_archive_name, installation_script, newer_release, preflight_script  # noqa: E402
+from frame_install import (available_updates, install_archive_name, installation_script,
+                           latest_release_tag, newer_release, preflight_script)  # noqa: E402
 
 
 class FrameInstallTests(unittest.TestCase):
     def test_releases_are_strict_semantic_versions(self):
-        self.assertTrue(newer_release('v1.0.15'))
+        self.assertTrue(newer_release('v1.0.16'))
+        self.assertFalse(newer_release('v1.0.15'))
         self.assertFalse(newer_release('v1.0.14'))
         self.assertFalse(newer_release('v1.0.13'))
         self.assertFalse(newer_release('v1.0.12'))
-        self.assertFalse(newer_release('v1.0.15; echo unsafe'))
+        self.assertFalse(newer_release('v1.0.16; echo unsafe'))
 
     def test_update_targets_are_checked_independently(self):
         cases = (
@@ -36,3 +38,13 @@ class FrameInstallTests(unittest.TestCase):
                 preflight_script(invalid)
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 installation_script(invalid)
+
+    def test_latest_release_is_selected_from_github_refs(self):
+        refs = (b'abc\trefs/tags/v1.0.14\n'
+                b'def\trefs/tags/v1.0.15\n'
+                b'ghi\trefs/tags/v1.0.15-rc1\n'
+                b'jkl\trefs/tags/v1.0.9\n')
+        self.assertEqual(latest_release_tag(refs), 'v1.0.15')
+        self.assertIsNone(latest_release_tag(b'no release tags'))
+        with self.assertRaises(ValueError):
+            latest_release_tag(b'x' * (128 * 1024 + 1))

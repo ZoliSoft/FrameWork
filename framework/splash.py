@@ -7,7 +7,7 @@ import struct
 import tempfile
 from pathlib import Path
 
-DEFAULT_SPLASH_FOLDER = '~/Pictures'
+DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork/Splash_Images'
 MAX_SPLASH_BYTES = 20 * 1024 * 1024
 SLOTS = {'background': 'bg.png', 'logo': 'logo.png'}
 

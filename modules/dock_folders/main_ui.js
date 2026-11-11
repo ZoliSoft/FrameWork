@@ -2246,7 +2246,7 @@
           await removeStartupMovie(chosen);
         }, 'fw-danger', busy)] : []), node('span', null, 'fw-spacer'),
         action('Custom Boot Videos', () => {
-          movieFolderDraft = status.movie_folder || '~/Videos'; movieImportChoice = '';
+          movieFolderDraft = status.movie_folder || '~/Documents/FrameWork/Boot_Videos'; movieImportChoice = '';
           movieModalScroll = 0; movieModalOpen = true; render();
         })));
       if (owned) content.appendChild(node('p', chosen.downloaded ?
@@ -2269,14 +2269,14 @@
     if (!window.FrameWorkDesktop) {
       content.appendChild(node('div', 'Desktop Companion Transfers', 'fw-section fw-section-break'));
       const transfer = field('Frame transfer folder',
-        snapshot.config.modules.customization?.transfer_folder || '~/Documents/FrameWork_Transfer',
+        snapshot.config.modules.customization?.transfer_folder || '~/Documents/FrameWork/Transfer',
         'frame-transfer-folder');
       transfer.maxLength = 512;
       content.appendChild(line(transfer, action('Save', () =>
         request('set_transfer_folder', {path: transfer.value.trim()}))));
       content.appendChild(node('p', 'Files sent from the PC companion arrive here. Put files here to send them to the PC.', 'fw-muted'));
       const pcTransfer = field('PC transfer folder',
-        snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork_Transfer',
+        snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork/Transfer',
         'pc-transfer-folder');
       pcTransfer.maxLength = 512;
       content.appendChild(line(pcTransfer, action('Save', () =>
@@ -2378,7 +2378,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.14', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.15', 'fw-muted'));
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }

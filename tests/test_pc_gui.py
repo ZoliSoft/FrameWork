@@ -1,10 +1,12 @@
 """Desktop theme and connection input checks without opening a GUI session."""
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 try:
     import PySide6.QtWebEngineWidgets  # noqa: F401
@@ -12,11 +14,43 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from framework_gui import (HOST, ICON_TEMPLATE, Window, battery_fill_levels, parse_frame_status,
+from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, Window, battery_fill_levels, parse_frame_status,
                            parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
+    def test_first_frame_install_fetches_latest_github_release(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+            parent = QWidget()
+            dialog = FrameInstallDialog(parent)
+            calls = []
+            dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback))
+            dialog._prepare_bundle()
+            self.assertEqual(calls[0][0:2], ('git', ['ls-remote', '--tags', '--refs',
+                                                        'https://github.com/ZoliSoft/FrameWork.git']))
+            dialog._last_process_output = b'abc\trefs/tags/v1.0.15\n'
+            calls[0][2]()
+            self.assertEqual(calls[1][1][0:6], ['clone', '--quiet', '--depth', '1', '--branch', 'v1.0.15'])
+            (Path(root) / 'pairing.json').write_text('{"token":"test","port":47621}')
+            installed = []
+            dialog.window = SimpleNamespace(frame_host='steamos@frame', refresh_theme=lambda: None,
+                                            refresh_status=lambda: None,
+                                            _update_installed_target=lambda *args: installed.append(args))
+            dialog._installed()
+            self.assertEqual(installed, [('frame', 'v1.0.15')])
+            self.assertEqual(calls[2][0], 'ssh')
+            calls[2][2]()
+            self.assertEqual(calls[3][0], 'scp')
+            calls[3][2]()
+            self.assertEqual(calls[4][0], 'ssh')
+            calls[4][2]()
+            self.assertIn('paired', dialog.state.text())
+            dialog.reject()
+        self.assertIsNotNone(app)
+
     def test_update_banner_names_only_outdated_installations(self):
         class Widget:
             def __init__(self):
@@ -92,8 +126,14 @@ class PcGuiTests(unittest.TestCase):
         self.assertIsNone(HOST.fullmatch('steamos@frame;reboot'))
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'gui.json'
+            self.assertEqual(read_settings(path)['pc_folder'], str(Path.home() / 'Documents/FrameWork/Transfer'))
+            self.assertEqual(read_settings(path)['frame_content_root'], '~/Documents/FrameWork')
             path.write_text(json.dumps({'frame_host': 'steamos@frame;reboot'}))
             self.assertEqual(read_settings(path)['frame_host'], 'steamos@frame')
+            path.write_text(json.dumps({'pc_folder': '/tmp/my-existing-transfer',
+                                        'frame_content_root': '~/Videos/Boot_Videos'}))
+            self.assertEqual(read_settings(path)['pc_folder'], '/tmp/my-existing-transfer')
+            self.assertEqual(read_settings(path)['frame_content_root'], '~/Videos/Boot_Videos')
             path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
             self.assertEqual(read_settings(path)['dismissed_update'], {'frame': 'v1.0.14', 'pc': 'v1.0.14'})
 

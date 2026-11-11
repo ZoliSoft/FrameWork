@@ -15,8 +15,8 @@ class SplashTest(unittest.TestCase):
     def test_folder_images_and_safe_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            images = home / 'Pictures'
-            images.mkdir()
+            images = home / 'Documents/FrameWork/Splash_Images'
+            images.mkdir(parents=True)
             chosen = images / 'moon.png'
             chosen.write_bytes(png_header())
             (images / 'wrong.png').write_bytes(png_header(1024, 1024))
@@ -37,8 +37,8 @@ class SplashTest(unittest.TestCase):
     def test_external_change_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            images = home / 'Pictures'
-            images.mkdir()
+            images = home / 'Documents/FrameWork/Splash_Images'
+            images.mkdir(parents=True)
             chosen = images / 'image.png'
             chosen.write_bytes(png_header())
             splash.set_image('background', str(chosen), home=home)

@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, QSignalBlocker, Qt, QTimer, QUrl, Slot
-from PySide6.QtGui import QAction, QColor, QCloseEvent, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QCloseEvent, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -32,9 +32,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE if (HERE / 'customization.py').exists() else HERE.parent / 'framework'))
 from customization import CLASSIC_COLORS, THEMES, theme_colors  # noqa: E402
-from desktop_utilities import browser_directory, create_directory, delete_entries  # noqa: E402
+from desktop_utilities import (CONTENT_SUBFOLDERS, DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER,
+                               browser_directory, create_directory, delete_entries)  # noqa: E402
 from frame_install import (GITHUB_REPO, SOURCE_VERSION, available_updates, install_archive_name,
-                           installation_script, preflight_script, version_tuple)  # noqa: E402
+                           installation_script, latest_release_tag, preflight_script, version_tuple)  # noqa: E402
 
 STATE_DIR = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework-pc'
 TOKEN_FILE = STATE_DIR / 'token'
@@ -45,7 +46,6 @@ HOST = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$'
 DEFAULT_HOST = 'steamos@frame'
 FRAME_RPC_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/current/frameworkctl.py rpc'
 FRAME_UTILITY_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/current/frameworkctl.py utility --kind '
-DEFAULT_TRANSFER_FOLDER = '~/Documents/FrameWork_Transfer'
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 PORT = 47621
 INSTALL_BUNDLE = HERE / 'frame-install.tar.gz'
@@ -57,8 +57,14 @@ def read_settings(path=GUI_FILE):
     except (OSError, ValueError):
         data = {}
     host = data.get('frame_host', DEFAULT_HOST) if isinstance(data, dict) else DEFAULT_HOST
-    folder = data.get('pc_folder', str(Path.home() / 'Documents/FrameWork_Transfer')) if isinstance(data, dict) else ''
-    folder = folder if isinstance(folder, str) and Path(folder).is_absolute() and len(folder) <= 512 else str(Path.home() / 'Documents/FrameWork_Transfer')
+    default_root = str(Path.home() / DEFAULT_CONTENT_ROOT[2:])
+    pc_root = data.get('pc_content_root', default_root) if isinstance(data, dict) else default_root
+    pc_root = pc_root if isinstance(pc_root, str) and Path(pc_root).is_absolute() and len(pc_root) <= 480 else default_root
+    frame_root = data.get('frame_content_root', DEFAULT_CONTENT_ROOT) if isinstance(data, dict) else DEFAULT_CONTENT_ROOT
+    frame_root = frame_root if (isinstance(frame_root, str) and frame_root.startswith('~/') and len(frame_root) <= 480 and
+                                all(part not in ('', '.', '..') for part in frame_root[2:].split('/'))) else DEFAULT_CONTENT_ROOT
+    folder = data.get('pc_folder', str(Path(pc_root) / 'Transfer')) if isinstance(data, dict) else ''
+    folder = folder if isinstance(folder, str) and Path(folder).is_absolute() and len(folder) <= 512 else str(Path(pc_root) / 'Transfer')
     order = data.get('card_order', {}) if isinstance(data, dict) else {}
     order = order if isinstance(order, dict) else {}
     sizes = data.get('card_sizes', {}) if isinstance(data, dict) else {}
@@ -71,7 +77,8 @@ def read_settings(path=GUI_FILE):
     dismissed = {name: dismissed.get(name, '') if isinstance(dismissed.get(name), str) else ''
                  for name in ('frame', 'pc')}
     return {'frame_host': host if isinstance(host, str) and HOST.fullmatch(host) else DEFAULT_HOST,
-            'pc_folder': folder, 'card_order': order, 'card_sizes': sizes,
+            'pc_folder': folder, 'pc_content_root': pc_root, 'frame_content_root': frame_root,
+            'card_order': order, 'card_sizes': sizes,
             'dismissed_update': dismissed}
 
 
@@ -314,7 +321,7 @@ class MovableCard(QFrame):
         column.setContentsMargins(20, 18, 20, 18)
         column.setSpacing(11)
         self.handle = QLabel(objectName='cardGrip')
-        self.handle.setFixedSize(132, 16)
+        self.handle.setFixedSize(70, 16)
         self.handle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         grip_row = QHBoxLayout(self.handle)
         grip_row.setContentsMargins(0, 0, 0, 0)
@@ -326,14 +333,18 @@ class MovableCard(QFrame):
         self.handle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.handle.setToolTip('Drag to reorder this card; Alt+Up or Alt+Down also moves it')
         self.handle.installEventFilter(self)
-        column.addWidget(self.handle, alignment=Qt.AlignmentFlag.AlignHCenter)
-        self.header = QHBoxLayout()
-        self.header.setSpacing(10)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(7)
         heading = QLabel(title, objectName='cardHeading')
         heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.header.addWidget(heading)
-        self.header.addStretch()
-        column.addLayout(self.header)
+        header_row.addWidget(heading)
+        header_row.addStretch(1)
+        header_row.addWidget(self.handle, alignment=Qt.AlignmentFlag.AlignVCenter)
+        header_row.addStretch(1)
+        self.header = QHBoxLayout()
+        self.header.setSpacing(7)
+        header_row.addLayout(self.header)
+        column.addLayout(header_row)
         divider = QFrame(objectName='cardDivider')
         divider.setFixedHeight(1)
         column.addWidget(divider)
@@ -720,6 +731,7 @@ class FrameInstallDialog(QDialog):
         super().__init__(window)
         self.window = window
         self.update_tag = update_tag
+        self.release_tag = update_tag
         self.targets = set(targets or ('frame',))
         self.frame_target = 'frame' in self.targets
         self.pc_target = 'pc' in self.targets
@@ -728,6 +740,9 @@ class FrameInstallDialog(QDialog):
         self.archive_uploaded = False
         self.workdir = None
         self.process = None
+        self._last_process_output = b''
+        self.install_phase = 'readiness'
+        self.frame_installed = False
         self.ready = False
         self.setWindowTitle('FrameWork update' if update_tag else 'Install FrameWork on the Frame')
         self.setMinimumSize(620, 475)
@@ -805,15 +820,23 @@ class FrameInstallDialog(QDialog):
         if process is not self.process:
             return
         self.process = None
-        out = bytes(process.readAllStandardOutput()).decode('utf-8', 'replace')
+        self._last_process_output = bytes(process.readAllStandardOutput())
+        out = self._last_process_output.decode('utf-8', 'replace')
         err = bytes(process.readAllStandardError()).decode('utf-8', 'replace')
-        message = (out + '\n' + err).strip()
+        message = (err if process.program() == 'git' and process.arguments()[:1] == ['ls-remote']
+                   else out + '\n' + err).strip()
         if message:
             self.log.appendPlainText(message[-6000:])
         process.deleteLater()
         if code:
             self.ready = False
-            self.state.setText('Check failed. Resolve the issue above and check again. SSH must accept this PC’s key without a password prompt.')
+            if self.install_phase == 'pairing':
+                self.state.setText('FrameWork installed, but PC pairing failed. Check SSH and retry pairing.')
+                self.check_button.setText('Retry pairing')
+            elif process.program() == 'git':
+                self.state.setText('GitHub download failed. Check the connection and try again.')
+            else:
+                self.state.setText('Check failed. Resolve the issue above and check again. SSH must accept this PC’s key without a password prompt.')
             self.check_button.setEnabled(True)
             self._update_buttons()
             return
@@ -825,8 +848,14 @@ class FrameInstallDialog(QDialog):
                   callback, data=script, timeout=timeout)
 
     def check(self):
+        if self.frame_installed:
+            self._pair_companion()
+            return
         self.ready = False
+        self.install_phase = 'readiness'
         self.log.clear()
+        if not self.update_tag:
+            self.release_tag = None
         if not self.frame_target:
             self.state.setText('Downloading the selected release…')
             self._prepare_bundle()
@@ -836,20 +865,36 @@ class FrameInstallDialog(QDialog):
                   self._prepare_bundle, timeout=15000)
 
     def _prepare_bundle(self):
-        if self.update_tag:
-            STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if self.workdir:
-                shutil.rmtree(self.workdir, ignore_errors=True)
-            self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=STATE_DIR))
-            self.state.setText('Downloading the selected GitHub release…')
-            self._run('git', ['clone', '--quiet', '--depth', '1', '--branch', self.update_tag,
-                              '--single-branch', GITHUB_REPO, str(self.workdir / 'source')],
-                      self._pack_update if self.frame_target else self._pc_ready, timeout=120000)
-        elif self.bundle.is_file():
-            self._copy_bundle()
-        else:
-            self.state.setText('The Frame source bundle is missing. Reinstall the PC companion from a FrameWork source checkout.')
+        if self.release_tag:
+            self._clone_release()
+            return
+        self.state.setText('Finding the latest GitHub release…')
+        self._run('git', ['ls-remote', '--tags', '--refs', GITHUB_REPO],
+                  self._install_tag_checked, timeout=15000)
+
+    def _install_tag_checked(self):
+        try:
+            tag = latest_release_tag(self._last_process_output)
+        except ValueError as exc:
+            self.state.setText(str(exc))
             self.check_button.setEnabled(True)
+            return
+        if not tag:
+            self.state.setText('No numbered FrameWork release was found on GitHub.')
+            self.check_button.setEnabled(True)
+            return
+        self.release_tag = tag
+        self._clone_release()
+
+    def _clone_release(self):
+        STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.workdir:
+            shutil.rmtree(self.workdir, ignore_errors=True)
+        self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=STATE_DIR))
+        self.state.setText('Downloading GitHub release ' + self.release_tag + '…')
+        self._run('git', ['clone', '--quiet', '--depth', '1', '--branch', self.release_tag,
+                          '--single-branch', GITHUB_REPO, str(self.workdir / 'source')],
+                  self._pack_update if self.frame_target else self._pc_ready, timeout=120000)
 
     def _pack_update(self):
         self.bundle = self.workdir / 'frame-install.tar.gz'
@@ -885,17 +930,48 @@ class FrameInstallDialog(QDialog):
         if not (self.ready and self.developer_mode.isChecked()):
             return
         self.state.setText('Installing FrameWork on the Frame…')
+        self.install_phase = 'install'
         self.ready = False
         self._ssh(installation_script(self.archive), self._installed, timeout=300000)
 
     def _installed(self):
         self.archive_uploaded = False
-        self.state.setText('FrameWork installed. The Frame service passed its installer health check.')
-        self.check_button.setEnabled(True)
+        self.frame_installed = True
         self.window.refresh_theme()
         self.window.refresh_status()
+        if self.release_tag:
+            self.window.latest_release = self.release_tag
+            self.window._update_installed_target('frame', self.release_tag)
+        self._pair_companion()
+
+    def _pair_companion(self):
+        if not (STATE_DIR / 'pairing.json').is_file():
+            self.state.setText('FrameWork installed, but PC pairing data is missing. Reinstall the PC companion.')
+            self.check_button.setEnabled(True)
+            return
+        self.install_phase = 'pairing'
+        self.state.setText('FrameWork installed. Pairing the PC companion…')
+        self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                          '-o', 'ConnectTimeout=5', self.window.frame_host,
+                          'install -d -m 700 ~/.config/framework'], self._upload_pairing)
+
+    def _upload_pairing(self):
+        self._run('scp', ['-q', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                          '-o', 'ConnectTimeout=5', str(STATE_DIR / 'pairing.json'),
+                          self.window.frame_host + ':.config/framework/pc_companion.json'],
+                  self._secure_pairing)
+
+    def _secure_pairing(self):
+        self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                          '-o', 'ConnectTimeout=5', self.window.frame_host,
+                          'chmod 600 ~/.config/framework/pc_companion.json'], self._paired)
+
+    def _paired(self):
+        self.frame_installed = False
+        self.check_button.setText('Check readiness')
+        self.state.setText('FrameWork installed and PC companion paired.')
+        self.check_button.setEnabled(True)
         if self.update_tag:
-            self.window._update_installed_target('frame', self.update_tag)
             if self.pc_target:
                 self.pc_update_button.show()
                 self.pc_update_button.setEnabled(True)
@@ -946,6 +1022,8 @@ class Window(QMainWindow):
         settings = read_settings()
         self.frame_host = settings['frame_host']
         self.pc_folder = settings['pc_folder']
+        self.pc_content_root = settings['pc_content_root']
+        self.frame_content_root = settings['frame_content_root']
         self.card_order = settings['card_order']
         self.card_sizes = settings['card_sizes']
         self.dismissed_update = settings['dismissed_update']
@@ -1121,6 +1199,8 @@ class Window(QMainWindow):
         STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         temp = GUI_FILE.with_name(GUI_FILE.name + '.' + uuid.uuid4().hex + '.tmp')
         temp.write_text(json.dumps({'frame_host': self.frame_host, 'pc_folder': self.pc_folder,
+                                    'pc_content_root': self.pc_content_root,
+                                    'frame_content_root': self.frame_content_root,
                                     'card_order': self.card_order, 'card_sizes': self.card_sizes,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
@@ -1184,7 +1264,7 @@ class Window(QMainWindow):
             pane.setSpacing(7)
             pane.addWidget(QLabel('This PC' if side == 'pc' else 'Frame', objectName='filePaneTitle'))
             folder_edit = QLineEdit(self.pc_folder if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
-            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else '~/Documents/FrameWork_Transfer')
+            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
             folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' transfer folder')
             folder_edit.returnPressed.connect(self.save_pc_folder if side == 'pc' else self.save_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
@@ -1259,7 +1339,11 @@ class Window(QMainWindow):
         box, col = card('Diagnostics')
         pull = QPushButton('Pull diagnostic logs')
         pull.clicked.connect(self.pull_diagnostics)
-        col.addWidget(pull, alignment=Qt.AlignmentFlag.AlignLeft)
+        open_logs = QPushButton('Open Log Folder')
+        open_logs.clicked.connect(self.open_log_folder)
+        actions = row(pull, open_logs)
+        actions.addStretch()
+        col.addLayout(actions)
         layout.addWidget(box)
         layout.addStretch()
         self._enable_card_reorder(layout, 'utilities')
@@ -1396,6 +1480,23 @@ class Window(QMainWindow):
         actions = row(install, check_updates)
         actions.addStretch()
         col.addLayout(actions)
+        layout.addWidget(box)
+
+        box, col = card('Content Folders')
+        col.addWidget(QLabel('This PC', objectName='settingsLabel'))
+        self.pc_content_root_edit = QLineEdit(self.pc_content_root)
+        self.pc_content_root_edit.setAccessibleName('PC content folder')
+        self.pc_content_root_edit.setToolTip('Creates Transfer, Logs, Boot_Videos and Splash_Images here')
+        col.addWidget(self.pc_content_root_edit)
+        col.addWidget(QLabel('Frame', objectName='settingsLabel'))
+        self.frame_content_root_edit = QLineEdit(self.frame_content_root)
+        self.frame_content_root_edit.setAccessibleName('Frame content folder')
+        self.frame_content_root_edit.setToolTip('Creates Transfer, Logs, Boot_Videos and Splash_Images here')
+        col.addWidget(self.frame_content_root_edit)
+        apply_folders = QPushButton('Apply Folders')
+        apply_folders.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        apply_folders.clicked.connect(self.save_content_folders)
+        col.addWidget(apply_folders, alignment=Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(box)
 
         box, col = card('Compatibility')
@@ -1573,11 +1674,7 @@ class Window(QMainWindow):
         try:
             if code:
                 raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or 'GitHub is unavailable')
-            raw = bytes(process.readAllStandardOutput())
-            if len(raw) > 128 * 1024:
-                raise ValueError('Tag list is too large')
-            tags = re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+)\s*$', raw, re.MULTILINE)
-            tag = max((item.decode('ascii') for item in tags), key=version_tuple, default=None)
+            tag = latest_release_tag(bytes(process.readAllStandardOutput()))
             self.latest_release = tag
             self._refresh_update_offer(manual=manual)
         except (ValueError, OSError, TypeError) as exc:
@@ -1842,6 +1939,61 @@ class Window(QMainWindow):
         if chosen:
             self.pc_folder_edit.setText(chosen)
             self.save_pc_folder()
+
+    def _pc_content_path(self, kind):
+        return Path(self.pc_content_root) / CONTENT_SUBFOLDERS[kind]
+
+    def open_log_folder(self):
+        folder = self._pc_content_path('logs')
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+                raise OSError('No file manager could open the folder')
+        except OSError as exc:
+            self.message.setText('Could not open log folder: ' + str(exc)[:180])
+
+    def save_content_folders(self):
+        pc_root = Path(self.pc_content_root_edit.text().strip()).expanduser()
+        frame_root = self.frame_content_root_edit.text().strip().rstrip('/')
+        if (not pc_root.is_absolute() or pc_root == Path('/') or '..' in pc_root.parts or
+                len(str(pc_root)) > 480 or pc_root.is_symlink()):
+            self.message.setText('Choose an absolute PC content folder without .. or a symbolic link.')
+            return
+        if not self._valid_frame_folder(frame_root) or len(frame_root) > 480:
+            self.message.setText('Use a Frame folder under home, starting with ~/ and without ..')
+            return
+        try:
+            for name in ('', *CONTENT_SUBFOLDERS.values()):
+                (pc_root / name).mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as exc:
+            self.message.setText('Could not create PC content folders: ' + str(exc)[:180])
+            return
+        self.message.setText('Updating content folders on the Frame…')
+        frame_transfer = frame_root + '/' + CONTENT_SUBFOLDERS['transfer']
+        pc_transfer = str(pc_root / CONTENT_SUBFOLDERS['transfer'])
+        self._pc_folder_pending = pc_transfer
+        self._frame_folder_pending = frame_transfer
+
+        def finished(state):
+            self.pc_content_root = str(pc_root)
+            self.frame_content_root = frame_root
+            self.pc_folder = pc_transfer
+            self.frame_config = state['config']
+            self._pc_folder_pending = None
+            self._frame_folder_pending = None
+            self.pc_folder_edit.setText(pc_transfer)
+            self.frame_folder_edit.setText(frame_transfer)
+            self.pc_relative = ''
+            self.frame_relative = ''
+            self._save_settings()
+            self._refresh_pc_files()
+            self._refresh_frame_files()
+            self.message.setText('Content folders saved on both devices.')
+        def failed(_exc):
+            self._pc_folder_pending = None
+            self._frame_folder_pending = None
+        self._frame_rpc('set_content_folders', {'frame_root': frame_root,
+                                                'pc_transfer_folder': pc_transfer}, finished, failed)
 
     def save_pc_folder(self):
         path = Path(self.pc_folder_edit.text().strip()).expanduser()
@@ -2158,7 +2310,7 @@ class Window(QMainWindow):
         def done(raw):
             if not zipfile.is_zipfile(io.BytesIO(raw)):
                 raise ValueError('Frame returned an invalid diagnostic archive')
-            folder = Path(self.pc_folder)
+            folder = self._pc_content_path('logs')
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             target = folder / ('FrameWork_Diagnostics_' + datetime.now().strftime('%Y%m%d_%H%M%S') + '.zip')
             with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:

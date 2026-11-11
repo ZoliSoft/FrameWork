@@ -1,4 +1,17 @@
-# FrameWork v1.0.14 — Frame and PC companion update
+# FrameWork v1.0.15 — Content folders and first install
+
+- Card titles, move bars, and header actions now share one row, reducing unused
+  vertical space. Utilities Diagnostics can open the local Logs folder directly.
+- Both installers create `~/Documents/FrameWork` with `Transfer`, `Logs`,
+  `Boot_Videos`, and `Splash_Images`. Settings can change the PC and Frame roots
+  together; the Frame updates its custom video, splash, and transfer sources in
+  one validated operation. Diagnostic ZIPs save to the PC Logs folder.
+- The guided first Frame installation now fetches the latest numbered GitHub
+  release before checking and installing it, including when only the desktop
+  companion was installed. It also pairs the PC service after installation.
+  Update checks still address Frame and PC separately.
+
+## v1.0.14
 
 - Desktop Utilities uses themed icons for refresh, folder navigation, browsing,
   new folder, and delete actions. Settings groups Frame Connection,

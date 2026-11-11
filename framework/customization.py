@@ -139,7 +139,7 @@ def movie_override_dir(home=None):
 
 
 MANAGED_MOVIE = re.compile(r'^framework_([a-z0-9_]+)_([0-9a-f]{16})\.webm$')
-DEFAULT_MOVIE_FOLDER = '~/Videos'
+DEFAULT_MOVIE_FOLDER = '~/Documents/FrameWork/Boot_Videos'
 MAX_IMPORTABLE = 40
 
 

@@ -36,7 +36,8 @@ from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from . import splash
 from . import desktop_rpc
-from .desktop_utilities import (list_files as list_transfer_files, transfer_folder, validate_pc_folder,
+from .desktop_utilities import (CONTENT_SUBFOLDERS, list_files as list_transfer_files,
+                                transfer_folder, validate_pc_folder,
                                 create_directory, delete_entries)
 
 LAUNCH_SECONDS = 30
@@ -150,7 +151,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.14', 'config': self.store.snapshot(),
+        return {'version': '1.0.15', 'config': self.store.snapshot(),
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
@@ -533,7 +534,7 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.14', 'config': self.store.snapshot(), 'battery': {
+            return {'version': '1.0.15', 'config': self.store.snapshot(), 'battery': {
                 key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
         if action == 'list_transfer_files' and which == 'main':
             folder = self.store.state['modules']['customization'].get('transfer_folder')
@@ -559,6 +560,23 @@ class FrameWork:
             validate_pc_folder(path)  # the PC creates its own destination
             async with self.lock:
                 self.store.mutate(lambda c: c['modules']['customization'].update(pc_transfer_folder=path))
+            await self.publish()
+            return self.state()
+        if action == 'set_content_folders' and which == 'main':
+            if not self.module_enabled('customization'):
+                raise ValueError('Customization is disabled')
+            root = arg.get('frame_root')
+            pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))
+            transfer_folder(root)  # validate before creating any directories
+            paths = {kind: root + '/' + name for kind, name in CONTENT_SUBFOLDERS.items()}
+            for folder in (root, *paths.values()):
+                await asyncio.to_thread(transfer_folder, folder, True)
+            await asyncio.to_thread(save_movie_folder, paths['boot_videos'])
+            await asyncio.to_thread(splash.save_folder, paths['splash_images'])
+            async with self.lock:
+                self.store.mutate(lambda c: c['modules']['customization'].update(
+                    transfer_folder=paths['transfer'], movie_folder=paths['boot_videos'],
+                    splash_folder=paths['splash_images'], pc_transfer_folder=pc_transfer))
             await self.publish()
             return self.state()
         if action in ('customization_status', 'set_movie_folder', 'download_startup_movie',

@@ -8,8 +8,11 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_TRANSFER_FOLDER = '~/Documents/FrameWork_Transfer'
-DEFAULT_PC_TRANSFER_FOLDER = '~/Documents/FrameWork_Transfer'
+DEFAULT_CONTENT_ROOT = '~/Documents/FrameWork'
+DEFAULT_TRANSFER_FOLDER = DEFAULT_CONTENT_ROOT + '/Transfer'
+DEFAULT_PC_TRANSFER_FOLDER = DEFAULT_TRANSFER_FOLDER
+CONTENT_SUBFOLDERS = {'transfer': 'Transfer', 'logs': 'Logs',
+                      'boot_videos': 'Boot_Videos', 'splash_images': 'Splash_Images'}
 MAX_CLIPBOARD = 256 * 1024
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 

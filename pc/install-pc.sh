@@ -9,6 +9,9 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/framework-pc"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
+content_root="$HOME/Documents/FrameWork"
+install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
+  "$content_root/Boot_Videos" "$content_root/Splash_Images"
 install -d "$units"
 install -m 644 "$here/framework_pc.py" "$dest/framework_pc.py"
 python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
@@ -64,6 +67,7 @@ StartupWMClass=org.framework.PCCompanion
 DESKTOP
 echo "FrameWork PC companion and tray are running. Open FrameWork PC from the app launcher."
 if [[ $# -ge 1 ]]; then
+  ssh "$1" 'install -d -m 700 ~/.config/framework'
   scp -q "$state/pairing.json" "$1:.config/framework/pc_companion.json"
   ssh "$1" 'chmod 600 ~/.config/framework/pc_companion.json'
   echo "Paired with $1."

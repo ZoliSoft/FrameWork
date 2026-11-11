@@ -1,4 +1,4 @@
-# FrameWork v1.0.14
+# FrameWork v1.0.15
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.14 source release with the Frame and PC companion modules.**
+**Status: v1.0.15 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds removed the panel flashing, made the panel movable and resizable
@@ -35,7 +35,7 @@ FrameWork service; VR Link settings are there. The **Utilities** tab sends text
 clipboard content in either direction, browses PC and Frame transfer folders side
 by side, transfers selected files (including ZIPs, icons and videos) with the
 arrows between them, creates folders, deletes selected files or folders after
-confirmation, and saves a ZIP of Frame and PC logs.
+confirmation, and saves a ZIP of Frame and PC logs under `~/Documents/FrameWork/Logs`.
 Enter each transfer folder directly above its file list on the desktop; press Enter
 or Go to apply it. The Frame-side Settings page can also set both folders. The
 window, tray and desktop
@@ -54,13 +54,18 @@ installer at any time. It also runs on window startup when the Frame service is
 absent or unhealthy. Enable Developer Mode on the Frame, set the `steamos` password,
 enable SSH, and authorize this PC's SSH key first. The readiness check verifies
 the session, build dependencies and Steam UI before enabling Install. The PC
-installer bundles the Frame source for this workflow. At every desktop window
+installer fetches the latest numbered GitHub release for a first Frame installation,
+then sends that source to the Frame and pairs the PC companion. At every desktop window
 launch, FrameWork checks GitHub tags against the installed Frame and PC versions
 separately. A dismissible banner lists only the installation(s) with an available
 update. When both need updating, the guided flow updates the Frame first, then
 offers the PC companion update. Settings → Frame Connection → Check for updates
 repeats the check and restores any dismissed offer. The Overview cards' lower-right
 resize grips use the same two diagonal strokes as the Frame panel.
+Settings → Content Folders sets the PC and Frame roots for Transfer, Logs,
+Boot_Videos, and Splash_Images. Both installers create the default tree under
+`~/Documents/FrameWork`. Custom boot videos and splash images use their matching
+Frame folders; the Diagnostics card can open the PC Logs folder.
 FrameWork's Diagnostics page and the desktop Frame Connection card also check for
 known competing services and fan-service overrides. A fan ownership conflict
 blocks custom Cooling changes and is shown for review; FrameWork does not stop
