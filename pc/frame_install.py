@@ -1,9 +1,13 @@
 """Small, testable pieces of the desktop-to-Frame installer."""
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.19'
+SOURCE_VERSION = '1.0.20'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 
@@ -18,10 +22,22 @@ def newer_release(tag, current=SOURCE_VERSION):
     return bool(version and installed and version > installed)
 
 
-def release_manifest_url(tag):
+def fetch_release_manifest(tag):
+    """Read one tagged manifest through Git, including private repositories."""
     if not version_tuple(tag):
         raise ValueError('Invalid release tag')
-    return 'https://raw.githubusercontent.com/ZoliSoft/FrameWork/' + tag + '/release.json'
+    environment = os.environ.copy()
+    environment['GIT_TERMINAL_PROMPT'] = '0'
+    with tempfile.TemporaryDirectory(prefix='framework-release-') as root:
+        subprocess.run(['git', 'init', '--bare', '--quiet', root],
+                       check=True, capture_output=True, timeout=10, env=environment)
+        subprocess.run(['git', '--git-dir=' + root, 'fetch', '--quiet', '--depth=1',
+                        GITHUB_REPO, 'refs/tags/' + tag],
+                       check=True, capture_output=True, timeout=30, env=environment)
+        result = subprocess.run(['git', '--git-dir=' + root, 'show', 'FETCH_HEAD:release.json'],
+                                check=True, capture_output=True, timeout=5, env=environment)
+    parse_release_manifest(result.stdout, tag)
+    return result.stdout
 
 
 def parse_release_manifest(raw, tag):
@@ -87,3 +103,14 @@ trap 'rm -rf -- "$stage"; rm -f -- "{archive}"' EXIT
 tar -xzf {archive} -C "$stage"
 bash "$stage/install.sh"
 '''
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) != 3 or sys.argv[1] != '--manifest':
+            raise ValueError('Usage: frame_install.py --manifest vX.Y.Z')
+        sys.stdout.buffer.write(fetch_release_manifest(sys.argv[2]))
+    except (OSError, ValueError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired) as exc:
+        print('Could not verify release manifest: ' + str(exc)[:160], file=sys.stderr)
+        raise SystemExit(1)

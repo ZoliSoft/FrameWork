@@ -1,7 +1,7 @@
 {
   "id": "dock_folders",
   "name": "Panel and Folders",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "api_version": 1,
   "built_in": true,
   "contexts": {

@@ -2,7 +2,7 @@
   "id": "tweaks",
   "name": "Tweaks",
   "icon": "wrench",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

@@ -37,7 +37,7 @@ from desktop_utilities import (CONTENT_SUBFOLDERS, DEFAULT_CONTENT_ROOT, DEFAULT
                                browser_directory, create_directory, delete_entries)  # noqa: E402
 from frame_install import (GITHUB_REPO, SOURCE_VERSION, available_updates, install_archive_name,
                            installation_script, latest_release_tag, parse_release_manifest,
-                           preflight_script, release_manifest_url, version_tuple)  # noqa: E402
+                           preflight_script, version_tuple)  # noqa: E402
 
 STATE_DIR = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework-pc'
 TOKEN_FILE = STATE_DIR / 'token'
@@ -2092,8 +2092,11 @@ class Window(QMainWindow):
             if tag and version_tuple(tag) >= (1, 0, 19):
                 manifest = QProcess(self)
                 self.manifest_process = manifest
-                manifest.setProgram('curl')
-                manifest.setArguments(['-fsSL', '--max-time', '10', release_manifest_url(tag)])
+                environment = QProcessEnvironment.systemEnvironment()
+                environment.insert('GIT_TERMINAL_PROMPT', '0')
+                manifest.setProcessEnvironment(environment)
+                manifest.setProgram(sys.executable)
+                manifest.setArguments([str(HERE / 'frame_install.py'), '--manifest', tag])
                 manifest.finished.connect(lambda result, _status: self._manifest_checked(manifest, result, tag, manual))
                 manifest.errorOccurred.connect(lambda _error: self._manifest_checked(manifest, -1, tag, manual)
                                                if manifest.state() == QProcess.ProcessState.NotRunning else None)
@@ -2101,7 +2104,7 @@ class Window(QMainWindow):
                 watchdog = QTimer(manifest)
                 watchdog.setSingleShot(True)
                 watchdog.timeout.connect(manifest.kill)
-                watchdog.start(12000)
+                watchdog.start(40000)
             else:
                 self._refresh_update_offer(manual=manual)
         except (ValueError, OSError, TypeError) as exc:

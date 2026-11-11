@@ -1,4 +1,4 @@
-# FrameWork v1.0.19
+# FrameWork v1.0.20
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.19 source release with the Frame and PC companion modules.**
+**Status: v1.0.20 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds made the panel movable and resizable

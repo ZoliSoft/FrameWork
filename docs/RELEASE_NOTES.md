@@ -1,4 +1,10 @@
-# FrameWork v1.0.19 — Separate update flows
+# FrameWork v1.0.20 — Private release metadata fix
+
+- Release manifest checks use authenticated Git, matching the installer. This
+  works for a private GitHub repository, where anonymous raw-file requests may
+  return 404. If a manifest cannot be verified, the app withholds the offer.
+
+## v1.0.19 — Separate update flows
 
 - Frame and PC companion updates have separate banners, dismiss actions,
   Settings buttons, and guided dialogs. Each dialog shows its own step progress.
