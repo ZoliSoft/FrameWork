@@ -24,7 +24,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager,
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
+from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
                                QMainWindow, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
@@ -51,6 +51,20 @@ FRAME_UTILITY_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/c
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 PORT = 47621
 INSTALL_BUNDLE = HERE / 'frame-install.tar.gz'
+SPLASH_ACTIONS = ('splash_status', 'set_splash_folder', 'set_splash_image', 'restore_splash_image')
+SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
+# Labelled readings per widget: (key, caption, has a meter).
+DASHBOARD_READINGS = {
+    'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
+    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest sensor', True), ('fan', 'Fan', True)),
+    'diagnostics': (('cpu', 'CPU', True), ('memory', 'Memory', True), ('storage', 'Storage', True)),
+    'devices': (('connected', 'Connected devices', False),),
+    'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
+    'tweaks': (('protection', 'Capture Protection', False),),
+    'clipboard': (('preview', 'PC clipboard', False),),
+    'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
+    'frame_connection': (('host', 'Address', False), ('battery', 'Battery', True)),
+}
 DASHBOARD_MODULES = {'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'customization': ('Customization', 'customization'), 'tweaks': ('Tweaks', 'tweaks'),
@@ -80,6 +94,10 @@ def read_settings(path=GUI_FILE):
     rows = data.get('card_rows', {}) if isinstance(data, dict) else {}
     rows = {section: value for section, value in rows.items()
             if section in ('overview', 'utilities', 'settings') and isinstance(value, list)} if isinstance(rows, dict) else {}
+    grid = data.get('card_grid', {}) if isinstance(data, dict) else {}
+    grid = {section: {name: rect for name, rect in cards.items() if isinstance(name, str)}
+            for section, cards in grid.items()
+            if section in ('overview', 'utilities', 'settings') and isinstance(cards, dict)} if isinstance(grid, dict) else {}
     collapsed = data.get('collapsed_cards', {}) if isinstance(data, dict) else {}
     collapsed = {section: values for section, values in collapsed.items()
                  if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}
@@ -99,7 +117,8 @@ def read_settings(path=GUI_FILE):
     return {'frame_host': host if isinstance(host, str) and HOST.fullmatch(host) else DEFAULT_HOST,
             'pc_folder': folder, 'pc_content_root': pc_root, 'frame_content_root': frame_root,
             'pc_content_folders': pc_folders, 'frame_content_folders': frame_folders,
-            'card_order': order, 'card_sizes': sizes, 'card_rows': rows, 'collapsed_cards': collapsed,
+            'card_order': order, 'card_sizes': sizes, 'card_rows': rows, 'card_grid': grid,
+            'collapsed_cards': collapsed,
             'dashboard_widgets': dashboard_widgets,
             'dismissed_update': dismissed}
 
@@ -323,29 +342,57 @@ class ResizeGrip(QWidget):
         super().leaveEvent(event)
 
 
+GRID_COLUMNS, GRID_ROW, GRID_GAP = 12, 40, 16
+GRID_PITCH = GRID_ROW + GRID_GAP
+GRID_MIN_WIDTH, GRID_MIN_HEIGHT, GRID_COLLAPSED = 3, 3, 2
+
+
+def grid_overlap(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def settle_grid(rects, moved=None):
+    """Resolve a card grid: cards under `moved` step down, then every card rises into free space."""
+    rects = {key: list(value) for key, value in rects.items()}
+    if moved in rects:
+        stack, guard = [moved], 0
+        while stack and guard < 2000:
+            current = stack.pop()
+            for key in sorted(rects, key=lambda name: (rects[name][1], rects[name][0])):
+                guard += 1
+                if key not in (current, moved) and grid_overlap(rects[key], rects[current]):
+                    rects[key][1] = rects[current][1] + rects[current][3]
+                    stack.append(key)
+    placed = []
+    for key in sorted(rects, key=lambda name: (rects[name][1], name != moved, rects[name][0])):
+        rect = rects[key]
+        while rect[1] > 0 and not any(grid_overlap([rect[0], rect[1] - 1, rect[2], rect[3]], other) for other in placed):
+            rect[1] -= 1
+        while any(grid_overlap(rect, other) for other in placed):
+            rect[1] += 1
+        placed.append(rect)
+    return rects
+
+
 class MovableCard(QFrame):
     def __init__(self, title, subtitle=''):
         super().__init__(objectName='card')
         self.title = title
         self.card_id = re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')
-        self.reorder_layout = None
-        self.order_changed = None
-        self.dragging = False
-        self.drop_marker = None
-        self.drop_index = None
-        self.press_position = None
         self.overview_board = None
-        self.size_changed = None
+        self.dragging = False
+        self.press_offset = None
         self.resize_origin = None
-        self.saved_height = None
-        self.saved_width = None
         self.collapse_changed = None
         self.collapsed = False
+        self.default_units = None
+        self._finished = False
         column = QVBoxLayout(self)
-        column.setContentsMargins(20, 18, 20, 18)
+        column.setContentsMargins(20, 20, 20, 18)
         column.setSpacing(11)
+        # The move grip sits on the card's top edge, like the Frame panel's.
         self.handle = QLabel(self, objectName='cardGrip')
-        self.handle.setFixedSize(70, 16)
+        self.handle.setFixedSize(90, 16)
         self.handle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         grip_row = QHBoxLayout(self.handle)
         grip_row.setContentsMargins(0, 0, 0, 0)
@@ -355,32 +402,29 @@ class MovableCard(QFrame):
         grip_row.addWidget(self.grip_mark, alignment=Qt.AlignmentFlag.AlignCenter)
         self.handle.setCursor(Qt.CursorShape.OpenHandCursor)
         self.handle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.handle.setToolTip('Drag to place this card above, below, left or right of another card')
+        self.handle.setToolTip('Drag to move this card. The outlined box shows where it will land.')
         self.handle.installEventFilter(self)
-        header_row = QGridLayout()
-        header_row.setHorizontalSpacing(7)
-        header_row.setColumnStretch(1, 1)
-        header_row.setColumnStretch(3, 1)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(7)
         self.chevron = QPushButton('⌄', objectName='cardChevron')
         self.chevron.setFixedSize(27, 27)
         self.chevron.setToolTip('Collapse card')
         self.chevron.setAccessibleName('Collapse ' + title)
         self.chevron.clicked.connect(self.toggle_collapse)
-        header_row.addWidget(self.chevron, 0, 0)
+        header_row.addWidget(self.chevron)
         heading = QLabel(title, objectName='cardHeading')
         heading.setWordWrap(False)
         heading.setToolTip(title)
+        heading.setMinimumWidth(40)
+        heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.heading = heading
         heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header_row.addWidget(heading, 0, 1, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        handle_space = QWidget()
-        handle_space.setFixedWidth(70)
-        header_row.addWidget(handle_space, 0, 2)
+        header_row.addWidget(heading, 1)
         actions = QWidget()
         self.header = QHBoxLayout(actions)
         self.header.setContentsMargins(0, 0, 0, 0)
         self.header.setSpacing(7)
-        header_row.addWidget(actions, 0, 3, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header_row.addWidget(actions, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(header_row)
         self.divider = QFrame(objectName='cardDivider')
         self.divider.setFixedHeight(1)
@@ -389,13 +433,33 @@ class MovableCard(QFrame):
         body_column = QVBoxLayout(self.body)
         body_column.setContentsMargins(0, 0, 0, 0)
         body_column.setSpacing(11)
-        column.addWidget(self.body)
+        column.addWidget(self.body, 1)
         if subtitle:
             detail = QLabel(subtitle, objectName='muted')
             detail.setWordWrap(True)
             body_column.addWidget(detail)
         self.column = body_column
+        self.resize_handle = ResizeGrip()
+        self.resize_handle.setParent(self)
+        self.resize_handle.installEventFilter(self)
         self.handle.raise_()
+        self.resize_handle.raise_()
+
+    def finish(self):
+        """Keep content at the top of a tall card unless it holds a list that should grow."""
+        if self._finished:
+            return
+        self._finished = True
+        if not self.body.findChildren(QAbstractScrollArea):
+            self.column.addStretch(1)
+
+    def min_units(self):
+        """Rows needed to show the whole card without clipping its content."""
+        return max(GRID_MIN_HEIGHT, min(40, -(-(self.minimumSizeHint().height() + GRID_GAP) // GRID_PITCH)))
+
+    def natural_units(self):
+        return max(self.default_units or 0, self.min_units(),
+                   min(20, -(-(self.sizeHint().height() + GRID_GAP) // GRID_PITCH)))
 
     def set_collapsed(self, collapsed, save=True):
         self.collapsed = bool(collapsed)
@@ -404,9 +468,7 @@ class MovableCard(QFrame):
         self.chevron.setText('›' if self.collapsed else '⌄')
         self.chevron.setToolTip(('Expand' if self.collapsed else 'Collapse') + ' card')
         self.chevron.setAccessibleName(('Expand ' if self.collapsed else 'Collapse ') + self.title)
-        if hasattr(self, 'resize_handle'):
-            self.resize_handle.setVisible(not self.collapsed)
-            self.setFixedHeight(88 if self.collapsed else self.saved_height or 320)
+        self.resize_handle.setVisible(not self.collapsed)
         if self.overview_board:
             self.overview_board.reflow()
         if save and self.collapse_changed:
@@ -418,35 +480,18 @@ class MovableCard(QFrame):
     def set_header_action(self, button):
         self.header.addWidget(button)
 
-    def enable_resize(self, size=None):
-        self.resize_handle = ResizeGrip()
-        self.resize_handle.setParent(self)
-        self.resize_handle.installEventFilter(self)
-        self.resize_handle.raise_()
-        self.resize_handle.move(self.width() - 29, self.height() - 29)
-        self.saved_height = 320
-        self.setFixedHeight(self.saved_height)
-        if isinstance(size, dict):
-            height = size.get('height')
-            if type(height) is int and 240 <= height <= 1200:
-                self.saved_height = height
-                self.setFixedHeight(height)
-            width = size.get('width')
-            if type(width) is int and 270 <= width <= 800:
-                self.saved_width = max(320, width)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.handle.move((self.width() - self.handle.width()) // 2, 24)
+        self.handle.move((self.width() - self.handle.width()) // 2, 3)
         self.handle.raise_()
-        width = max(80, self.handle.x() - 54)
-        self.heading.setMaximumWidth(width)
-        self.heading.setText(self.heading.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, width))
-        if hasattr(self, 'resize_handle'):
-            self.resize_handle.move(self.width() - 29, self.height() - 29)
+        self.heading.setText(self.heading.fontMetrics().elidedText(
+            self.title, Qt.TextElideMode.ElideRight, max(40, self.heading.width())))
+        self.resize_handle.move(self.width() - 29, self.height() - 29)
+        self.resize_handle.raise_()
 
     def eventFilter(self, watched, event):
-        if watched is getattr(self, 'resize_handle', None):
+        board = self.overview_board
+        if watched is self.resize_handle and board:
             if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
                 self.resize_origin = (event.globalPosition().toPoint(), self.width(), self.height())
                 self.resize_handle.active = True
@@ -456,101 +501,37 @@ class MovableCard(QFrame):
             if event.type() == QEvent.Type.MouseMove and self.resize_origin:
                 origin, width, height = self.resize_origin
                 delta = event.globalPosition().toPoint() - origin
-                self.saved_height = max(240, min(1200, height + delta.y()))
-                if abs(delta.x()) >= 4:
-                    self.saved_width = max(320, min(800, width + delta.x()))
-                self.setFixedHeight(self.saved_height)
-                if self.overview_board:
-                    self.overview_board.reflow()
+                board.resize_preview(self, width + delta.x(), height + delta.y())
                 return True
             if event.type() == QEvent.Type.MouseButtonRelease and self.resize_origin:
                 self.resize_origin = None
                 self.resize_handle.active = False
                 self.resize_handle.update()
                 self.resize_handle.releaseMouse()
-                if self.size_changed:
-                    self.size_changed()
+                board.commit(self)
                 return True
-        if watched is self.handle:
-            if (event.type() == QEvent.Type.KeyPress and self.overview_board and
-                    event.modifiers() & Qt.KeyboardModifier.AltModifier and
-                    event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)):
-                self.overview_board.move_by(self, -1 if event.key() == Qt.Key.Key_Up else 1)
-                return True
+        if watched is self.handle and board:
             if (event.type() == QEvent.Type.KeyPress and
                     event.modifiers() & Qt.KeyboardModifier.AltModifier and
-                    event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and self.reorder_layout):
-                current = self.reorder_layout.indexOf(self)
-                target = current + (-1 if event.key() == Qt.Key.Key_Up else 1)
-                cards = [self.reorder_layout.itemAt(i).widget() for i in range(self.reorder_layout.count())]
-                if 0 <= target < len(cards) and isinstance(cards[target], MovableCard):
-                    self.reorder_layout.removeWidget(self)
-                    self.reorder_layout.insertWidget(target, self)
-                    if self.order_changed:
-                        self.order_changed()
+                    event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)):
+                board.move_by(self, -1 if event.key() == Qt.Key.Key_Up else 1)
                 return True
             if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
                 self.dragging = True
-                self.press_position = event.globalPosition().toPoint()
+                self.press_offset = self.mapFromGlobal(event.globalPosition().toPoint())
                 self.handle.setCursor(Qt.CursorShape.ClosedHandCursor)
                 self.handle.grabMouse()
                 return True
-            if event.type() == QEvent.Type.MouseMove and self.dragging and self.reorder_layout:
-                if (event.globalPosition().toPoint() - self.press_position).manhattanLength() < 5:
-                    return True
-                self._preview_drop(event.globalPosition().toPoint())
-                return True
-            if event.type() == QEvent.Type.MouseMove and self.dragging and self.overview_board:
-                self.overview_board.preview(self, event.globalPosition().toPoint())
+            if event.type() == QEvent.Type.MouseMove and self.dragging:
+                board.drag_preview(self, event.globalPosition().toPoint(), self.press_offset)
                 return True
             if event.type() == QEvent.Type.MouseButtonRelease and self.dragging:
                 self.dragging = False
                 self.handle.setCursor(Qt.CursorShape.OpenHandCursor)
                 self.handle.releaseMouse()
-                if self.overview_board:
-                    self.overview_board.commit(self)
-                    return True
-                target = self.drop_index
-                self._clear_drop_preview()
-                if target is not None and self.reorder_layout and target != self.reorder_layout.indexOf(self):
-                    self.reorder_layout.removeWidget(self)
-                    self.reorder_layout.insertWidget(target, self)
-                if target is not None and self.order_changed:
-                    self.order_changed()
+                board.commit(self)
                 return True
         return super().eventFilter(watched, event)
-
-    def _preview_drop(self, global_position):
-        parent = self.parentWidget()
-        y = parent.mapFromGlobal(global_position).y()
-        cards = [self.reorder_layout.itemAt(i).widget() for i in range(self.reorder_layout.count())]
-        cards = [item for item in cards if isinstance(item, MovableCard) and item is not self]
-        target = next((i for i, card in enumerate(cards) if y < card.geometry().center().y()), len(cards))
-        self.drop_index = target
-        if not self.drop_marker:
-            self.drop_marker = QFrame(parent, objectName='dropMarker')
-            self.drop_marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            marker_label = QLabel('Release to place here', self.drop_marker, objectName='dropMarkerLabel')
-            marker_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            marker_layout = QVBoxLayout(self.drop_marker)
-            marker_layout.setContentsMargins(4, 0, 4, 0)
-            marker_layout.addWidget(marker_label)
-            effect = QGraphicsOpacityEffect(self)
-            effect.setOpacity(0.55)
-            self.setGraphicsEffect(effect)
-        edge = cards[target].geometry().top() - 12 if target < len(cards) else (
-            cards[-1].geometry().bottom() - 18 if cards else self.geometry().top())
-        self.drop_marker.setGeometry(self.geometry().left(), edge, self.width(), 24)
-        self.drop_marker.raise_()
-        self.drop_marker.show()
-
-    def _clear_drop_preview(self):
-        if self.drop_marker:
-            self.drop_marker.deleteLater()
-            self.drop_marker = None
-        self.drop_index = None
-        self.press_position = None
-        self.setGraphicsEffect(None)
 
 
 def card(title, subtitle=''):
@@ -559,73 +540,115 @@ def card(title, subtitle=''):
 
 
 class OverviewBoard(QWidget):
-    """Resizable cards arranged in rows, with four sided drop placement."""
-    def __init__(self, cards, changed, saved_rows=None, default_columns=2):
+    """Cards on a twelve-column grid. A moved or resized card snaps to the grid, pushes the
+    cards it lands on downward, and an outlined box shows where it will come to rest."""
+    def __init__(self, cards, changed, saved=None, default_span=6):
         super().__init__()
-        self.cards = cards
+        self.cards = []
         self.changed = changed
-        self.target = None
+        self.default_span = max(GRID_MIN_WIDTH, min(GRID_COLUMNS, default_span))
+        self.rects = {}
+        self.pending = None
+        self.floating = None
         self._laying_out = False
-        self.default_columns = default_columns
-        by_id = {item.card_id: item for item in cards}
-        self.rows = []
-        for saved in saved_rows or []:
-            if isinstance(saved, list):
-                matched = [by_id.pop(card_id) for card_id in saved if isinstance(card_id, str) and card_id in by_id]
-                if matched:
-                    self.rows.append(matched)
-        if by_id:
-            self.rows.append([item for item in cards if item in by_id.values()])
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.marker = QLabel('Release to place here', self, objectName='dropMarkerLabel')
-        self.marker.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.marker = QLabel('', self, objectName='dropMarkerLabel')
         self.marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        shadow = QGraphicsDropShadowEffect(self.marker)
-        shadow.setBlurRadius(22)
-        shadow.setOffset(0, 5)
-        shadow.setColor(QColor(0, 0, 0, 160))
-        self.marker.setGraphicsEffect(shadow)
         self.marker.hide()
+        saved = saved if isinstance(saved, dict) else {}
         for item in cards:
-            item.overview_board = self
-            item.setParent(self)
-            item.show()
+            self.add_card(item, saved.get(item.card_id), reflow=False)
+        self.rects = settle_grid(self.rects)
+        self._sort_cards()
         self.reflow()
 
-    def _rectangles(self, rows):
-        available = max(320, self.width())
-        default_width = (max(320, (available - 16) // 2) if available >= 656 else available)
-        if self.default_columns == 1:
-            default_width = available
-        positions = {}
-        y = 0
-        for logical_row in rows:
-            x = row_height = 0
-            for item in logical_row:
-                width = min(available, item.saved_width or default_width)
-                height = 88 if item.collapsed else item.saved_height or 320
-                if x and x + width > available:
-                    y += row_height + 16
-                    x = row_height = 0
-                positions[item] = (x, y, width, height)
-                x += width + 16
-                row_height = max(row_height, height)
-            if logical_row:
-                y += row_height + 16
-        return positions, max(0, y - 16)
+    @staticmethod
+    def valid_rect(value):
+        if (not isinstance(value, (list, tuple)) or len(value) != 4 or
+                any(type(number) is not int for number in value)):
+            return None
+        x, y, w, h = value
+        if not (0 <= x < GRID_COLUMNS and 0 <= y <= 2000 and GRID_MIN_WIDTH <= w <= GRID_COLUMNS and
+                x + w <= GRID_COLUMNS and GRID_MIN_HEIGHT <= h <= 40):
+            return None
+        return [x, y, w, h]
+
+    def _free_spot(self, w, h):
+        for y in range(0, 4000):
+            for x in range(0, GRID_COLUMNS - w + 1):
+                if not any(grid_overlap([x, y, w, h], other) for other in self.rects.values()):
+                    return [x, y, w, h]
+        return [0, 0, w, h]
+
+    def add_card(self, item, rect=None, reflow=True):
+        item.overview_board = self
+        item.setParent(self)
+        item.finish()
+        rect = self.valid_rect(rect)
+        if rect is None or any(grid_overlap(rect, other) for other in self.rects.values()):
+            rect = self._free_spot(self.default_span, item.natural_units())
+        self.cards.append(item)
+        self.rects[item] = rect
+        item.show()
+        if reflow:
+            self.rects = settle_grid(self.rects)
+            self._sort_cards()
+            self.reflow()
+
+    def remove_card(self, item):
+        if item in self.cards:
+            self.cards.remove(item)
+            self.rects.pop(item, None)
+            self.rects = settle_grid(self.rects)
+            self.reflow()
+
+    def grid(self):
+        return {item.card_id: list(self.rects[item]) for item in self.cards}
+
+    def _sort_cards(self):
+        self.cards.sort(key=lambda item: (self.rects[item][1], self.rects[item][0]))
+
+    def _narrow(self):
+        return self.width() < 640
+
+    def _shown(self, rects):
+        """Grid rectangles as displayed: collapsed cards are short, narrow windows stack."""
+        shown = {item: [rect[0], rect[1], rect[2], GRID_COLLAPSED if item.collapsed else rect[3]]
+                 for item, rect in rects.items()}
+        if self._narrow():
+            y = 0
+            for item in sorted(shown, key=lambda card: (shown[card][1], shown[card][0])):
+                shown[item] = [0, y, GRID_COLUMNS, shown[item][3]]
+                y += shown[item][3]
+            return shown
+        return settle_grid(shown) if any(item.collapsed for item in shown) else shown
+
+    def _pixels(self, rect):
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        left = round(rect[0] * unit)
+        return (left, rect[1] * GRID_PITCH, round((rect[0] + rect[2]) * unit) - GRID_GAP - left,
+                rect[3] * GRID_PITCH - GRID_GAP)
 
     def reflow(self):
         if self._laying_out:
             return
         self._laying_out = True
-        self.rows = [[item for item in row if item in self.cards] for row in self.rows]
-        self.rows = [row for row in self.rows if row]
-        missing = [item for item in self.cards if not any(item in row for row in self.rows)]
-        if missing:
-            self.rows.append(missing)
-        positions, total = self._rectangles(self.rows)
-        for item, rect in positions.items():
-            item.setGeometry(*rect)
+        if self.pending is None:
+            # Fonts and themes can change after a layout was saved; never clip a card's content.
+            short = [item for item in self.cards if not item.collapsed and self.rects[item][3] < item.min_units()]
+            for item in short:
+                self.rects[item][3] = item.min_units()
+            if short:
+                self.rects = settle_grid(self.rects)
+        shown = self._shown(self.pending or self.rects)
+        bottom = 0
+        for item, rect in shown.items():
+            bottom = max(bottom, rect[1] + rect[3])
+            if item is not self.floating:
+                item.setGeometry(*self._pixels(rect))
+        total = max(0, bottom * GRID_PITCH - GRID_GAP)
+        if self.floating is not None:
+            total = max(total, self.floating.geometry().bottom() + 1)
         if self.height() != total:
             self.setFixedHeight(total)
         self._laying_out = False
@@ -635,58 +658,73 @@ class OverviewBoard(QWidget):
         super().resizeEvent(event)
         self.reflow()
 
-    def preview(self, source, global_position):
-        other = [item for item in self.cards if item is not source]
-        if not other:
-            return
-        point = self.mapFromGlobal(global_position)
-        target = min(other, key=lambda item: 2 * abs(point.y() - item.geometry().center().y()) +
-                     abs(point.x() - item.geometry().center().x()))
-        rect = target.geometry()
-        dx, dy = point.x() - rect.center().x(), point.y() - rect.center().y()
-        side = ('left' if dx < 0 else 'right') if abs(dx) / max(1, rect.width()) >= abs(dy) / max(1, rect.height()) else ('above' if dy < 0 else 'below')
-        self.target = (target, side)
-        proposed = self._placed_rows(source, target, side)
-        marker_rect = self._rectangles(proposed)[0][source]
-        self.marker.setText('Place ' + side + ' ' + target.title)
-        self.marker.setGeometry(*marker_rect)
+    def _show_marker(self, item):
+        rect = self._shown(self.pending)[item]
         fill = QColor(self.property('marker_color') or '#34506d')
-        fill.setAlpha(205)
+        fill.setAlpha(150)
         self.marker.setStyleSheet('background: ' + fill.name(QColor.NameFormat.HexArgb) +
                                   '; border: 2px dashed ' + (self.property('marker_edge') or '#9ad5ff') +
-                                  '; border-radius: 9px;')
-        self.marker.raise_()
+                                  '; border-radius: 12px;')
+        self.marker.setGeometry(*self._pixels(rect))
         self.marker.show()
+        self.marker.raise_()
+        item.raise_()
 
-    def _placed_rows(self, source, target, side):
-        rows = [[item for item in row if item is not source] for row in self.rows]
-        rows = [row for row in rows if row]
-        index = next(i for i, row in enumerate(rows) if target in row)
-        if side in ('above', 'below'):
-            rows.insert(index + (side == 'below'), [source])
-        else:
-            row = rows[index]
-            row.insert(row.index(target) + (side == 'right'), source)
-        return rows
+    def drag_preview(self, item, global_position, offset):
+        if item not in self.rects or self._narrow():
+            return
+        corner = self.mapFromGlobal(global_position) - offset
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        _x, _y, w, h = self.rects[item]
+        x = max(0, min(GRID_COLUMNS - w, round(corner.x() / unit)))
+        y = max(0, round(corner.y() / GRID_PITCH))
+        proposed = dict(self.rects)
+        proposed[item] = [x, y, w, h]
+        self.pending = settle_grid(proposed, item)
+        self.floating = item
+        item.move(max(0, min(self.width() - item.width(), corner.x())), max(0, corner.y()))
+        self.reflow()
+        self._show_marker(item)
 
-    def commit(self, source):
+    def resize_preview(self, item, width, height):
+        if item not in self.rects:
+            return
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        x, y, w, h = self.rects[item]
+        if not self._narrow():
+            w = max(GRID_MIN_WIDTH, min(GRID_COLUMNS - x, round((width + GRID_GAP) / unit)))
+        h = max(item.min_units(), min(40, round((height + GRID_GAP) / GRID_PITCH)))
+        proposed = dict(self.rects)
+        proposed[item] = [x, y, w, h]
+        self.pending = settle_grid(proposed, item)
+        self.reflow()
+
+    def commit(self, _item=None):
         self.marker.hide()
-        if self.target is not None:
-            target, side = self.target
-            self.rows = self._placed_rows(source, target, side)
-            self.cards[:] = [item for row in self.rows for item in row]
+        self.floating = None
+        if self.pending is not None:
+            changed = self.pending != self.rects
+            self.rects, self.pending = self.pending, None
+            self._sort_cards()
             self.reflow()
-            self.changed()
-        self.target = None
+            if changed:
+                self.changed()
+        else:
+            self.reflow()
 
-    def move_by(self, source, delta):
-        current = self.cards.index(source)
-        target = max(0, min(len(self.cards) - 1, current + delta))
-        if target != current:
-            self.rows = self._placed_rows(source, self.cards[target], 'above' if delta < 0 else 'below')
-            self.cards[:] = [item for row in self.rows for item in row]
-            self.reflow()
-            self.changed()
+    def move_by(self, item, delta):
+        """Keyboard move: swap places with the card before or after this one."""
+        self._sort_cards()
+        index = self.cards.index(item)
+        target = index + delta
+        if not 0 <= target < len(self.cards):
+            return
+        other = self.rects[self.cards[target]]
+        proposed = dict(self.rects)
+        proposed[item] = [min(other[0], GRID_COLUMNS - self.rects[item][2]),
+                          other[1] if delta < 0 else other[1] + other[3]] + self.rects[item][2:]
+        self.pending = settle_grid(proposed, item)
+        self.commit(item)
 
 
 def row(*widgets):
@@ -703,6 +741,8 @@ class FrameBridge(QObject):
         super().__init__(view)
         self.window, self.view = window, view
         self.pending = set()
+        self.splash_synced = set()
+        self.splash_sent = set()
 
     @Slot(str)
     def request(self, raw):
@@ -731,7 +771,7 @@ class FrameBridge(QObject):
         process.started.connect(lambda: (process.write((json.dumps(request) + '\n').encode()),
                                           process.closeWriteChannel()))
         process.finished.connect(lambda code, _status: self._finished(process, ident, code,
-                                                                     request.get('action')))
+                                                                     request.get('action'), request))
         process.errorOccurred.connect(lambda _error: self._failed(process, ident))
         process.start()
         timeout = 190000 if request.get('action') == 'download_startup_movie' else 20000
@@ -746,7 +786,7 @@ class FrameBridge(QObject):
             self._deliver(ident, {'ok': False, 'error': 'Could not start SSH to the Frame'})
             process.deleteLater()
 
-    def _finished(self, process, ident, code, action=None):
+    def _finished(self, process, ident, code, action=None, request=None):
         if process not in self.pending:
             return
         self.pending.remove(process)
@@ -761,10 +801,68 @@ class FrameBridge(QObject):
                 raise ValueError('Invalid Frame response')
         except (ValueError, RuntimeError) as exc:
             reply = {'ok': False, 'error': str(exc)}
+        process.deleteLater()
+        if action in SPLASH_ACTIONS and reply.get('ok') and isinstance(reply.get('value'), dict):
+            if action == 'splash_status' and ident not in self.splash_synced and self._push_splash(request, ident, reply['value']):
+                return
+            self.splash_synced.discard(ident)
+            self._local_splash_previews(reply['value'])
         self._deliver(ident, reply)
         if action == 'set_desktop_fix' and reply.get('ok'):
             self.window.refresh_status()
-        process.deleteLater()
+
+    def _local_splash(self):
+        """PNG files in this PC's Splash_Images folder that are safe to offer to the Frame."""
+        folder = Path(self.window.pc_content_folders['splash_images'])
+        found = {}
+        try:
+            for path in itertools.islice(folder.iterdir(), 300):
+                if (SPLASH_NAME.fullmatch(path.name) and path.is_file() and not path.is_symlink() and
+                        0 < path.stat().st_size <= 20 * 1024 * 1024):
+                    found[path.name] = path
+        except OSError:
+            pass
+        return dict(sorted(found.items())[:40])
+
+    def _push_splash(self, request, ident, status):
+        """Copy PC splash images the Frame does not have yet, then ask the Frame again."""
+        folder = status.get('folder')
+        if not isinstance(folder, str) or not Window._valid_frame_folder(folder):
+            return False
+        local = self._local_splash()
+        # The Frame lists only valid images; remember what was sent so a rejected file is not resent.
+        remote = {Path(item.get('path', '')).name for item in status.get('images', []) if isinstance(item, dict)}
+        missing = [path for name, path in local.items()
+                   if name not in remote and (name, path.stat().st_size) not in self.splash_sent][:8]
+        if not missing:
+            return False
+        self.splash_synced.add(ident)
+        self.splash_sent.update((path.name, path.stat().st_size) for path in missing)
+        process = QProcess(self)
+        self.pending.add(process)
+        process.setProgram('scp')
+        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=3',
+                              *[str(path) for path in missing], self.window.frame_host + ':' + folder[2:] + '/'])
+        def copied(_code, _status):
+            if process in self.pending:
+                self.pending.remove(process)
+                self._run(request, ident)
+            process.deleteLater()
+        process.finished.connect(copied)
+        process.start()
+        watchdog = QTimer(process)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(process.kill)
+        watchdog.start(120000)
+        return True
+
+    def _local_splash_previews(self, status):
+        """Preview from this PC's copy; the Frame's file:// address cannot load here."""
+        local = self._local_splash()
+        for item in status.get('images', []) if isinstance(status.get('images'), list) else []:
+            path = local.get(Path(str(item.get('path', ''))).name) if isinstance(item, dict) else None
+            if path and path.stat().st_size == item.get('bytes'):
+                item['file_url'] = QUrl.fromLocalFile(str(path)).toString()
 
     def _deliver(self, ident, reply):
         script = ('window.FrameWorkUI&&FrameWorkUI.receive(' + str(ident) + ',' +
@@ -1186,6 +1284,7 @@ class Window(QMainWindow):
         self.card_order = settings['card_order']
         self.card_sizes = settings['card_sizes']
         self.card_rows = settings['card_rows']
+        self.card_grid = settings['card_grid']
         self.boards = {}
         self.collapsed_cards = settings['collapsed_cards']
         self.dashboard_widgets = settings['dashboard_widgets']
@@ -1363,45 +1462,24 @@ class Window(QMainWindow):
     def _enable_card_reorder(self, layout, section):
         cards = [layout.itemAt(i).widget() for i in range(layout.count())]
         cards = [item for item in cards if isinstance(item, MovableCard)]
-        order = self.card_order.get(section, [])
-        if isinstance(order, list):
-            for card_id in reversed(order):
-                selected = next((item for item in cards if item.card_id == card_id), None)
-                if selected:
-                    layout.removeWidget(selected)
-                    layout.insertWidget(0, selected)
         for item in cards:
-            natural_height = item.sizeHint().height() + 24
-            item.enable_resize(self.card_sizes.get(item.card_id))
-            if item.card_id not in self.card_sizes:
-                item.saved_height = max(240, min(1200, natural_height))
-                item.setFixedHeight(item.saved_height)
-            item.size_changed = lambda place=section: self._save_board_layout(place)
             item.collapse_changed = lambda place=section, target=item: self._save_collapsed(place, target)
             item.set_collapsed(bool(self.collapsed_cards.get(section, {}).get(item.card_id)), save=False)
             layout.removeWidget(item)
         board = OverviewBoard(cards, lambda place=section: self._save_board_layout(place),
-                              self.card_rows.get(section), default_columns=1)
+                              self.card_grid.get(section), default_span=GRID_COLUMNS)
         self.boards[section] = board
         layout.insertWidget(0, board)
 
     def _save_board_layout(self, section):
         board = self.overview_board if section == 'overview' else self.boards[section]
         self.card_order[section] = [item.card_id for item in board.cards]
-        self.card_rows[section] = [[item.card_id for item in row] for row in board.rows]
-        self.card_sizes.update({item.card_id: {'height': item.saved_height or item.height(),
-                                                'width': item.saved_width}
-                                for item in board.cards})
+        self.card_grid[section] = board.grid()
         self.collapsed_cards[section] = {item.card_id: item.collapsed for item in board.cards}
         self._save_settings()
 
     def _save_collapsed(self, section, card):
         self.collapsed_cards.setdefault(section, {})[card.card_id] = card.collapsed
-        self._save_settings()
-
-    def _save_card_order(self, section, layout):
-        self.card_order[section] = [item.widget().card_id for i in range(layout.count())
-                                    if (item := layout.itemAt(i)) and isinstance(item.widget(), MovableCard)]
         self._save_settings()
 
     def _save_overview_layout(self):
@@ -1416,7 +1494,7 @@ class Window(QMainWindow):
                                     'pc_content_folders': self.pc_content_folders,
                                     'frame_content_folders': self.frame_content_folders,
                                     'card_order': self.card_order, 'card_sizes': self.card_sizes,
-                                    'card_rows': self.card_rows,
+                                    'card_rows': self.card_rows, 'card_grid': self.card_grid,
                                     'collapsed_cards': self.collapsed_cards,
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
@@ -1438,6 +1516,7 @@ class Window(QMainWindow):
 
         box, col = card('Desktop capture')
         self.capture_label = QLabel('Checking capture state', objectName='metric')
+        self.capture_label.setMinimumHeight(32)
         self.capture_reason = QLabel('', objectName='muted')
         self.capture_reason.setWordWrap(True)
         self.hangs_label = QLabel('Detected failures: —', objectName='muted')
@@ -1455,40 +1534,99 @@ class Window(QMainWindow):
         cards = [connection_card, capture_card]
         for name in self.dashboard_widgets:
             cards.append(self._dashboard_card(name))
-        order = self.card_order.get('overview', [])
-        cards.sort(key=lambda item: order.index(item.card_id) if item.card_id in order else len(order))
         for item in cards:
-            item.enable_resize(self.card_sizes.get(item.card_id))
-            item.size_changed = self._save_overview_layout
             item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
             item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
         self.overview_board = OverviewBoard(cards, self._save_overview_layout,
-                                            self.card_rows.get('overview'))
+                                            self.card_grid.get('overview'), default_span=4)
         layout.addWidget(self.overview_board)
         layout.addStretch()
         return page
 
     def _dashboard_card(self, name):
+        """A live widget: one headline reading, labelled readings with meters, then its actions."""
         title, target = DASHBOARD_MODULES[name]
         box, col = card(title)
         box.card_id = 'widget_' + name
-        label = QLabel('', objectName='muted')
-        label.setWordWrap(True)
-        col.addWidget(label)
-        box.summary = label
+        box.default_units = 5
+        box.headline = QLabel('—', objectName='metric')
+        box.headline.setMinimumHeight(32)
+        col.addWidget(box.headline)
+        box.readings = {}
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(2, 1)
+        for index, (key, label, meter) in enumerate(DASHBOARD_READINGS.get(name, ())):
+            caption = QLabel(label, objectName='muted')
+            value = QLabel('—', objectName='reading')
+            grid.addWidget(caption, index, 0)
+            grid.addWidget(value, index, 1)
+            bar = None
+            if meter:
+                bar = QProgressBar(objectName='readingMeter')
+                bar.setRange(0, 100)
+                bar.setTextVisible(False)
+                bar.setFixedHeight(8)
+                grid.addWidget(bar, index, 2)
+            box.readings[key] = (value, bar)
+        col.addLayout(grid)
+        box.summary = QLabel('', objectName='muted')
+        box.summary.setWordWrap(True)
+        box.summary.hide()
+        col.addWidget(box.summary)
+        col.addStretch(1)
+        buttons = []
+        def button(label, callback, tip=''):
+            item = QPushButton(label)
+            item.setToolTip(tip)
+            item.clicked.connect(lambda _checked=False: callback())
+            buttons.append(item)
+            return item
+        box.toggle = None
         if name == 'clipboard':
-            send = QPushButton('Send to Frame')
-            send.clicked.connect(self.send_clipboard_to_frame)
-            receive = QPushButton('Get from Frame')
-            receive.clicked.connect(self.receive_clipboard_from_frame)
-            actions = row(send, receive)
+            button('Send to Frame', self.send_clipboard_to_frame)
+            button('Get from Frame', self.receive_clipboard_from_frame)
+        elif name == 'files':
+            button('Open Files', lambda: self.open_frame_module('utilities'))
+            button('Open PC Folder', lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.pc_folder)))
+        elif name == 'compatibility':
+            button('Check Conflicts', self.check_conflicts)
+        elif name == 'frame_connection':
+            button('Refresh', self.refresh_all)
+            button('Open Settings', lambda: self.open_frame_module('settings'))
+        elif name == 'devices':
+            box.toggle = button('Turn Bluetooth On', lambda: self._widget_rpc(
+                'set_bluetooth', {'enabled': not self.dashboard_live.get('devices', {}).get('enabled')}))
+            button('Open Devices', lambda: self.open_frame_module(target))
+        elif name == 'cooling':
+            for profile, label in (('stock', 'Stock'), ('quiet', 'Quiet'), ('balanced', 'Balanced'),
+                                   ('performance', 'Performance')):
+                button(label, lambda chosen=profile: self._widget_rpc('set_cooling_profile', {'profile': chosen}),
+                       'Use the ' + label + ' Cooling profile').setProperty('profile', profile)
+            button('Open Cooling', lambda: self.open_frame_module(target))
+        elif name == 'tweaks':
+            box.toggle = button('Turn Protection On', lambda: self.set_prevention(
+                not (self.status or {}).get('prevention', {}).get('installed')),
+                'Capture Protection keeps the PC desktop capture from hanging')
+            button('Open Tweaks', lambda: self.open_frame_module(target))
         else:
-            open_button = QPushButton('Open ' + ('Utilities' if target == 'utilities' else
-                                                 'Settings' if target == 'settings' else 'Controls'))
-            open_button.clicked.connect(lambda _checked=False, page=target: self.open_frame_module(page))
-            actions = row(open_button)
+            button('Open ' + title, lambda: self.open_frame_module(target))
+        box.buttons = buttons
+        choices = [item for item in buttons if item.property('profile')]
+        if choices:
+            # Profile choices share one full-width line; other actions sit below it.
+            box.default_units = 6
+            picker = row(*choices)
+            picker.setSpacing(6)
+            for item in choices:
+                item.setObjectName('choice')
+            col.addLayout(picker)
+        actions = row(*[item for item in buttons if item not in choices])
+        actions.setSpacing(8)
         actions.addStretch()
         col.addLayout(actions)
+        box._finished = True  # the stretch above already keeps the actions on the bottom edge
         remove = QPushButton('×', objectName='cardRemove')
         remove.setFixedSize(30, 30)
         remove.setToolTip('Remove widget from Dashboard')
@@ -1496,6 +1634,16 @@ class Window(QMainWindow):
         box.set_header_action(remove)
         self.dashboard_widget_cards[name] = box
         return box
+
+    def _widget_rpc(self, action, arg):
+        """Run a Frame action from a widget, then show the new readings."""
+        def done(value):
+            if isinstance(value, dict) and 'config' in value:
+                self.frame_config = value['config']
+            self.message.setText('')
+            self.dashboard_refreshing = False
+            self.refresh_dashboard_widgets()
+        self._frame_rpc(action, arg, done, lambda exc: self.message.setText('Frame: ' + str(exc)[:160]))
 
     def show_widget_menu(self):
         menu = QMenu(self)
@@ -1510,15 +1658,8 @@ class Window(QMainWindow):
             return
         self.dashboard_widgets.append(name)
         item = self._dashboard_card(name)
-        item.enable_resize(self.card_sizes.get(item.card_id))
-        item.size_changed = self._save_overview_layout
         item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
-        item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
-        item.overview_board = self.overview_board
-        item.setParent(self.overview_board)
-        self.overview_board.cards.append(item)
-        item.show()
-        self.overview_board.reflow()
+        self.overview_board.add_card(item)
         self._update_dashboard_widgets()
         self.refresh_dashboard_widgets()
         self._save_overview_layout()
@@ -1528,74 +1669,112 @@ class Window(QMainWindow):
             return
         self.dashboard_widgets.remove(name)
         item = self.dashboard_widget_cards.pop(name)
-        self.overview_board.cards.remove(item)
+        self.overview_board.remove_card(item)
         item.hide()
         item.deleteLater()
-        self.overview_board.reflow()
         self._save_overview_layout()
 
     def _update_dashboard_widgets(self):
         modules = (self.frame_config or {}).get('modules', {})
+        live = self.dashboard_live
         for name, item in self.dashboard_widget_cards.items():
-            if name == 'clipboard':
-                length = len(QApplication.clipboard().text())
-                item.summary.setText(f'PC clipboard: {length:,} characters' if length else 'PC clipboard is empty')
-                continue
-            if name == 'files':
-                try:
-                    local_count = sum(1 for _ in itertools.islice(Path(self.pc_folder).iterdir(), 300))
-                except (OSError, ValueError):
-                    local_count = None
-                remote = self.dashboard_live.get('files', {})
-                item.summary.setText('PC: ' + (str(local_count) + ' items' if local_count is not None else 'unavailable') +
-                                     '\nFrame: ' + (str(remote.get('files', 0)) + ' files · ' +
-                                     str(remote.get('folders', 0)) + ' folders' if remote and not remote.get('unavailable')
-                                     else 'checking'))
-                continue
-            if name == 'compatibility':
-                item.summary.setText(self.conflicts_label.text())
-                continue
-            if name == 'frame_connection':
-                item.summary.setText(self.connection_label.text() + ' · ' + self.frame_host)
-                continue
+            def show(key, text, percent=None, card=item):
+                value, bar = card.readings[key]
+                value.setText(text)
+                if bar is not None:
+                    bar.setVisible(percent is not None)
+                    if percent is not None:
+                        bar.setValue(max(0, min(100, round(percent))))
+            note = ''
             config = modules.get('dock_folders' if name == 'apps' else name, {})
-            if not config:
-                detail = 'Frame unavailable'
-            elif config.get('enabled') is False:
-                detail = 'Disabled on Frame'
+            frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'tweaks')
+            if frame_module and not config:
+                headline, note = 'Frame unavailable', 'Readings appear when the Frame is reachable.'
+            elif frame_module and config.get('enabled') is False:
+                headline, note = 'Disabled', 'This module is turned off in Frame Controls → Settings.'
+            elif name == 'clipboard':
+                text = QApplication.clipboard().text()
+                headline = f'{len(text):,} characters' if text else 'Clipboard empty'
+                show('preview', (text.strip().splitlines() or [''])[0][:60] or '—')
+            elif name == 'files':
+                try:
+                    local = sum(1 for _ in itertools.islice(Path(self.pc_folder).iterdir(), 300))
+                except (OSError, ValueError):
+                    local = None
+                remote = live.get('files', {})
+                ready = bool(remote) and not remote.get('unavailable')
+                headline = 'Transfer'
+                show('pc', f'{local} items' if local is not None else 'Unavailable')
+                show('frame', f"{remote.get('files', 0)} files · {remote.get('folders', 0)} folders" if ready else 'Checking')
+            elif name == 'compatibility':
+                text = self.conflicts_label.text()
+                headline = 'No conflicts' if 'none' in text.lower() or 'no conflict' in text.lower() else 'Review'
+                note = text
+            elif name == 'frame_connection':
+                headline = self.connection_label.text()
+                show('host', self.frame_host)
+                battery = self._battery.get('percent') if isinstance(self._battery, dict) else None
+                show('battery', f'{battery}%' if battery is not None else 'Unavailable', battery)
             elif name == 'apps':
-                detail = f"{len(config.get('root_members', []))} apps · {len(config.get('folders', []))} folders"
+                headline = f"{len(config.get('root_members', []))} apps"
+                show('folders', str(len(config.get('folders', []))))
+                show('hidden', str(len(config.get('ignored_apps', []))))
             elif name == 'cooling':
-                live = self.dashboard_live.get('cooling', {})
-                temp = (live.get('hottest') or {}).get('celsius')
-                rpm = live.get('rpm_estimate')
-                detail = ('Profile: ' + str(config.get('profile', 'Stock')).replace('_', ' ').title() +
-                          ('\nTemperature: ' + str(temp) + '°C' if temp is not None else '') +
-                          (' · Fan: ' + str(rpm) + ' RPM' if rpm is not None else ''))
+                data = live.get('cooling', {})
+                temp = (data.get('hottest') or {}).get('celsius')
+                rpm, pwm, pwm_max = data.get('rpm_estimate'), data.get('pwm'), data.get('pwm_max')
+                profile = str(config.get('profile', 'stock'))
+                headline = f'{temp:.0f} °C' if isinstance(temp, (int, float)) else 'Checking'
+                show('profile', profile.replace('_', ' ').title())
+                show('fan', f'{rpm:,} RPM' if isinstance(rpm, int) else '—',
+                     100 * pwm / pwm_max if isinstance(pwm, (int, float)) and pwm_max else None)
+                show('temperature', f'{temp:.1f} °C' if isinstance(temp, (int, float)) else '—',
+                     temp if isinstance(temp, (int, float)) else None)
+                for control in item.buttons:
+                    if control.property('profile'):
+                        control.setProperty('active', control.property('profile') == profile)
+                        control.style().unpolish(control)
+                        control.style().polish(control)
             elif name == 'customization':
-                live = self.dashboard_live.get('customization', {})
-                detail = ('Theme: ' + self.theme_name + '\nBoot videos: ' + str(live.get('boot_videos', 'checking')) +
-                          ' · Splash images: ' + str(live.get('splash_images', 'checking')))
+                data = live.get('customization', {})
+                headline = self.theme_name.replace('_', ' ').title()
+                show('videos', str(data.get('boot_videos', '—')))
+                show('splash', str(data.get('splash_images', '—')))
             elif name == 'diagnostics':
-                live = self.dashboard_live.get('diagnostics', {})
-                cpu = live.get('cpu_percent')
-                memory = live.get('memory', {})
-                detail = ('Battery: ' + (str(self._battery.get('percent')) + '%' if isinstance(self._battery, dict) and
-                                            self._battery.get('percent') is not None else 'Unavailable') +
-                          '\nCPU: ' + (str(cpu) + '%' if cpu is not None else 'checking') +
-                          (' · Memory: ' + str(memory['used_mib']) + ' MiB' if memory.get('used_mib') is not None else ''))
+                data = live.get('diagnostics', {})
+                battery = self._battery.get('percent') if isinstance(self._battery, dict) else None
+                cpu, memory, storage = data.get('cpu_percent'), data.get('memory', {}), data.get('storage', {})
+                headline = f'{battery}% battery' if battery is not None else 'Battery unavailable'
+                show('cpu', f'{cpu:.0f}%' if isinstance(cpu, (int, float)) else '—', cpu if isinstance(cpu, (int, float)) else None)
+                used, total = memory.get('used_mib'), memory.get('total_mib')
+                show('memory', f'{used / 1024:.1f} / {total / 1024:.1f} GiB' if used is not None and total else '—',
+                     100 * used / total if used is not None and total else None)
+                free, size = storage.get('free_gib'), storage.get('total_gib')
+                show('storage', f'{free:.0f} GiB free' if isinstance(free, (int, float)) else '—',
+                     100 * (size - free) / size if isinstance(free, (int, float)) and size else None)
             elif name == 'devices':
-                bt = self.dashboard_live.get('devices', {})
-                detail = ('Bluetooth: ' + ('On' if bt.get('enabled') else 'Off') +
-                          ' · Connected: ' + str(bt.get('connected', 0))) if bt.get('available') else 'Bluetooth unavailable'
+                bt = live.get('devices', {})
+                if not bt.get('available'):
+                    headline = 'Bluetooth unavailable' if bt else 'Checking'
+                else:
+                    headline = 'Bluetooth on' if bt.get('enabled') else 'Bluetooth off'
+                show('connected', str(bt.get('connected', 0)) if bt.get('available') else '—')
+                if item.toggle:
+                    item.toggle.setEnabled(bool(bt.get('available')))
+                    item.toggle.setText('Turn Bluetooth Off' if bt.get('enabled') else 'Turn Bluetooth On')
             elif name == 'tweaks':
                 capture = (self.status or {}).get('capture', {})
                 protection = (self.status or {}).get('prevention', {}).get('installed')
-                detail = ('Desktop capture: ' + str(capture.get('state', 'checking')).replace('_', ' ').title() +
-                          '\nCapture protection: ' + ('On' if protection else 'Off' if protection is False else 'checking'))
+                headline = str(capture.get('state', 'Checking')).replace('_', ' ').title()
+                show('protection', 'On' if protection else 'Off' if protection is False else 'Checking')
+                if item.toggle:
+                    item.toggle.setEnabled(protection is not None)
+                    item.toggle.setText('Turn Protection Off' if protection else 'Turn Protection On')
             else:
-                detail = 'Open Frame Controls for settings'
-            item.summary.setText(detail)
+                headline = '—'
+            item.headline.setText(headline)
+            item.summary.setText(note)
+            item.summary.setVisible(bool(note))
 
     def refresh_dashboard_widgets(self):
         if self.dashboard_refreshing or self.tabs.currentIndex() != 0 or not self.dashboard_widgets or not self.frame_config:
@@ -1681,6 +1860,7 @@ class Window(QMainWindow):
             controls.addWidget(create)
             controls.addWidget(remove)
             controls.addWidget(location, 1)
+            controls.addStretch(0)
             pane.addLayout(controls)
             listing = QTreeWidget(objectName='fileTree')
             listing.setHeaderLabels(['Name', 'Size', 'Type'])
@@ -1853,7 +2033,6 @@ class Window(QMainWindow):
     def _settings(self):
         page, layout = self._scroll_page()
         box, col = card('Frame Connection')
-        col.addWidget(QLabel('Frame address', objectName='settingsLabel'))
         self.host_edit = QLineEdit(self.frame_host)
         self.host_edit.setPlaceholderText('steamos@frame')
         self.host_edit.setMaximumWidth(340)
@@ -1883,7 +2062,8 @@ class Window(QMainWindow):
         col.addLayout(actions)
         layout.addWidget(box)
 
-        box, col = card('Content Folders')
+        box, col = card('Directories')
+        box.card_id = 'content_folders'
         self.content_folder_edits = {'pc': {}, 'frame': {}}
         for side, heading, folders in (('pc', 'This PC', self.pc_content_folders),
                                        ('frame', 'Frame', self.frame_content_folders)):
@@ -2282,6 +2462,12 @@ class Window(QMainWindow):
                                    border: 0; border-bottom: 1px solid %(border)s; padding: 6px; }
             QLabel#batteryPercent { font-weight: 700; }
             QLabel#metric { font-size: 21px; font-weight: 700; color: %(accent)s; }
+            QLabel#reading { font-weight: 600; }
+            QProgressBar#readingMeter { border: 0; border-radius: 4px; background: %(control)s;
+                min-height: 8px; max-height: 8px; }
+            QPushButton#choice { padding: 6px 4px; }
+            QProgressBar#readingMeter::chunk { background: %(accent)s; border-radius: 4px; }
+            QPushButton[active="true"] { background: %(selected)s; border: 1px solid %(accent)s; }
             QLabel#muted { color: %(inactive)s; }
             QLabel#settingsLabel { color: %(text)s; font-weight: 600; }
             QLabel#conflictsStatus { color: %(text)s; background: %(control)s; border: 1px solid %(border)s;
@@ -2321,8 +2507,9 @@ class Window(QMainWindow):
         QApplication.instance().setStyleSheet(self.styleSheet())
         self.overview_board.setProperty('marker_color', colors['selected'])
         self.overview_board.setProperty('marker_edge', colors['focus'])
-        for item in self.overview_board.cards:
-            item.resize_handle.update()
+        for board in [self.overview_board, *self.boards.values()]:
+            for item in board.cards:
+                item.resize_handle.update()
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
         if self.refresh_tray_action:

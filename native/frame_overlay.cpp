@@ -1,7 +1,7 @@
 // FrameWork's independent OpenVR panel. Built on the Frame from its installed SDK.
 // JSON lines on stdin: state, reply, toggle, hide, placement, stop
 //   (test_* only with FRAMEWORK_OVERLAY_TEST_INPUT).
-// JSON lines on stdout: ready, rpc, menu, shown, placement. No network listener or root privileges.
+// JSON lines on stdout: ready, rpc, menu, shown, placement, log. No network listener or root privileges.
 #include <openvr.h>
 #include <vulkan/vulkan.h>
 
@@ -84,10 +84,14 @@ class BridgePage : public QWebEnginePage {
 
 // The overlay's mouse scale: always the size of the texture on screen, which is exactly the
 // page (origin bottom-left in OpenVR, top-left in the page).
-QSize gMouseSpace(600, 720);
+// A surface may show only a horizontal band of the page (a detached Control Bar and the panel
+// below it share one page): `offsetY` is where that band starts in the page.
+struct MouseMap { int w = 600, h = 720, offsetY = 0; };
+MouseMap gMainMap, gStripMap;
+const MouseMap *gMap = &gMainMap;
 QPoint viewPointOf(const vr::VREvent_Mouse_t &mouse, QSize size) {
   return QPoint(std::clamp(int(mouse.x), 0, size.width() - 1),
-                std::clamp(gMouseSpace.height() - 1 - int(mouse.y), 0, size.height() - 1));
+                std::clamp(gMap->offsetY + gMap->h - 1 - int(mouse.y), 0, size.height() - 1));
 }
 void mouseEvent(QWebEngineView &view, QEvent::Type type, const vr::VREvent_Mouse_t &mouse,
                 Qt::MouseButton button, Qt::MouseButtons buttons) {
@@ -123,9 +127,16 @@ V3 column(const vr::HmdMatrix34_t &m, int c) { return {m.m[0][c], m.m[1][c], m.m
 V3 apply(const vr::HmdMatrix34_t &m, V3 p) {
   return column(m, 0) * p.x + column(m, 1) * p.y + column(m, 2) * p.z + column(m, 3);
 }
+// Inverse of a rotation with per-axis scale. Steam's overlay coordinate transforms
+// are scaled (metres per unit width), so a plain transpose would shrink the result.
 V3 applyInverse(const vr::HmdMatrix34_t &m, V3 p) {
   const V3 d = p - column(m, 3);
-  return {dot(column(m, 0), d), dot(column(m, 1), d), dot(column(m, 2), d)};
+  auto along = [&](int c) {
+    const V3 axis = column(m, c);
+    const float squared = dot(axis, axis);
+    return squared > 1e-12f ? dot(axis, d) / squared : 0.0f;
+  };
+  return {along(0), along(1), along(2)};
 }
 vr::HmdMatrix34_t fromAxes(V3 x, V3 y, V3 z, V3 t) {
   return {{{x.x, y.x, z.x, t.x}, {x.y, y.y, z.y, t.y}, {x.z, y.z, z.z, t.z}}};
@@ -333,6 +344,12 @@ class VulkanUploader {
     next = 1 - index;
     return true;
   }
+  // Shows the most recent upload on a second surface too.
+  bool share(vr::IVROverlay *overlay, vr::VROverlayHandle_t other) {
+    const int index = 1 - next;
+    return ready && written[index] &&
+        overlay->SetOverlayTexture(other, &textures[index]) == vr::VROverlayError_None;
+  }
   // New images for a new page size. The old pair may still be on screen in SteamVR, so it
   // is destroyed a little later (collect), never immediately.
   bool resizeImages(int pw, int ph) {
@@ -450,6 +467,30 @@ class PanelPose {
 
   Pixels pixels() const { return pixelsFor(width, height, placement.zoom, attachedNow ? last.height : 0.0f); }
   bool attached() const { return attachedNow; }
+  float widthMeters() const { return width; }
+  float heightMeters() const { return height; }
+  V3 localPoint(V3 p) const { return apply(current, p); }
+  const vr::HmdMatrix34_t &transform() const { return current; }
+  // Leaves the top `metres` of the page undrawn on this surface: a detached Control Bar is
+  // shown on its own surface, and the rest of the panel must stay where it was.
+  void setCrop(float metres) {
+    if (std::abs(metres - cropTop) < 0.0002f) return;
+    cropTop = metres;
+    if (anchored) setTransform(current);
+  }
+  // Free placement at an explicit pose and size (a Control Bar that was just detached).
+  void placeAt(const vr::HmdMatrix34_t &m, float w, float h) {
+    captureGaze(); setAttached(false);
+    width = w; height = h; placement.width = w; placement.height = h;
+    overlay->SetOverlayWidthInMeters(handle, width);
+    anchored = true; setTransform(m);
+  }
+  // New size around the same centre.
+  void setDimensions(float w, float h) {
+    if (std::abs(w - width) < 0.0002f && std::abs(h - height) < 0.0002f) return;
+    width = w; height = h; placement.width = w; placement.height = h;
+    overlay->SetOverlayWidthInMeters(handle, width);
+  }
   void setTargets(std::vector<std::string> keys) {
     if (targetKeys != keys) { targetKeys = std::move(keys); targetDirty = true; }
   }
@@ -699,8 +740,14 @@ class PanelPose {
     if (target == vr::k_ulOverlayHandleInvalid) {
       key = "valve.steam.gamepadui.main";
       if (overlay->FindOverlay(key.c_str(), &target) != vr::VROverlayError_None ||
-          !overlay->IsOverlayVisible(target)) return false;
+          !overlay->IsOverlayVisible(target)) {
+        // Streamed and desktop frames are not Steam pages, and Steam's key for them is not
+        // an OpenVR surface. Dock beside the largest window-like surface on screen instead.
+        target = largestVisibleWindow(key);
+        if (target == vr::k_ulOverlayHandleInvalid) { reportTarget(""); return false; }
+      }
     }
+    reportTarget(key);
     vr::HmdVector2_t scale{};
     if (overlay->GetOverlayMouseScale(target, &scale) != vr::VROverlayError_None ||
         scale.v[0] < 1 || scale.v[1] < 1) return false;
@@ -824,6 +871,46 @@ class PanelPose {
     }
     return true;
   }
+  // OpenVR has no call that lists surfaces, but handles are an index plus a small counter,
+  // so nearby handles can be asked for their keys. Scanned at most every two seconds.
+  vr::VROverlayHandle_t largestVisibleWindow(std::string &key) {
+    if (sinceScan.isValid() && sinceScan.elapsed() < 2000) {
+      if (scanned != vr::k_ulOverlayHandleInvalid && overlay->IsOverlayVisible(scanned)) { key = scannedKey; return scanned; }
+      return vr::k_ulOverlayHandleInvalid;
+    }
+    sinceScan.start();
+    scanned = vr::k_ulOverlayHandleInvalid; scannedKey.clear(); visibleKeys.clear();
+    static const char *accessories[] = {"com.framework.", ".thumb", ".layer", "gamepadui.bar", "floatingfooter",
+      "tooltip", "keyboard", "notifications", "volumelevel", "frame.menu", "system.pointer", "cursor", "toast",
+      "XRService", "HeadsetView", "system.standalone"};
+    float best = 0;
+    for (uint64_t index = 0; index < 192; ++index)
+      for (uint64_t counter = index; counter < index + 48; ++counter) {
+        const vr::VROverlayHandle_t candidate = (counter << 32) | index;
+        char name[vr::k_unVROverlayMaxKeyLength] = {};
+        vr::EVROverlayError error = vr::VROverlayError_None;
+        if (!overlay->GetOverlayKey(candidate, name, sizeof(name), &error) || error != vr::VROverlayError_None) continue;
+        if (!overlay->IsOverlayVisible(candidate)) break;
+        const std::string found(name);
+        if (visibleKeys.size() < 600) visibleKeys += (visibleKeys.empty() ? "" : ", ") + found;
+        if (std::any_of(std::begin(accessories), std::end(accessories),
+                        [&](const char *part) { return found.find(part) != std::string::npos; })) break;
+        float metres = 0;
+        overlay->GetOverlayWidthInMeters(candidate, &metres);
+        if (metres > best && metres >= 0.5f) { best = metres; scanned = candidate; scannedKey = found; }
+        break;
+      }
+    key = scannedKey;
+    return scanned;
+  }
+  // One line in the service log whenever the dock target changes, with what was on screen.
+  void reportTarget(const std::string &key) {
+    if (key == reportedKey) return;
+    reportedKey = key;
+    sendLine(QJsonObject{{"type", "log"}, {"text", QString::fromStdString(
+        (key.empty() ? std::string("Dock found no window to attach to") : "Dock target: " + key) +
+        (visibleKeys.empty() ? "" : " (visible: " + visibleKeys + ")"))}});
+  }
   void setAttached(bool on) {
     if (!on && appliedCurvature != 0.0f) {
       overlay->SetOverlayCurvature(handle, 0.0f); appliedCurvature = 0.0f;
@@ -861,7 +948,12 @@ class PanelPose {
   }
   bool setTransform(const vr::HmdMatrix34_t &transform) {
     current = transform;
-    return overlay->SetOverlayTransformAbsolute(handle, vr::TrackingUniverseStanding, &current)
+    vr::HmdMatrix34_t shown = current;
+    if (cropTop > 0) {
+      const V3 centre = column(current, 3) - column(current, 1) * (cropTop / 2);
+      shown.m[0][3] = centre.x; shown.m[1][3] = centre.y; shown.m[2][3] = centre.z;
+    }
+    return overlay->SetOverlayTransformAbsolute(handle, vr::TrackingUniverseStanding, &shown)
         == vr::VROverlayError_None;
   }
   void setSize(float w, float h, V3 center) {
@@ -878,13 +970,15 @@ class PanelPose {
   vr::HmdMatrix34_t current = fromAxes({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {});
   float width = 0.48f, height = 0.576f, startWidth = 0.48f, startHeight = 0.576f;
   bool anchored = false, attachedNow = false;
-  float appliedCurvature = -1.0f;
+  float appliedCurvature = -1.0f, cropTop = 0.0f;
   SteamRect last;
   V3 anchorOrigin, anchorForward{0, 0, -1}, anchorRight{1, 0, 0};
   Mode mode = None;
   vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
   V3 hitLocal, hitInController, topLeft, axisX, axisY, gripFromCorner;
-  QElapsedTimer sinceGrabEvent, sinceTrack, sinceMotion;
+  QElapsedTimer sinceGrabEvent, sinceTrack, sinceMotion, sinceScan;
+  vr::VROverlayHandle_t scanned = vr::k_ulOverlayHandleInvalid;
+  std::string scannedKey, visibleKeys, reportedKey;
 };
 }
 
@@ -927,6 +1021,23 @@ int main(int argc, char **argv) {
     overlay->DestroyOverlay(handle); vr::VR_Shutdown(); return 1;
   }
   panelPose.placeFromSaved();
+  // A second surface that can show the Control Bar on its own. Without it the bar simply
+  // stays on the panel.
+  vr::VROverlayHandle_t stripHandle = vr::k_ulOverlayHandleInvalid;
+  if (overlay->CreateOverlay(testMode() ? "com.framework.bar.test" : "com.framework.bar",
+                             "FrameWork Control Bar", &stripHandle) == vr::VROverlayError_None) {
+    overlay->SetOverlayInputMethod(stripHandle, vr::VROverlayInputMethod_Mouse);
+    overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_VisibleInDashboard, true);
+    overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
+  } else {
+    stripHandle = vr::k_ulOverlayHandleInvalid;
+  }
+  PanelPose stripPose(overlay, stripHandle);
+  stripPose.placement.up = 0.25f;
+  // `split*`: page rows (pixels) where the bar ends and the panel body begins, reported by
+  // the page. `splitActive`: the two surfaces currently show separate bands of the page.
+  bool stripDetached = false, stripShown = false, stripNeedsPlace = false, splitActive = false, sparsePage = false;
+  int splitStrip = 0, splitBody = 0;
   VulkanUploader uploader;
   uploader.init(kTexW, kTexH);
 
@@ -960,22 +1071,74 @@ int main(int argc, char **argv) {
     pixelsPending = true;
     if (!panelPose.grabbing() || sinceRelayout.elapsed() > 150) applyPixelsNow();
   };
-  auto setMouseSpace = [&](QSize space) {
-    if (space == gMouseSpace) return;
-    gMouseSpace = space;
-    const vr::HmdVector2_t scale = {{float(space.width()), float(space.height())}};
-    overlay->SetOverlayMouseScale(handle, &scale);
+  // Matches both surfaces to the texture now on screen: which band of the page each shows,
+  // its mouse space, and where the panel body sits once the bar has its own surface.
+  auto applySplit = [&](int pw, int ph) {
+    const bool split = stripDetached && stripHandle != vr::k_ulOverlayHandleInvalid &&
+        splitStrip > 8 && splitBody >= splitStrip && splitBody < ph - 32;
+    const float top = split ? float(splitBody) / ph : 0.0f;
+    const vr::VRTextureBounds_t mainBounds{0.0f, top, 1.0f, 1.0f};
+    overlay->SetOverlayTextureBounds(handle, &mainBounds);
+    panelPose.setCrop(split ? panelPose.heightMeters() * top : 0.0f);
+    const MouseMap mainMap{pw, ph - (split ? splitBody : 0), split ? splitBody : 0};
+    if (mainMap.w != gMainMap.w || mainMap.h != gMainMap.h) {
+      const vr::HmdVector2_t scale = {{float(mainMap.w), float(mainMap.h)}};
+      overlay->SetOverlayMouseScale(handle, &scale);
+    }
+    gMainMap = mainMap;
+    if (split) {
+      const vr::VRTextureBounds_t barBounds{0.0f, 0.0f, 1.0f, float(splitStrip) / ph};
+      overlay->SetOverlayTextureBounds(stripHandle, &barBounds);
+      const float barHeight = panelPose.heightMeters() * splitStrip / ph;
+      if (stripNeedsPlace) {
+        // First detach: leave the bar exactly where it was, on top of the panel.
+        vr::HmdMatrix34_t pose = panelPose.transform();
+        const V3 centre = panelPose.localPoint({0, panelPose.heightMeters() / 2 - barHeight / 2, 0});
+        pose.m[0][3] = centre.x; pose.m[1][3] = centre.y; pose.m[2][3] = centre.z;
+        stripPose.placeAt(pose, panelPose.widthMeters(), barHeight);
+        stripNeedsPlace = false;
+      } else {
+        stripPose.setDimensions(panelPose.widthMeters(), barHeight);
+      }
+      if (gStripMap.w != pw || gStripMap.h != splitStrip) {
+        const vr::HmdVector2_t scale = {{float(pw), float(splitStrip)}};
+        overlay->SetOverlayMouseScale(stripHandle, &scale);
+      }
+      gStripMap = {pw, splitStrip, 0};
+    }
+    splitActive = split;
   };
   { const vr::VRTextureBounds_t full{0.0f, 0.0f, 1.0f, 1.0f}; overlay->SetOverlayTextureBounds(handle, &full); }
   auto pushPanelState = [&]() {
     page->runJavaScript("window.frameworkPanel&&frameworkPanel.setState&&frameworkPanel.setState(" +
-        jsValue(QJsonObject{{"attached", panelPose.attached()}}) + ")");
+        jsValue(QJsonObject{{"attached", panelPose.attached()}, {"stripDetached", stripDetached}}) + ")");
   };
   panelPose.resized = applyPixels;
   panelPose.changed = pushPanelState;
   auto savePlacement = [&]() {
     panelPose.remember();
-    sendLine(QJsonObject{{"type", "placement"}, {"placement", panelPose.placement.json()}});
+    if (splitActive) stripPose.remember();
+    QJsonObject saved = panelPose.placement.json();
+    saved.insert("strip", QJsonObject{{"detached", stripDetached}, {"right", stripPose.placement.right},
+                                      {"up", stripPose.placement.up}, {"ahead", stripPose.placement.ahead}});
+    sendLine(QJsonObject{{"type", "placement"}, {"placement", saved}});
+  };
+  auto loadStrip = [&](const QJsonObject &saved) {
+    const QJsonObject bar = saved.value("strip").toObject();
+    if (!Placement::finiteIn(bar.value("right"), -2, 2) || !Placement::finiteIn(bar.value("up"), -2, 2) ||
+        !Placement::finiteIn(bar.value("ahead"), 0.3, 3)) return;
+    stripPose.placement.right = float(bar.value("right").toDouble());
+    stripPose.placement.up = float(bar.value("up").toDouble());
+    stripPose.placement.ahead = float(bar.value("ahead").toDouble());
+    stripDetached = bar.value("detached").toBool(false) && stripHandle != vr::k_ulOverlayHandleInvalid;
+    stripNeedsPlace = false;
+  };
+  auto hideStrip = [&]() {
+    if (stripShown) { overlay->HideOverlay(stripHandle); stripShown = false; }
+  };
+  auto endGrabs = [&]() {
+    const bool a = panelPose.endGrab(), b = stripPose.endGrab();
+    return a || b;
   };
   bool keyboardShown = false;
   QString keyboardField;
@@ -1040,9 +1203,14 @@ int main(int argc, char **argv) {
     }
   };
   auto setOpen = [&](bool next) {
-    if (next && !open) { panelPose.placeFromSaved(); sinceInput.restart(); }
-    if (!next && panelPose.endGrab()) savePlacement();
+    if (next && !open) {
+      panelPose.placeFromSaved();
+      if (stripDetached && !stripNeedsPlace) stripPose.placeFromSaved();
+      sinceInput.restart();
+    }
+    if (!next && endGrabs()) savePlacement();
     open = next;
+    if (!open) hideStrip();
     if (!open && keyboardShown) { overlay->HideKeyboard(); keyboardShown = false; keyboardField.clear(); }
     if (!open && shown) { overlay->HideOverlay(handle); shown = false; }
     if (!open) previousImageHash.clear();
@@ -1062,7 +1230,28 @@ int main(int argc, char **argv) {
       const QJsonObject object = QJsonDocument::fromJson(message.mid(9).toUtf8()).object();
       const QString action = object.value("action").toString();
       if (!open) return;
-      if (action == "grab" && leftDown) {
+      if (action == "layout") {
+        // What the page looks like now; the next upload applies it to the surfaces.
+        sparsePage = object.value("sparse").toBool();
+        splitStrip = std::clamp(object.value("strip").toInt(), 0, kTexH);
+        splitBody = std::clamp(object.value("body").toInt(), 0, kTexH);
+        previousImageHash.clear(); sinceInput.restart();
+      } else if (action == "strip") {
+        const bool on = object.value("on").toBool() && stripHandle != vr::k_ulOverlayHandleInvalid;
+        if (on != stripDetached) {
+          stripDetached = on; stripNeedsPlace = on;
+          if (!on) { stripPose.endGrab(); hideStrip(); }
+          previousImageHash.clear(); sinceInput.restart();
+          pushPanelState(); savePlacement();
+        }
+      } else if (action == "grab" && leftDown && object.value("mode").toString() == "strip") {
+        if (splitActive) {
+          const Pixels px = stripPose.pixels();
+          stripPose.beginGrab("move", lastPointer,
+              QPoint(int(double(lastMouse.x()) * px.w / std::max(1, gStripMap.w)),
+                     int(double(lastMouse.y()) * px.h / std::max(1, gStripMap.h))));
+        }
+      } else if (action == "grab" && leftDown) {
         panelPose.beginGrab(object.value("mode").toString(), lastPointer, lastMouse);
       } else if (action == "scale") {
         const double factor = object.value("factor").toDouble();
@@ -1109,6 +1298,7 @@ int main(int argc, char **argv) {
         savePlacement();
       } else if (action == "reset") {
         panelPose.placement = Placement{};
+        if (stripDetached) { stripDetached = false; hideStrip(); previousImageHash.clear(); pushPanelState(); }
         panelPose.placeFromSaved();
         savePlacement();
       }
@@ -1167,8 +1357,12 @@ int main(int argc, char **argv) {
                             QString::number(object.value("id").toInt()) + "," +
                             jsValue(object.value("reply")) + ");");
       } else if (type == "placement") {
-        if (panelPose.placement.load(object.value("placement").toObject()) && !open)
-          panelPose.placeFromSaved();
+        const QJsonObject saved = object.value("placement").toObject();
+        if (panelPose.placement.load(saved)) {
+          loadStrip(saved);
+          if (loaded) pushPanelState();
+          if (!open) panelPose.placeFromSaved();
+        }
       } else if (type == "attach") {
         if (panelPose.setAttach(object.value("attached").toBool())) {
           savePlacement();
@@ -1182,14 +1376,14 @@ int main(int argc, char **argv) {
         setOpen(false);
       } else if (type == "test_click" && testMode()) {
         const vr::VREvent_Mouse_t mouse = {float(object.value("x").toDouble()),
-            float(gMouseSpace.height() - 1 - object.value("y").toDouble()), vr::VRMouseButton_Left};
+            float(gMainMap.offsetY + gMainMap.h - 1 - object.value("y").toDouble()), vr::VRMouseButton_Left};
         mouseEvent(view, QEvent::MouseButtonPress, mouse, Qt::LeftButton, Qt::LeftButton);
         mouseEvent(view, QEvent::MouseButtonRelease, mouse, Qt::LeftButton, Qt::NoButton);
       } else if (type == "test_mouse" && testMode()) {
         // Drives the same path as controller events: down/move/up with OpenVR's bottom-left origin.
         const QString phase = object.value("phase").toString();
         const vr::VREvent_Mouse_t mouse = {float(object.value("x").toDouble()),
-            float(gMouseSpace.height() - 1 - object.value("y").toDouble()), vr::VRMouseButton_Left};
+            float(gMainMap.offsetY + gMainMap.h - 1 - object.value("y").toDouble()), vr::VRMouseButton_Left};
         sinceInput.restart();
         lastMouse = viewPointOf(mouse, view.size());
         if (phase == "down") { leftDown = true;
@@ -1197,7 +1391,7 @@ int main(int argc, char **argv) {
         else if (phase == "move") mouseEvent(view, QEvent::MouseMove, mouse, Qt::NoButton,
                                              leftDown ? Qt::LeftButton : Qt::NoButton);
         else if (phase == "up") { leftDown = false;
-          if (panelPose.endGrab()) savePlacement();
+          if (endGrabs()) savePlacement();
           mouseEvent(view, QEvent::MouseButtonRelease, mouse, Qt::LeftButton, Qt::NoButton); }
       } else if (type == "test_snapshot" && testMode()) {
         const QString path = object.value("path").toString();
@@ -1224,17 +1418,32 @@ int main(int argc, char **argv) {
     if (image.width() != pw || image.height() != ph || image.bytesPerLine() != pw * 4) return;
     // The rounded corners are transparent; require the centre to be fully painted before
     // showing a new frame so a partially rendered page cannot flash through the panel.
+    // A page with a closed module is mostly empty on purpose; the gap between the Control Bar
+    // and the panel is always transparent, so a few clear samples are expected.
     const uchar *pixels = image.constBits();
-    for (int y = std::min(32, ph / 4); y < ph - std::min(32, ph / 4); y += 79)
-      for (int x = std::min(32, pw / 4); x < pw - std::min(32, pw / 4); x += 73)
-        if (pixels[(y * pw + x) * 4 + 3] != 255) return;
+    if (!sparsePage) {
+      int samples = 0, clear = 0;
+      for (int y = std::min(32, ph / 4); y < ph - std::min(32, ph / 4); y += 79)
+        for (int x = std::min(32, pw / 4); x < pw - std::min(32, pw / 4); x += 73) {
+          ++samples;
+          if (pixels[(y * pw + x) * 4 + 3] != 255) ++clear;
+        }
+      if (clear * 5 > samples) return;
+    }
     const QByteArray bytes(reinterpret_cast<const char *>(pixels), image.sizeInBytes());
     const QByteArray hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1);
     if (hash == previousImageHash && shown) return;
     if (!uploader.upload(overlay, handle, pixels, pw, ph) &&
         overlay->SetOverlayRaw(handle, const_cast<uchar *>(pixels), pw, ph, 4) != vr::VROverlayError_None)
       return;
-    setMouseSpace(QSize(pw, ph));  // the texture now on screen is exactly the page
+    applySplit(pw, ph);  // the texture now on screen is exactly the page
+    if (splitActive) {
+      if (!uploader.share(overlay, stripHandle))
+        overlay->SetOverlayRaw(stripHandle, const_cast<uchar *>(pixels), pw, ph, 4);
+      if (!stripShown && overlay->ShowOverlay(stripHandle) == vr::VROverlayError_None) stripShown = true;
+    } else {
+      hideStrip();
+    }
     previousImageHash = hash;
     if (!shown && overlay->ShowOverlay(handle) == vr::VROverlayError_None) {
       shown = true;
@@ -1276,13 +1485,16 @@ int main(int argc, char **argv) {
         keyboardEvent(event, true);
       }
     }
-    while (overlay->PollNextOverlayEvent(handle, &event, sizeof(event))) {
+    for (const auto surface : {handle, stripHandle}) {
+    if (surface == vr::k_ulOverlayHandleInvalid) continue;
+    gMap = surface == handle ? &gMainMap : &gStripMap;
+    while (overlay->PollNextOverlayEvent(surface, &event, sizeof(event))) {
       if (!open) continue;  // Discard input queued while hidden.
       const bool mouse = event.eventType == vr::VREvent_MouseMove ||
           event.eventType == vr::VREvent_MouseButtonDown || event.eventType == vr::VREvent_MouseButtonUp;
       if (mouse) {
         sinceInput.restart();
-        panelPose.touch();
+        panelPose.touch(); stripPose.touch();
         lastMouse = viewPointOf(event.data.mouse, view.size());
       }
       switch (event.eventType) {
@@ -1292,7 +1504,7 @@ int main(int argc, char **argv) {
           break;
         case vr::VREvent_MouseButtonDown:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
-          if (panelPose.endGrab()) savePlacement();  // A lost release ends a stuck grab.
+          if (endGrabs()) savePlacement();  // A lost release ends a stuck grab.
           leftDown = true;
           lastPointer = event.trackedDeviceIndex;
           mouseEvent(view, QEvent::MouseButtonPress, event.data.mouse,
@@ -1301,12 +1513,12 @@ int main(int argc, char **argv) {
         case vr::VREvent_MouseButtonUp:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
           leftDown = false;
-          if (panelPose.endGrab()) savePlacement();
+          if (endGrabs()) savePlacement();
           mouseEvent(view, QEvent::MouseButtonRelease, event.data.mouse,
                      Qt::LeftButton, Qt::NoButton);
           break;
         case vr::VREvent_FocusLeave:
-          if (panelPose.endGrab()) savePlacement();
+          if (endGrabs()) savePlacement();
           break;
         case vr::VREvent_KeyboardCharInput:
         case vr::VREvent_KeyboardDone:
@@ -1316,18 +1528,27 @@ int main(int argc, char **argv) {
           break;
         case vr::VREvent_ScrollSmooth:
           sinceInput.restart();
-          if (panelPose.grabbing()) { panelPose.touch(); panelPose.push(event.data.scroll.ydelta); break; }
+          if (panelPose.grabbing() || stripPose.grabbing()) {
+            panelPose.touch(); stripPose.touch();
+            panelPose.push(event.data.scroll.ydelta); stripPose.push(event.data.scroll.ydelta); break;
+          }
           wheelEvent(view, lastMouse, event.data.scroll.xdelta, event.data.scroll.ydelta, 240.0f);
           break;
         case vr::VREvent_ScrollDiscrete:
           sinceInput.restart();
-          if (panelPose.grabbing()) { panelPose.touch(); panelPose.push(event.data.scroll.ydelta); break; }
+          if (panelPose.grabbing() || stripPose.grabbing()) {
+            panelPose.touch(); stripPose.touch();
+            panelPose.push(event.data.scroll.ydelta); stripPose.push(event.data.scroll.ydelta); break;
+          }
           wheelEvent(view, lastMouse, event.data.scroll.xdelta, event.data.scroll.ydelta, 120.0f);
           break;
         default: break;
       }
     }
+    }
+    gMap = &gMainMap;
     panelPose.update(open);
+    if (splitActive) stripPose.update(open);
     if (pixelsPending && (!panelPose.grabbing() || sinceRelayout.elapsed() > 150)) applyPixelsNow();
   });
   eventTimer.start();
@@ -1344,6 +1565,7 @@ int main(int argc, char **argv) {
   const int result = app.exec();
   if (shown) overlay->HideOverlay(handle);
   overlay->DestroyOverlay(handle);
+  if (stripHandle != vr::k_ulOverlayHandleInvalid) overlay->DestroyOverlay(stripHandle);
   // SteamVR's client owns objects created on our Vulkan device; shut it down first.
   vr::VR_Shutdown();
   uploader.release();

@@ -154,9 +154,9 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         conf = result['config']['modules']['customization']
         self.assertEqual(conf['transfer_folder'], '~/Documents/FrameWork/Transfer')
         self.assertEqual(conf['movie_folder'], '~/Documents/FrameWork/Boot_Videos')
-        self.assertEqual(conf['splash_folder'], '~/Documents/FrameWork')
+        self.assertEqual(conf['splash_folder'], '~/Documents/FrameWork/Splash_Images')
         self.assertEqual(conf['pc_transfer_folder'], '/home/pc/Documents/FrameWork/Transfer')
-        for name in ('Transfer', 'Logs', 'Boot_Videos'):
+        for name in ('Transfer', 'Logs', 'Boot_Videos', 'Splash_Images'):
             self.assertTrue((Path(self.tmp.name) / 'Documents/FrameWork' / name).is_dir())
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {

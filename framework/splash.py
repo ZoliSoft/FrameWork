@@ -9,7 +9,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork'
+DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork/Splash_Images'
 MAX_SPLASH_BYTES = 20 * 1024 * 1024
 SLOTS = {'background': 'bg.png', 'logo': 'logo.png'}
 _IMAGE_CACHE = {}

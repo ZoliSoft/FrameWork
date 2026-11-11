@@ -1,4 +1,32 @@
-# FrameWork v1.0.20 — Private release metadata fix
+# FrameWork v1.0.21 — Dock fix, detachable Control Bar, PC Dashboard rebuild
+
+- **Dock:** the docked panel no longer flickers onto the Steam window. The per-frame follow
+  path inverted Steam's scaled transform as if it were unscaled, pulling the measured edge
+  toward Steam's centre every frame. The docked panel is curved along Steam's arc again.
+- **Dock targets:** when Steam's active frame is not a Steam page (PC Desktop and other
+  streamed or desktop frames), Dock uses the largest window-like surface on screen. The
+  service log records each dock target and the surfaces that were visible.
+- **Native panel by default:** the installer builds the native OpenVR panel whenever the
+  Frame has the build dependencies; `FRAMEWORK_NATIVE_OVERLAY=skip` keeps the fallback.
+- **Module X:** closing a module leaves only the Control Bar and the navigation rail.
+- **Control Bar:** a new pop-out button detaches the bar onto its own surface, which can be
+  moved independently with its grip and returned with the same button. Its place is saved.
+- **PC Streaming icon:** a line under the icon on a single link, a glow on Multi-Link, both
+  in theme colors.
+- **Settings (Frame and Frame Controls):** one divider under the header; "Hide Migrated System
+  Tools"; a Directories section with only the Root directory, shown on the desktop too.
+- **Splash images:** kept in `Root/Splash_Images` again on both devices; the installers move
+  PNGs left in the root by v1.0.18–1.0.20. Frame Controls on the PC copies new PNGs from the
+  PC's Splash_Images folder to the Frame when Splash Images is opened and previews them locally.
+- **PC app cards:** Dashboard, Utilities and Settings cards sit on a twelve-column grid. A
+  dragged card shows an outlined landing box, pushes other cards out of the way, and can be
+  resized up to the full window width. Move grips sit on the top edge; card content stays at
+  the top. Layouts persist (older saved layouts start from the default arrangement).
+- **PC Dashboard widgets:** each widget shows a headline reading, labelled readings with
+  meters, and direct actions (Cooling profiles, Bluetooth, Capture Protection, clipboard).
+- **PC Settings:** Content Folders is now Directories; the Frame address caption is removed.
+
+## v1.0.20 — Private release metadata fix
 
 - Release manifest checks use authenticated Git, matching the installer. This
   works for a private GitHub repository, where anonymous raw-file requests may

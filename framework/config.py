@@ -164,8 +164,10 @@ class Store:
                 value['modules']['customization'].setdefault('profiles', [])
                 value['modules']['customization'].setdefault('movie_folder', DEFAULT_MOVIE_FOLDER)
                 value['modules']['customization'].setdefault('splash_folder', DEFAULT_SPLASH_FOLDER)
-                if value['modules']['customization']['splash_folder'] == '~/Documents/FrameWork/Splash_Images':
-                    value['modules']['customization']['splash_folder'] = DEFAULT_SPLASH_FOLDER
+                # v1.0.18–1.0.20 kept splash PNGs in the content root itself.
+                custom = value['modules']['customization']
+                if custom['splash_folder'] + '/Logs' == custom.get('logs_folder', DEFAULT_CONTENT_ROOT + '/Logs'):
+                    custom['splash_folder'] += '/Splash_Images'
                 value['modules']['customization'].setdefault('transfer_folder', DEFAULT_TRANSFER_FOLDER)
                 value['modules']['customization'].setdefault('logs_folder', DEFAULT_CONTENT_ROOT + '/Logs')
                 value['modules']['customization'].setdefault('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER)

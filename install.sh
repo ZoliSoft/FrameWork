@@ -31,6 +31,17 @@ if ! pkg-config --exists Qt6Gui; then
   echo 'ERROR: Qt GUI build dependencies are missing.' >&2
   exit 1
 fi
+# The native OpenVR panel (move, resize, Dock, detachable Control Bar) is built whenever this
+# Frame has what it needs. FRAMEWORK_NATIVE_OVERLAY=skip keeps the Steam dashboard fallback.
+if [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]]; then
+  if [[ -r "$OPENVR_HEADERS/openvr.h" && -r /usr/lib/libopenvr_api.so ]] &&
+     pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
+    FRAMEWORK_NATIVE_OVERLAY=build
+  else
+    FRAMEWORK_NATIVE_OVERLAY=skip
+    echo 'Native panel dependencies are missing; installing the Steam dashboard fallback.'
+  fi
+fi
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   if [[ ! -r "$OPENVR_HEADERS/openvr.h" ]] || [[ ! -r /usr/lib/libopenvr_api.so ]] ||
      ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
@@ -42,13 +53,14 @@ fi
 mkdir -p "$RELEASES" "$USER_UNITS"
 CONTENT_ROOT="$HOME/Documents/FrameWork"
 install -d -m 700 "$CONTENT_ROOT" "$CONTENT_ROOT/Transfer" "$CONTENT_ROOT/Logs" \
-  "$CONTENT_ROOT/Boot_Videos"
-for image in "$CONTENT_ROOT"/Splash_Images/*; do
-  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$CONTENT_ROOT/${image##*/}" ]]; then
-    mv -- "$image" "$CONTENT_ROOT/"
+  "$CONTENT_ROOT/Boot_Videos" "$CONTENT_ROOT/Splash_Images"
+# v1.0.18–1.0.20 kept splash PNGs in the content root; they belong in Splash_Images.
+for image in "$CONTENT_ROOT"/*; do
+  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$CONTENT_ROOT/Splash_Images/${image##*/}" ]]; then
+    mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.20'
+VERSION='v1.0.21'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"

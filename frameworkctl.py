@@ -105,7 +105,7 @@ async def preflight():
 
 
 async def diagnose():
-    print('FrameWork v1.0.20 diagnostics')
+    print('FrameWork v1.0.21 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']

@@ -152,7 +152,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.20', 'config': self.store.snapshot(),
+        return {'version': '1.0.21', 'config': self.store.snapshot(),
                 'panel_attachment': {'attached': bool((self.overlay.load_placement() or {}).get('attached')),
                                      'available': self.overlay.native_available()},
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
@@ -537,7 +537,7 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.20', 'config': self.store.snapshot(), 'battery': {
+            return {'version': '1.0.21', 'config': self.store.snapshot(), 'battery': {
                 key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
         if action == 'set_panel_attachment' and which == 'main':
             attached = arg.get('attached')
@@ -629,7 +629,8 @@ class FrameWork:
                 raise ValueError('Provide every Frame content folder')
             pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))
             paths = {kind: requested[kind] for kind in CONTENT_SUBFOLDERS}
-            if paths != content_folders(paths['splash_images']):
+            logs = paths['logs'] if isinstance(paths['logs'], str) else ''
+            if not logs.endswith('/Logs') or paths != content_folders(logs[:-len('/Logs')]):
                 raise ValueError('Frame content folders must share one root')
             for folder in paths.values():
                 transfer_folder(folder)  # validate every path before creating any directories

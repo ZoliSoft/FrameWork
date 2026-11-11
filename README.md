@@ -1,4 +1,4 @@
-# FrameWork v1.0.20
+# FrameWork v1.0.21
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.20 source release with the Frame and PC companion modules.**
+**Status: v1.0.21 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds made the panel movable and resizable
@@ -165,8 +165,8 @@ dashboard snapshot and selector review, not a reason to enable new debug forward
 
 The service attempts to attach only to Steam's local CDP port `127.0.0.1:8080`.
 Its optional native OpenVR panel uses Qt WebEngine and a private child-process pipe; it does
-not open a network port. The installer uses the dashboard fallback by default in v1.0.18.
-Set `FRAMEWORK_NATIVE_OVERLAY=build` only for a controlled native-panel retest.
+not open a network port. The installer builds the native panel whenever the Frame has the
+build dependencies. Set `FRAMEWORK_NATIVE_OVERLAY=skip` to keep the dashboard fallback.
 It does not enable developer debugging,
 forward ports, or install packages. If the puzzle-piece button doesn't show,
 use `doctor` before changing anything.

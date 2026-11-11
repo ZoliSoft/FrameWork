@@ -44,6 +44,17 @@
   #framework-main button.fw-strip-btn.fw-on{background:var(--fw-selected)}
   #framework-main button.fw-strip-btn.fw-on::after{content:'';position:absolute;left:10px;right:10px;bottom:1px;
     height:3px;border-radius:3px;background:var(--fw-accent);box-shadow:0 0 8px var(--fw-accent)}
+  /* PC streaming: a line under the icon on one link, a glow around it on Multi-Link. */
+  #framework-main button.fw-strip-btn.fw-stream-single::after{content:'';position:absolute;left:10px;right:10px;bottom:1px;
+    height:3px;border-radius:3px;background:var(--fw-accent-blue)}
+  #framework-main button.fw-strip-btn.fw-stream-multi{background:var(--fw-selected);
+    box-shadow:0 0 0 2px var(--fw-accent),0 0 12px 2px var(--fw-accent)}
+  #framework-main button.fw-strip-btn.fw-stream-single:disabled,
+  #framework-main button.fw-strip-btn.fw-stream-multi:disabled{opacity:1}
+  /* A closed module leaves only the Control Bar and the navigation rail. */
+  #framework-main .fw-body.fw-module-closed{align-self:flex-end;background:transparent}
+  #framework-main .fw-body.fw-module-closed .fw-rail{border-left:0}
+  #framework-main .fw-home-divider + .fw-section.fw-section-break{border-top:0;padding-top:0;margin-top:0}
   #framework-main button.fw-strip-btn.fw-armed{background:var(--fw-danger);outline:2px solid #ff8f8a}
   #framework-main button.fw-strip-btn:disabled{opacity:.4}
   #framework-main .fw-strip-gap{width:6px;flex:0 0 6px}
@@ -461,6 +472,7 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      popout:'M20 26v18h24V26 M26 34h12 M32 30V16 M26 22l6-6 6 6',
       back:'M39 21L27 32l12 11',
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
@@ -700,6 +712,7 @@
     const fresh = renderStrip();
     stripElement.className = fresh.className;
     stripElement.replaceChildren(...fresh.children);
+    if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);
   }
   // A strip control uses the same validated action as its page, then rereads the strip and,
   // when that page is open, the page too.
@@ -757,7 +770,7 @@
       `${tray.streaming.label || 'PC streaming'}${links >= 2 ? ' · Multi-Link' : links === 1 ? ' · single link' : ''}`;
     const btn = stripButton('stream_pc', label, undefined, () => stripAction('stream_pc', 'strip_action', {name:'streaming'}),
       '', !present, tray.streaming?.icon, fill);
-    btn.className += links >= 2 ? ' fw-stream-multi' : present ? ' fw-stream-single' : '';
+    btn.className += links >= 2 ? ' fw-stream-multi' : links === 1 ? ' fw-stream-single' : '';
     return btn;
   }
   function renderStrip() {
@@ -814,6 +827,11 @@
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
+    if (native?.strip) {
+      const loose = !!native.stripDetached;
+      strip.appendChild(stripButton('popout', loose ? 'Return the Control Bar to the panel' :
+        'Detach the Control Bar and move it on its own', loose, () => native.strip(!loose)));
+    }
     if (batteryChip) strip.appendChild(batteryChip);
     return strip;
   }
@@ -845,6 +863,13 @@
     error = ''; tweaksStatus = reply.value; render();
   }
   function folders() { return dock().folders || []; }
+  // The folder that holds Transfer, Logs, Boot_Videos and Splash_Images on the Frame.
+  function contentRoot() {
+    const conf = snapshot?.config?.modules?.customization || {};
+    const from = (path, tail) => typeof path === 'string' && path.endsWith('/' + tail) ? path.slice(0, -tail.length - 1) : '';
+    return from(conf.logs_folder, 'Logs') || from(conf.movie_folder, 'Boot_Videos') ||
+      from(conf.splash_folder, 'Splash_Images') || from(conf.transfer_folder, 'Transfer') || '~/Documents/FrameWork';
+  }
   function members(location) {
     return location === PANEL ? (dock().root_members || []) :
       (folders().find(f => f.id === location)?.members || []);
@@ -2286,22 +2311,15 @@
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
       'Configuration recovery: check saved content before changing settings.', 'fw-error'));
-    if (!window.FrameWorkDesktop) {
-      content.appendChild(node('div', 'Desktop Companion Transfers', 'fw-section fw-section-break'));
-      const transfer = field('Frame transfer folder',
-        snapshot.config.modules.customization?.transfer_folder || '~/Documents/FrameWork/Transfer',
-        'frame-transfer-folder');
-      transfer.maxLength = 512;
-      content.appendChild(line(transfer, action('Save', () =>
-        request('set_transfer_folder', {path: transfer.value.trim()}))));
-      content.appendChild(node('p', 'Files sent from the PC companion arrive here. Put files here to send them to the PC.', 'fw-muted'));
-      const pcTransfer = field('PC transfer folder',
-        snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork/Transfer',
-        'pc-transfer-folder');
-      pcTransfer.maxLength = 512;
-      content.appendChild(line(pcTransfer, action('Save', () =>
-        request('set_pc_transfer_folder', {path: pcTransfer.value.trim()}))));
-      content.appendChild(node('p', 'Files pulled from the Frame by the PC companion arrive here on the PC.', 'fw-muted'));
+    if (customizationEnabled()) {
+      content.appendChild(node('div', 'Directories', 'fw-section fw-section-break'));
+      const root = field('Root directory', contentRoot(), 'frame-content-root');
+      root.maxLength = 480; root.setAttribute('aria-label', 'Root directory');
+      const save = action('Save', () => request('set_content_folders', {frame_root: root.value.trim().replace(/\/+$/, ''),
+        pc_transfer_folder: snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork/Transfer'}));
+      save.setAttribute('aria-label', 'Save root directory');
+      content.appendChild(append(node('label', null, 'fw-row'), node('span', 'Root'), fieldRow(root, save)));
+      content.appendChild(node('p', 'Transfer, Logs, Boot_Videos and Splash_Images are kept inside this folder.', 'fw-muted'));
     }
     content.appendChild(node('div', 'Modules', 'fw-section fw-section-break'));
     for (const [id, label, enabled] of [
@@ -2328,11 +2346,11 @@
       node('span', 'Hide original icons for assigned apps')));
     if (stripEnabled()) {
       const trayToggle = switchInput(snapshot.config.modules.control_strip?.hide_tray !== false,
-        'Hide tray buttons moved to the Control Bar');
+        'Hide Migrated System Tools');
       trayToggle.addEventListener('change', () => { const enabled = trayToggle.checked; trayToggle.disabled = true;
         request('set_strip_hide_tray', {enabled}); });
       append(content, append(node('label', null, 'fw-row'), trayToggle,
-        node('span', 'Hide Room View, Playspace and Streaming in the SteamVR tray (they are in the Control Bar)')));
+        node('span', 'Hide Migrated System Tools')));
     }
     content.appendChild(node('div', 'Interface', 'fw-section fw-section-break'));
     const sounds = switchInput(dock().sound_enabled !== false, 'Interface sounds');
@@ -2398,7 +2416,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.20', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.21', 'fw-muted'));
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
@@ -2414,7 +2432,8 @@
     const pickerScroll = pickerListElement?.scrollTop || 0;
     panel.replaceChildren();
     const withStrip = stripEnabled() && !!snapshot;
-    panel.className = withStrip ? 'fw-with-strip' : '';
+    const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
+    panel.className = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '');
     stripElement = withStrip ? panel.appendChild(renderStrip()) : null;
     const body = node('div', null, 'fw-body');
     panel.appendChild(body);
@@ -2457,6 +2476,8 @@
       ...(customizationTab ? [customizationTab] : []),
       ...(tweaksTab ? [tweaksTab] : []), settingsTab);
     body.appendChild(rail);
+    bodyElement = body; looseStripNow = looseStrip;
+    reportLayout(body, looseStrip);
     if (moduleClosed) {
       body.classList.add('fw-module-closed');
       content.style.display = 'none';
@@ -2547,6 +2568,20 @@
   document.addEventListener?.('pointercancel', onPointerCancel);
   // The native panel reports attach/detach; refresh the settings toggle if it is showing.
   function onPanelState() { if (visible) render(); }
+  // The native panel draws one page onto its OpenVR surfaces. It needs to know when most of
+  // the page is deliberately empty, and where a detached Control Bar ends and the panel begins.
+  let reportedLayout = '', bodyElement = null, looseStripNow = false;
+  function reportLayout(body, looseStrip) {
+    const native = window.frameworkPanel;
+    if (!native?.layout) return;
+    const ratio = window.devicePixelRatio || 1;
+    const split = looseStrip && stripElement ? {
+      strip: Math.round(stripElement.getBoundingClientRect().bottom * ratio),
+      body: Math.round(body.getBoundingClientRect().top * ratio)} : {strip:0, body:0};
+    const next = JSON.stringify({sparse:moduleClosed, ...split});
+    if (next === reportedLayout) return;
+    reportedLayout = next; native.layout(moduleClosed, split.strip, split.body);
+  }
   window.addEventListener?.('fw-panel-state', onPanelState);
   const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,close:() => { if (visible) hide(); },
     heartbeat:() => { lease = Date.now(); }};

@@ -14,54 +14,82 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, battery_fill_levels, parse_frame_status,
+from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status,
                            parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
-    def test_dashboard_reorder_can_target_later_cards(self):
+    def _board(self, titles, saved=None, width=1104):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-        from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
-        cards = [MovableCard(title) for title in ('One', 'Two', 'Three')]
-        for item in cards:
-            item.enable_resize()
-        board = OverviewBoard(cards, lambda: None)
-        board.resize(1100, 350)
+        cards = [MovableCard(title) for title in titles]
+        board = OverviewBoard(cards, lambda: None, saved)
+        board.resize(width, 400)
         board.show()
         app.processEvents()
-        board.preview(cards[0], board.mapToGlobal(cards[2].geometry().center() + QPoint(100, 0)))
-        self.assertEqual(board.target, (cards[2], 'right'))
-        board.commit(cards[0])
-        self.assertEqual([item.title for item in board.cards], ['Two', 'Three', 'One'])
-        board.close()
+        return board, cards
 
-    def test_four_sided_card_placement_shows_landing_box(self):
-        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    def test_grid_settles_pushed_cards_and_fills_gaps(self):
+        placed = settle_grid({'a': [0, 0, 6, 4], 'b': [6, 0, 6, 4], 'c': [0, 9, 12, 3]})
+        self.assertEqual(placed['c'], [0, 4, 12, 3])
+        moved = settle_grid({'a': [0, 0, 6, 4], 'b': [0, 1, 6, 4], 'c': [6, 0, 6, 4]}, 'b')
+        self.assertEqual(moved['b'], [0, 0, 6, 4])
+        self.assertEqual(moved['a'], [0, 4, 6, 4])
+        self.assertEqual(moved['c'], [6, 0, 6, 4])
+
+    def test_card_can_land_on_any_side_with_a_landing_box(self):
         from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance() or QApplication([])
-        for side, offset in (('left', QPoint(-150, 0)), ('right', QPoint(150, 0)),
-                             ('above', QPoint(0, -120)), ('below', QPoint(0, 120))):
+        saved = {'source': [0, 0, 4, 5], 'target': [4, 5, 4, 5]}
+        for side, cell, expected in (('left', (0, 5), [0, 5, 4, 5]), ('right', (8, 5), [8, 5, 4, 5]),
+                                     ('above', (4, 0), [4, 0, 4, 5]), ('below', (4, 10), [4, 10, 4, 5])):
             with self.subTest(side=side):
-                cards = [MovableCard(title) for title in ('Source', 'Target')]
-                for item in cards:
-                    item.enable_resize({'width': 320, 'height': 320})
-                board = OverviewBoard(cards, lambda: None)
-                board.resize(1000, 350)
-                board.show()
-                app.processEvents()
-                source = cards[0]
-                target = cards[1]
-                board.preview(source, board.mapToGlobal(target.geometry().center() + offset))
-                self.assertEqual(board.target, (target, side))
-                expected = board._rectangles(board._placed_rows(source, target, side))[0][source]
-                self.assertEqual((board.marker.x(), board.marker.y(), board.marker.width(), board.marker.height()), expected)
+                board, (source, target) = self._board(('Source', 'Target'), saved)
+                # Hold the card away from the target first so the target rises to the top.
+                unit = (board.width() + 16) / 12
+                board.drag_preview(source, board.mapToGlobal(QPoint(round(cell[0] * unit), cell[1] * 56)), QPoint(0, 0))
                 self.assertTrue(board.marker.isVisible())
+                landing = board.pending[source]
+                self.assertEqual((board.marker.x(), board.marker.y(), board.marker.width(), board.marker.height()),
+                                 board._pixels(landing))
                 board.commit(source)
-                self.assertEqual((source.x(), source.y(), source.width(), source.height()), expected)
+                self.assertFalse(board.marker.isVisible())
+                self.assertEqual((source.x(), source.y(), source.width(), source.height()), board._pixels(landing))
+                self.assertFalse(source.geometry().intersects(target.geometry()))
+                relation = {'left': source.geometry().right() < target.geometry().left(),
+                            'right': source.geometry().left() > target.geometry().right(),
+                            'above': source.geometry().bottom() < target.geometry().top(),
+                            'below': source.geometry().top() > target.geometry().bottom()}[side]
+                self.assertTrue(relation, (side, expected, board.rects[source], board.rects[target]))
                 board.close()
+
+    def test_card_resizes_to_the_full_board_width_and_layout_round_trips(self):
+        board, (one, two) = self._board(('One', 'Two'))
+        board.resize_preview(one, 5000, 300)
+        board.commit(one)
+        self.assertEqual(board.rects[one][2], 12)
+        self.assertEqual(one.width(), board.width())
+        self.assertFalse(one.geometry().intersects(two.geometry()))
+        saved = board.grid()
+        board.close()
+        again, (first, second) = self._board(('One', 'Two'), saved)
+        self.assertEqual(again.grid(), saved)
+        again.close()
+
+    def test_card_grip_sits_on_the_top_edge_and_content_stays_at_the_top(self):
+        from PySide6.QtWidgets import QPushButton
+        board, (card_item,) = self._board(('Clipboard',))
+        self.assertLessEqual(card_item.handle.geometry().bottom(), 22)
+        board.close()
+        loose = MovableCard('Diagnostics')
+        button = QPushButton('Pull diagnostic logs')
+        loose.column.addWidget(button)
+        board, _cards = self._board((), None)
+        board.add_card(loose)
+        board.resize_preview(loose, 600, 500)
+        board.commit(loose)
+        self.assertLess(button.mapTo(loose, button.rect().topLeft()).y(), 110)
+        board.close()
 
     def test_pc_file_browser_can_move_from_transfer_to_content_parent(self):
         fake = SimpleNamespace(pc_browser_root='/tmp/FrameWork', pc_relative='Transfer',
@@ -84,7 +112,7 @@ class PcGuiTests(unittest.TestCase):
         from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QApplication, QPushButton
         app = QApplication.instance() or QApplication([])
-        for title, action in (('Content Folders', None), ('Desktop capture', 'Restart')):
+        for title, action in (('Directories', None), ('Desktop capture', 'Restart')):
             with self.subTest(title=title):
                 card = MovableCard(title)
                 button = QPushButton(action) if action else None
@@ -95,7 +123,7 @@ class PcGuiTests(unittest.TestCase):
                 app.processEvents()
                 heading = card.findChild(type(card.handle), 'cardHeading')
                 self.assertLessEqual(abs(card.handle.geometry().center().x() - card.width() / 2), 1)
-                self.assertLessEqual(abs(card.handle.geometry().center().y() - heading.geometry().center().y()), 5)
+                self.assertLess(card.handle.geometry().bottom(), heading.geometry().top() + 4)
                 if button:
                     button_y = button.mapTo(card, QPoint()).y() + button.height() / 2
                     self.assertLessEqual(abs(button_y - heading.geometry().center().y()), 5)

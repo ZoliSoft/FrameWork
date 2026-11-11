@@ -31,7 +31,7 @@ PLACEMENT_OPTIONAL = {'height': (0.20, 1.40), 'zoom': (0.6, 2.0), 'ratio': (0.25
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -45,6 +45,19 @@ def valid_placement(value):
         if not isinstance(value['attached'], bool):
             return None
         result['attached'] = value['attached']
+    if 'strip' in value:
+        # A detached Control Bar: its own gaze-relative position.
+        strip = value['strip']
+        if not isinstance(strip, dict) or set(strip) != {'detached', 'right', 'up', 'ahead'} or \
+                not isinstance(strip['detached'], bool):
+            return None
+        saved = {'detached': strip['detached']}
+        for key in ('right', 'up', 'ahead'):
+            number, (low, high) = strip[key], PLACEMENT_LIMITS[key]
+            if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+                return None
+            saved[key] = round(float(number), 4)
+        result['strip'] = saved
     return result
 
 
@@ -179,6 +192,8 @@ class OverlayWorker:
                     asyncio.create_task(self._rpc(message.get('request')))
                 elif kind == 'placement':
                     self.save_placement(message.get('placement'))
+                elif kind == 'log':
+                    LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
                     LOG.info('Native OpenVR panel shown at %sx%s (%s texture) %.0f ms after the press',
                              message.get('width'), message.get('height'), message.get('texture', 'raw'),

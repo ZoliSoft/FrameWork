@@ -34,6 +34,15 @@
       background:linear-gradient(135deg,transparent 0 50%,var(--fw-accent) 50% 58%,transparent 58% 70%,var(--fw-accent) 70% 78%,transparent 78%);
       filter:drop-shadow(0 0 5px var(--fw-accent))}
     body.fw-attached #fw-resize{cursor:ew-resize}
+    /* Detached Control Bar: the top grip moves the bar; the panel gets its own grip below it. */
+    #fw-grip-panel{position:fixed;left:50%;transform:translateX(-50%);width:132px;height:24px;z-index:100001;
+      display:none;place-items:center;touch-action:none;user-select:none;cursor:grab}
+    #fw-grip-panel::before{content:'';width:48px;height:6px;border-radius:99px;background:var(--fw-inactive);
+      transition:background .15s,width .15s}
+    #fw-grip-panel:hover::before,#fw-grip-panel.fw-active::before{background:var(--fw-accent);width:60px}
+    body.fw-strip-loose #fw-grip-panel{display:grid}
+    #framework-main.fw-with-strip.fw-strip-detached .fw-content{padding-top:40px!important}
+    #framework-main.fw-with-strip.fw-strip-detached .fw-rail{padding-top:40px!important}
   </style>
   <script>
     window.frameworkCall = payload => console.log('FW_RPC:' + payload);
@@ -44,11 +53,22 @@
       reset: () => console.log('FW_PANEL:' + JSON.stringify({action:'reset'})),
       zoom: factor => console.log('FW_PANEL:' + JSON.stringify({action:'zoom', factor})),
       attach: on => console.log('FW_PANEL:' + JSON.stringify({action:'attach', on:!!on})),
+      // Detaches the Control Bar into its own movable surface, or returns it to the panel.
+      strip: on => console.log('FW_PANEL:' + JSON.stringify({action:'strip', on:!!on})),
+      // Page layout facts the helper cannot see: a mostly empty page, and the bar/panel split.
+      layout(sparse, strip, body) {
+        const mark = document.getElementById('fw-grip-panel');
+        if (mark) mark.style.top = (body / (window.devicePixelRatio || 1)) + 'px';
+        console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body}));
+      },
       attached: false,
+      stripDetached: false,
       // Pushed by the native helper whenever the panel attaches or detaches.
       setState(state) {
         this.attached = !!(state && state.attached);
+        this.stripDetached = !!(state && state.stripDetached);
         document.body.classList.toggle('fw-attached', this.attached);
+        document.body.classList.toggle('fw-strip-loose', this.stripDetached);
         window.dispatchEvent(new Event('fw-panel-state'));
       },
     };
@@ -127,12 +147,14 @@
           const mark = document.createElement('div'); mark.id = id; mark.title = title;
           mark.setAttribute('aria-label', title);
           mark.addEventListener('pointerdown', e => {
-            e.preventDefault(); mark.classList.add('fw-active'); window.frameworkPanel.grab(mode);
+            e.preventDefault(); mark.classList.add('fw-active');
+            window.frameworkPanel.grab(typeof mode === 'function' ? mode() : mode);
           });
           document.body.appendChild(mark);
           return mark;
         };
-        const marks = [handle('fw-grip', 'Hold and point to move the panel', 'move'),
+        const marks = [handle('fw-grip', 'Hold and point to move', () => window.frameworkPanel.stripDetached ? 'strip' : 'move'),
+                       handle('fw-grip-panel', 'Hold and point to move the panel', 'move'),
                        handle('fw-resize', 'Hold and move to resize the panel', 'resize')];
         const release = () => marks.forEach(m => m.classList.remove('fw-active'));
         document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release);

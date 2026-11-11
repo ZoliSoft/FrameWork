@@ -1008,3 +1008,59 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities']);
   window.FrameWorkUI.dispose();
 });
+
+test('closed module, detachable Control Bar, streaming marks, and Root directory', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}};
+  const state = {config:{modules:{control_strip:{enabled:true,hide_tray:true},
+    customization:{enabled:true,theme:'classic',profiles:[],logs_folder:'~/Media/FW/Logs',pc_transfer_folder:'/home/pc/FW/Transfer'},
+    dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:false,root_members:[],folders:[]}}}, recovered:false};
+  const strip = {battery:{percent:80,state:'Discharging',charging:false}, radios:{}, stream_links:1,
+    tray:{streaming:{present:true,label:'PC streaming'}}};
+  const layouts = [], strips = [], saved = [];
+  if (!Element.prototype.getBoundingClientRect)
+    Element.prototype.getBoundingClientRect = () => ({top:90, bottom:82, left:0, right:400});
+  const native = {attached:false, stripDetached:false, attach() {}, zoom() {}, reset() {},
+    strip: on => strips.push(on), layout: (...values) => layouts.push(values)};
+  const window = {frameworkPanel:native, devicePixelRatio:1, addEventListener() {}, removeEventListener() {},
+    frameworkCall(payload) {
+      const req = JSON.parse(payload);
+      if (req.action === 'set_content_folders') saved.push(req.arg);
+      queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
+        {ok:true,value:req.action === 'strip_status' ? strip : req.action === 'customization_status' ? {} : state}));
+    }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const stream = find(panel, el => /fw-stream-single/.test(el.className || ''));
+  assert.ok(stream, 'one stream link is marked on the PC Streaming button');
+  strip.stream_links = 2;
+  byLabel('FrameWork settings').fire('click'); await flush();
+  assert.match(panel.textContent, /Hide Migrated System Tools/);
+  assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
+  assert.match(panel.textContent, /Directories/);
+  assert.ok(!panel.textContent.includes('Desktop Companion Transfers'));
+  const root = byLabel('Root directory');
+  assert.equal(root.value, '~/Media/FW');
+  root.value = '~/Media/New/';
+  byLabel('Save root directory').fire('click'); await flush();
+  assert.deepEqual(saved, [{frame_root:'~/Media/New', pc_transfer_folder:'/home/pc/FW/Transfer'}]);
+  assert.deepEqual(layouts.at(-1), [false, 0, 0]);
+  byLabel('Close Settings module').fire('click'); await flush();
+  assert.deepEqual(layouts.at(-1), [true, 0, 0], 'the native panel learns the page is mostly empty');
+  assert.ok(find(panel, el => el.classList.contains('fw-module-closed')));
+  assert.ok(byLabel('FrameWork settings'), 'the rail stays');
+  assert.ok(find(panel, el => /fw-strip\b/.test(el.className || '')), 'the Control Bar stays');
+  byLabel('Detach the Control Bar and move it on its own').fire('click');
+  assert.deepEqual(strips, [true]);
+  native.stripDetached = true;
+  byLabel('FrameWork settings').fire('click'); await flush();
+  assert.match(panel.className, /fw-strip-detached/);
+  assert.deepEqual(layouts.at(-1), [false, 82, 90], 'bar and panel rows are reported once detached');
+  assert.ok(byLabel('Return the Control Bar to the panel'));
+  window.FrameWorkUI.dispose();
+});

@@ -11,10 +11,11 @@ state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
-  "$content_root/Boot_Videos"
-for image in "$content_root"/Splash_Images/*; do
-  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$content_root/${image##*/}" ]]; then
-    mv -- "$image" "$content_root/"
+  "$content_root/Boot_Videos" "$content_root/Splash_Images"
+# v1.0.18–1.0.20 kept splash PNGs in the content root; they belong in Splash_Images.
+for image in "$content_root"/*; do
+  if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$content_root/Splash_Images/${image##*/}" ]]; then
+    mv -- "$image" "$content_root/Splash_Images/"
   fi
 done
 install -d "$units"
