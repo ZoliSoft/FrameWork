@@ -1,4 +1,4 @@
-# FrameWork v1.0.18
+# FrameWork v1.0.19
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,13 +6,13 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.18 source release with the Frame and PC companion modules.**
+**Status: v1.0.19 source release with the Frame and PC companion modules.**
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds made the panel movable and resizable
 (remembered between sessions), added persistent launch-menu programs, and use the
 SteamOS system keyboard for text. See docs/RELEASE_NOTES.md for each build.
-The native panel in v1.0.17 showed a visibility regression on the headset, so v1.0.18
+The native panel in v1.0.17 showed a visibility regression on the headset, so current builds
 uses the readable Steam dashboard panel by default while native docking is retested.
 It cannot guarantee SteamOS update compatibility,
 reliable taskbar selectors,
@@ -58,11 +58,11 @@ enable SSH, and authorize this PC's SSH key first. The readiness check verifies
 the session, build dependencies and Steam UI before enabling Install. The PC
 installer fetches the latest numbered GitHub release for a first Frame installation,
 then sends that source to the Frame and pairs the PC companion. At every desktop window
-launch, FrameWork checks GitHub tags against the installed Frame and PC versions
-separately. A dismissible banner lists only the installation(s) with an available
-update. When both need updating, the guided flow updates the Frame first, then
-offers the PC companion update. Settings → Frame Connection → Check for updates
-repeats the check and restores any dismissed offer. The Overview cards' lower-right
+launch, FrameWork checks GitHub release metadata against the installed Frame and PC
+versions separately. Each available update has its own dismissible banner and guided
+dialog. The dialogs show step progress; the PC dialog prompts for an application
+restart after it stages the files. Settings → Frame Connection → Check for updates
+repeats the check and restores any dismissed offer. The Dashboard cards' lower-right
 resize grips use the same two diagonal strokes as the Frame panel.
 Settings → Content Folders sets the PC and Frame roots for Transfer, Logs,
 Boot_Videos, and Splash Images. Both installers create the default tree under

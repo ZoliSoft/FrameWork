@@ -2398,7 +2398,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.18', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.19', 'fw-muted'));
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }

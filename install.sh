@@ -48,7 +48,7 @@ for image in "$CONTENT_ROOT"/Splash_Images/*; do
     mv -- "$image" "$CONTENT_ROOT/"
   fi
 done
-VERSION='v1.0.18'
+VERSION='v1.0.19'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"

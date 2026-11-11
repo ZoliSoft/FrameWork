@@ -5,13 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 from frame_install import (available_updates, install_archive_name, installation_script,
-                           latest_release_tag, newer_release, preflight_script)  # noqa: E402
+                           latest_release_tag, newer_release, parse_release_manifest,
+                           preflight_script, release_manifest_url)  # noqa: E402
 
 
 class FrameInstallTests(unittest.TestCase):
     def test_releases_are_strict_semantic_versions(self):
-        self.assertTrue(newer_release('v1.0.19'))
-        self.assertFalse(newer_release('v1.0.18'))
+        self.assertTrue(newer_release('v1.0.20'))
+        self.assertFalse(newer_release('v1.0.19'))
         self.assertFalse(newer_release('v1.0.16'))
         self.assertFalse(newer_release('v1.0.15'))
         self.assertFalse(newer_release('v1.0.14'))
@@ -30,6 +31,17 @@ class FrameInstallTests(unittest.TestCase):
         for frame, pc, expected in cases:
             with self.subTest(frame=frame, pc=pc):
                 self.assertEqual(available_updates('v1.0.13', frame, pc), expected)
+
+    def test_release_manifest_can_offer_only_the_pc_update(self):
+        tag = 'v1.0.20'
+        versions = parse_release_manifest(
+            b'{"tag":"v1.0.20","frame_version":"1.0.19","pc_version":"1.0.20"}', tag)
+        self.assertEqual(versions, {'frame': '1.0.19', 'pc': '1.0.20'})
+        self.assertEqual(available_updates(tag, '1.0.19', '1.0.19', versions), {'pc'})
+        self.assertEqual(release_manifest_url(tag),
+                         'https://raw.githubusercontent.com/ZoliSoft/FrameWork/v1.0.20/release.json')
+        with self.assertRaises(ValueError):
+            parse_release_manifest(b'{"tag":"v1.0.20","frame_version":"1.0.21","pc_version":"1.0.20"}', tag)
 
     def test_remote_archive_is_scoped_and_shell_safe(self):
         archive = install_archive_name('a' * 32)

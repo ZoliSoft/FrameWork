@@ -41,20 +41,22 @@ if [[ ! -s "$state/token" ]]; then
 fi
 ( umask 077; printf '{"token": "%s", "port": 47621}\n' "$(cat "$state/token")" > "$state/pairing.json" )
 systemctl --user daemon-reload
-systemctl --user enable --now framework-pc.service
-systemctl --user restart framework-pc.service
-# Ask any launcher-started GUI to quit before taking over its single-instance socket.
-python3 -c 'import os; from PySide6.QtNetwork import QLocalSocket
+systemctl --user enable framework-pc.service
+systemctl --user enable framework-pc-gui.service
+if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" != 1 ]]; then
+  systemctl --user restart framework-pc.service
+  # Ask any launcher-started GUI to quit before taking over its single-instance socket.
+  python3 -c 'import os; from PySide6.QtNetwork import QLocalSocket
 s=QLocalSocket(); s.connectToServer(f"framework-pc-gui-{os.getuid()}")
 if s.waitForConnected(250):
     s.write(b"quit"); s.waitForBytesWritten(500)' || true
-systemctl --user stop framework-pc-gui.service
-systemctl --user enable framework-pc-gui.service
-systemctl --user start framework-pc-gui.service
-sleep 0.3
-if [[ "$(systemctl --user is-active framework-pc-gui.service)" != active ]]; then
-  echo 'The GUI service did not take over its single-instance socket. Close any older FrameWork PC window and rerun this installer.' >&2
-  exit 1
+  systemctl --user stop framework-pc-gui.service
+  systemctl --user start framework-pc-gui.service
+  sleep 0.3
+  if [[ "$(systemctl --user is-active framework-pc-gui.service)" != active ]]; then
+    echo 'The GUI service did not take over its single-instance socket. Close any older FrameWork PC window and rerun this installer.' >&2
+    exit 1
+  fi
 fi
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 install -d "$apps"
@@ -70,7 +72,11 @@ Terminal=false
 Categories=Utility;Settings;
 StartupWMClass=org.framework.PCCompanion
 DESKTOP
-echo "FrameWork PC companion and tray are running. Open FrameWork PC from the app launcher."
+if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" == 1 ]]; then
+  echo 'PC companion files installed. Application Restart is required to apply the update.'
+else
+  echo "FrameWork PC companion and tray are running. Open FrameWork PC from the app launcher."
+fi
 if [[ $# -ge 1 ]]; then
   ssh "$1" 'install -d -m 700 ~/.config/framework'
   scp -q "$state/pairing.json" "$1:.config/framework/pc_companion.json"

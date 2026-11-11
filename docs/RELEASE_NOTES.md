@@ -1,4 +1,17 @@
-# FrameWork v1.0.18 — Dashboard layout and stable Frame fallback
+# FrameWork v1.0.19 — Separate update flows
+
+- Frame and PC companion updates have separate banners, dismiss actions,
+  Settings buttons, and guided dialogs. Each dialog shows its own step progress.
+- PC updates stage files while the running app stays open. The dialog then says
+  an Application Restart is required and offers a Restart Application button.
+  Restarting is scheduled through the user systemd manager so it completes after
+  the current window exits.
+- Each GitHub release includes `release.json` with separate Frame and PC version
+  numbers. Future updates can change one application without prompting to update
+  the other. If that manifest cannot be verified, the app withholds an update
+  offer rather than guessing which application needs it.
+
+## v1.0.18 — Dashboard layout and stable Frame fallback
 
 - Dashboard widgets now show live summaries for the selected PC and Frame modules.
   Dashboard, Utilities, and Settings cards can be resized and placed above,

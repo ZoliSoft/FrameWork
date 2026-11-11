@@ -1,8 +1,9 @@
 """Small, testable pieces of the desktop-to-Frame installer."""
+import json
 import re
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.18'
+SOURCE_VERSION = '1.0.19'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 
@@ -17,10 +18,33 @@ def newer_release(tag, current=SOURCE_VERSION):
     return bool(version and installed and version > installed)
 
 
-def available_updates(tag, frame_version, pc_version):
-    """Return only installations older than a validated release tag."""
+def release_manifest_url(tag):
+    if not version_tuple(tag):
+        raise ValueError('Invalid release tag')
+    return 'https://raw.githubusercontent.com/ZoliSoft/FrameWork/' + tag + '/release.json'
+
+
+def parse_release_manifest(raw, tag):
+    if not isinstance(raw, bytes) or len(raw) > 4096:
+        raise ValueError('Invalid release manifest')
+    try:
+        value = json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError('Invalid release manifest') from exc
+    if not isinstance(value, dict) or set(value) != {'tag', 'frame_version', 'pc_version'} or value['tag'] != tag:
+        raise ValueError('Release manifest does not match the tag')
+    versions = {target: value[target + '_version'] for target in ('frame', 'pc')}
+    if any(not version_tuple(number) or version_tuple(number) > version_tuple(tag)
+           for number in versions.values()):
+        raise ValueError('Invalid application version in release manifest')
+    return versions
+
+
+def available_updates(tag, frame_version, pc_version, release_versions=None):
+    """Return installations older than their own version in this release."""
+    targets = release_versions or {'frame': tag, 'pc': tag}
     return frozenset(name for name, version in (('frame', frame_version), ('pc', pc_version))
-                     if newer_release(tag, version))
+                     if newer_release(targets[name], version))
 
 
 def latest_release_tag(raw):

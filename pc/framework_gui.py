@@ -27,7 +27,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
                                QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
+                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 HERE = Path(__file__).resolve().parent
@@ -36,7 +36,8 @@ from customization import CLASSIC_COLORS, THEMES, theme_colors  # noqa: E402
 from desktop_utilities import (CONTENT_SUBFOLDERS, DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, content_folders,
                                browser_directory, create_directory, delete_entries)  # noqa: E402
 from frame_install import (GITHUB_REPO, SOURCE_VERSION, available_updates, install_archive_name,
-                           installation_script, latest_release_tag, preflight_script, version_tuple)  # noqa: E402
+                           installation_script, latest_release_tag, parse_release_manifest,
+                           preflight_script, release_manifest_url, version_tuple)  # noqa: E402
 
 STATE_DIR = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework-pc'
 TOKEN_FILE = STATE_DIR / 'token'
@@ -849,6 +850,8 @@ class FrameInstallDialog(QDialog):
         self.update_tag = update_tag
         self.release_tag = update_tag
         self.targets = set(targets or ('frame',))
+        if len(self.targets) != 1 or not self.targets <= {'frame', 'pc'}:
+            raise ValueError('Choose one application to update')
         self.frame_target = 'frame' in self.targets
         self.pc_target = 'pc' in self.targets
         self.archive = install_archive_name(uuid.uuid4().hex)
@@ -867,9 +870,7 @@ class FrameInstallDialog(QDialog):
         heading = QLabel('Update FrameWork' if update_tag else 'Frame installation', objectName='dialogHeading')
         layout.addWidget(heading)
         if self.frame_target:
-            target_text = ('This release updates the Frame and PC companion. Update the Frame first, then the PC companion. '
-                           if self.pc_target else 'This release updates the Frame. ')
-            guidance_text = target_text + 'Before installing: enable Developer Mode on the Frame; set the steamos user password, enable SSH, and authorize this PC’s SSH key. Keep the Frame desktop session and Steam dashboard open. The readiness check verifies SSH, the user session, native build files, and Steam UI access.'
+            guidance_text = 'This release updates the Frame. Before installing: enable Developer Mode on the Frame; set the steamos user password, enable SSH, and authorize this PC’s SSH key. Keep the Frame desktop session and Steam dashboard open. The readiness check verifies SSH, the user session, required build files, and Steam UI access.'
         else:
             guidance_text = 'This release updates the PC companion. Download it, then install the PC update. The desktop window and tray will restart.'
         guidance = QLabel(guidance_text)
@@ -883,6 +884,12 @@ class FrameInstallDialog(QDialog):
                             'Download the PC update to continue.', objectName='muted')
         self.state.setWordWrap(True)
         layout.addWidget(self.state)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 6 if self.frame_target else 3)
+        self.progress.setValue(0)
+        self.progress.setFormat('Step %v of %m')
+        self.progress.setAccessibleName('Update progress')
+        layout.addWidget(self.progress)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         layout.addWidget(self.log, 1)
@@ -899,6 +906,10 @@ class FrameInstallDialog(QDialog):
         self.pc_update_button.clicked.connect(self.update_pc)
         self.pc_update_button.setVisible(False)
         buttons.addWidget(self.pc_update_button)
+        self.restart_button = QPushButton('Restart Application')
+        self.restart_button.clicked.connect(self.restart_application)
+        self.restart_button.hide()
+        buttons.addWidget(self.restart_button)
         buttons.addStretch()
         close = QPushButton('Close')
         close.clicked.connect(self.reject)
@@ -909,7 +920,7 @@ class FrameInstallDialog(QDialog):
         self.install_button.setEnabled(self.frame_target and self.ready and
                                        self.developer_mode.isChecked() and not self.process)
 
-    def _run(self, program, args, callback, data=None, timeout=120000):
+    def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None):
         self.check_button.setEnabled(False)
         self.install_button.setEnabled(False)
         self.pc_update_button.setEnabled(False)
@@ -917,9 +928,12 @@ class FrameInstallDialog(QDialog):
         self.process = process
         process.setProgram(program)
         process.setArguments(args)
-        if program == 'git':
+        if program == 'git' or env_vars:
             environment = QProcessEnvironment.systemEnvironment()
-            environment.insert('GIT_TERMINAL_PROMPT', '0')
+            if program == 'git':
+                environment.insert('GIT_TERMINAL_PROMPT', '0')
+            for key, value in (env_vars or {}).items():
+                environment.insert(key, value)
             process.setProcessEnvironment(environment)
         if data is not None:
             process.started.connect(lambda: (process.write(data.encode('utf-8')), process.closeWriteChannel()))
@@ -968,6 +982,7 @@ class FrameInstallDialog(QDialog):
             self._pair_companion()
             return
         self.ready = False
+        self.progress.setValue(0)
         self.install_phase = 'readiness'
         self.log.clear()
         if not self.update_tag:
@@ -977,6 +992,7 @@ class FrameInstallDialog(QDialog):
             self._prepare_bundle()
             return
         self.state.setText('Checking the Frame connection…')
+        self.progress.setValue(1)
         self._ssh("set -e; test \"$(id -un)\" = steamos; test -S \"/run/user/$(id -u)/bus\"; echo 'SSH and Frame user session ready.'\n",
                   self._prepare_bundle, timeout=15000)
 
@@ -1008,6 +1024,7 @@ class FrameInstallDialog(QDialog):
             shutil.rmtree(self.workdir, ignore_errors=True)
         self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=STATE_DIR))
         self.state.setText('Downloading GitHub release ' + self.release_tag + '…')
+        self.progress.setValue(2 if self.frame_target else 1)
         self._run('git', ['clone', '--quiet', '--depth', '1', '--branch', self.release_tag,
                           '--single-branch', GITHUB_REPO, str(self.workdir / 'source')],
                   self._pack_update if self.frame_target else self._pc_ready, timeout=120000)
@@ -1015,6 +1032,7 @@ class FrameInstallDialog(QDialog):
     def _pack_update(self):
         self.bundle = self.workdir / 'frame-install.tar.gz'
         self.state.setText('Packaging the verified release source…')
+        self.progress.setValue(3)
         self._run('tar', ['-czf', str(self.bundle), '-C', str(self.workdir / 'source'),
                           'framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh'],
                   self._copy_bundle)
@@ -1022,22 +1040,26 @@ class FrameInstallDialog(QDialog):
     def _copy_bundle(self):
         self.archive_uploaded = True
         self.state.setText('Copying FrameWork to the Frame…')
+        self.progress.setValue(3)
         self._run('scp', ['-q', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', str(self.bundle),
                           self.window.frame_host + ':' + self.archive], self._remote_preflight)
 
     def _remote_preflight(self):
         self.state.setText('Checking Steam access and Frame dependencies…')
+        self.progress.setValue(4)
         self._ssh(preflight_script(self.archive), self._ready)
 
     def _ready(self):
         self.ready = True
         self.state.setText('Frame readiness passed. Review the results, then install.')
+        self.progress.setValue(4)
         self.check_button.setEnabled(True)
         self._update_buttons()
 
     def _pc_ready(self):
         self.state.setText('PC companion update downloaded. Select Update PC companion to install it.')
+        self.progress.setValue(1)
         self.check_button.setEnabled(True)
         self.pc_update_button.setVisible(True)
         self.pc_update_button.setEnabled(True)
@@ -1046,6 +1068,7 @@ class FrameInstallDialog(QDialog):
         if not (self.ready and self.developer_mode.isChecked()):
             return
         self.state.setText('Installing FrameWork on the Frame…')
+        self.progress.setValue(5)
         self.install_phase = 'install'
         self.ready = False
         self._ssh(installation_script(self.archive), self._installed, timeout=300000)
@@ -1067,6 +1090,7 @@ class FrameInstallDialog(QDialog):
             return
         self.install_phase = 'pairing'
         self.state.setText('FrameWork installed. Pairing the PC companion…')
+        self.progress.setValue(5)
         self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host,
                           'install -d -m 700 ~/.config/framework'], self._upload_pairing)
@@ -1086,31 +1110,48 @@ class FrameInstallDialog(QDialog):
         self.frame_installed = False
         self.check_button.setText('Check readiness')
         self.state.setText('FrameWork installed and PC companion paired.')
+        self.progress.setValue(6)
         self.check_button.setEnabled(True)
         if self.update_tag:
-            if self.pc_target:
-                self.pc_update_button.show()
-                self.pc_update_button.setEnabled(True)
-                self.state.setText('FrameWork updated on the Frame. Update the PC companion to complete this release.')
+            self.state.setText('FrameWork updated on the Frame. Reopen its panel to use this release.')
 
     def update_pc(self):
         source = self.workdir / 'source' if self.workdir else None
         if not source or not (source / 'pc/install-pc.sh').is_file():
             self.state.setText('The GitHub release source is unavailable. Run the readiness check again.')
             return
-        log_path = self.workdir / 'pc-update.log'
-        try:
-            with log_path.open('wb') as log:
-                subprocess.Popen(['bash', str(source / 'pc/install-pc.sh')],
-                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-                                 cwd=str(source))
-        except OSError as exc:
-            self.state.setText('Could not start the PC update: ' + str(exc)[:180])
-            return
-        self.state.setText('Updating the PC companion. Its tray service will restart; log: ' + str(log_path))
+        self.state.setText('Installing PC companion files…')
+        self.progress.setValue(2)
         self.pc_update_button.setEnabled(False)
-        # The installer needs this source after the dialog closes.
-        self.workdir = None
+        self._run('bash', [str(source / 'pc/install-pc.sh')], self._pc_installed,
+                  timeout=120000, env_vars={'FRAMEWORK_PC_DEFER_RESTART': '1'})
+
+    def _pc_installed(self):
+        self.progress.setValue(3)
+        if self.workdir:
+            shutil.rmtree(self.workdir, ignore_errors=True)
+            self.workdir = None
+        self.state.setText('Application Restart is required to apply the PC companion update.')
+        self.restart_button.show()
+        self.restart_button.setEnabled(True)
+        self.check_button.setEnabled(False)
+
+    def restart_application(self):
+        self.restart_button.setEnabled(False)
+        try:
+            unit = 'framework-pc-update-restart-' + uuid.uuid4().hex[:12]
+            result = subprocess.run(['systemd-run', '--user', '--collect', '--on-active=2s',
+                                     '--unit=' + unit, '/usr/bin/systemctl', '--user', 'restart',
+                                     'framework-pc.service', 'framework-pc-gui.service'],
+                                    capture_output=True, text=True, timeout=8, check=False)
+            if result.returncode:
+                raise RuntimeError(result.stderr.strip() or 'Could not schedule the restart')
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.restart_button.setEnabled(True)
+            self.state.setText('Could not restart FrameWork: ' + str(exc)[:180])
+            return
+        self.state.setText('Restarting FrameWork PC Companion…')
+        QApplication.instance().quit()
 
     def reject(self):
         if self.process:
@@ -1156,11 +1197,13 @@ class Window(QMainWindow):
         if not isinstance(self.dismissed_update, dict):
             self.dismissed_update = {'frame': '', 'pc': ''}
         self.latest_release = None
+        self.latest_release_versions = None
         self.update_targets = frozenset()
         self.offered_targets = frozenset()
         self.frame_version = None
         self.pc_version = SOURCE_VERSION
         self.update_process = None
+        self.manifest_process = None
         self.install_dialog = None
         self._startup_install_checked = False
         self._last_conflict_check = 0
@@ -1244,16 +1287,25 @@ class Window(QMainWindow):
         header.addWidget(status)
         outer.addLayout(header)
 
-        self.update_banner = QFrame(objectName='updateBanner')
-        banner_row = QHBoxLayout(self.update_banner)
-        self.update_text = QLabel('', objectName='updateText')
-        banner_row.addWidget(self.update_text, 1)
-        update = QPushButton('Update')
-        update.clicked.connect(self.show_updates)
-        banner_row.addWidget(update)
-        dismiss = QPushButton('Dismiss')
-        dismiss.clicked.connect(self.dismiss_update)
-        banner_row.addWidget(dismiss)
+        self.update_banner = QWidget()
+        banner_layout = QVBoxLayout(self.update_banner)
+        banner_layout.setContentsMargins(0, 0, 0, 0)
+        banner_layout.setSpacing(6)
+        self.update_rows = {}
+        for target, label in (('frame', 'Frame'), ('pc', 'PC Companion')):
+            notice = QFrame(objectName='updateBanner')
+            banner_row = QHBoxLayout(notice)
+            notice_text = QLabel('', objectName='updateText')
+            banner_row.addWidget(notice_text, 1)
+            update = QPushButton('Update ' + label)
+            update.clicked.connect(lambda _checked=False, name=target: self.show_updates(name))
+            banner_row.addWidget(update)
+            dismiss = QPushButton('Dismiss')
+            dismiss.clicked.connect(lambda _checked=False, name=target: self.dismiss_update(name))
+            banner_row.addWidget(dismiss)
+            banner_layout.addWidget(notice)
+            notice.hide()
+            self.update_rows[target] = (notice, notice_text)
         self.update_banner.hide()
         outer.addWidget(self.update_banner)
 
@@ -1819,6 +1871,14 @@ class Window(QMainWindow):
         check_updates.clicked.connect(lambda: self.check_for_updates(manual=True))
         check_updates.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         actions = row(install, check_updates)
+        self.frame_update_button = QPushButton('Update Frame')
+        self.frame_update_button.clicked.connect(lambda: self.show_updates('frame'))
+        self.frame_update_button.hide()
+        actions.addWidget(self.frame_update_button)
+        self.pc_update_button = QPushButton('Update PC Companion')
+        self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
+        self.pc_update_button.hide()
+        actions.addWidget(self.pc_update_button)
         actions.addStretch()
         col.addLayout(actions)
         layout.addWidget(box)
@@ -1961,24 +2021,23 @@ class Window(QMainWindow):
             self.install_dialog.activateWindow()
             return
         tag = self.latest_release if 'frame' in self.update_targets else None
-        targets = self.update_targets if tag else {'frame'}
-        self.install_dialog = FrameInstallDialog(self, tag, targets)
+        self.install_dialog = FrameInstallDialog(self, tag, {'frame'})
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
 
-    def show_updates(self):
-        if not self.latest_release or not self.offered_targets:
+    def show_updates(self, target):
+        if target not in ('frame', 'pc') or not self.latest_release or target not in self.update_targets:
             return
         if self.install_dialog and self.install_dialog.isVisible():
             self.install_dialog.raise_()
             self.install_dialog.activateWindow()
             return
-        self.install_dialog = FrameInstallDialog(self, self.latest_release, self.offered_targets)
+        self.install_dialog = FrameInstallDialog(self, self.latest_release, {target})
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
 
     def check_for_updates(self, manual=False):
-        if self.update_process:
+        if self.update_process or self.manifest_process:
             if manual:
                 self.message.setText('An update check is already running.')
             return
@@ -1986,6 +2045,9 @@ class Window(QMainWindow):
             self.message.setText('Checking Frame and PC companion updates…')
             self.dismissed_update = {'frame': '', 'pc': ''}
             self._save_settings()
+        self.latest_release = None
+        self.latest_release_versions = None
+        self._refresh_update_offer()
         host = self.frame_host
         self._frame_rpc('get_state', {}, lambda state: self._frame_version_checked(state, host, manual),
                         on_error=lambda _exc: self._frame_version_unavailable(host, manual))
@@ -2010,13 +2072,13 @@ class Window(QMainWindow):
             return
         version = state.get('version') if isinstance(state, dict) else None
         self.frame_version = version if version_tuple(version) else None
-        self._refresh_update_offer(manual=manual and self.update_process is None)
+        self._refresh_update_offer(manual=manual and self.update_process is None and self.manifest_process is None)
 
     def _frame_version_unavailable(self, host, manual):
         if host != self.frame_host:
             return
         self.frame_version = None
-        self._refresh_update_offer(manual=manual and self.update_process is None)
+        self._refresh_update_offer(manual=manual and self.update_process is None and self.manifest_process is None)
 
     def _release_checked(self, process, code, manual):
         if process is not self.update_process:
@@ -2027,49 +2089,85 @@ class Window(QMainWindow):
                 raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or 'GitHub is unavailable')
             tag = latest_release_tag(bytes(process.readAllStandardOutput()))
             self.latest_release = tag
-            self._refresh_update_offer(manual=manual)
+            if tag and version_tuple(tag) >= (1, 0, 19):
+                manifest = QProcess(self)
+                self.manifest_process = manifest
+                manifest.setProgram('curl')
+                manifest.setArguments(['-fsSL', '--max-time', '10', release_manifest_url(tag)])
+                manifest.finished.connect(lambda result, _status: self._manifest_checked(manifest, result, tag, manual))
+                manifest.errorOccurred.connect(lambda _error: self._manifest_checked(manifest, -1, tag, manual)
+                                               if manifest.state() == QProcess.ProcessState.NotRunning else None)
+                manifest.start()
+                watchdog = QTimer(manifest)
+                watchdog.setSingleShot(True)
+                watchdog.timeout.connect(manifest.kill)
+                watchdog.start(12000)
+            else:
+                self._refresh_update_offer(manual=manual)
         except (ValueError, OSError, TypeError) as exc:
             if manual:
                 self.message.setText('Could not check GitHub tags: ' + str(exc)[:150])
         finally:
             process.deleteLater()
 
+    def _manifest_checked(self, process, code, tag, manual):
+        if process is not self.manifest_process:
+            return
+        self.manifest_process = None
+        try:
+            if code:
+                raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or
+                                 'Could not read release details')
+            self.latest_release_versions = parse_release_manifest(bytes(process.readAllStandardOutput()), tag)
+            self._refresh_update_offer(manual=manual)
+        except (ValueError, OSError, TypeError) as exc:
+            self.latest_release = None
+            self.latest_release_versions = None
+            self._refresh_update_offer()
+            if manual:
+                self.message.setText('Could not verify application versions: ' + str(exc)[:150])
+        finally:
+            process.deleteLater()
+
     def _refresh_update_offer(self, manual=False):
         tag = self.latest_release
-        self.update_targets = available_updates(tag, self.frame_version, self.pc_version)
+        self.update_targets = (available_updates(tag, self.frame_version, self.pc_version,
+                                                 self.latest_release_versions)
+                               if not tag or version_tuple(tag) < (1, 0, 19) or self.latest_release_versions
+                               else frozenset())
         offered = self.update_targets - {name for name in self.update_targets
                                          if self.dismissed_update.get(name) == tag}
         self.offered_targets = frozenset(offered)
-        if offered:
-            target = 'Frame and PC companion' if len(offered) == 2 else (
-                'Frame' if 'frame' in offered else 'PC companion')
-            self.update_text.setText(target + ' update ' + tag + ' is available from GitHub.')
-            self.update_banner.show()
-        else:
-            self.update_banner.hide()
+        for target, (notice, label) in self.update_rows.items():
+            label.setText(('Frame' if target == 'frame' else 'PC Companion') +
+                          ' update ' + str(tag) + ' is available from GitHub.')
+            notice.setVisible(target in offered)
+        self.update_banner.setVisible(bool(offered))
+        self.frame_update_button.setVisible('frame' in self.update_targets)
+        self.pc_update_button.setVisible('pc' in self.update_targets)
         if manual:
             if self.update_targets:
                 names = 'Frame and PC companion' if len(self.update_targets) == 2 else (
                     'Frame' if 'frame' in self.update_targets else 'PC companion')
-                self.message.setText(names + ' update ' + tag + ' available. Use Update above.')
+                self.message.setText(names + ' update ' + tag + ' available. Choose the corresponding Update button.')
             elif self.frame_version is None:
                 self.message.setText('No PC update is available. Could not determine the Frame version; check its connection.')
             else:
                 self.message.setText('Frame and PC companion are up to date.')
 
     def _update_installed_target(self, target, tag):
+        version = (self.latest_release_versions or {}).get(target, tag) if tag == self.latest_release else tag
         if target == 'frame':
-            self.frame_version = tag
+            self.frame_version = version
         elif target == 'pc':
-            self.pc_version = tag
+            self.pc_version = version
         self._refresh_update_offer()
 
-    def dismiss_update(self):
+    def dismiss_update(self, target):
         if self.latest_release:
-            for target in self.update_targets:
-                self.dismissed_update[target] = self.latest_release
+            self.dismissed_update[target] = self.latest_release
             self._save_settings()
-        self.update_banner.hide()
+        self._refresh_update_offer()
 
     def _shutdown(self):
         self.status_timer.stop()
@@ -2086,6 +2184,10 @@ class Window(QMainWindow):
             self.update_process.blockSignals(True)
             self.update_process.kill()
             self.update_process = None
+        if self.manifest_process:
+            self.manifest_process.blockSignals(True)
+            self.manifest_process.kill()
+            self.manifest_process = None
         if self.frame_bridge:
             self.frame_bridge.stop()
         for process in tuple(self.utility_processes):
@@ -2149,6 +2251,9 @@ class Window(QMainWindow):
             QLabel#updateText { color: %(text)s; font-weight: 700; }
             QLabel#dialogHeading { color: %(text)s; font-size: 18px; font-weight: 700; }
             QDialog, QMessageBox, QInputDialog, QFileDialog { background: %(surface)s; color: %(text)s; }
+            QProgressBar { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
+                           border-radius: 8px; min-height: 22px; text-align: center; }
+            QProgressBar::chunk { background: %(accent)s; border-radius: 7px; }
             QDialog QLabel, QMessageBox QLabel, QInputDialog QLabel, QFileDialog QLabel,
             QCheckBox { color: %(text)s; }
             QFileDialog QTreeView, QFileDialog QListView, QFileDialog QTableView {

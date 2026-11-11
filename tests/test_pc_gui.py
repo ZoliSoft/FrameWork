@@ -153,21 +153,65 @@ class PcGuiTests(unittest.TestCase):
             def hide(self):
                 self.visible = False
 
+            def setVisible(self, value):
+                self.visible = value
+
         for frame, pc, label in ((None, '1.0.12', 'PC companion'),
                                  ('1.0.12', '1.0.13', 'Frame'),
                                  ('1.0.12', '1.0.12', 'Frame and PC companion')):
             with self.subTest(frame=frame, pc=pc):
+                rows = {'frame': (Widget(), Widget()), 'pc': (Widget(), Widget())}
                 fake = SimpleNamespace(latest_release='v1.0.13', frame_version=frame, pc_version=pc,
-                                       dismissed_update={}, update_text=Widget(), update_banner=Widget(),
-                                       message=Widget())
+                                       latest_release_versions=None, dismissed_update={},
+                                       update_rows=rows, update_banner=Widget(),
+                                       frame_update_button=Widget(), pc_update_button=Widget(), message=Widget())
                 Window._refresh_update_offer(fake)
                 self.assertTrue(fake.update_banner.visible)
                 self.assertEqual(fake.update_targets, {'frame', 'pc'} if label == 'Frame and PC companion'
                                  else {label.lower().split()[0]})
-                self.assertTrue(fake.update_text.text.startswith(label + ' update'))
+                for target in fake.update_targets:
+                    self.assertTrue(rows[target][0].visible)
+                    self.assertTrue(rows[target][1].text.startswith(('Frame' if target == 'frame' else 'PC Companion') + ' update'))
                 fake.dismissed_update = {target: 'v1.0.13' for target in fake.update_targets}
                 Window._refresh_update_offer(fake)
                 self.assertFalse(fake.update_banner.visible)
+        rows = {'frame': (Widget(), Widget()), 'pc': (Widget(), Widget())}
+        fake = SimpleNamespace(latest_release='v1.0.20', frame_version='1.0.19', pc_version='1.0.19',
+                               latest_release_versions={'frame': '1.0.19', 'pc': '1.0.20'},
+                               dismissed_update={}, update_rows=rows, update_banner=Widget(),
+                               frame_update_button=Widget(), pc_update_button=Widget(), message=Widget())
+        Window._refresh_update_offer(fake)
+        self.assertEqual(fake.update_targets, {'pc'})
+        self.assertFalse(rows['frame'][0].visible)
+        self.assertTrue(rows['pc'][0].visible)
+
+    def test_pc_update_stages_files_then_prompts_for_restart(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / 'source/pc'
+            source.mkdir(parents=True)
+            (source / 'install-pc.sh').write_text('#!/bin/bash\n')
+            dialog = FrameInstallDialog(QWidget(), 'v1.0.19', {'pc'})
+            dialog.workdir = Path(root)
+            calls = []
+            dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
+            dialog.update_pc()
+            self.assertEqual(calls[0][0], 'bash')
+            self.assertEqual(calls[0][3]['env_vars'], {'FRAMEWORK_PC_DEFER_RESTART': '1'})
+            calls[0][2]()
+            self.assertEqual(dialog.progress.value(), 3)
+            self.assertIn('Application Restart is required', dialog.state.text())
+            self.assertTrue(dialog.restart_button.isVisible() if dialog.isVisible() else not dialog.restart_button.isHidden())
+            with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
+                    patch('framework_gui.QApplication') as application:
+                dialog.restart_application()
+            self.assertEqual(scheduled.call_args.args[0][0:4],
+                             ['systemd-run', '--user', '--collect', '--on-active=2s'])
+            application.instance.return_value.quit.assert_called_once()
+            dialog.reject()
+        self.assertIsNotNone(app)
 
     def test_four_battery_sections_keep_exact_fraction(self):
         self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
