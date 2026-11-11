@@ -2,7 +2,7 @@
 import re
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.16'
+SOURCE_VERSION = '1.0.17'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 

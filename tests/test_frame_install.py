@@ -10,13 +10,14 @@ from frame_install import (available_updates, install_archive_name, installation
 
 class FrameInstallTests(unittest.TestCase):
     def test_releases_are_strict_semantic_versions(self):
-        self.assertTrue(newer_release('v1.0.17'))
+        self.assertTrue(newer_release('v1.0.18'))
+        self.assertFalse(newer_release('v1.0.17'))
         self.assertFalse(newer_release('v1.0.16'))
         self.assertFalse(newer_release('v1.0.15'))
         self.assertFalse(newer_release('v1.0.14'))
         self.assertFalse(newer_release('v1.0.13'))
         self.assertFalse(newer_release('v1.0.12'))
-        self.assertFalse(newer_release('v1.0.17; echo unsafe'))
+        self.assertFalse(newer_release('v1.0.18; echo unsafe'))
 
     def test_update_targets_are_checked_independently(self):
         cases = (

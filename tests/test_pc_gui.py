@@ -14,11 +14,45 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, Window, battery_fill_levels, parse_frame_status,
+from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, battery_fill_levels, parse_frame_status,
                            parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
+    def test_dashboard_reorder_can_target_later_cards(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        cards = [MovableCard(title) for title in ('One', 'Two', 'Three')]
+        for item in cards:
+            item.enable_resize()
+        board = OverviewBoard(cards, lambda: None)
+        board.resize(1100, 350)
+        board.show()
+        app.processEvents()
+        board.preview(cards[0], board.mapToGlobal(cards[2].geometry().center() + QPoint(100, 0)))
+        self.assertEqual(board.target, 2)
+        board.commit(cards[0])
+        self.assertEqual([item.title for item in board.cards], ['Two', 'Three', 'One'])
+        board.close()
+
+    def test_pc_file_browser_can_move_from_transfer_to_content_parent(self):
+        fake = SimpleNamespace(pc_browser_root='/tmp/FrameWork', pc_relative='Transfer',
+                               _refresh_files=lambda _side: None)
+        Window._file_up(fake, 'pc')
+        self.assertEqual(fake.pc_relative, '')
+        self.assertEqual(Window._file_directory(fake, 'pc'), Path('/tmp/FrameWork'))
+        with tempfile.TemporaryDirectory() as root:
+            refreshed = []
+            fake = SimpleNamespace(pc_browser_root=root, pc_relative='Transfer',
+                                   pc_folder_edit=SimpleNamespace(text=lambda: root),
+                                   _refresh_pc_files=lambda: refreshed.append(True),
+                                   save_pc_folder=lambda: self.fail('Browsing must not change the transfer default'))
+            Window.go_pc_folder(fake)
+            self.assertEqual(fake.pc_relative, '')
+            self.assertEqual(refreshed, [True])
+
     def test_card_titles_actions_and_move_bar_share_one_row(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtCore import QPoint
@@ -39,6 +73,11 @@ class PcGuiTests(unittest.TestCase):
                 if button:
                     button_y = button.mapTo(card, QPoint()).y() + button.height() / 2
                     self.assertLessEqual(abs(button_y - heading.geometry().center().y()), 5)
+                card.set_collapsed(True)
+                self.assertFalse(card.body.isVisible())
+                self.assertEqual(card.chevron.accessibleName(), 'Expand ' + title)
+                card.set_collapsed(False)
+                self.assertTrue(card.body.isVisible())
                 card.close()
 
     def test_first_frame_install_fetches_latest_github_release(self):
@@ -149,6 +188,8 @@ class PcGuiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'gui.json'
             self.assertEqual(read_settings(path)['pc_folder'], str(Path.home() / 'Documents/FrameWork/Transfer'))
+            self.assertEqual(read_settings(path)['pc_content_folders']['logs'],
+                             str(Path.home() / 'Documents/FrameWork/Logs'))
             self.assertEqual(read_settings(path)['frame_content_root'], '~/Documents/FrameWork')
             path.write_text(json.dumps({'frame_host': 'steamos@frame;reboot'}))
             self.assertEqual(read_settings(path)['frame_host'], 'steamos@frame')
@@ -156,6 +197,12 @@ class PcGuiTests(unittest.TestCase):
                                         'frame_content_root': '~/Videos/Boot_Videos'}))
             self.assertEqual(read_settings(path)['pc_folder'], '/tmp/my-existing-transfer')
             self.assertEqual(read_settings(path)['frame_content_root'], '~/Videos/Boot_Videos')
+            path.write_text(json.dumps({'dashboard_widgets': ['cooling', 'cooling', 'invalid'],
+                                        'pc_content_folders': {'logs': '/tmp/my-logs'},
+                                        'frame_content_folders': {'boot_videos': '~/Videos/Custom'}}))
+            self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'])
+            self.assertEqual(read_settings(path)['pc_content_folders']['logs'], '/tmp/my-logs')
+            self.assertEqual(read_settings(path)['frame_content_folders']['boot_videos'], '~/Videos/Custom')
             path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
             self.assertEqual(read_settings(path)['dismissed_update'], {'frame': 'v1.0.14', 'pc': 'v1.0.14'})
 

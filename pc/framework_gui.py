@@ -49,6 +49,12 @@ FRAME_UTILITY_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/c
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 PORT = 47621
 INSTALL_BUNDLE = HERE / 'frame-install.tar.gz'
+DASHBOARD_MODULES = {'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
+                     'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
+                     'customization': ('Customization', 'customization'), 'tweaks': ('Tweaks', 'tweaks'),
+                     'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
+                     'compatibility': ('Compatibility', 'settings'),
+                     'frame_connection': ('Frame Connection', 'settings')}
 
 
 def read_settings(path=GUI_FILE):
@@ -69,6 +75,31 @@ def read_settings(path=GUI_FILE):
     order = order if isinstance(order, dict) else {}
     sizes = data.get('card_sizes', {}) if isinstance(data, dict) else {}
     sizes = sizes if isinstance(sizes, dict) else {}
+    collapsed = data.get('collapsed_cards', {}) if isinstance(data, dict) else {}
+    collapsed = {section: values for section, values in collapsed.items()
+                 if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}
+    dashboard_widgets = data.get('dashboard_widgets', []) if isinstance(data, dict) else []
+    dashboard_widgets = [name for name in dashboard_widgets if isinstance(name, str) and name in DASHBOARD_MODULES] if isinstance(dashboard_widgets, list) else []
+    dashboard_widgets = list(dict.fromkeys(dashboard_widgets))
+    pc_folders = {kind: str(Path(pc_root) / name) for kind, name in CONTENT_SUBFOLDERS.items()}
+    pc_folders['transfer'] = folder
+    frame_folders = {kind: frame_root + '/' + name for kind, name in CONTENT_SUBFOLDERS.items()}
+    for target, key in ((pc_folders, 'pc_content_folders'), (frame_folders, 'frame_content_folders')):
+        saved = data.get(key, {}) if isinstance(data, dict) else {}
+        if isinstance(saved, dict):
+            for kind in target:
+                value = saved.get(kind)
+                valid = (isinstance(value, str) and len(value) <= 512 and
+                         ((key == 'pc_content_folders' and Path(value).expanduser().is_absolute() and
+                           '..' not in Path(value).parts) or
+                          (key == 'frame_content_folders' and value.startswith('~/') and
+                           all(part not in ('', '.', '..') for part in value[2:].split('/')))))
+                if valid:
+                    target[kind] = value
+    if isinstance(data, dict) and 'pc_folder' in data:
+        pc_folders['transfer'] = folder
+    else:
+        folder = pc_folders['transfer']
     dismissed = data.get('dismissed_update', {}) if isinstance(data, dict) else {}
     if isinstance(dismissed, str):
         dismissed = {'frame': dismissed, 'pc': dismissed}
@@ -78,7 +109,9 @@ def read_settings(path=GUI_FILE):
                  for name in ('frame', 'pc')}
     return {'frame_host': host if isinstance(host, str) and HOST.fullmatch(host) else DEFAULT_HOST,
             'pc_folder': folder, 'pc_content_root': pc_root, 'frame_content_root': frame_root,
-            'card_order': order, 'card_sizes': sizes,
+            'pc_content_folders': pc_folders, 'frame_content_folders': frame_folders,
+            'card_order': order, 'card_sizes': sizes, 'collapsed_cards': collapsed,
+            'dashboard_widgets': dashboard_widgets,
             'dismissed_update': dismissed}
 
 
@@ -317,10 +350,12 @@ class MovableCard(QFrame):
         self.resize_origin = None
         self.saved_height = None
         self.saved_width = None
+        self.collapse_changed = None
+        self.collapsed = False
         column = QVBoxLayout(self)
         column.setContentsMargins(20, 18, 20, 18)
         column.setSpacing(11)
-        self.handle = QLabel(objectName='cardGrip')
+        self.handle = QLabel(self, objectName='cardGrip')
         self.handle.setFixedSize(70, 16)
         self.handle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         grip_row = QHBoxLayout(self.handle)
@@ -335,26 +370,60 @@ class MovableCard(QFrame):
         self.handle.installEventFilter(self)
         header_row = QGridLayout()
         header_row.setHorizontalSpacing(7)
-        header_row.setColumnStretch(0, 1)
-        header_row.setColumnStretch(2, 1)
+        header_row.setColumnStretch(1, 1)
+        header_row.setColumnStretch(3, 1)
+        self.chevron = QPushButton('⌄', objectName='cardChevron')
+        self.chevron.setFixedSize(27, 27)
+        self.chevron.setToolTip('Collapse card')
+        self.chevron.setAccessibleName('Collapse ' + title)
+        self.chevron.clicked.connect(self.toggle_collapse)
+        header_row.addWidget(self.chevron, 0, 0)
         heading = QLabel(title, objectName='cardHeading')
+        heading.setWordWrap(True)
+        self.heading = heading
         heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header_row.addWidget(heading, 0, 0, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        header_row.addWidget(self.handle, 0, 1, alignment=Qt.AlignmentFlag.AlignCenter)
+        header_row.addWidget(heading, 0, 1, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        handle_space = QWidget()
+        handle_space.setFixedWidth(70)
+        header_row.addWidget(handle_space, 0, 2)
         actions = QWidget()
         self.header = QHBoxLayout(actions)
         self.header.setContentsMargins(0, 0, 0, 0)
         self.header.setSpacing(7)
-        header_row.addWidget(actions, 0, 2, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header_row.addWidget(actions, 0, 3, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(header_row)
-        divider = QFrame(objectName='cardDivider')
-        divider.setFixedHeight(1)
-        column.addWidget(divider)
+        self.divider = QFrame(objectName='cardDivider')
+        self.divider.setFixedHeight(1)
+        column.addWidget(self.divider)
+        self.body = QWidget(objectName='cardBody')
+        body_column = QVBoxLayout(self.body)
+        body_column.setContentsMargins(0, 0, 0, 0)
+        body_column.setSpacing(11)
+        column.addWidget(self.body)
         if subtitle:
             detail = QLabel(subtitle, objectName='muted')
             detail.setWordWrap(True)
-            column.addWidget(detail)
-        self.column = column
+            body_column.addWidget(detail)
+        self.column = body_column
+        self.handle.raise_()
+
+    def set_collapsed(self, collapsed, save=True):
+        self.collapsed = bool(collapsed)
+        self.body.setVisible(not self.collapsed)
+        self.divider.setVisible(not self.collapsed)
+        self.chevron.setText('›' if self.collapsed else '⌄')
+        self.chevron.setToolTip(('Expand' if self.collapsed else 'Collapse') + ' card')
+        self.chevron.setAccessibleName(('Expand ' if self.collapsed else 'Collapse ') + self.title)
+        if hasattr(self, 'resize_handle'):
+            self.resize_handle.setVisible(not self.collapsed)
+            self.setFixedHeight(88 if self.collapsed else self.saved_height or 320)
+        if self.overview_board:
+            self.overview_board.reflow()
+        if save and self.collapse_changed:
+            self.collapse_changed()
+
+    def toggle_collapse(self):
+        self.set_collapsed(not self.collapsed)
 
     def set_header_action(self, button):
         self.header.addWidget(button)
@@ -374,10 +443,13 @@ class MovableCard(QFrame):
                 self.setFixedHeight(height)
             width = size.get('width')
             if type(width) is int and 270 <= width <= 800:
-                self.saved_width = width
+                self.saved_width = max(320, width)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.handle.move((self.width() - self.handle.width()) // 2, 24)
+        self.handle.raise_()
+        self.heading.setMaximumWidth(max(80, self.handle.x() - 54))
         if hasattr(self, 'resize_handle'):
             self.resize_handle.move(self.width() - 29, self.height() - 29)
 
@@ -394,7 +466,7 @@ class MovableCard(QFrame):
                 delta = event.globalPosition().toPoint() - origin
                 self.saved_height = max(240, min(700, height + delta.y()))
                 if abs(delta.x()) >= 4:
-                    self.saved_width = max(270, min(800, width + delta.x()))
+                    self.saved_width = max(320, min(800, width + delta.x()))
                 self.setFixedHeight(self.saved_height)
                 if self.overview_board:
                     self.overview_board.reflow()
@@ -517,15 +589,15 @@ class OverviewBoard(QWidget):
         if self._laying_out:
             return
         self._laying_out = True
-        available = max(270, self.width())
-        default_width = max(270, (available - 16) // 2) if available >= 556 else available
+        available = max(320, self.width())
+        default_width = max(320, (available - 16) // 2) if available >= 656 else available
         x = y = row_height = 0
         for item in self.cards:
             width = min(available, item.saved_width or default_width)
             if x and x + width > available:
                 y += row_height + 16
                 x = row_height = 0
-            item.setGeometry(x, y, width, item.saved_height or 320)
+            item.setGeometry(x, y, width, 88 if item.collapsed else item.saved_height or 320)
             x += width + 16
             row_height = max(row_height, item.height())
         total = y + row_height
@@ -542,11 +614,12 @@ class OverviewBoard(QWidget):
         other = [item for item in self.cards if item is not source]
         if not other:
             return
-        target = other[0]
         point = self.mapFromGlobal(global_position)
-        before = point.x() < target.geometry().center().x() if abs(point.y() - target.geometry().center().y()) < 70 else point.y() < target.geometry().center().y()
-        self.target = 0 if before else 1
+        target = min(other, key=lambda item: 2 * abs(point.y() - item.geometry().center().y()) +
+                     abs(point.x() - item.geometry().center().x()))
         rect = target.geometry()
+        before = point.x() < rect.center().x() if rect.top() <= point.y() <= rect.bottom() else point.y() < rect.center().y()
+        self.target = other.index(target) + (0 if before else 1)
         self.marker.setText(('Place before ' if before else 'Place after ') + target.title)
         self.marker.setGeometry(rect.x() + 8, rect.y() + 8, max(100, rect.width() - 16), rect.height() - 16)
         self.marker.setStyleSheet('background: ' + (self.property('marker_color') or '#34506d') +
@@ -1026,8 +1099,14 @@ class Window(QMainWindow):
         self.pc_folder = settings['pc_folder']
         self.pc_content_root = settings['pc_content_root']
         self.frame_content_root = settings['frame_content_root']
+        self.pc_content_folders = settings['pc_content_folders']
+        self.frame_content_folders = settings['frame_content_folders']
         self.card_order = settings['card_order']
         self.card_sizes = settings['card_sizes']
+        self.collapsed_cards = settings['collapsed_cards']
+        self.dashboard_widgets = settings['dashboard_widgets']
+        self.dashboard_widget_cards = {}
+        self._pending_frame_page = None
         self.dismissed_update = settings['dismissed_update']
         if not isinstance(self.dismissed_update, dict):
             self.dismissed_update = {'frame': '', 'pc': ''}
@@ -1053,7 +1132,8 @@ class Window(QMainWindow):
         self._frame_view_ready = False
         self._waiting_to_show = False
         self.utility_processes = set()
-        self.pc_relative = ''
+        self.pc_browser_root = str(Path(self.pc_folder).parent)
+        self.pc_relative = Path(self.pc_folder).name
         self.frame_relative = ''
         self._pc_folder_pending = None
         self._frame_folder_pending = None
@@ -1137,12 +1217,21 @@ class Window(QMainWindow):
         shell_layout.setContentsMargins(8, 8, 8, 8)
         shell_layout.addWidget(self.tabs, 1)
         outer.addWidget(navigation_shell, 1)
-        self.tabs.addTab(self._overview(), 'Overview')
+        self.tabs.addTab(self._overview(), 'Dashboard')
         self.tabs.addTab(self._utilities(), 'Utilities')
         self.tabs.addTab(self._frame_panel(), 'Frame Controls')
         self.tabs.addTab(self._settings(), 'Settings')
+        navigation_actions = QWidget()
+        action_row = QHBoxLayout(navigation_actions)
+        action_row.setContentsMargins(0, 0, 4, 0)
+        action_row.setSpacing(8)
+        self.add_widget_button = QPushButton('Add Widget')
+        self.add_widget_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.add_widget_button.clicked.connect(self.show_widget_menu)
+        action_row.addWidget(self.add_widget_button)
         self.frame_refresh_button = self._symbol_button('refresh', 'Refresh Frame Controls', self.refresh_frame)
-        self.tabs.setCornerWidget(self.frame_refresh_button, Qt.Corner.TopRightCorner)
+        action_row.addWidget(self.frame_refresh_button)
+        self.tabs.setCornerWidget(navigation_actions, Qt.Corner.TopRightCorner)
         self.frame_refresh_button.hide()
         self.tabs.currentChanged.connect(self._tab_changed)
         self.message = QLabel('', objectName='muted')
@@ -1184,6 +1273,12 @@ class Window(QMainWindow):
         for item in cards:
             item.reorder_layout = layout
             item.order_changed = lambda place=section, target=layout: self._save_card_order(place, target)
+            item.collapse_changed = lambda place=section, target=item: self._save_collapsed(place, target)
+            item.set_collapsed(bool(self.collapsed_cards.get(section, {}).get(item.card_id)), save=False)
+
+    def _save_collapsed(self, section, card):
+        self.collapsed_cards.setdefault(section, {})[card.card_id] = card.collapsed
+        self._save_settings()
 
     def _save_card_order(self, section, layout):
         self.card_order[section] = [item.widget().card_id for i in range(layout.count())
@@ -1195,6 +1290,7 @@ class Window(QMainWindow):
         self.card_sizes = {item.card_id: {'height': item.saved_height or item.height(),
                                           'width': item.saved_width}
                            for item in self.overview_board.cards}
+        self.collapsed_cards['overview'] = {item.card_id: item.collapsed for item in self.overview_board.cards}
         self._save_settings()
 
     def _save_settings(self):
@@ -1203,7 +1299,11 @@ class Window(QMainWindow):
         temp.write_text(json.dumps({'frame_host': self.frame_host, 'pc_folder': self.pc_folder,
                                     'pc_content_root': self.pc_content_root,
                                     'frame_content_root': self.frame_content_root,
+                                    'pc_content_folders': self.pc_content_folders,
+                                    'frame_content_folders': self.frame_content_folders,
                                     'card_order': self.card_order, 'card_sizes': self.card_sizes,
+                                    'collapsed_cards': self.collapsed_cards,
+                                    'dashboard_widgets': self.dashboard_widgets,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -1238,15 +1338,130 @@ class Window(QMainWindow):
         col.addWidget(self.repair_label)
         capture_card = box
         cards = [connection_card, capture_card]
+        for name in self.dashboard_widgets:
+            cards.append(self._dashboard_card(name))
         order = self.card_order.get('overview', [])
         cards.sort(key=lambda item: order.index(item.card_id) if item.card_id in order else len(order))
         for item in cards:
             item.enable_resize(self.card_sizes.get(item.card_id))
             item.size_changed = self._save_overview_layout
+            item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
+            item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
         self.overview_board = OverviewBoard(cards, self._save_overview_layout)
         layout.addWidget(self.overview_board)
         layout.addStretch()
         return page
+
+    def _dashboard_card(self, name):
+        title, target = DASHBOARD_MODULES[name]
+        box, col = card(title)
+        box.card_id = 'widget_' + name
+        label = QLabel('', objectName='muted')
+        label.setWordWrap(True)
+        col.addWidget(label)
+        box.summary = label
+        if name == 'clipboard':
+            send = QPushButton('Send to Frame')
+            send.clicked.connect(self.send_clipboard_to_frame)
+            receive = QPushButton('Get from Frame')
+            receive.clicked.connect(self.receive_clipboard_from_frame)
+            actions = row(send, receive)
+        else:
+            open_button = QPushButton('Open ' + ('Utilities' if target == 'utilities' else
+                                                 'Settings' if target == 'settings' else 'Controls'))
+            open_button.clicked.connect(lambda _checked=False, page=target: self.open_frame_module(page))
+            actions = row(open_button)
+        actions.addStretch()
+        col.addLayout(actions)
+        remove = QPushButton('×', objectName='cardRemove')
+        remove.setFixedSize(30, 30)
+        remove.setToolTip('Remove widget from Dashboard')
+        remove.clicked.connect(lambda _checked=False, kind=name: self.remove_dashboard_widget(kind))
+        box.set_header_action(remove)
+        self.dashboard_widget_cards[name] = box
+        return box
+
+    def show_widget_menu(self):
+        menu = QMenu(self)
+        for name, (title, _target) in DASHBOARD_MODULES.items():
+            action = menu.addAction(title)
+            action.setEnabled(name not in self.dashboard_widgets)
+            action.triggered.connect(lambda _checked=False, kind=name: self.add_dashboard_widget(kind))
+        menu.exec(self.add_widget_button.mapToGlobal(QPoint(0, self.add_widget_button.height())))
+
+    def add_dashboard_widget(self, name):
+        if name not in DASHBOARD_MODULES or name in self.dashboard_widgets:
+            return
+        self.dashboard_widgets.append(name)
+        item = self._dashboard_card(name)
+        item.enable_resize(self.card_sizes.get(item.card_id))
+        item.size_changed = self._save_overview_layout
+        item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
+        item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
+        item.overview_board = self.overview_board
+        item.setParent(self.overview_board)
+        self.overview_board.cards.append(item)
+        item.show()
+        self.overview_board.reflow()
+        self._update_dashboard_widgets()
+        self._save_overview_layout()
+
+    def remove_dashboard_widget(self, name):
+        if name not in self.dashboard_widgets:
+            return
+        self.dashboard_widgets.remove(name)
+        item = self.dashboard_widget_cards.pop(name)
+        self.overview_board.cards.remove(item)
+        item.hide()
+        item.deleteLater()
+        self.overview_board.reflow()
+        self._save_overview_layout()
+
+    def _update_dashboard_widgets(self):
+        modules = (self.frame_config or {}).get('modules', {})
+        for name, item in self.dashboard_widget_cards.items():
+            if name == 'clipboard':
+                item.summary.setText('Text clipboard')
+                continue
+            if name == 'files':
+                item.summary.setText('PC: ' + self.pc_folder + '\nFrame: ' + self.frame_content_folders['transfer'])
+                continue
+            if name == 'compatibility':
+                item.summary.setText(self.conflicts_label.text())
+                continue
+            if name == 'frame_connection':
+                item.summary.setText(self.connection_label.text() + ' · ' + self.frame_host)
+                continue
+            config = modules.get('dock_folders' if name == 'apps' else name, {})
+            if not config:
+                detail = 'Frame unavailable'
+            elif config.get('enabled') is False:
+                detail = 'Disabled on Frame'
+            elif name == 'apps':
+                detail = f"{len(config.get('root_members', []))} apps · {len(config.get('folders', []))} folders"
+            elif name == 'cooling':
+                detail = 'Profile: ' + str(config.get('profile', 'Stock')).replace('_', ' ').title()
+            elif name == 'customization':
+                detail = 'Theme: ' + self.theme_name
+            elif name == 'diagnostics':
+                detail = 'Frame battery: ' + (str(self._battery.get('percent')) + '%' if isinstance(self._battery, dict) and
+                                                  self._battery.get('percent') is not None else 'Unavailable')
+            else:
+                detail = 'Available on Frame'
+            item.summary.setText(detail)
+
+    def open_frame_module(self, page):
+        if page not in {target for _title, target in DASHBOARD_MODULES.values()}:
+            return
+        if page in ('utilities', 'settings'):
+            self.tabs.setCurrentIndex(1 if page == 'utilities' else 3)
+            return
+        self._pending_frame_page = page
+        self.tabs.setCurrentIndex(2)
+        self.open_frame_controls()
+        if self._frame_view_ready:
+            self.frame_view.page().runJavaScript('window.FrameWorkUI?.openPage(' + json.dumps(page) + ')')
+            self._pending_frame_page = None
 
     def _utilities(self):
         page, layout = self._scroll_page()
@@ -1255,7 +1470,9 @@ class Window(QMainWindow):
         send.clicked.connect(self.send_clipboard_to_frame)
         receive = QPushButton('Send Frame clipboard to PC')
         receive.clicked.connect(self.receive_clipboard_from_frame)
-        col.addLayout(row(send, receive))
+        clipboard_actions = row(send, receive)
+        clipboard_actions.addStretch()
+        col.addLayout(clipboard_actions)
         layout.addWidget(box)
 
         box, col = card('Files')
@@ -1268,7 +1485,7 @@ class Window(QMainWindow):
             folder_edit = QLineEdit(self.pc_folder if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
             folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
             folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' transfer folder')
-            folder_edit.returnPressed.connect(self.save_pc_folder if side == 'pc' else self.save_frame_folder)
+            folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.save_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
             folder_controls = QHBoxLayout()
             up = self._symbol_button('up', 'Up one folder',
@@ -1280,7 +1497,7 @@ class Window(QMainWindow):
                 folder_controls.addWidget(browse)
             apply_folder = QPushButton('Go')
             apply_folder.setToolTip('Use this folder for transfers')
-            apply_folder.clicked.connect(self.save_pc_folder if side == 'pc' else self.save_frame_folder)
+            apply_folder.clicked.connect(self.go_pc_folder if side == 'pc' else self.save_frame_folder)
             folder_controls.addWidget(apply_folder)
             pane.addLayout(folder_controls)
             location = QLabel('', objectName='muted')
@@ -1385,6 +1602,7 @@ class Window(QMainWindow):
 
     def _tab_changed(self, index):
         self.frame_refresh_button.setVisible(index == 2)
+        self.add_widget_button.setVisible(index == 0)
         if index == 1 and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
@@ -1402,6 +1620,7 @@ class Window(QMainWindow):
         # A sibling of the tab pages stays mapped behind them. WebEngine's first
         # visible native surface no longer forces a Wayland top-level remap.
         self.frame_view = QWebEngineView(self.tabs)
+        self.frame_view.page().setBackgroundColor(QColor(self.colors['surface']))
         self.frame_channel = QWebChannel(self.frame_view.page())
         self.frame_bridge = FrameBridge(self, self.frame_view)
         self.frame_channel.registerObject('frameBridge', self.frame_bridge)
@@ -1422,6 +1641,11 @@ class Window(QMainWindow):
         self._frame_view_ready = ok
         if ok:
             self.frame_placeholder.hide()
+            if self._pending_frame_page:
+                page = self._pending_frame_page
+                self._pending_frame_page = None
+                QTimer.singleShot(500, lambda: view.page().runJavaScript(
+                    'window.FrameWorkUI?.openPage(' + json.dumps(page) + ')') if view is self.frame_view else None)
         else:
             self.frame_placeholder.setText('Frame controls could not load. Select Refresh to try again.')
         if self._waiting_to_show:
@@ -1485,16 +1709,24 @@ class Window(QMainWindow):
         layout.addWidget(box)
 
         box, col = card('Content Folders')
-        col.addWidget(QLabel('This PC', objectName='settingsLabel'))
-        self.pc_content_root_edit = QLineEdit(self.pc_content_root)
-        self.pc_content_root_edit.setAccessibleName('PC content folder')
-        self.pc_content_root_edit.setToolTip('Creates Transfer, Logs, Boot_Videos and Splash_Images here')
-        col.addWidget(self.pc_content_root_edit)
-        col.addWidget(QLabel('Frame', objectName='settingsLabel'))
-        self.frame_content_root_edit = QLineEdit(self.frame_content_root)
-        self.frame_content_root_edit.setAccessibleName('Frame content folder')
-        self.frame_content_root_edit.setToolTip('Creates Transfer, Logs, Boot_Videos and Splash_Images here')
-        col.addWidget(self.frame_content_root_edit)
+        self.content_folder_edits = {'pc': {}, 'frame': {}}
+        for side, heading, folders in (('pc', 'This PC', self.pc_content_folders),
+                                       ('frame', 'Frame', self.frame_content_folders)):
+            col.addWidget(QLabel(heading, objectName='settingsLabel'))
+            folder_grid = QGridLayout()
+            folder_grid.setHorizontalSpacing(12)
+            folder_grid.setVerticalSpacing(8)
+            folder_grid.setColumnStretch(1, 1)
+            for number, (kind, label) in enumerate((('transfer', 'Transfer'), ('logs', 'Logs'),
+                                                     ('boot_videos', 'Boot Videos'),
+                                                     ('splash_images', 'Splash Images'))):
+                edit = QLineEdit(folders[kind])
+                edit.setAccessibleName(heading + ' ' + label + ' folder')
+                edit.returnPressed.connect(self.save_content_folders)
+                self.content_folder_edits[side][kind] = edit
+                folder_grid.addWidget(QLabel(label), number, 0)
+                folder_grid.addWidget(edit, number, 1)
+            col.addLayout(folder_grid)
         apply_folders = QPushButton('Apply Folders')
         apply_folders.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         apply_folders.clicked.connect(self.save_content_folders)
@@ -1513,12 +1745,6 @@ class Window(QMainWindow):
         col.addWidget(self.conflicts_label)
         layout.addWidget(box)
 
-        box, col = card('Capture Protection')
-        self.prevention = ThemedSwitch('Enable SteamVR focus protection')
-        self.prevention.setEnabled(False)
-        self.prevention.toggled.connect(self.set_prevention)
-        col.addWidget(self.prevention, alignment=Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(box)
         layout.addStretch()
         self._enable_card_reorder(layout, 'settings')
         return page
@@ -1597,6 +1823,7 @@ class Window(QMainWindow):
             self.conflicts_label.setText('Conflicts detected:\n' + '\n'.join(lines))
         else:
             self.conflicts_label.setText('No conflicts detected')
+        self._update_dashboard_widgets()
 
     def _check_frame_installation(self):
         if not self.isVisible():
@@ -1774,6 +2001,8 @@ class Window(QMainWindow):
     def apply_theme(self, name, colors, persist_icon=False):
         self.theme_name, self.colors = name, dict(colors)
         c = colors
+        if self.frame_view:
+            self.frame_view.page().setBackgroundColor(QColor(colors['surface']))
         self.setStyleSheet('''
             QWidget#root, QWidget#framePage, QWidget#scrollPage, QScrollArea {
                 background: %(surface)s; color: %(text)s; }
@@ -1795,6 +2024,18 @@ class Window(QMainWindow):
             QDialog, QMessageBox, QInputDialog, QFileDialog { background: %(surface)s; color: %(text)s; }
             QDialog QLabel, QMessageBox QLabel, QInputDialog QLabel, QFileDialog QLabel,
             QCheckBox { color: %(text)s; }
+            QFileDialog QTreeView, QFileDialog QListView, QFileDialog QTableView {
+                background: %(control)s; color: %(text)s; alternate-background-color: %(surface-raised)s;
+                border: 1px solid %(border)s; selection-background-color: %(selected)s;
+                selection-color: %(text)s; }
+            QFileDialog QComboBox { background: %(control)s; color: %(text)s;
+                border: 1px solid %(border)s; border-radius: 7px; padding: 7px; }
+            QFileDialog QComboBox QAbstractItemView { background: %(surface-raised)s;
+                color: %(text)s; selection-background-color: %(selected)s; }
+            QFileDialog QToolButton { background: %(control)s; color: %(text)s;
+                border: 1px solid %(border)s; border-radius: 7px; padding: 5px; }
+            QFileDialog QToolButton:hover { background: %(control-hover)s; }
+            QFileDialog QSplitter::handle { background: %(border)s; }
             QPlainTextEdit { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                              border-radius: 8px; padding: 8px; }
             QLabel#filePaneTitle { font-weight: 700; color: %(text)s; }
@@ -1819,6 +2060,9 @@ class Window(QMainWindow):
             QPushButton:disabled { color: %(inactive)s; }
             QPushButton#danger { border-color: %(accent)s; }
             QPushButton#symbolAction { padding: 0; }
+            QPushButton#cardChevron { padding: 0; border: 0; background: transparent;
+                                      font-size: 24px; color: %(accent)s; }
+            QPushButton#cardChevron:hover { background: %(control-hover)s; }
             QPushButton#transferArrow { font-size: 22px; font-weight: 700; color: %(accent)s;
                                         padding: 0; border-color: %(accent)s; }
             QPushButton:focus, QLineEdit:focus { border: 2px solid %(focus)s; }
@@ -1832,6 +2076,10 @@ class Window(QMainWindow):
             QTabBar::tab:hover { color: %(text)s; border-color: %(focus)s; }
             QScrollBar:vertical { background: %(surface)s; width: 10px; }
             QScrollBar::handle:vertical { background: %(scroll-thumb)s; border-radius: 5px; }
+            QScrollBar:horizontal { background: %(surface)s; height: 10px; }
+            QScrollBar::handle:horizontal { background: %(scroll-thumb)s; border-radius: 5px; }
+            QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: 0; }
+            QScrollBar::add-page, QScrollBar::sub-page { background: none; }
             QMenu { background: %(surface-raised)s; border: 1px solid %(border)s; }
             QMenu::item:selected { background: %(selected)s; }
         ''' % c)
@@ -1840,7 +2088,6 @@ class Window(QMainWindow):
         self.overview_board.setProperty('marker_edge', colors['focus'])
         for item in self.overview_board.cards:
             item.resize_handle.update()
-        self.prevention.update()
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
         if self.refresh_tray_action:
@@ -1850,15 +2097,30 @@ class Window(QMainWindow):
         except (OSError, ValueError) as exc:
             self.message.setText('Could not update the FrameWork icon: ' + str(exc))
         self._set_frame_status(self.connection_label.text() == 'Connected', self._battery)
+        self._update_dashboard_widgets()
 
     def _theme_from_state(self, state):
         try:
             name, colors = parse_frame_theme(json.dumps(state['config']).encode())
             self.apply_theme(name, colors, persist_icon=True)
+            custom = state['config']['modules']['customization']
+            folders_changed = False
+            for kind, field in (('transfer', 'transfer_folder'), ('logs', 'logs_folder'),
+                                ('boot_videos', 'movie_folder'), ('splash_images', 'splash_folder')):
+                value = custom.get(field)
+                if isinstance(value, str) and self._valid_frame_folder(value):
+                    folders_changed |= self.frame_content_folders[kind] != value
+                    self.frame_content_folders[kind] = value
+                    edit = self.content_folder_edits['frame'][kind]
+                    if not edit.hasFocus():
+                        edit.setText(value)
             if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
-                self.frame_folder_edit.setText(state['config']['modules']['customization'].get(
+                self.frame_folder_edit.setText(custom.get(
                     'transfer_folder', DEFAULT_TRANSFER_FOLDER))
             self._sync_pc_folder(state['config'])
+            if folders_changed:
+                self._save_settings()
+            self._update_dashboard_widgets()
             if self.isVisible() and time.monotonic() - self._last_conflict_check > 60:
                 self.check_conflicts()
         except (ValueError, KeyError, TypeError):
@@ -1936,14 +2198,33 @@ class Window(QMainWindow):
         self._ssh(FRAME_UTILITY_COMMAND + 'clipboard-get', done)
 
     def browse_pc_folder(self):
-        chosen = QFileDialog.getExistingDirectory(self, 'Choose PC transfer folder', self.pc_folder,
-                                                  QFileDialog.Option.DontUseNativeDialog)
-        if chosen:
-            self.pc_folder_edit.setText(chosen)
-            self.save_pc_folder()
+        dialog = QFileDialog(self, 'Choose PC transfer folder', self.pc_folder)
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+        dialog.setOption(QFileDialog.Option.ShowDirsOnly, True)
+        dialog.setFileMode(QFileDialog.FileMode.Directory)
+        dialog.setStyleSheet(self.styleSheet())
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selectedFiles():
+            self.pc_folder_edit.setText(dialog.selectedFiles()[0])
+            self.go_pc_folder()
+
+    def go_pc_folder(self):
+        path = Path(self.pc_folder_edit.text().strip()).expanduser()
+        root = Path(self.pc_browser_root)
+        if not path.is_absolute() or '..' in path.parts or len(str(path)) > 512 or path.is_symlink():
+            self.message.setText('Choose an absolute PC folder without .. or a symbolic link.')
+            return
+        if path.resolve().is_relative_to(root.resolve()):
+            if not path.is_dir():
+                self.message.setText('PC folder is unavailable.')
+                return
+            relative = path.relative_to(root)
+            self.pc_relative = '' if relative == Path('.') else relative.as_posix()
+            self._refresh_pc_files()
+            return
+        self.save_pc_folder()
 
     def _pc_content_path(self, kind):
-        return Path(self.pc_content_root) / CONTENT_SUBFOLDERS[kind]
+        return Path(self.pc_content_folders[kind]).expanduser()
 
     def open_log_folder(self):
         folder = self._pc_content_path('logs')
@@ -1955,37 +2236,44 @@ class Window(QMainWindow):
             self.message.setText('Could not open log folder: ' + str(exc)[:180])
 
     def save_content_folders(self):
-        pc_root = Path(self.pc_content_root_edit.text().strip()).expanduser()
-        frame_root = self.frame_content_root_edit.text().strip().rstrip('/')
-        if (not pc_root.is_absolute() or pc_root == Path('/') or '..' in pc_root.parts or
-                len(str(pc_root)) > 480 or pc_root.is_symlink()):
-            self.message.setText('Choose an absolute PC content folder without .. or a symbolic link.')
-            return
-        if not self._valid_frame_folder(frame_root) or len(frame_root) > 480:
-            self.message.setText('Use a Frame folder under home, starting with ~/ and without ..')
-            return
+        pc_folders = {}
+        frame_folders = {}
+        for kind in CONTENT_SUBFOLDERS:
+            raw = self.content_folder_edits['pc'][kind].text().strip()
+            path = Path(raw).expanduser()
+            if (not path.is_absolute() or path == Path('/') or '..' in path.parts or
+                    len(str(path)) > 480 or path.is_symlink()):
+                self.message.setText('Choose absolute PC folders without .. or a symbolic link.')
+                return
+            pc_folders[kind] = str(path)
+            raw = self.content_folder_edits['frame'][kind].text().strip().rstrip('/')
+            if not self._valid_frame_folder(raw) or len(raw) > 480:
+                self.message.setText('Use Frame folders under home, starting with ~/ and without ..')
+                return
+            frame_folders[kind] = raw
         try:
-            for name in ('', *CONTENT_SUBFOLDERS.values()):
-                (pc_root / name).mkdir(mode=0o700, parents=True, exist_ok=True)
+            for folder in pc_folders.values():
+                Path(folder).mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError as exc:
             self.message.setText('Could not create PC content folders: ' + str(exc)[:180])
             return
         self.message.setText('Updating content folders on the Frame…')
-        frame_transfer = frame_root + '/' + CONTENT_SUBFOLDERS['transfer']
-        pc_transfer = str(pc_root / CONTENT_SUBFOLDERS['transfer'])
+        frame_transfer = frame_folders['transfer']
+        pc_transfer = pc_folders['transfer']
         self._pc_folder_pending = pc_transfer
         self._frame_folder_pending = frame_transfer
 
         def finished(state):
-            self.pc_content_root = str(pc_root)
-            self.frame_content_root = frame_root
+            self.pc_content_folders = pc_folders
+            self.frame_content_folders = frame_folders
             self.pc_folder = pc_transfer
             self.frame_config = state['config']
             self._pc_folder_pending = None
             self._frame_folder_pending = None
             self.pc_folder_edit.setText(pc_transfer)
             self.frame_folder_edit.setText(frame_transfer)
-            self.pc_relative = ''
+            self.pc_browser_root = str(Path(pc_transfer).parent)
+            self.pc_relative = Path(pc_transfer).name
             self.frame_relative = ''
             self._save_settings()
             self._refresh_pc_files()
@@ -1994,7 +2282,7 @@ class Window(QMainWindow):
         def failed(_exc):
             self._pc_folder_pending = None
             self._frame_folder_pending = None
-        self._frame_rpc('set_content_folders', {'frame_root': frame_root,
+        self._frame_rpc('set_content_folders', {'frame_folders': frame_folders,
                                                 'pc_transfer_folder': pc_transfer}, finished, failed)
 
     def save_pc_folder(self):
@@ -2005,7 +2293,10 @@ class Window(QMainWindow):
         try:
             path.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.pc_folder = str(path)
-            self.pc_relative = ''
+            self.pc_content_folders['transfer'] = self.pc_folder
+            self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
+            self.pc_browser_root = str(path.parent)
+            self.pc_relative = path.name
             self._save_settings()
             self._refresh_pc_files()
             self.message.setText('PC transfer folder saved.')
@@ -2030,7 +2321,11 @@ class Window(QMainWindow):
             return
         if str(path) != self.pc_folder:
             self.pc_folder = str(path)
-            self.pc_relative = ''
+            self.pc_content_folders['transfer'] = self.pc_folder
+            if not self.content_folder_edits['pc']['transfer'].hasFocus():
+                self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
+            self.pc_browser_root = str(path.parent)
+            self.pc_relative = path.name
             if not self.pc_folder_edit.hasFocus():
                 self.pc_folder_edit.setText(self.pc_folder)
             self._save_settings()
@@ -2073,7 +2368,7 @@ class Window(QMainWindow):
                 not any(ord(char) < 32 or ord(char) == 127 for char in name))
 
     def _file_directory(self, side):
-        root = Path(self.pc_folder)
+        root = Path(self.pc_browser_root)
         relative = self.pc_relative if side == 'pc' else self.frame_relative
         directory = root.joinpath(*relative.split('/')) if relative else root
         if side == 'pc' and (directory.is_symlink() or not directory.resolve().is_relative_to(root.resolve())):
@@ -2117,8 +2412,9 @@ class Window(QMainWindow):
                     if size <= MAX_TRANSFER_FILE:
                         files.append({'name': path.name, 'path': str(path), 'size': size})
             self._fill_file_tree(self.pc_file_tree, directories, files)
-            self.pc_file_location.setText(str(directory) if self.pc_relative else '')
-            self.pc_file_location.setVisible(bool(self.pc_relative))
+            if not self.pc_folder_edit.hasFocus():
+                self.pc_folder_edit.setText(str(directory))
+            self.pc_file_location.hide()
         except (OSError, ValueError) as exc:
             self.pc_file_tree.clear()
             self.pc_file_location.setText('PC folder unavailable')
@@ -2172,7 +2468,7 @@ class Window(QMainWindow):
         relative = getattr(self, side + '_relative')
         if side == 'pc':
             try:
-                create_directory(Path(self.pc_folder), relative, name)
+                create_directory(Path(self.pc_browser_root), relative, name)
                 self._refresh_pc_files()
                 self.message.setText('Created PC folder ' + name + '.')
             except (OSError, ValueError) as exc:
@@ -2200,7 +2496,7 @@ class Window(QMainWindow):
         relative = getattr(self, side + '_relative')
         if side == 'pc':
             try:
-                delete_entries(Path(self.pc_folder), relative, names)
+                delete_entries(Path(self.pc_browser_root), relative, names)
                 self._refresh_pc_files()
                 self.message.setText(f'Deleted {len(names)} item(s) from this PC.')
             except (OSError, ValueError) as exc:
@@ -2396,9 +2692,6 @@ class Window(QMainWindow):
         self.repair_label.setText(repair_message)
         self.repair_label.setVisible(bool(repair_message))
         self.repair_button.setEnabled(repair.get('state') != 'running')
-        with QSignalBlocker(self.prevention):
-            self.prevention.setChecked(bool(data.get('prevention', {}).get('installed')))
-        self.prevention.setEnabled(True)
         label = 'Capture needs recovery' if state == 'stuck' else ('Desktop streaming' if state == 'streaming' else 'Ready')
         if self.tray:
             self.tray_status.setText('FrameWork PC: ' + label)
@@ -2456,6 +2749,7 @@ class Window(QMainWindow):
             self.battery_label.setToolTip('Frame battery: ' + str(battery.get('state', '')))
         self.battery_bar.setToolTip(self.battery_label.toolTip())
         self.frame_label.setText('Frame: ' + ('connected' if connected else 'unavailable') + ' · ' + self.frame_host)
+        self._update_dashboard_widgets()
 
     def refresh_theme(self):
         if self.theme_process and self.theme_process.state() != QProcess.ProcessState.NotRunning:

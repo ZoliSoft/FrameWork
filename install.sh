@@ -39,7 +39,7 @@ mkdir -p "$RELEASES" "$USER_UNITS"
 CONTENT_ROOT="$HOME/Documents/FrameWork"
 install -d -m 700 "$CONTENT_ROOT" "$CONTENT_ROOT/Transfer" "$CONTENT_ROOT/Logs" \
   "$CONTENT_ROOT/Boot_Videos" "$CONTENT_ROOT/Splash_Images"
-VERSION='v1.0.16'
+VERSION='v1.0.17'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"

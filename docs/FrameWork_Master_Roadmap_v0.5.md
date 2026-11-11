@@ -2,7 +2,7 @@
 
 **Updated:** 2026-11-10 (Pacific)
 **Source:** `FrameWork_Concepts_and_Research_Dossier_2026-11-09.docx`, the current repository, and the November 9 Frame deployment/boot observations.
-**Supersedes:** [v0.4](FrameWork_Master_Roadmap_v0.4.md). Its `0.x` release targets and pre-install assumptions are historical. The v1.0.16 source includes the Frame customization modules and the Linux PC companion.
+**Supersedes:** [v0.4](FrameWork_Master_Roadmap_v0.4.md). Its `0.x` release targets and pre-install assumptions are historical. The v1.0.17 source includes the Frame customization modules, the Linux PC companion, and a configurable Desktop Dashboard.
 
 ## How to read this roadmap
 

@@ -1,4 +1,19 @@
-# FrameWork v1.0.16 — Centered card header grip
+# FrameWork v1.0.17 — Dashboard and themed controls
+
+- Desktop Overview is now Dashboard. Add Widget offers Frame controls and useful
+  PC tools; cards can be added, removed, collapsed, resized, and reordered.
+- Desktop Settings has independent PC and Frame paths for Transfer, Logs,
+  Boot Videos, and Splash Images. The Frame saves all four paths together.
+  Capture Protection remains in Tweaks and is no longer repeated in Settings.
+- The PC file browser can move up from Transfer to its FrameWork parent and
+  open sibling folders without changing the configured transfer destination.
+- Theme colors now cover app tile borders, input fields, choices, dropdowns,
+  startup video controls, helper text, and the embedded Frame page background.
+  The PC folder picker also styles its listing and toolbar. Scrollbar arrow
+  buttons are hidden, Clipboard actions are compact, and Frame Controls Refresh
+  stays visible at the minimum window width.
+
+## v1.0.16 — Centered card header grip
 
 - Card move bars stay centered on cards with and without header actions while
   titles and actions remain on the same compact row.

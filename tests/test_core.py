@@ -162,6 +162,22 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
             await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
                 'frame_root': '~/Documents/../escape', 'pc_transfer_folder': '/home/pc/Transfer'}})
 
+    async def test_independent_frame_content_folders(self):
+        folders = {'transfer': '~/Documents/FrameWork/Transfer', 'logs': '~/Logs/FrameWork',
+                   'boot_videos': '~/Videos/Boot_Videos', 'splash_images': '~/Pictures/Splash_Images'}
+        with patch('pathlib.Path.home', return_value=Path(self.tmp.name)):
+            result = await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
+                'frame_folders': folders, 'pc_transfer_folder': '/home/pc/FrameWork/Transfer'}})
+        conf = result['config']['modules']['customization']
+        self.assertEqual(conf['logs_folder'], folders['logs'])
+        self.assertEqual(conf['movie_folder'], folders['boot_videos'])
+        self.assertEqual(conf['splash_folder'], folders['splash_images'])
+        self.assertTrue((Path(self.tmp.name) / 'Videos/Boot_Videos').is_dir())
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
+                'frame_folders': {**folders, 'logs': '~/Documents/../outside'},
+                'pc_transfer_folder': '/home/pc/FrameWork/Transfer'}})
+
     async def test_cooling_status_and_optional_module_toggle(self):
         reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}
         with patch.object(FrameWork, 'cooling_status', return_value=reading):

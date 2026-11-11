@@ -151,7 +151,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.16', 'config': self.store.snapshot(),
+        return {'version': '1.0.17', 'config': self.store.snapshot(),
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
@@ -534,7 +534,7 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.16', 'config': self.store.snapshot(), 'battery': {
+            return {'version': '1.0.17', 'config': self.store.snapshot(), 'battery': {
                 key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
         if action == 'list_transfer_files' and which == 'main':
             folder = self.store.state['modules']['customization'].get('transfer_folder')
@@ -565,18 +565,26 @@ class FrameWork:
         if action == 'set_content_folders' and which == 'main':
             if not self.module_enabled('customization'):
                 raise ValueError('Customization is disabled')
-            root = arg.get('frame_root')
+            requested = arg.get('frame_folders')
+            if requested is None:
+                root = arg.get('frame_root')
+                transfer_folder(root)
+                requested = {kind: root + '/' + name for kind, name in CONTENT_SUBFOLDERS.items()}
+            if not isinstance(requested, dict) or set(requested) != set(CONTENT_SUBFOLDERS):
+                raise ValueError('Provide every Frame content folder')
             pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))
-            transfer_folder(root)  # validate before creating any directories
-            paths = {kind: root + '/' + name for kind, name in CONTENT_SUBFOLDERS.items()}
-            for folder in (root, *paths.values()):
+            paths = {kind: requested[kind] for kind in CONTENT_SUBFOLDERS}
+            for folder in paths.values():
+                transfer_folder(folder)  # validate every path before creating any directories
+            for folder in paths.values():
                 await asyncio.to_thread(transfer_folder, folder, True)
             await asyncio.to_thread(save_movie_folder, paths['boot_videos'])
             await asyncio.to_thread(splash.save_folder, paths['splash_images'])
             async with self.lock:
                 self.store.mutate(lambda c: c['modules']['customization'].update(
                     transfer_folder=paths['transfer'], movie_folder=paths['boot_videos'],
-                    splash_folder=paths['splash_images'], pc_transfer_folder=pc_transfer))
+                    splash_folder=paths['splash_images'], logs_folder=paths['logs'],
+                    pc_transfer_folder=pc_transfer))
             await self.publish()
             return self.state()
         if action in ('customization_status', 'set_movie_folder', 'download_startup_movie',

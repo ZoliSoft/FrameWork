@@ -8,7 +8,7 @@ from pathlib import Path
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
-from .desktop_utilities import (DEFAULT_TRANSFER_FOLDER, DEFAULT_PC_TRANSFER_FOLDER,
+from .desktop_utilities import (DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, DEFAULT_PC_TRANSFER_FOLDER,
                                 transfer_folder, validate_pc_folder)
 
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework'
@@ -22,7 +22,8 @@ def default():
     return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
         'devices': {'enabled': True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
         'movie_folder': DEFAULT_MOVIE_FOLDER, 'splash_folder': DEFAULT_SPLASH_FOLDER,
-        'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
+        'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'logs_folder': DEFAULT_CONTENT_ROOT + '/Logs',
+        'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
         'control_strip': {'enabled': True, 'collapsed': False, 'hide_tray': True}, 'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True, 'icon_size': 'medium',
@@ -68,7 +69,7 @@ def validate(data):
     if not isinstance(devices, dict) or not isinstance(devices.get('enabled'), bool):
         raise ValueError('Invalid Devices module toggle')
     customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
-    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'pc_transfer_folder'} or
+    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
             not isinstance(customization.get('enabled'), bool) or
             not isinstance(customization.get('system_wide', False), bool) or
             not isinstance(customization.get('theme', 'classic'), str)):
@@ -84,6 +85,7 @@ def validate(data):
             any(part in ('', '.', '..') for part in splash_folder[2:].split('/'))):
         raise ValueError('Invalid splash image folder')
     transfer_folder(customization.get('transfer_folder', DEFAULT_TRANSFER_FOLDER))
+    transfer_folder(customization.get('logs_folder', DEFAULT_CONTENT_ROOT + '/Logs'))
     validate_pc_folder(customization.get('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER))
     profiles = customization.get('profiles', [])
     if not isinstance(profiles, list) or len(profiles) > MAX_USER_THEMES:
@@ -163,6 +165,7 @@ class Store:
                 value['modules']['customization'].setdefault('movie_folder', DEFAULT_MOVIE_FOLDER)
                 value['modules']['customization'].setdefault('splash_folder', DEFAULT_SPLASH_FOLDER)
                 value['modules']['customization'].setdefault('transfer_folder', DEFAULT_TRANSFER_FOLDER)
+                value['modules']['customization'].setdefault('logs_folder', DEFAULT_CONTENT_ROOT + '/Logs')
                 value['modules']['customization'].setdefault('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER)
                 value['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                 value['modules']['control_strip'].setdefault('collapsed', False)
