@@ -12,20 +12,24 @@ from framework.server import FrameWork
 
 
 class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
-    async def test_closed_panel_releases_worker_after_idle_timeout(self):
+    async def test_helper_is_started_ahead_of_the_first_press_and_only_with_steamvr(self):
         class App:
             sessions = {}
         worker = OverlayWorker(App())
-        worker._stop_process = AsyncMock()
-        with patch('framework.overlay.IDLE_STOP_SECONDS', 0.01):
-            worker.idle_task = asyncio.create_task(worker._stop_when_idle())
+        worker.start = AsyncMock(return_value=True)
+        worker.native_available = lambda: True
+        stop = asyncio.Event()
+        with patch('framework.overlay.steamvr_running', return_value=False), \
+                patch('framework.overlay.WARM_CHECK_SECONDS', 0.01):
+            task = asyncio.create_task(worker.keep_warm(stop))
             await asyncio.sleep(0.03)
-        worker._stop_process.assert_awaited_once()
-        worker.open = True
-        with patch('framework.overlay.IDLE_STOP_SECONDS', 0.01):
-            worker.idle_task = asyncio.create_task(worker._stop_when_idle())
-            await asyncio.sleep(0.03)
-        worker._stop_process.assert_awaited_once()
+            worker.start.assert_not_awaited()
+        with patch('framework.overlay.steamvr_running', return_value=True), \
+                patch('framework.overlay.WARM_CHECK_SECONDS', 0.01):
+            await asyncio.sleep(0.05)
+            worker.start.assert_awaited()
+            stop.set()
+            await task
 
     async def test_native_state_copies_same_origin_thumbnail_without_mutating_main_state(self):
         class Bar:
@@ -146,3 +150,24 @@ class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PlacementTests(unittest.TestCase):
+    def test_control_bar_dock_places_include_across_the_window(self):
+        from framework.overlay import valid_placement
+        base = {'width': 0.5, 'right': 0, 'up': 0, 'ahead': 1}
+        strip = {'detached': True, 'right': 0, 'up': 0.2, 'ahead': 1}
+        for dock in (-1, 0, 1, 2, 3):
+            self.assertEqual(valid_placement({**base, 'strip': {**strip, 'dock': dock}})['strip']['dock'], dock)
+        for dock in (4, -2, '3', True):
+            self.assertIsNone(valid_placement({**base, 'strip': {**strip, 'dock': dock}}))
+
+    def test_control_bar_keeps_its_own_width_and_where_it_was(self):
+        from framework.overlay import valid_placement
+        base = {'width': 0.5, 'right': 0, 'up': 0, 'ahead': 1}
+        strip = {'detached': False, 'right': 0, 'up': 0.2, 'ahead': 1, 'dock': -1}
+        saved = valid_placement({**base, 'strip': {**strip, 'width': 0.8, 'lastDock': 2, 'placed': True}})['strip']
+        self.assertEqual((saved['width'], saved['lastDock'], saved['placed']), (0.8, 2, True))
+        self.assertNotIn('width', valid_placement({**base, 'strip': {**strip, 'width': 0}})['strip'], '0: the panel width')
+        for bad in ({'width': 0.1}, {'width': 3}, {'width': float('nan')}, {'lastDock': 5}, {'placed': 1}, {'extra': 1}):
+            self.assertIsNone(valid_placement({**base, 'strip': {**strip, **bad}}), bad)

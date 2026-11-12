@@ -202,6 +202,20 @@ FRAME_SETTINGS = {
     'dominant_eye': ('steamvr', 'dominantEye', 'int', 1, 0, 1),
     'dominant_eye_only': ('steamvr', 'eyeTrackingDominantEyeOnly', 'bool', False, None, None),
 }
+# Customization: Room View (passthrough) tint and the Chaperone boundary, as SteamVR's own
+# settings pages write them. SteamVR picks the tint itself while the content-aware switch is on.
+APPEARANCE_SETTINGS = {
+    'passthrough_auto_tint': ('steamvr', 'contentAwareRoomviewMonochromeTint', 'bool', True, None, None),
+    'passthrough_hue': ('camera', 'monochromeTintHue', 'float', 0.67, 0.0, 1.0),
+    'chaperone_style': ('collisionBounds', 'CollisionBoundsStyle', 'int', 0, 0, 4),
+    'chaperone_red': ('collisionBounds', 'CollisionBoundsColorGammaR', 'int', 0, 0, 255),
+    'chaperone_green': ('collisionBounds', 'CollisionBoundsColorGammaG', 'int', 255, 0, 255),
+    'chaperone_blue': ('collisionBounds', 'CollisionBoundsColorGammaB', 'int', 255, 0, 255),
+    'chaperone_opacity': ('collisionBounds', 'CollisionBoundsColorGammaA', 'int', 153, 30, 255),
+    'chaperone_floor': ('collisionBounds', 'CollisionBoundsGroundPerimeterOn', 'bool', False, None, None),
+    'chaperone_distance': ('collisionBounds', 'CollisionBoundsFadeDistance', 'float', 0.7, 0.2, 2.0),
+    'chaperone_height': ('collisionBounds', 'CollisionBoundsWallHeight', 'float', 2.4, 1.0, 4.0),
+}
 # Settings the PC companion owns (VR Link on the PC); the Frame only forwards these names.
 PC_SETTING_NAMES = ('multilink', 'foveated_angle', 'encode_sharpening', 'encode_sharpening_strength',
                     'share_eye_tracking', 'osc', 'osc_face')

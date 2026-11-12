@@ -134,3 +134,35 @@ test('neutral greys in a theme give a grey Steam rather than a tinted one', () =
   const [r, g, b] = value(steam, 0, 'background-color').match(/\d+/g).map(Number);
   assert.ok(r === g && g === b, 'a grey background theme removes the blue cast');
 });
+
+test("neutral surfaces get FrameWork's stylesheet: handles light up, tiles keep Steam's backgrounds", () => {
+  const nodes = new Map(), appended = [];
+  const element = tag => {
+    const el = {tag, dataset:{}, attrs:{}, children:[], textContent:'', id:'',
+      setAttribute(k, v) { this.attrs[k] = v; if (k === 'id') { this.id = v; nodes.set(v, this); } },
+      appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); appended.push(child); return child; },
+      append(...kids) { kids.forEach(k => this.appendChild(k)); },
+      remove() { nodes.delete(this.id); }};
+    return el;
+  };
+  const document = {styleSheets:[], title:'SteamVR - systemui', head:element('head'), body:element('body'), documentElement:element('html'),
+    getElementById:id => nodes.get(id) || null, createElement:tag => element(tag), createElementNS:(ns, tag) => element(tag),
+    querySelectorAll:() => []};
+  const style = document.createElement('style');
+  Object.defineProperty(style, 'id', {set(v) { this._id = v; nodes.set(v, this); }, get() { return this._id; }});
+  document.createElement = () => style;
+  const context = vm.createContext({window:{}, performance:{now:() => 0}, setTimeout:fn => fn(),
+    MutationObserver:class { observe() {} disconnect() {} }, document});
+  const colors = {accent:'#ffb454', blue:'#ff8c32', surface:'#151515', 'surface-raised':'#252321',
+    'control-hover':'#65472a', selected:'#67431c', inactive:'#9a8f84'};
+  vm.runInContext('(' + source + ')(' + JSON.stringify({...EMBER, hash:'hev', colors}) + ')', context);
+  const css = nodes.get('framework-system-theme-style').textContent;
+  assert.match(css, /grabhandle_GrabHandleButton"\]:hover \[class\*="grabhandle_GrabHandleBar"\][^{]*\{background-color:var\(--fws-accent\)/,
+    "SteamVR's move handle takes the accent when pointed at");
+  assert.match(css, /frameresizehandle_ResizeHandleButton"\]:hover/);
+  assert.match(css, /--fws-accent:#ffb454/);
+  assert.doesNotMatch(css, /menu-tile"\][^{ ]*\{background/, "the side menu's tiles keep Steam's backgrounds");
+  assert.ok(nodes.get('framework-system-theme-defs'), 'the icon gradient is defined in the page');
+  vm.runInContext('(' + source + ')(null)', context);
+  assert.ok(!nodes.get('framework-system-theme-style') && !nodes.get('framework-system-theme-defs'), 'restoring removes both');
+});

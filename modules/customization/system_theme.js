@@ -10,6 +10,13 @@
 // Lightness is always kept, so Steam's contrast and legibility survive any palette.
 // Rules are edited in place (the cascade is untouched) and every edit is logged so a
 // revert restores Steam's exact values. FrameWork's own styles (data-framework) are skipped.
+//
+// Some surfaces are neutral greys and white, which the hue rules leave alone. With the
+// theme's palette (config.colors) a FrameWork stylesheet themes them directly: SteamVR's
+// window move handle and resize corner (grey, the accent when pointed at), and the icons and
+// labels of its window buttons (keyboard, theater, float, more), Steam's side menu and the
+// taskbar's Steam and + buttons. Steam's own backgrounds are left as they are. Steam's own class names are
+// scrambled per build, so those elements are tagged (data-fw-sys) by what Steam calls them.
 (config => {
   const KEY = '__frameworkSystemTheme';
   const SLICE_MS = 12;
@@ -61,7 +68,105 @@
     return null;
   }
 
+  const STYLE_ID = 'framework-system-theme-style', DEFS_ID = 'framework-system-theme-defs';
+  const HEX = /^#[0-9a-fA-F]{6}$/;
+  const ICON = ':is(path,circle,rect,polygon,ellipse)';
+  function sheetText(c) {
+    const fill = `{fill:url(#fw-sys-gradient)!important}`;
+    return `:root{--fws-accent:${c.accent};--fws-blue:${c.blue};--fws-surface:${c.surface};--fws-raised:${c['surface-raised']};` +
+      `--fws-hover:${c['control-hover']};--fws-selected:${c.selected};--fws-inactive:${c.inactive}}` +
+      // Steam's side menu: only what is inside each tile (gradient icons, accent labels); the
+      // tiles themselves keep Steam's look.
+      `[data-fw-sys] svg ${ICON}:not([fill="none"])${fill}` +
+      `[data-fw-sys="menu-tile"] :is(div,span){color:var(--fws-accent)!important}` +
+      // The taskbar's Steam and + buttons glow in the accent when pointed at.
+      `[data-fw-sys="bar-button"]:is(:hover,.gpfocus) svg{filter:drop-shadow(0 0 4px var(--fws-accent))}` +
+      // SteamVR's window move handle and resize corner: grey, the accent with a glow when held
+      // or pointed at, like FrameWork's own handles.
+      `[class*="grabhandle_GrabHandleBar"]{background-color:var(--fws-inactive)!important}` +
+      `[class*="grabhandle_GrabHandleButton"]:hover [class*="grabhandle_GrabHandleBar"],` +
+      `[class*="grabhandle_GrabHandleBar"][class*="grabhandle_ForceActive"]` +
+      `{background-color:var(--fws-accent)!important;box-shadow:0 0 14px var(--fws-accent)}` +
+      `[class*="frameresizehandle_ResizeSVG"]{color:var(--fws-inactive)!important}` +
+      `[class*="frameresizehandle_ResizeHandleButton"]:hover [class*="frameresizehandle_ResizeSVG"],` +
+      `[class*="frameresizehandle_ForceActive"] [class*="frameresizehandle_ResizeSVG"]` +
+      `{color:var(--fws-accent)!important;filter:drop-shadow(0 0 6px var(--fws-accent))}` +
+      // The window buttons under each window and the More Options list they open: icons and
+      // labels only, on Steam's own buttons.
+      `[class*="legacydashboardframecontrols_"] .ButtonControl svg ${ICON}:not([fill="none"])${fill}` +
+      `[class*="legacydashboardframecontrols_AdditionalOptionsLabel"]{color:var(--fws-accent)!important}`;
+  }
+  const tipOf = (el, depth) => {
+    const key = Object.keys(el).find(k => k.startsWith('__reactFiber'));
+    let fiber = key && el[key];
+    for (let i = 0; fiber && i < depth; i++, fiber = fiber.return) {
+      const props = fiber.memoizedProps || {};
+      if (typeof props.tooltip === 'string') return props.tooltip;
+      if (typeof props.label === 'string') return props.label;
+    }
+    return '';
+  };
+  // Tags the Steam elements the stylesheet themes: the side menu's tiles and the taskbar's
+  // Steam and + buttons.
+  function tag() {
+    const title = document.title || '';
+    if (title.includes('gamepadui.frame.menu')) {
+      for (const el of document.querySelectorAll('div')) {
+        if (el.dataset.fwSys) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 30 || r.width > 90 || r.height < 30 || r.height > 90 || !el.querySelector('svg')) continue;
+        // The tile's name (Home, Library…) is a prop of the component just above the element.
+        if (tipOf(el, 3)) el.dataset.fwSys = 'menu-tile';
+      }
+    } else if (title.includes('gamepadui.bar')) {
+      for (const el of document.querySelectorAll('.Panel,[role="button"],.VRDashboardBarSmallButton')) {
+        if (el.dataset.fwSys || el.closest('[data-framework]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 30 || r.height < 30) continue;
+        if (['Steam', 'Launch Program'].includes(tipOf(el, 6))) el.dataset.fwSys = 'bar-button';
+      }
+    }
+  }
+  function applyStyle(colors) {
+    if (typeof document.createElement !== 'function' || !document.body) return;
+    let style = document.getElementById(STYLE_ID);
+    if (!style) {
+      style = document.createElement('style'); style.id = STYLE_ID; style.dataset.framework = 'system-theme';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    style.textContent = sheetText(colors);
+    document.getElementById(DEFS_ID)?.remove();
+    const ns = 'http://www.w3.org/2000/svg', make = (name, attrs) => {
+      const el = document.createElementNS(ns, name);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    };
+    const svg = make('svg', {id:DEFS_ID, 'data-framework':'system-theme', width:'0', height:'0', 'aria-hidden':'true',
+      style:'position:absolute;width:0;height:0;overflow:hidden'});
+    const gradient = make('linearGradient', {id:'fw-sys-gradient', x1:'0%', y1:'0%', x2:'100%', y2:'100%'});
+    gradient.append(make('stop', {offset:'0%', 'stop-color':colors.blue}), make('stop', {offset:'100%', 'stop-color':colors.accent}));
+    svg.appendChild(make('defs', {})).appendChild(gradient);
+    document.body.appendChild(svg);
+    tag();
+    // Steam re-renders its menu and taskbar: new elements are tagged as they appear.
+    let queued = false;
+    state.tagger = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      setTimeout(() => { queued = false; tag(); }, 150);
+    });
+    state.tagger.observe(document.body, {childList:true, subtree:true});
+  }
+  function removeStyle() {
+    state.tagger?.disconnect(); state.tagger = null;
+    if (typeof document.getElementById !== 'function') return;
+    document.getElementById(STYLE_ID)?.remove();
+    document.getElementById(DEFS_ID)?.remove();
+    for (const el of document.querySelectorAll('[data-fw-sys]')) delete el.dataset.fwSys;
+  }
+
   function revert() {
+    removeStyle();
     for (let i = state.log.length - 1; i >= 0; i--) {
       const [style, prop, value, priority] = state.log[i];
       try { style.setProperty(prop, value, priority); } catch (_) { /* rule went away */ }
@@ -144,5 +249,8 @@
   const run = state.run;
   process(config, run);
   watch(config, run);
+  const colors = config.colors && typeof config.colors === 'object' ? config.colors : null;
+  if (colors && ['accent', 'blue', 'surface', 'surface-raised', 'control-hover', 'selected', 'inactive']
+      .every(key => HEX.test(colors[key] || ''))) applyStyle(colors);
   return {applied:true, edits:state.log.length};
 })

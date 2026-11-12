@@ -21,7 +21,24 @@ ICON_LIMIT = 100_000
 # Aggregate thumbnail bytes per state message, well under PIPE_LIMIT so the layout
 # itself (bounded by the server's request limits) always fits alongside the icons.
 ICON_BUDGET = 1_200_000
-IDLE_STOP_SECONDS = 90
+WARM_CHECK_SECONDS = 8
+
+
+def steamvr_running(proc_root=Path('/proc')):
+    """True while SteamVR's compositor is up; the helper cannot start without it."""
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / 'comm').read_text('utf-8').strip() == 'vrcompositor':
+                return True
+        except OSError:
+            continue
+    return False
 # Panel size (metres), gaze-relative offsets, text zoom and Steam-window attachment;
 # mirrors Placement::load in frame_overlay.cpp.
 PLACEMENT_LIMITS = {'width': (0.22, 1.40), 'right': (-2.0, 2.0), 'up': (-2.0, 2.0), 'ahead': (0.3, 3.0)}
@@ -31,7 +48,7 @@ PLACEMENT_OPTIONAL = {'height': (0.20, 1.40), 'zoom': (0.6, 2.0), 'ratio': (0.25
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -45,13 +62,32 @@ def valid_placement(value):
         if not isinstance(value['attached'], bool):
             return None
         result['attached'] = value['attached']
+    if 'side' in value:  # docked on the window's right (1) or left (-1)
+        if type(value['side']) is not int or value['side'] not in (-1, 1):
+            return None
+        result['side'] = value['side']
     if 'strip' in value:
         # A detached Control Bar: its own gaze-relative position.
         strip = value['strip']
-        if not isinstance(strip, dict) or set(strip) != {'detached', 'right', 'up', 'ahead'} or \
-                not isinstance(strip['detached'], bool):
+        # `dock`: -1 free, or docked above the window's left end (0), middle (1), right end (2) or across it (3).
+        # `width`: the bar's own width (0: the panel's); `lastDock` and `placed`: where it goes
+        # when detached again after being returned to the panel.
+        if not isinstance(strip, dict) or not {'detached', 'right', 'up', 'ahead'} <= set(strip) or \
+                set(strip) - {'detached', 'right', 'up', 'ahead', 'dock', 'width', 'lastDock', 'placed'} or \
+                not isinstance(strip['detached'], bool) or not isinstance(strip.get('placed', False), bool) or \
+                any(type(strip.get(key, -1)) is not int or not -1 <= strip.get(key, -1) <= 3 for key in ('dock', 'lastDock')):
             return None
-        saved = {'detached': strip['detached']}
+        width = strip.get('width', 0)
+        if type(width) not in (int, float) or not math.isfinite(width) or \
+                not (width == 0 or PLACEMENT_LIMITS['width'][0] <= width <= PLACEMENT_LIMITS['width'][1]):
+            return None
+        saved = {'detached': strip['detached'], 'dock': strip.get('dock', -1)}
+        if width:
+            saved['width'] = round(float(width), 4)
+        if 'lastDock' in strip:
+            saved['lastDock'] = strip['lastDock']
+        if 'placed' in strip:
+            saved['placed'] = strip['placed']
         for key in ('right', 'up', 'ahead'):
             number, (low, high) = strip[key], PLACEMENT_LIMITS[key]
             if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
@@ -73,24 +109,20 @@ class OverlayWorker:
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
-        self.idle_task = None
 
-    def _cancel_idle_stop(self):
-        task = self.idle_task
-        self.idle_task = None
-        if task and not task.done() and task is not asyncio.current_task():
-            task.cancel()
-
-    async def _stop_when_idle(self):
-        try:
-            await asyncio.sleep(IDLE_STOP_SECONDS)
-            if not self.open:
-                await self._stop_process()
-        except asyncio.CancelledError:
-            pass
-        finally:
-            if self.idle_task is asyncio.current_task():
-                self.idle_task = None
+    async def keep_warm(self, stop):
+        """Keeps the helper running, closed, so every press of the FrameWork button opens the
+        panel at once. Starting it takes about a second, which used to delay the first press
+        and every press after 90 idle seconds. It is started again after SteamVR restarts."""
+        while not stop.is_set():
+            running = self.process and self.process.returncode is None
+            if not running and not self.lock.locked() and self.native_available() and \
+                    await asyncio.to_thread(steamvr_running):
+                await self.start()
+            try:
+                await asyncio.wait_for(stop.wait(), WARM_CHECK_SECONDS)
+            except TimeoutError:
+                pass
 
     def placement_path(self):
         store = getattr(self.app, 'store', None)
@@ -183,9 +215,6 @@ class OverlayWorker:
                     self.ready.set_result(True)
                 elif kind == 'menu':
                     self.open = bool(message.get('open'))
-                    self._cancel_idle_stop()
-                    if not self.open:
-                        self.idle_task = asyncio.create_task(self._stop_when_idle())
                     if self.toggle_reply and not self.toggle_reply.done():
                         self.toggle_reply.set_result(self.open)
                 elif kind == 'rpc':
@@ -305,7 +334,6 @@ class OverlayWorker:
         A press while the helper is starting or answering a previous press is ignored
         instead of falling back, which used to open the dashboard panel alongside it.
         """
-        self._cancel_idle_stop()
         if self.toggle_reply and not self.toggle_reply.done():
             return self.open
         if self.lock.locked():  # Another press is starting the helper.
@@ -346,5 +374,4 @@ class OverlayWorker:
             await asyncio.gather(self.stderr_task, return_exceptions=True)
 
     async def stop(self):
-        self._cancel_idle_stop()
         await self._stop_process()

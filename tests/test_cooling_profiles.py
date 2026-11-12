@@ -107,6 +107,68 @@ class ProfileRpcTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await app.rpc('main', {'action':'set_cooling_curve','arg':{'points':[[40,30]]}})
 
+    async def test_named_fan_profiles_are_saved_chosen_and_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'layout.json'
+            app = FrameWork(Store(path))
+            async def no_publish():
+                return None
+            async def safe_conflicts(fresh=False):
+                return {'fan_safe': True, 'issues': []}
+            app.publish = no_publish
+            app.conflicts_status = safe_conflicts
+            cooling = lambda: app.store.state['modules']['cooling']
+            quiet = [[40, 30], [55, 32], [70, 50], [80, 80], [90, 98]]
+            loud = [[40, 60], [55, 70], [70, 80], [80, 90], [90, 98]]
+            await app.rpc('main', {'action': 'save_cooling_profile', 'arg': {'id': None, 'name': ' Night ', 'points': quiet}})
+            night = cooling()['saved_profiles'][0]
+            self.assertEqual((night['name'], night['curve']), ('Night', quiet))
+            self.assertEqual((cooling()['profile'], cooling()['custom_curve'], cooling()['active_profile']),
+                             ('custom', quiet, night['id']), 'saving a profile makes it the running curve')
+            await app.rpc('main', {'action': 'save_cooling_profile', 'arg': {'id': None, 'name': 'Games', 'points': loud}})
+            with self.assertRaisesRegex(ValueError, 'already has that name'):
+                await app.rpc('main', {'action': 'save_cooling_profile', 'arg': {'id': None, 'name': 'night', 'points': loud}})
+            with self.assertRaisesRegex(ValueError, 'name'):
+                await app.rpc('main', {'action': 'save_cooling_profile', 'arg': {'id': None, 'name': '  ', 'points': loud}})
+            await app.rpc('main', {'action': 'use_cooling_profile', 'arg': {'id': night['id']}})
+            self.assertEqual(cooling()['custom_curve'], quiet)
+            await app.rpc('main', {'action': 'save_cooling_profile', 'arg': {'id': night['id'], 'name': 'Night', 'points': loud}})
+            self.assertEqual(cooling()['saved_profiles'][0]['curve'], loud, 'an existing profile is updated in place')
+            self.assertEqual(len(cooling()['saved_profiles']), 2)
+            await app.rpc('main', {'action': 'set_cooling_profile', 'arg': {'profile': 'quiet'}})
+            self.assertEqual(cooling()['active_profile'], '', 'a built-in profile is not shown under a saved name')
+            await app.rpc('main', {'action': 'use_cooling_profile', 'arg': {'id': night['id']}})
+            # What the root controller reads stays a plain custom curve.
+            self.assertEqual(controller.read_profile(path, os.getuid()), ('custom', loud))
+            await app.rpc('main', {'action': 'delete_cooling_profile', 'arg': {'id': night['id']}})
+            self.assertEqual((cooling()['profile'], cooling()['active_profile']), ('stock', ''),
+                             'removing the running profile returns the fan to stock control')
+            self.assertEqual([item['name'] for item in cooling()['saved_profiles']], ['Games'])
+            with self.assertRaisesRegex(ValueError, 'no longer exists'):
+                await app.rpc('main', {'action': 'use_cooling_profile', 'arg': {'id': night['id']}})
+            self.assertEqual(Store(path).state['modules']['cooling']['saved_profiles'][0]['name'], 'Games')
+
+    async def test_panel_sides_are_saved_and_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            async def no_publish():
+                return None
+            app.publish = no_publish
+            state = await app.rpc('main', {'action': 'set_panel_sides', 'arg': {'dock_side': 'left'}})
+            self.assertEqual(state['config']['modules']['dock_folders']['dock_side'], 'left')
+            await app.rpc('main', {'action': 'set_panel_sides', 'arg': {'nav_side': 'left'}})
+            dock = app.store.state['modules']['dock_folders']
+            self.assertEqual((dock['dock_side'], dock['nav_side']), ('left', 'left'))
+            await app.rpc('main', {'action': 'set_panel_gaps', 'arg': {'dock_gap': 1.26, 'bar_gap': 0}})
+            self.assertEqual((dock['dock_side'], app.store.state['modules']['dock_folders']['dock_gap'],
+                              app.store.state['modules']['dock_folders']['bar_gap']), ('left', 1.3, 0.0))
+            for bad in ({}, {'dock_gap': 16}, {'bar_gap': -1}, {'dock_gap': '3'}, {'dock_gap': True}):
+                with self.assertRaisesRegex(ValueError, '0 to 15 cm'):
+                    await app.rpc('main', {'action': 'set_panel_gaps', 'arg': bad})
+            for bad in ({}, {'dock_side': 'top'}, {'nav_side': 1}):
+                with self.assertRaisesRegex(ValueError, 'left or right'):
+                    await app.rpc('main', {'action': 'set_panel_sides', 'arg': bad})
+
     async def test_ignored_app_persists_and_can_be_restored(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'layout.json'

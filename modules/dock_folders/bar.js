@@ -190,7 +190,8 @@
   const TRAY = {room_view: t => t === 'Toggle Room View', playspace: t => t === 'Playspace Menu',
                 streaming: t => t === 'Streaming Status' || t === 'VR Streaming Ready' ||
                   t === 'No Streaming Hosts' || /^Streaming (from|to) /.test(t)};
-  let trayHide = false, lastTray = '';
+  // `trayItems`: which items the Control Bar shows; only those are hidden from Steam's bar.
+  let trayHide = false, lastTray = '', trayItems = {};
   function trayProps(node) {
     try {
       const fiberKey = Object.keys(node).find(k => k.startsWith('__reactFiber'));
@@ -224,8 +225,10 @@
       d:String(path.getAttribute('d') || '').slice(0, 6000),
       evenodd:path.getAttribute('fill-rule') === 'evenodd'})).filter(path => path.d);
   }
-  function reportTray(found) {
+  function reportTray(found, icons = systemIcons()) {
     const report = {};
+    // Steam's clock format, so the Control Bar's clock reads the same (12 or 24 hours).
+    if (icons.clock) report.clock = {hour24:!/[ap]\.?\s*m\.?/i.test(icons.clock.text)};
     for (const name of Object.keys(TRAY)) {
       const item = found[name];
       report[name] = item ? {present:true, active:item.active, icon:trayIcon(item.node),
@@ -234,9 +237,75 @@
     const data = JSON.stringify(report);
     if (data !== lastTray) { lastTray = data; call('tray', report); }
   }
-  function hideTray(found) {
-    if (trayHide && mountedMenu && mountedMenu.isConnected)
-      for (const item of Object.values(found)) hideTarget(item.node);
+  function showTarget(node) {
+    const previous = hidden.get(node);
+    if (!previous) return;
+    if (previous.value) node.style.setProperty('display', previous.value, previous.priority);
+    else node.style.removeProperty('display');
+    hidden.delete(node);
+    node.removeAttribute('data-framework-hidden');
+  }
+  // Steam's clock and the status icons under it (battery, Wi-Fi, volume, and the notification
+  // bell it shows while notifications are unviewed), all inside its Quick Access button, which
+  // the Control Bar replaces. Icons are found by what Steam says they open, or for volume by its
+  // speaker drawing; the clock by its time. `menu` (not enumerable) is the button itself.
+  const CLOCK_TEXT = /^\d{1,2}[:.]\d{2}(\s*[ap]\.?\s*m\.?)?$/i;
+  function quickAccessButton() {
+    for (const node of document.querySelectorAll('[role="button"],button,.Panel.Focusable')) {
+      if (node.closest('[data-framework]')) continue;
+      if (trayProps(node)?.tooltip === 'Quick Access Menu') return node;
+    }
+    return null;
+  }
+  function systemIcons() {
+    const out = {};
+    try {
+      const menu = quickAccessButton();
+      if (!menu) return out;
+      Object.defineProperty(out, 'menu', {value:menu});
+      for (const el of menu.querySelectorAll('div,span')) {
+        const own = Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+        if (CLOCK_TEXT.test(own)) { out.clock = {node:el, text:own}; break; }
+      }
+      for (const svg of menu.querySelectorAll('svg')) {
+        const holder = svg.parentElement;
+        if (!holder || holder === menu) continue;
+        let description = '';
+        const fiberKey = Object.keys(holder).find(k => k.startsWith('__reactFiber'));
+        let fiber = fiberKey && holder[fiberKey];
+        for (let i = 0; fiber && i < 3 && !description; i++, fiber = fiber.return)
+          if (typeof fiber.memoizedProps?.description === 'string') description = fiber.memoizedProps.description;
+        const name = description === 'Power Settings' ? 'battery' : description === 'Internet Settings' ? 'wifi' :
+          description === 'View Notifications' ? 'notifications' :
+          Array.from(svg.querySelectorAll('path')).some(path =>
+            String(path.getAttribute('d') || '').startsWith('M14.16 6L5.11 13.4')) ? 'audio' : '';
+        if (name && !out[name]) out[name] = {node:holder};
+      }
+    } catch (_) {}
+    return out;
+  }
+  // Whether everything the Quick Access button shows (text and icons) is hidden by FrameWork.
+  function paneEmpty(menu) {
+    const hiddenIn = el => { for (let e = el; e && e !== menu; e = e.parentElement)
+      if (e.hasAttribute && e.hasAttribute('data-framework-hidden')) return true; return false; };
+    const walker = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      if (n.textContent.trim() && !hiddenIn(n.parentElement)) return false;
+    for (const svg of menu.querySelectorAll('svg')) if (!hiddenIn(svg)) return false;
+    return true;
+  }
+  function hideTray(found, icons = systemIcons()) {
+    const active = trayHide && mountedMenu && mountedMenu.isConnected;
+    for (const [name, item] of [...Object.entries(found), ...Object.entries(icons)]) {
+      if (active && trayItems[name] !== false) hideTarget(item.node);
+      else showTarget(item.node);
+    }
+    // With the clock and every icon in it carried by the Control Bar, Steam's Quick Access
+    // button is an empty space on the taskbar, so it is hidden too. Switching any of them off
+    // the bar, or turning hiding off, brings it back.
+    if (icons.menu) {
+      if (active && paneEmpty(icons.menu)) hideTarget(icons.menu); else showTarget(icons.menu);
+    }
   }
   // Press a tray button for the Control Strip. A hidden button is shown for the click so
   // Steam's handler (and any popup it anchors to the button) behaves as if pressed in place.
@@ -244,13 +313,7 @@
     if (!TRAY[name]) return false;
     const item = trayButtons()[name];
     if (!item || !item.node.isConnected) return false;
-    const previous = hidden.get(item.node);
-    if (previous) {
-      if (previous.value) item.node.style.setProperty('display', previous.value, previous.priority);
-      else item.node.style.removeProperty('display');
-      hidden.delete(item.node);
-      item.node.removeAttribute('data-framework-hidden');
-    }
+    showTarget(item.node);
     try { item.node.click(); } catch (e) { lastError = String(e); return false; }
     setTimeout(() => schedule(), name === 'room_view' ? 300 : 900);
     return true;
@@ -415,10 +478,10 @@
       for (const item of candidates.values())
         if (covered(item, assigned)) hideTarget(item.target);
     }
-    const tray = trayButtons();
-    reportTray(tray);
+    const tray = trayButtons(), icons = systemIcons();
+    reportTray(tray, icons);
     // Only while FrameWork's own button is mounted, so the controls are never just lost.
-    hideTray(tray);
+    hideTray(tray, icons);
   }
   function canHide() {
     return !!(current.enabled && current.hide_grouped_icons && mountedMenu && mountedMenu.isConnected);
@@ -559,9 +622,9 @@
   watchdog = setInterval(() => {
     if (Date.now() - lease > 18000) { dispose(); return; }
     try {
-      const tray = trayButtons();
-      reportTray(tray);
-      hideTray(tray);  // Steam can restore a reused button's inline style without adding a node.
+      const tray = trayButtons(), icons = systemIcons();
+      reportTray(tray, icons);
+      hideTray(tray, icons);  // Steam can restore a reused button's inline style without adding a node.
     } catch (_) {}
   }, 4000);
   function dispose() {
@@ -583,7 +646,8 @@
   }
   const api = { receive, dispose, setMenuOpen, heartbeat:() => {lease = Date.now();},
     setState: (state, verifiedKeys, windowAliases, icons, programs, strip) => {if (!state || !Array.isArray(state.folders)) return;
-      current = state; trayHide = !!(strip && strip.hide_tray === true); verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);
+      current = state; trayHide = !!(strip && strip.hide_tray === true);
+      trayItems = strip?.items && typeof strip.items === 'object' ? strip.items : {}; verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);
       themeColors = strip?.theme && typeof strip.theme === 'object' ? strip.theme : {};
       for (const element of owned) if (element.className === 'fw-bar-button') applyBarTheme(element);
       aliases = windowAliases && typeof windowAliases === 'object' ? windowAliases : {};

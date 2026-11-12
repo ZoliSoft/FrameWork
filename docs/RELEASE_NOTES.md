@@ -1,4 +1,109 @@
-# FrameWork v1.0.21 — Dock fix, detachable Control Bar, PC Dashboard rebuild
+# FrameWork v1.0.22 — Quiet networking, backups, passthrough and Chaperone
+
+- **PC networking:** the PC app now reuses one SSH connection to the Frame. It used to open a
+  new connection every five seconds, each with a multicast name lookup (LLMNR/mDNS) on every
+  link, including the Steam Frame Wireless Adapter's, and a key exchange on the headset.
+  While the window is hidden in the tray the Frame is checked every 30 seconds and Dashboard
+  widgets are not polled. The embedded Frame Controls page starts with Chromium's device
+  discovery and background networking off.
+- **Backup:** Frame Settings can save and restore the Frame's settings (Root/Backups on the
+  Frame). PC Settings saves one zip with both the Frame's and the PC app's settings
+  (Root/Backups on the PC) and restores from a chosen zip. Pairing tokens are never included;
+  a restore first saves the settings it replaces.
+- **Customization:** Passthrough color with a content-matching switch, and Chaperone style,
+  color, opacity, activation distance, wall height and floor bounds. These are SteamVR's own
+  settings and apply while SteamVR is running.
+- **Customization:** every section is a collapsible card. Passthrough and Chaperone colors use
+  a color picker (swatches, a hue strip and, for the Chaperone, a saturation and brightness
+  field). Boundary Style is labelled and explained. The Center Marker switch is gone: SteamVR
+  on the Frame ignores it.
+- **Splash Screen:** a picker each for Logo and Background, with Preview, Save and Remove
+  buttons, in place of the Splash Images dialog.
+- **Buttons:** a floppy disk saves or applies, a trash can removes (a second tap confirms), an
+  eye previews, everywhere in the panel.
+- **Dock:** follows the Steam window when it is tilted. Dropping the panel beside the window's
+  left or right edge docks it there, and dropping the detached Control Bar just above the
+  window's left end, middle or right end docks the bar. NavBar Side puts the navigation bar on
+  the left or right of the panel; Panel Gap and Control Bar Gap set the spacing.
+- **Control Bar Width:** Settings can stretch a docked Control Bar across the whole top of the
+  window, leaving room for more controls; the docked panel keeps its own width below it.
+- **Dock while streaming:** with only Steam's taskbar on screen (a PC stream), the panel stands
+  on the taskbar's end. It used to dock beside where Steam's window had been, which put it far
+  to the side and further each time the taskbar was summoned again.
+- **Docking with a detached bar:** the panel no longer shows its header just under the bar for a
+  moment after docking; the page reports its new layout before the next frame is shown.
+- **Navigation rail:** a second tap on the open module's tab collapses the panel to the rail.
+  Hidden with the FrameWork button and shown again, the panel comes back as it was left:
+  collapsed to the rail, or open on Apps. The choice is kept across restarts.
+- **Closed module:** with only the navigation rail showing, the panel's move grip sits on top of
+  the rail and the resize corner is hidden; neither floats over empty space any more.
+- **PC Streaming card:** the streaming button opens a card in the Control Bar with Steam's link
+  icons, a card per link (quality, packet loss, ping) and the host with Stop Streaming (two
+  taps). Without a stream it lists the PCs that can stream VR, each with Start Streaming, which
+  starts SteamVR on that PC with no game, as Steam's own "Stream VR From" does. The computer
+  icon follows the theme. The streaming button shows the same bar as every other Control Bar
+  item while streaming or while its card is open, and a glowing pip per active link in its
+  corner: one (blue) on a single link, two (purple) on Multi-Link. The Multi-Link glow is gone.
+- **First open:** the native panel helper is started ahead of the first press and kept running,
+  so the panel opens at once every time.
+- **Detached Control Bar:** the bar has textures of its own. It shared the panel's, which
+  SteamVR does not draw on a second surface. Settings has a Return Control Bar button.
+- **Control Bar:** a volume button with a slider and mute. Its speaker shows the level: a slash
+  when muted, a dot up to 25%, then one more (larger) wave for each further quarter. The volume
+  changes as the slider moves, not only when it is released; the Wi-Fi icon shows signal
+  strength; a plug with a bolt (charging) or a check mark (plugged in, not charging) beside the
+  battery. Settings has a switch for every Control Bar item beside the module switches, and
+  Hide Migrated System Tools also hides Steam's own battery, Wi-Fi and volume icons for the
+  items the bar shows.
+- **Microphone:** the volume card has a second row for the default microphone, with its own
+  slider (live while dragging) and mute; the microphone icon shows a slash when muted.
+- **Notifications:** a bell at the bar's right end, with a count of unread notifications. Its
+  card lists Steam's notifications (newest first, five then Show All). Every notification has
+  the same two buttons: an eye opens it (the page Steam's own list opens, such as the wishlist,
+  pending friend requests or trade offers, marking it read) and X dismisses it (two taps). Mark
+  All Read clears the list. Opening the card marks the list viewed, as Steam's own tab does.
+  Notifications is a Control Bar item in Settings, and Hide Migrated System Tools hides
+  Steam's own bell when the bar shows it.
+- **One card at a time:** opening the volume, notifications or streaming card closes the one
+  that was open.
+- **Battery tab:** the battery stands in a small tab on the bar's top-right corner, so it stays
+  in place however the bar is sized or wraps.
+- **Clock tab:** the time stands in a matching tab on the bar's top-left corner, in Steam's own
+  clock format (12 or 24 hours) and the theme's gradient. Clock is a Control Bar item in
+  Settings, and Hide Migrated System Tools hides Steam's taskbar clock when the bar shows it.
+- **Sizes in Settings > Interface:** Icon Size, Text Size, Clock Size and Battery Size are all
+  S/M/L buttons together in the Interface section. Text Size replaces the old step-by-step
+  smaller/larger buttons with three set sizes (Medium is the default); Battery Size scales the
+  battery tab to match the clock tab's heights.
+- **Apply System-Wide reaches more of Steam:** SteamVR's window move handle and resize corner
+  take the accent with a glow when pointed at, like FrameWork's handles; the icons of the window
+  buttons (keyboard, theater, float, more options), Steam's side menu (icons and labels) and the
+  taskbar's Steam and + buttons follow the theme. Steam's own backgrounds are left as they are.
+- **Smooth resizing:** while the detached panel or Control Bar is resized, its edge follows the
+  controller every frame (top-left corner fixed) and shows the matching part of a larger canvas
+  holding the page at its current scale, so nothing stretches or steps while the page catches
+  up; it returns to an exact texture once the page is drawn for the final size. The bar's and
+  panel's sizes come from the page's own pixels, so resizing one no longer moves the other. A
+  curved Control Bar keeps the same bend as it is made narrower or wider, instead of curling at
+  narrow widths. The bar's end handle is two upright lines (||), drawn like the panel's corner.
+- **Empty Quick Access area:** when the clock and every icon in Steam's Quick Access button on
+  the taskbar are carried by the Control Bar, that empty area is hidden too. It returns when any
+  of them is switched off on the bar, or when Hide Migrated System Tools is turned off.
+- **Detached Control Bar width:** hold and move the detached bar's right end to make it wider or
+  narrower than the panel; the bar follows smoothly and the width is remembered. Settings'
+  Control Bar Width (Panel or Window) replaces a dragged width.
+- **Detaching again:** a Control Bar returned to the panel goes back where it was (and docked
+  where it was docked) when detached again, in the same session or after reopening the panel.
+- **Cooling:** named fan profiles that can be saved, chosen and removed; dotted guides on the
+  curve at each temperature point; the temperature and PWM line under the picker is gone.
+- **Diagnostics and Tweaks:** every section is a collapsible card. Devices shows the battery
+  meter and power marks in place of "Plugged in" and "Charging".
+- **Apps:** less space between app tiles.
+- **Theme:** the native panel's move and resize marks follow the selected theme.
+- Updates remain separate for the Frame and the PC Companion (since v1.0.19): each has its own
+  banner, button and dialog.
+
+## v1.0.21 — Dock fix, detachable Control Bar, PC Dashboard rebuild
 
 - **Dock:** the docked panel no longer flickers onto the Steam window. The per-frame follow
   path inverted Steam's scaled transform as if it were unscaled, pulling the measured edge

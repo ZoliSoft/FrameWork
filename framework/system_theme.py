@@ -19,6 +19,8 @@ from .customization import CLASSIC_COLORS
 LOG = logging.getLogger('framework')
 SOURCE = Path(__file__).resolve().parents[1] / 'modules' / 'customization' / 'system_theme.js'
 STEAMVR_DASHBOARD = 'http://127.0.0.1:27062/dashboard/'
+# A changed script re-applies everywhere, even with the same colors.
+SOURCE_DIGEST = hashlib.sha256(SOURCE.read_bytes()).hexdigest()[:12]
 REASSERT_SECONDS = 30   # re-check every page now and then, in case one reloaded
 ON_INTERVAL, OFF_INTERVAL = 2, 15
 
@@ -35,8 +37,11 @@ def theme_config(colors):
         return None
     accent = colors.get('accent', CLASSIC_COLORS['accent'])
     surface = colors.get('surface', CLASSIC_COLORS['surface'])
-    config = {'accent': _hsl(accent), 'surface': _hsl(surface)}
-    config['hash'] = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
+    config = {'accent': _hsl(accent), 'surface': _hsl(surface),
+              # The full palette, for the surfaces themed directly (neutral greys and white).
+              'colors': {key: colors.get(key, CLASSIC_COLORS[key]) for key in
+                         ('accent', 'blue', 'surface', 'surface-raised', 'control-hover', 'selected', 'inactive')}}
+    config['hash'] = hashlib.sha256((json.dumps(config, sort_keys=True) + SOURCE_DIGEST).encode()).hexdigest()[:16]
     return config
 
 

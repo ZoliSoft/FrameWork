@@ -16,6 +16,11 @@ CONFIG = ROOT / 'layout.json'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
 MAX_FOLDERS = 16
 MAX_MEMBERS = 64
+# Control Bar items that can be switched off one by one; a missing entry means shown.
+# The Control Bar clock's size in Settings.
+CLOCK_SIZES = ('small', 'medium', 'large')
+STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
+               'notifications', 'battery')
 
 
 def default():
@@ -100,10 +105,20 @@ def validate(data):
             customization['theme'] not in {profile['id'] for profile in profiles}):
         raise ValueError('Invalid or duplicate theme')
     strip = mods.get('control_strip', {'enabled': True, 'collapsed': False})  # Older layouts predate it.
-    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray'} or
+    items = strip.get('items', {}) if isinstance(strip, dict) else None
+    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray', 'items', 'clock_size', 'battery_size'} or
+            strip.get('clock_size', 'small') not in CLOCK_SIZES or strip.get('battery_size', 'small') not in CLOCK_SIZES or
             not isinstance(strip.get('enabled'), bool) or not isinstance(strip.get('collapsed', False), bool) or
-            not isinstance(strip.get('hide_tray', True), bool)):
+            not isinstance(strip.get('hide_tray', True), bool) or
+            not isinstance(items, dict) or set(items) - set(STRIP_ITEMS) or
+            any(not isinstance(shown, bool) for shown in items.values())):
         raise ValueError('Invalid Control Strip settings')
+    if dock.get('dock_side', 'right') not in ('left', 'right') or dock.get('nav_side', 'right') not in ('left', 'right'):
+        raise ValueError('Invalid panel side')
+    for key in ('dock_gap', 'bar_gap'):  # centimetres between the window and the panel / the bar above
+        gap = dock.get(key, 3.0)
+        if type(gap) not in (int, float) or not 0 <= gap <= 15:
+            raise ValueError('Invalid panel gap')
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')

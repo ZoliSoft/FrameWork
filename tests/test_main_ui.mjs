@@ -84,7 +84,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     paired:[{id:7,name:'MX Keys',mac:'AA:BB:CC:DD:EE:FF',kind:'keyboard',paired:true,connected:true,pairing:false,busy:false,battery:15,signal:-50}],
     nearby:[{id:9,name:'Pro Controller',mac:'11:22:33:44:55:66',kind:'gamepad',paired:false,connected:false,pairing:false,busy:false,battery:null,signal:-60},
       {id:11,name:'Tactosy2_L',mac:'11:22:33:44:55:77',kind:'haptic_arms',side:'left',paired:false,connected:false,pairing:false,busy:false,battery:null,signal:-70}],
-    vr:[{id:'vr-frame-H',name:'Steam Frame',kind:'vr_headset',side:null,source:'frame',connected:true,battery:97,charging:false,power:'Plugged in · not charging (full)'},
+    vr:[{id:'vr-frame-H',name:'Steam Frame',kind:'vr_headset',side:null,source:'frame',connected:true,battery:97,charging:false,plugged:true,power:'Plugged in · not charging (full)'},
       {id:'vr-frame-R',name:'Steam Frame Controller',kind:'vr_controller',side:'right',source:'frame',connected:true,battery:63,charging:false},
       {id:'vr-pc-T',name:'VIVE Tracker',kind:'vr_tracker',side:null,source:'pc',connected:true,battery:18,charging:false}]};
   function groups() { return [state.config.modules.dock_folders.root_members,
@@ -140,6 +140,24 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       if (arg.name === 'room_view') strip.tray.room_view.active = !strip.tray.room_view.active; }
     else if (action === 'set_cooling_profile') state.config.modules.cooling.profile = arg.profile;
     else if (action === 'set_cooling_curve') state.config.modules.cooling.custom_curve = arg.points;
+    else if (action === 'save_cooling_profile') {
+      const cooling = state.config.modules.cooling; cooling.saved_profiles ||= [];
+      let entry = cooling.saved_profiles.find(profile => profile.id === arg.id);
+      if (!entry) { entry = {id:'profile' + (cooling.saved_profiles.length + 1)}; cooling.saved_profiles.push(entry); }
+      Object.assign(entry, {name:arg.name, curve:arg.points});
+      Object.assign(cooling, {profile:'custom', custom_curve:arg.points, active_profile:entry.id});
+    }
+    else if (action === 'use_cooling_profile') {
+      const cooling = state.config.modules.cooling, entry = cooling.saved_profiles.find(profile => profile.id === arg.id);
+      Object.assign(cooling, {profile:'custom', custom_curve:entry.curve, active_profile:entry.id});
+    }
+    else if (action === 'delete_cooling_profile') {
+      const cooling = state.config.modules.cooling;
+      cooling.saved_profiles = cooling.saved_profiles.filter(profile => profile.id !== arg.id);
+      Object.assign(cooling, {profile:'stock', active_profile:''});
+    }
+    else if (action === 'set_strip_item') ((state.config.modules.control_strip ||= {enabled:true}).items ||= {})[arg.item] = arg.enabled;
+    else if (action === 'set_panel_sides') Object.assign(state.config.modules.dock_folders, arg);
     if (['devices_status','device_action','devices_scan','set_bluetooth','set_vr_setting'].includes(action)) btCalls.push([action, arg]);
     if (action === 'device_action' && arg.action === 'disconnect') bt.paired[0].connected = false;
     if (action === 'device_action' && arg.action === 'forget') bt.paired = bt.paired.filter(d => d.id !== arg.id);
@@ -159,13 +177,15 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       ['splash_status','set_splash_folder','set_splash_image','restore_splash_image'].includes(action) ? (() => {
         state.splashCalls = [...(state.splashCalls || []), [action, arg]];
         if (action === 'set_splash_folder') state.splashFolder = arg.path;
-        if (action === 'set_splash_image') state.splashSlot = arg.slot;
+        if (action === 'set_splash_image') { state.splashSlot = arg.slot; state.splashSource = arg.path.split('/').pop(); }
         if (action === 'restore_splash_image') state.splashSlot = '';
         return {folder:state.splashFolder || '~/Pictures',
           images:[{path:'/home/steamos/Pictures/moon.png',name:'Moon',bytes:1500000,
             file_url:'file:///home/steamos/Pictures/moon.png'}],
-          slots:{background:{installed:state.splashSlot === 'background',managed:state.splashSlot === 'background'},
-            logo:{installed:state.splashSlot === 'logo',managed:state.splashSlot === 'logo'}}};
+          slots:{background:{installed:state.splashSlot === 'background',managed:state.splashSlot === 'background',
+              source:state.splashSlot === 'background' ? state.splashSource : ''},
+            logo:{installed:state.splashSlot === 'logo',managed:state.splashSlot === 'logo',
+              source:state.splashSlot === 'logo' ? state.splashSource : ''}}};
       })() :
       ['customization_status','set_movie_folder','download_startup_movie','import_startup_movie','select_startup_movie','remove_startup_movie'].includes(action) ? (() => {
         state.movieCalls = [...(state.movieCalls || []), [action, arg]];
@@ -281,20 +301,32 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(stripBtn('Room View on').className.includes('fw-on'));
   stripBtn('Playspace menu').fire('click'); await flush(); await flush();
   assert.deepEqual(lastStripAction(), ['strip_action', {name:'playspace'}]);
+  // The streaming button opens FrameWork's own card in the bar, not Steam's pop-up.
   stripBtn('Streaming from Veratus-PC').fire('click'); await flush(); await flush();
-  assert.deepEqual(lastStripAction(), ['strip_action', {name:'streaming'}]);
+  assert.deepEqual(lastStripAction(), ['strip_action', {name:'playspace'}], 'no Steam pop-up is opened');
+  assert.ok(find(panel, el => el.className === 'fw-stream-panel'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Stop Streaming'));
+  stripBtn('Streaming from Veratus-PC').fire('click'); await flush();
+  assert.ok(!find(panel, el => el.className === 'fw-stream-panel'), 'the same button closes it');
   stripBtn('Bluetooth on').fire('click'); await flush(); await flush();
   assert.deepEqual(btCalls.at(-1), ['set_bluetooth', {enabled:false}]);
   assert.ok(stripBtn('Bluetooth off'));
   assert.ok(!find(stripCard(), el => el.attributes.get('aria-label') === 'Collapse Control Bar'));
   assert.equal(stripCard().children.at(-1).attributes.get('aria-label').startsWith('Frame battery'), true,
     'battery reading is at the right end of the Control Bar');
+  const tabs = stripCard().children.filter(el => el.className?.includes?.('fw-strip-tab'));
+  assert.ok(tabs.length === 2 && stripCard().className.includes('fw-has-tab'),
+    'battery and clock in tabs standing on the bar, so they stay put as the bar changes size');
+  const clockTab = tabs.find(el => el.className.includes('fw-clock-tab'));
+  assert.match(clockTab.attributes.get('aria-label'), /^Time \d{1,2}:\d{2}/, 'the clock tab shows the time');
+  assert.equal(clockTab.dataset.fwClockSize, 'small', 'the clock starts small');
   assert.match(stripCard().textContent, /98%/);
   const roomIcon = descendants(stripBtn('Room View')).find(el => el.attributes?.get?.('d') === 'M1 1L35 35Z');
   assert.ok(roomIcon, 'Room View keeps SteamVR\'s own icon');
   assert.equal(stripBtn('Streaming from').children[0].children.at(-1).children[0].attributes.get('fill'), 'var(--fw-accent-blue)',
     'single link is blue');
-  find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
+  // Already on Apps: no tap needed (a second tap on the open module would collapse it).
+  assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
   strip.bluetooth.enabled = true; strip.tray.room_view.active = false;
 
   const headBar = find(panel, el => el.className === 'fw-head');
@@ -323,22 +355,39 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   rail.children[4].fire('click'); await flush(); await flush();
   assert.ok(panel.textContent.includes('Startup Videos'));
   assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').parent,
-    find(panel, el => el.tag === 'button' && el.textContent === 'Apply').parent);
+    find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').parent);
   assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').parent,
-    find(panel, el => el.tag === 'button' && el.textContent === 'Preview').parent);
-  find(panel, el => el.tag === 'button' && el.textContent === 'Customize Splash Images').fire('click');
-  await flush(); await flush();
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Splash Images'));
-  find(panel, el => el.tag === 'button' && el.textContent === 'Moon · 1.4 MB').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Set background').fire('click');
-  await flush(); await flush();
+    find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview video').parent);
+  // Every section is a card that collapses; the choice survives a re-render.
+  for (const title of ['Themes', 'Passthrough', 'Chaperone', 'Startup Videos', 'Splash Screen'])
+    assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Collapse ' + title).attributes.get('aria-expanded'), 'true');
+  find(panel, el => el.attributes.get('aria-label') === 'Collapse Themes').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes'), 'a collapsed card hides its body');
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Expand Themes'));
+  find(panel, el => el.attributes.get('aria-label') === 'Expand Themes').fire('click');
+  // Splash screen: a picker each for logo and background, then eye, floppy disk and trash.
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Customize Splash Images'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save splash screen').disabled, 'nothing to save until a picker changes');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove custom splash images').disabled, 'nothing custom to remove');
+  find(panel, el => el.attributes.get('aria-label') === 'Background image picker').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Moon').fire('click');
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Moon/);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview splash screen').fire('click');
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Splash screen preview'));
+  assert.ok(panel.textContent.includes('Logo: the stock image'));
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save splash screen').fire('click');
+  await flush(); await flush(); await flush();
   assert.deepEqual(state.splashCalls.at(-1), ['set_splash_image',
     {slot:'background',path:'/home/steamos/Pictures/moon.png'}]);
-  find(panel, el => el.tag === 'button' && el.textContent === 'Restore').fire('click');
-  await flush(); await flush();
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Moon/);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove custom splash images').fire('click');
+  assert.notDeepEqual(state.splashCalls.at(-1), ['restore_splash_image', {slot:'background'}], 'the first tap only arms Remove');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove custom splash images').fire('click');
+  await flush(); await flush(); await flush();
   assert.deepEqual(state.splashCalls.at(-1), ['restore_splash_image', {slot:'background'}]);
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close Splash Images').fire('click');
-  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Splash Images'));
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Stock/);
   assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
   assert.ok(!panel.textContent.includes('Steamframe Startup'), 'movie list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
@@ -346,11 +395,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(panel.textContent.includes('Steam default · current'));
   assert.ok(panel.textContent.includes('Steam clips · preview only'), 'built-in clips are grouped');
   find(panel, el => el.textContent === 'Startup machine').fire('click');
-  assert.ok(find(panel, el => el.textContent === 'Set').disabled, 'built-in clips are preview only');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').disabled, 'built-in clips are preview only');
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   find(panel, el => el.textContent === 'Steamframe Startup').fire('click');
-  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Remove'), 'hand-placed clips are not removable');
-  find(panel, el => el.textContent === 'Preview').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove video'), 'hand-placed clips are not removable');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview video').fire('click');
   const previewVideo = find(panel, el => el.tag === 'video');
   assert.equal(previewVideo.src, '/uioverrides/movies/intro.webm');
   previewVideo.videoWidth = 1186; previewVideo.videoHeight = 544; previewVideo.fire('loadedmetadata');
@@ -359,7 +408,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(find(panel, el => el.tag === 'video'), previewVideo, 'a background re-render keeps the playing video');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
   assert.ok(!find(panel, el => el.tag === 'video'));
-  find(panel, el => el.textContent === 'Set').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click'); await flush(); await flush();
   assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm');
   assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'));
   // Custom videos are configured in a modal; importing previews without setting.
@@ -380,39 +429,39 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close Custom Boot Videos').fire('click');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Custom Boot Videos'));
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Clip/);
-  find(panel, el => el.tag === 'button' && el.textContent === 'Remove').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Confirm remove').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove video').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove video').fire('click'); await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'custom:framework_clip_0123456789abcdef.webm'}]);
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Steam default/);
   // Owned Points Shop movies: listed, previewable from Steam, downloaded on use, removable.
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   assert.ok(panel.textContent.includes('Owned on Steam'));
   find(panel, el => el.tag === 'button' && el.textContent === 'Paddles · download').fire('click');
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Download and Preview'));
-  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Remove download'), 'nothing to remove yet');
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Set').disabled);
-  find(panel, el => el.textContent === 'Download and Preview').fire('click'); await flush(); await flush();
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Download and preview'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove download'), 'nothing to remove yet');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').disabled);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Download and preview').fire('click'); await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['download_startup_movie', {id:'owned:26962494458'}]);
   assert.equal(find(panel, el => el.tag === 'video').src, '/communityitemscache/startupmovies/26962494458_abc.webm');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
   assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'), 'preview kept the prior selection');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Set').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click');
   await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['select_startup_movie', {id:'owned:26962494458'}]);
   assert.ok(panel.textContent.includes('Now playing at startup: Paddles'));
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Set').disabled, 'already in use');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').disabled, 'already in use');
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Paddles · current'));
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Remove download').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Confirm remove').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove download').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove download').fire('click'); await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'owned:26962494458'}]);
   assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Download and Preview'), 'still owned, can download again');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Download and preview'), 'still owned, can download again');
   find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme').fire('click');
   assert.equal(panel.style['--fw-theme-accent'], '#ffae70');
   assert.ok(!panel.textContent.includes('Restore Classic'));
-  find(panel, el => el.textContent === 'Apply').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'ember');
   const wide = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
   assert.equal(wide.checked, false, 'System-Wide is opt-in');
@@ -447,24 +496,24 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     'true', 'the picker stays open on the chosen preset for fine-tuning');
   const nameField = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   nameField.value = '  '; nameField.fire('input');
-  assert.ok(find(panel, el => el.textContent === 'Save').disabled, 'a blank name cannot be saved');
+  assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').disabled, 'a blank name cannot be saved');
   nameField.value = 'Sunset'; nameField.fire('input');
-  assert.ok(!find(panel, el => el.textContent === 'Save').disabled);
-  find(panel, el => el.textContent === 'Save').fire('click'); await flush(); await flush();
+  assert.ok(!find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').disabled);
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.profiles[0].name, 'Sunset');
   assert.equal(state.config.modules.customization.profiles[0].colors.accent, '#8e0b0b');
-  find(panel, el => el.textContent === 'Apply').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
   find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Sunset').at(-1).fire('click'); await flush();
   const rename = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   rename.value = 'Evening'; rename.fire('input');
-  find(panel, el => el.textContent === 'Save').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.profiles[0].name, 'Evening');
   find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Evening').at(-1).fire('click'); await flush();
-  find(panel, el => el.textContent === 'Delete').fire('click'); await flush();
-  find(panel, el => el.textContent === 'Confirm delete').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Delete theme').fire('click'); await flush();
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Delete theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'classic');
   assert.equal(state.config.modules.customization.profiles.length, 0);
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
@@ -475,16 +524,21 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(panel.textContent.includes('Keyboard · Connected'));
   assert.ok(panel.textContent.includes('VR & Controllers'));
   assert.ok(panel.textContent.includes('Steam Frame ControllerVR controller · Right · Connected · 63%'));
-  assert.ok(panel.textContent.includes('VR headset · Connected · 97% · Plugged in · not charging (full)'));
+  assert.ok(panel.textContent.includes('VR headset · Connected · 97%'));
+  assert.ok(!panel.textContent.includes('Plugged in · not charging'), 'power state is an icon beside the battery meter');
+  const headsetRow = find(panel, el => el.dataset?.fwDevice === 'vr-frame-H');
+  assert.ok(find(headsetRow, el => el.className === 'fw-battery-meter'), 'devices use the battery meter');
+  assert.ok(find(headsetRow, el => el.attributes.get('aria-label') === 'Plugged in, not charging'), 'plug with a check mark');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Plugged in, charging'));
   assert.ok(panel.textContent.includes('Tracker · On PC · Connected · 18%'));
   assert.ok(panel.textContent.indexOf('VR & Controllers') < panel.textContent.indexOf('Bluetooth Devices'));
-  const battery = find(panel, el => el.className?.includes?.('fw-battery') && el.textContent === '15%');
+  const battery = find(panel, el => el.className?.includes?.('fw-battery-percent') && el.textContent === '15%');
   assert.ok(battery.className.includes('fw-low'), 'low battery is highlighted');
   find(panel, el => el.tag === 'button' && el.textContent === 'Disconnect').fire('click');
   await flush(); await flush();
   assert.deepEqual(btCalls.at(-1), ['device_action', {action:'disconnect', id:7}]);
   assert.ok(panel.textContent.includes('Not connected'));
-  find(panel, el => el.tag === 'button' && el.textContent === 'Forget').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Forget MX Keys').fire('click');
   assert.ok(!btCalls.some(([a, arg]) => a === 'device_action' && arg.action === 'forget'), 'first press only asks');
   assert.ok(!panel.textContent.includes('Pro Controller'), 'nearby devices only while searching');
   const power = find(panel, el => el.attributes.get('aria-label') === 'Bluetooth');
@@ -504,7 +558,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.attributes.get('aria-label') === 'Cooling').fire('click'); await flush();
   assert.deepEqual(btCalls.at(-1), ['devices_scan', {enabled:false}], 'leaving Devices stops the search');
   find(panel, el => el.attributes.get('aria-label') === 'Devices').fire('click'); await flush(); await flush();
-  find(panel, el => el.tag === 'button' && el.textContent === 'Forget').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Forget MX Keys').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Forget' && el.className.includes('fw-danger')).fire('click');
   await flush(); await flush();
   assert.ok(panel.textContent.includes('No paired devices yet.'));
@@ -628,7 +682,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     'saved custom icon replaces the app icon');
   const editName = find(panel, el => el.tag === 'input' && el.placeholder === 'Display name');
   editName.value = 'Performance'; editName.fire('input');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save name').fire('click');
   await flush();
   assert.equal(state.config.modules.dock_folders.root_members[0].label, 'Performance');
 
@@ -695,13 +749,25 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.textContent === 'Full').fire('click');
   await flush();
   assert.equal(state.config.modules.cooling.profile, 'full');
+  // Fan profiles are named: "+ New Profile" opens the curve editor, the floppy disk saves it.
   find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Custom').fire('click');
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Custom'), 'no unnamed Custom entry');
+  find(panel, el => el.tag === 'button' && el.textContent === '+ New Profile').fire('click');
   await flush();
-  assert.equal(state.config.modules.cooling.profile, 'custom');
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve'));
-  assert.match(panel.textContent, /Custom fan output \(% of max\)/);
+  assert.equal(state.config.modules.cooling.profile, 'full', 'nothing changes until the new profile is saved');
+  const curvePlot = find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve');
+  assert.ok(curvePlot);
+  assert.deepEqual(descendants(curvePlot).filter(el => el.attributes.get('data-fw-guide')).map(el => el.attributes.get('data-fw-guide')),
+    ['40', '55', '70', '80', '90'], 'a dotted guide at every temperature the curve is set at');
+  assert.ok(descendants(curvePlot).filter(el => el.attributes.get('data-fw-guide')).every(el => el.attributes.get('stroke-dasharray')));
+  assert.match(panel.textContent, /Fan output \(% of max\)/);
   assert.match(panel.textContent, /31%/);
+  assert.ok(!panel.textContent.includes('PWM'), 'no raw temperature and PWM line under the picker');
+  const saveProfile = () => find(panel, el => el.attributes.get('aria-label') === 'Save fan profile');
+  assert.ok(saveProfile().disabled, 'a profile needs a name');
+  const profileName = find(panel, el => el.dataset?.fwKeyboardField === 'cooling-profile-name');
+  profileName.value = 'Night'; profileName.fire('input');
+  assert.ok(!saveProfile().disabled);
   const coolingContent = find(panel, el => el.className === 'fw-content');
   const curveButton = find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees');
   coolingContent.scrollTop = 180;
@@ -712,9 +778,23 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     'sensor poll keeps the curve controls');
   assert.ok(!descendants(panel).some(el => el.tag === 'select'), 'native Cooling picker stays inside the panel');
   find(panel, el => el.attributes.get('aria-label') === 'Increase fan output at 40 degrees').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Save curve').fire('click');
+  saveProfile().fire('click');
   await flush();
   assert.equal(state.config.modules.cooling.custom_curve[0][1], 31);
+  assert.deepEqual(state.config.modules.cooling.saved_profiles.map(profile => profile.name), ['Night']);
+  assert.equal(state.config.modules.cooling.active_profile, 'profile1');
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').textContent, /^Profile: Night/);
+  find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Quiet').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Night').fire('click'); await flush();
+  assert.equal(state.config.modules.cooling.active_profile, 'profile1', 'a saved profile is chosen by name');
+  find(panel, el => el.attributes.get('aria-label') === 'Remove fan profile Night').fire('click');
+  assert.equal(state.config.modules.cooling.saved_profiles.length, 1, 'the first tap only arms the trash button');
+  find(panel, el => el.attributes.get('aria-label') === 'Tap again to confirm: Remove fan profile Night').fire('click');
+  await flush();
+  assert.equal(state.config.modules.cooling.saved_profiles.length, 0);
+  assert.equal(state.config.modules.cooling.profile, 'stock');
   find(panel, el => el.attributes.get('aria-label') === 'Diagnostics').fire('click');
   await flush();
   const diagnosticsHead = find(panel, el => el.classList.contains('fw-diagnostics-head'));
@@ -723,7 +803,6 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(find(panel, el => el.className === 'fw-home-divider'), 'module title has a divider');
   assert.ok(!panel.textContent.includes('Sources:'));
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.status'));
-  assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection'));
   assert.match(panel.textContent, /76%/);
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection.stream'));
   assert.match(panel.textContent, /System disk free/);
@@ -734,13 +813,20 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.match(panel.textContent, /Wi-Fi Connection loss · ping0% · 11.2 ms/);
   assert.match(panel.textContent, /Signal-41 dBm · 5 GHz \(5500 MHz\)/);
   const cards = [];
-  (function walk(el) { if (el.className === 'fw-diagnostic-card') cards.push(el); (el.children || []).forEach(walk); })(panel);
-  assert.equal(cards.length, 3, 'System Status, Compatibility and Connection cards');
+  (function walk(el) { if (el.className === 'fw-card') cards.push(el); (el.children || []).forEach(walk); })(panel);
+  assert.deepEqual(cards.map(el => el.dataset.fwComponent), ['framework.status', 'framework.conflicts',
+    'framework.connection.stream', 'framework.connection.wifi', 'framework.connection.bridges', 'framework.connection.health'],
+    'every Diagnostics section is its own collapsible card');
+  find(panel, el => el.attributes.get('aria-label') === 'Collapse Compatibility').fire('click');
+  assert.ok(!panel.textContent.includes('Other fan override'), 'a collapsed card hides its rows');
+  diagnosticsTick(); await flush();
+  assert.ok(!panel.textContent.includes('Other fan override'), 'a refresh keeps the card collapsed');
+  find(panel, el => el.attributes.get('aria-label') === 'Expand Compatibility').fire('click');
   assert.match(panel.textContent, /Compatibility/);
   assert.match(panel.textContent, /Other fan overrideFan service has another drop-in/);
   assert.equal((panel.textContent.match(/Wireless Adapter/g) || []).length, 2, 'each link appears once plus its loss · ping row');
   assert.ok(panel.textContent.indexOf('PC Streaming') < panel.textContent.indexOf('Frame Wi-Fi'));
-  assert.ok(panel.textContent.indexOf('Frame Wi-Fi') < panel.textContent.indexOf('Recent events'));
+  assert.ok(panel.textContent.indexOf('Frame Wi-Fi') < panel.textContent.indexOf('Recent Events'));
   assert.ok(find(panel, el => el.dataset.fwComponent === 'framework.connection.health'));
   assert.match(panel.textContent, /Streaming with issues/);
   assert.match(panel.textContent, /Wi-Fi Connection packet loss 2% \(×3\)/);
@@ -784,8 +870,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   window.FrameWorkUI.toggleMenu();
   assert.equal(panel.style.display, 'none');
   window.FrameWorkUI.toggleMenu(); await flush();
+  assert.ok(find(panel, el => el.classList?.contains('fw-module-closed')), 'it reopens collapsed, as it was left');
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module'),
-    'the panel reopens in Settings so disabled modules can be restored');
+    'Settings (the only module left) opens so disabled modules can be restored');
   window.FrameWorkUI.dispose();
 });
 
@@ -846,7 +934,8 @@ test('settings controls, state indicators, and exit confirmation', async () => {
     createOscillator() { return {frequency:{value:0},connect() {},start() { tones++; },stop() {}}; }
     createGain() { return {gain:{setValueAtTime() {},exponentialRampToValueAtTime() {}},connect() {}}; }
   }
-  const native = {attached:true, attach() {}, zoom: factor => zooms.push(factor), reset: () => resets++};
+  const native = {attached:true, attach() {}, zoom: factor => zooms.push(factor), zoomTo: value => zooms.push(value),
+    zoomLevel:0.81, reset: () => resets++};
   const window = {frameworkPanel:native, AudioContext, frameworkCall(payload) {
     const req = JSON.parse(payload);
     if (req.action === 'exit_framework') exits++;
@@ -898,8 +987,18 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.ok(!panel.textContent.includes('T  Text size'));
   assert.ok(!panel.textContent.includes('Panel Larger'));
   assert.ok(!panel.textContent.includes('Panel Smaller'));
-  byLabel('Decrease text size').fire('click'); byLabel('Increase text size').fire('click');
-  assert.deepEqual(zooms, [0.9,1.1]);
+  // Text Size: S/M/L in the Interface section; the panel's current magnification is pressed.
+  assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Medium text').dataset.fwTextSize, 'medium');
+  byLabel('Small text').fire('click'); byLabel('Large text').fire('click');
+  assert.deepEqual(zooms, [0.70,0.96]);
+  assert.ok(!byLabel('Decrease text size') && !byLabel('Increase text size'), 'no step buttons');
+  const sections = descendants(panel).filter(el => el.className?.includes?.('fw-section') || el.attributes?.get('role') === 'group')
+    .map(el => el.attributes.get('aria-label') || el.textContent);
+  const interfaceAt = sections.indexOf('Interface');
+  assert.ok(interfaceAt >= 0);
+  for (const label of ['Icon Size', 'Text Size', 'Clock Size', 'Battery Size'])
+    assert.ok(sections.indexOf(label) > interfaceAt, label + ' is in the Interface section');
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
   assert.equal(resets, 1);
   find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
@@ -963,8 +1062,8 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   byLabel('Apps').fire('click');
   byLabel('Unlock layout').fire('click');
   byLabel('Folder settings for Games').fire('click');
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder'));
-  find(panel, el => el.tag === 'button' && el.textContent === 'Remove Folder').fire('click');
+  assert.ok(byLabel('Remove folder Games'), 'removing is a trash button');
+  byLabel('Remove folder Games').fire('click');
   assert.ok(byLabel('Remove folder Games?'));
   find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click');
   assert.ok(!actions.includes('delete_folder'));
@@ -973,7 +1072,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   window.FrameWorkUI.receiveState(state);
   assert.equal(find(panel, el => el.tag === 'input' && el.placeholder === 'Folder name').value,
     'Favorites', 'a state refresh preserves the folder rename draft');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Save name').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save name').fire('click');
   await flush();
   assert.equal(state.config.modules.dock_folders.folders[1].name, 'Favorites');
   const handle = find(panel, el => el.className === 'fw-folder' && el.textContent.includes('Favorites'));
@@ -1030,16 +1129,23 @@ test('closed module, detachable Control Bar, streaming marks, and Root directory
       queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
         {ok:true,value:req.action === 'strip_status' ? strip : req.action === 'customization_status' ? {} : state}));
     }};
+  const stored = new Map();
+  const localStorage = {getItem: key => stored.has(key) ? stored.get(key) : null, setItem: (key, value) => stored.set(key, String(value))};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
-    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math,localStorage});
   await flush();
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   const stream = find(panel, el => /fw-stream-single/.test(el.className || ''));
   assert.ok(stream, 'one stream link is marked on the PC Streaming button');
+  assert.ok(stream.className.includes('fw-on'), 'streaming: the same bar as every other enabled item');
+  const pips = () => descendants(find(panel, el => /fw-stream-(single|multi)/.test(el.className || '')))
+    .filter(el => el.className === 'fw-stream-pip').length;
+  assert.equal(pips(), 1, 'one glowing pip for one link');
   strip.stream_links = 2;
   byLabel('FrameWork settings').fire('click'); await flush();
+  assert.equal(pips(), 2, 'two glowing pips on Multi-Link');
   assert.match(panel.textContent, /Hide Migrated System Tools/);
   assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
   assert.match(panel.textContent, /Directories/);
@@ -1049,18 +1155,285 @@ test('closed module, detachable Control Bar, streaming marks, and Root directory
   root.value = '~/Media/New/';
   byLabel('Save root directory').fire('click'); await flush();
   assert.deepEqual(saved, [{frame_root:'~/Media/New', pc_transfer_folder:'/home/pc/FW/Transfer'}]);
-  assert.deepEqual(layouts.at(-1), [false, 0, 0]);
+  assert.deepEqual(layouts.at(-1), [false, 0, 0, null]);
   byLabel('Close Settings module').fire('click'); await flush();
-  assert.deepEqual(layouts.at(-1), [true, 0, 0], 'the native panel learns the page is mostly empty');
+  assert.equal(JSON.stringify(layouts.at(-1)), JSON.stringify([true, 0, 0, {left:0, top:90, width:400}]),
+    'the native panel learns the page is mostly empty, and where the rail is for the move grip');
   assert.ok(find(panel, el => el.classList.contains('fw-module-closed')));
   assert.ok(byLabel('FrameWork settings'), 'the rail stays');
   assert.ok(find(panel, el => /fw-strip\b/.test(el.className || '')), 'the Control Bar stays');
-  byLabel('Detach the Control Bar and move it on its own').fire('click');
+  // Hidden with the puzzle piece and shown again, the panel comes back collapsed, as it was left.
+  const collapsed = () => !!find(panel, el => el.classList?.contains('fw-module-closed'));
+  window.FrameWorkUI.toggleMenu(); await flush();
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  assert.ok(collapsed(), 'reopens collapsed to the rail');
+  assert.equal(stored.get('framework-module-closed'), '1', 'remembered across restarts too');
+  // A module's tab opens it; a second tap on the open module's tab collapses the panel again.
+  byLabel('Apps').fire('click'); await flush();
+  assert.ok(!collapsed());
+  assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
+  window.FrameWorkUI.toggleMenu(); await flush();
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  assert.ok(!collapsed(), 'reopens open, on Apps');
+  assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
+  byLabel('Apps').fire('click'); await flush();
+  assert.ok(collapsed(), 'a second tap on the open module collapses it');
+  assert.equal(stored.get('framework-module-closed'), '1');
+  byLabel('Detach the Control Bar: move it by its grip, or drop it above the docked window to dock it there').fire('click');
   assert.deepEqual(strips, [true]);
   native.stripDetached = true;
   byLabel('FrameWork settings').fire('click'); await flush();
   assert.match(panel.className, /fw-strip-detached/);
-  assert.deepEqual(layouts.at(-1), [false, 82, 90], 'bar and panel rows are reported once detached');
+  assert.deepEqual(layouts.at(-1), [false, 82, 90, null], 'bar and panel rows are reported once detached');
   assert.ok(byLabel('Return the Control Bar to the panel'));
   window.FrameWorkUI.dispose();
+});
+
+test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}};
+  const state = {config:{modules:{control_strip:{enabled:true,hide_tray:true},
+    customization:{enabled:true,theme:'classic',profiles:[]},
+    dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:false,root_members:[],folders:[]}}}, recovered:false};
+  const strip = {battery:{percent:64,state:'Charging',charging:true,plugged:true}, radios:{wifi:true,airplane:false},
+    wifi_signal:-70, audio:{available:true,volume:40,muted:false}, stream_links:0, tray:{}};
+  const calls = [];
+  const layouts = [];
+  const native = {attached:false, stripDetached:false, attach() {}, zoom() {}, reset() {}, strip() {},
+    layout: (...values) => layouts.push(values)};
+  const window = {frameworkPanel:native, devicePixelRatio:1, addEventListener() {}, removeEventListener() {},
+    frameworkCall(payload) {
+      const req = JSON.parse(payload);
+      calls.push([req.action, req.arg]);
+      if (req.action === 'set_strip_item') (state.config.modules.control_strip.items ||= {})[req.arg.item] = req.arg.enabled;
+      if (req.action === 'set_panel_sides') Object.assign(state.config.modules.dock_folders, req.arg);
+      if (req.action === 'set_clock_size') state.config.modules.control_strip.clock_size = req.arg.size;
+      if (req.action === 'set_battery_size') state.config.modules.control_strip.battery_size = req.arg.size;
+      if (req.action === 'strip_action' && req.arg.name === 'volume') strip.audio.volume = req.arg.value;
+      if (req.action === 'strip_action' && req.arg.name === 'mute') strip.audio.muted = req.arg.enabled;
+      queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
+        {ok:true,value:['strip_status', 'strip_action'].includes(req.action) ? strip : state}));
+    }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const bar = () => find(panel, el => el.dataset?.fwComponent === 'framework.control_strip');
+
+  // Wi-Fi: -70 dBm lights the dot and the first arc only.
+  const wifi = byLabel('Wi-Fi on · fair signal (-70 dBm)');
+  assert.equal(wifi.dataset.fwSignal, '1');
+  const arcs = descendants(wifi).filter(el => el.tag === 'path' && el.attributes.has('stroke-opacity'));
+  assert.deepEqual(arcs.map(el => el.attributes.get('stroke-opacity')), ['1', '1', '0.3', '0.3']);
+  // Battery: plug with a bolt while charging.
+  assert.ok(find(bar(), el => el.attributes.get('aria-label') === 'Plugged in, charging'));
+  strip.battery = {percent:100, state:'Plugged in · not charging (full)', charging:false, plugged:true};
+  // Volume: the speaker opens a slider row inside the bar; releasing the slider sets the volume.
+  assert.ok(!find(bar(), el => el.className === 'fw-strip-row'));
+  // The speaker shows the level: a dot up to 25%, then one more (larger) wave per quarter.
+  const waves = () => descendants(byLabel(`Volume ${strip.audio.volume}%${strip.audio.muted ? ', muted' : ''}`))
+    .filter(el => el.attributes?.has?.('data-fw-wave')).length;
+  assert.equal(byLabel('Volume 40%').dataset.fwVolumeLevel, '2');
+  assert.equal(waves(), 2, 'dot and one wave at 26-50%');
+  const levels = [];
+  // Opening and closing the slider redraws the bar from the (shared) status object.
+  const redraw = () => { const b = find(bar(), el => /^Volume \d+%/.test(el.attributes?.get?.('aria-label') || '')); b.fire('click'); b.fire('click'); };
+  for (const volume of [0, 1, 25, 26, 50, 51, 75, 76, 100]) {
+    strip.audio.volume = volume; redraw();
+    levels.push(waves());
+  }
+  assert.deepEqual(levels, [0, 1, 1, 2, 2, 3, 3, 4, 4], 'dot then waves; marks counted as dot + waves');
+  strip.audio.volume = 40; redraw();
+  byLabel('Volume 40%').fire('click');
+  const slider = find(bar(), el => el.tag === 'input' && el.attributes.get('aria-label') === 'Volume');
+  assert.equal(slider.value, 40);
+  slider.fire('pointerdown'); slider.value = 65; slider.fire('input');
+  assert.equal(find(bar(), el => el.className === 'fw-volume-value').textContent, '65%');
+  // The volume follows the slider while it moves, and so do the speaker icons.
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'volume', value:65, live:true}]);
+  assert.equal(find(bar(), el => /^Volume 40%/.test(el.attributes?.get?.('aria-label') || '')).dataset.fwVolumeLevel, '3');
+  slider.value = 70; slider.fire('input'); slider.value = 72; slider.fire('input');
+  await flush(); await flush();
+  assert.deepEqual(calls.filter(c => c[1]?.live).map(c => c[1].value), [65, 72], 'one request at a time, the latest value next');
+  slider.value = 65; slider.fire('change'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'volume', value:65}]);
+  assert.ok(find(bar(), el => el.attributes.get('aria-label') === 'Plugged in, not charging'), 'plug with a check mark');
+  byLabel('Mute').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'mute', enabled:true}]);
+  assert.ok(byLabel('Volume 65%, muted'));
+  assert.equal(byLabel('Volume 65%, muted').dataset.fwVolumeLevel, 'muted', 'muted: the speaker with a slash');
+  assert.equal(waves(), 0);
+  byLabel('Unmute').fire('click'); await flush(); await flush();
+  // One card at a time: the volume card is opened again where the test uses its mute button.
+  const openVolume = () => { if (!byLabel('Mute') && !byLabel('Unmute'))
+    find(bar(), el => /^Volume \d+%/.test(el.attributes?.get?.('aria-label') || '')).fire('click'); };
+
+  // Streaming card: a card per link above the general state; Stop Streaming needs a second tap.
+  strip.tray = {streaming:{present:true, label:'Streaming from Veratus-PC'}}; strip.stream_links = 2;
+  strip.stream = {host:'Veratus-PC', links:[
+    {name:'Wireless Adapter', connected:true, quality:'Excellent', packet_loss_percent:0, ping_ms:2},
+    {name:'Wi-Fi Connection', connected:true, quality:'Good', packet_loss_percent:0.5, ping_ms:2.2}]};
+  byLabel('Mute').fire('click'); await flush(); await flush();   // any action rereads the bar
+  byLabel('Streaming from Veratus-PC · Multi-Link').fire('click');
+  const streamCard = find(bar(), el => el.className === 'fw-stream-panel');
+  assert.deepEqual(streamCard.children.map(el => el.className), ['fw-stream-link', 'fw-stream-link', 'fw-stream-general']);
+  assert.match(streamCard.children[2].textContent, /^Veratus-PC · Multi-Link Streaming/);
+  const hostPaths = descendants(streamCard.children[2]).filter(el => el.tag === 'path');
+  assert.ok(hostPaths.length && hostPaths.every(el => /^url\(#fw-glyph-/.test(el.attributes.get('fill'))),
+    'the computer icon uses the theme gradient');
+  const lit = name => descendants(find(bar(), el => el.dataset?.fwLink === name))
+    .filter(el => el.attributes.has('data-fw-arc') && el.attributes.get('fill-opacity') === '1').length;
+  assert.deepEqual([lit('Wireless Adapter'), lit('Wi-Fi Connection')], [3, 2], "Steam's signal arcs show each link's quality");
+  assert.ok(!bar().textContent.includes('Ping'), 'link details start collapsed');
+  byLabel('Wi-Fi Connection: active').fire('click');
+  assert.match(find(bar(), el => el.dataset?.fwLink === 'Wi-Fi Connection').textContent, /QualityGoodPacket loss0.5%Ping2.2 ms/);
+  const stopButton = () => find(bar(), el => el.tag === 'button' && /Stop Streaming|Tap again to stop/.test(el.textContent));
+  stopButton().fire('click');
+  assert.notEqual(calls.at(-1)[1]?.name, 'stop_streaming', 'the first tap only arms it');
+  assert.equal(stopButton().textContent, 'Tap again to stop');
+  stopButton().fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'stop_streaming', confirm:true}]);
+  // Not streaming: the card lists PCs to start a VR stream from instead of Stop Streaming.
+  strip.stream_links = 0;
+  strip.stream = {host:'', active:false, links:[], hosts:[{name:'Veratus-PC', id:'57', online:true}, {name:'Laptop', id:'12', online:false}]};
+  openVolume(); byLabel('Unmute').fire('click'); await flush(); await flush();
+  if (!find(bar(), el => el.className === 'fw-stream-panel')) byLabel('Streaming from Veratus-PC').fire('click');
+  assert.ok(!stopButton(), 'nothing to stop without a stream');
+  const startButton = id => find(find(bar(), el => el.dataset?.fwHost === id), el => el.tag === 'button');
+  assert.equal(startButton('12').disabled, true, 'an offline PC cannot be started');
+  startButton('57').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'start_streaming', host:'57'}]);
+  strip.tray = {}; strip.stream = {links:[], hosts:[]};
+  openVolume(); byLabel('Mute').fire('click'); await flush(); await flush();
+
+  // Microphone: its own row under the volume, with mute and a slider that follows live.
+  strip.microphone = {available:true, volume:80, muted:false};
+  const volumeButton = () => find(bar(), el => /^Volume \d+%/.test(el.attributes?.get?.('aria-label') || ''));
+  volumeButton().fire('click');
+  if (!find(bar(), el => el.attributes?.get?.('aria-label') === 'Microphone')) volumeButton().fire('click');
+  const micSlider = find(bar(), el => el.tag === 'input' && el.attributes.get('aria-label') === 'Microphone');
+  assert.equal(micSlider.value, 80);
+  micSlider.fire('pointerdown'); micSlider.value = 30; micSlider.fire('input');
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'mic_volume', value:30, live:true}]);
+  micSlider.fire('change'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'mic_volume', value:30}]);
+  byLabel('Mute microphone').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'mic_mute', enabled:true}]);
+
+  // Notifications: a bell just left of the battery with an unread badge; its card in the bar.
+  strip.notifications = {available:true, unread:2, unviewed:1,
+    items:[{id:'11', kind:'sale', title:'Wishlist sale', detail:'1 game from your wishlist is on sale', timestamp:Math.floor(Date.now() / 1000) - 7200, read:false, count:1},
+           {id:'12', kind:'friend', title:'Friend request', detail:'Someone sent you a friend request', timestamp:1, read:true, count:1}]};
+  byLabel('Mute microphone')?.fire('click'); await flush(); await flush();
+  const toolbar = bar().children;
+  const bellAt = toolbar.findIndex(el => el.attributes?.get?.('aria-label') === 'Notifications: 2 unread');
+  assert.ok(bellAt > 0, 'the bell is on the bar');
+  assert.ok(toolbar[bellAt + 1].attributes.get('aria-label').startsWith('Frame battery'), 'right beside the battery, on its left');
+  assert.equal(find(toolbar[bellAt], el => el.className === 'fw-note-badge').textContent, '2');
+  toolbar[bellAt].fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'notification', do:'viewed'}], 'opening it is seeing it, as in Steam');
+  const notesCard = () => find(bar(), el => el.className === 'fw-note-panel');
+  assert.ok(notesCard());
+  assert.ok(!find(bar(), el => el.attributes?.get?.('aria-label') === 'Microphone'), 'one card at a time: the volume card closed');
+  assert.match(find(notesCard(), el => el.dataset?.fwNote === '11').textContent, /Wishlist sale2 h1 game from your wishlist is on sale/);
+  assert.ok(find(notesCard(), el => el.dataset?.fwNote === '11').className.includes('fw-unread'));
+  const inNote = (id, label) => find(find(notesCard(), el => el.dataset?.fwNote === id), el => el.attributes?.get?.('aria-label') === label);
+  for (const id of ['11', '12']) {
+    const buttons = find(notesCard(), el => el.dataset?.fwNote === id).children.filter(el => el.tag === 'button');
+    assert.deepEqual(buttons.map(el => el.attributes.get('aria-label')), ['View', 'Dismiss'], 'every notification: view and dismiss');
+    assert.ok(buttons.every(el => el.className.includes('fw-strip-btn')), "sized and highlighted like the bar's buttons");
+  }
+  inNote('11', 'View').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'notification', do:'view', id:'11'}]);
+  inNote('12', 'Dismiss').fire('click');
+  assert.notEqual(calls.at(-1)[1]?.do, 'dismiss', 'dismissing asks for a second tap');
+  inNote('12', 'Tap again to dismiss').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'notification', do:'dismiss', id:'12'}]);
+  find(notesCard(), el => el.tag === 'button' && el.textContent === 'Mark All Read').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['strip_action', {name:'notification', do:'read_all'}]);
+  strip.notifications = {available:true, unread:0, unviewed:0, items:[]};
+  byLabel('Notifications: 2 unread')?.fire('click'); await flush();
+  if (!notesCard()) byLabel('Notifications').fire('click');
+  assert.match(notesCard().textContent, /No new notifications/);
+  byLabel('Notifications').fire('click'); await flush();
+  assert.ok(!notesCard(), 'the bell closes it again');
+  byLabel('Notifications').fire('click'); await flush();
+  volumeButton().fire('click'); await flush();
+  assert.ok(!notesCard() && find(bar(), el => el.attributes?.get?.('aria-label') === 'Microphone'),
+    'opening another card closes the open one');
+  volumeButton().fire('click'); await flush();
+
+  // Settings: a switch per Control Bar item beside the modules, and the two side choices.
+  byLabel('FrameWork settings').fire('click'); await flush();
+  const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
+  assert.deepEqual(items, ['clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
+    'notifications', 'battery']);
+  // Clock Size: three steps; the chosen one is pressed.
+  const clockChoice = size => find(panel, el => el.tag === 'button' && el.dataset?.fwClockSize === size);
+  assert.equal(clockChoice('small').attributes.get('aria-pressed'), 'true');
+  clockChoice('large').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_clock_size', {size:'large'}]);
+  assert.equal(find(bar(), el => el.className?.includes?.('fw-clock-tab')).dataset.fwClockSize, 'large', 'the clock grows');
+  assert.equal(clockChoice('large').attributes.get('aria-pressed'), 'true');
+  assert.equal(clockChoice('large').textContent, 'L', 'sizes are S/M/L buttons');
+  // Battery Size: the same three steps; the tab scales and the bar leaves room above it.
+  const batteryChoice = size => find(panel, el => el.tag === 'button' && el.dataset?.fwBatterySize === size);
+  assert.equal(batteryChoice('small').attributes.get('aria-pressed'), 'true');
+  batteryChoice('medium').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_battery_size', {size:'medium'}]);
+  assert.equal(find(bar(), el => el.tag === 'span' && el.dataset?.fwBatterySize).dataset.fwBatterySize, 'medium');
+  assert.equal(bar().fwVars['--fw-battery-scale'], String(34 / 28));
+  assert.equal(batteryChoice('medium').attributes.get('aria-pressed'), 'true');
+  const columns = find(panel, el => el.className === 'fw-two-col');
+  assert.ok(find(columns.children[0], el => el.attributes.get('aria-label') === 'Enable Apps module'), 'modules on the left');
+  assert.ok(find(columns.children[1], el => el.dataset?.fwStripItem === 'audio'), 'Control Bar items on the right');
+  const audioSwitch = byLabel('Show Audio on the Control Bar');
+  audioSwitch.checked = false; audioSwitch.fire('change'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.control_strip.items, {audio:false});
+  assert.ok(!byLabel('Volume 65%, muted') && !byLabel('Volume 65%'), 'a switched-off item leaves the bar');
+  assert.ok(!find(bar(), el => el.className === 'fw-strip-row'));
+  const batterySwitch = byLabel('Show Battery on the Control Bar');
+  batterySwitch.checked = false; batterySwitch.fire('change'); await flush(); await flush();
+  assert.ok(!find(bar(), el => el.className?.includes?.('fw-battery-meter')));
+
+  assert.ok(!panel.className.includes('fw-nav-left'));
+  find(panel, el => el.dataset?.fwSide === 'nav_side:left').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_panel_sides', {nav_side:'left'}]);
+  assert.ok(panel.className.includes('fw-nav-left'), 'the navigation bar moves to the left');
+  assert.ok(!find(panel, el => el.dataset?.fwSide === 'dock_side:left'), 'docking sides are chosen by dropping, not in Settings');
+  // Gaps beside and above the window, and where the Control Bar sits.
+  native.stripPlace = place => { calls.push(['stripPlace', place]); native.stripDetached = true; native.stripDock = place; };
+  native.stripDock = -1;
+  window.FrameWorkUI.receiveState(state); await flush();
+  byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
+  byLabel('Control Bar Gap: smaller').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_panel_gaps', {bar_gap:2.5}]);
+  assert.ok(!find(panel, el => el.dataset?.fwBarPlace), 'no Control Bar position buttons');
+  assert.match(panel.textContent, /drop the panel beside the window/);
+  // Control Bar width: as wide as the panel, or across the whole top of the window.
+  assert.equal(byLabel('Control Bar as wide as the panel').attributes.get('aria-pressed'), 'true');
+  byLabel('Control Bar across the top of the window').fire('click'); await flush();
+  assert.deepEqual(calls.at(-1), ['stripPlace', 3]);
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.equal(byLabel('Control Bar across the top of the window').attributes.get('aria-pressed'), 'true');
+  byLabel('Control Bar as wide as the panel').fire('click'); await flush();
+  assert.deepEqual(calls.at(-1), ['stripPlace', 1]);
+  // After the native panel resizes the page it waits for a fresh layout report, so one is always sent.
+  const before = layouts.length;
+  window.FrameWorkUI.relayout();
+  assert.equal(layouts.length, before + 1, 'relayout reports even when nothing changed');
+  window.FrameWorkUI.dispose();
+});
+
+test('streaming link pips take their colors from the theme', () => {
+  const rules = source.split('\n').filter(line => /fw-stream-(pip|single|multi)\b/.test(line) && /\{/.test(line));
+  assert.ok(rules.length >= 3);
+  const css = rules.join('\n') + source.split('\n').filter((line, index, all) => /fw-stream-pip\{/.test(all[index - 1] || '')).join('\n');
+  assert.ok(!/#[0-9a-f]{3,8}\b|rgb\(/i.test(css), 'no fixed colors in the pip styles');
+  assert.match(css, /--fw-pip:var\(--fw-accent-blue\)/, 'one link: the theme blue');
+  assert.match(css, /--fw-pip:var\(--fw-accent\)/, 'Multi-Link: the theme accent');
 });

@@ -2,7 +2,7 @@
   "id": "cooling",
   "name": "Cooling",
   "icon": "fan",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

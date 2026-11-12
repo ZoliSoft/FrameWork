@@ -146,6 +146,38 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
                     await self.app.rpc('main', {'action': 'delete_transfer_entries', 'arg': {'names': ['old.zip']}})
             delete.assert_called_once_with(Path(self.tmp.name), '', ['old.zip'])
 
+    async def test_backup_saves_and_restores_frame_settings_with_confirmation(self):
+        home = Path(self.tmp.name)
+        app = FrameWork(Store(home / 'cfg' / 'layout.json'))
+        app.send_js = self.app.send_js
+        sounds = lambda: app.store.state['modules']['dock_folders'].get('sound_enabled', True)
+        with patch('pathlib.Path.home', return_value=home):
+            await app.rpc('main', {'action': 'set_sounds', 'arg': {'enabled': False}})
+            (home / 'cfg' / 'native_panel.json').write_text(json.dumps(
+                {'width': 0.5, 'right': 0.1, 'up': 0.0, 'ahead': 1.0, 'attached': True}))
+            (home / 'cfg' / 'pc_companion.json').write_text('{"token": "secret"}')
+            status = await app.rpc('main', {'action': 'backup_save', 'arg': {}})
+            self.assertEqual(status['count'], 1)
+            saved = json.loads((home / 'Documents/FrameWork/Backups' / status['latest']).read_text())
+            self.assertEqual(sorted(saved['files']), ['layout.json', 'native_panel.json'])
+            self.assertNotIn('secret', json.dumps(saved))
+            exported = await app.rpc('main', {'action': 'backup_export', 'arg': {}})
+            await app.rpc('main', {'action': 'set_sounds', 'arg': {'enabled': True}})
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'backup_restore', 'arg': {'bundle': exported}})
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'backup_restore', 'arg': {'bundle': {'kind': 'other'}, 'confirm': True}})
+            broken = json.loads(json.dumps(exported))
+            broken['files']['layout.json'] = {'schema': 99}
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'backup_restore', 'arg': {'bundle': broken, 'confirm': True}})
+            self.assertTrue(sounds())
+            result = await app.rpc('main', {'action': 'backup_restore', 'arg': {'bundle': exported, 'confirm': True}})
+            self.assertEqual(result['restored'], ['layout.json', 'native_panel.json'])
+            self.assertFalse(sounds())
+            # The settings that were replaced are kept as a backup too.
+            self.assertGreaterEqual((await app.rpc('main', {'action': 'backup_status', 'arg': {}}))['count'], 1)
+
     async def test_content_folders_are_created_and_mapped_together(self):
         with patch('pathlib.Path.home', return_value=Path(self.tmp.name)):
             result = await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {

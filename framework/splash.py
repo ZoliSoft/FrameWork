@@ -183,9 +183,11 @@ def status(folder=DEFAULT_SPLASH_FOLDER, home=None):
     for slot, name in SLOTS.items():
         target = override / name
         entry = managed.get(slot, {})
-        slots[slot] = {'installed': target.is_file(),
-                       'managed': target.is_file() and not target.is_symlink() and
-                       isinstance(entry, dict) and entry.get('digest') == _digest(target)}
+        managed_now = (target.is_file() and not target.is_symlink() and
+                       isinstance(entry, dict) and entry.get('digest') == _digest(target))
+        # `source`: the file in the folder this slot was set from, so the pickers can show it.
+        source = entry.get('source', '') if managed_now and isinstance(entry.get('source', ''), str) else ''
+        slots[slot] = {'installed': target.is_file(), 'managed': managed_now, 'source': source}
     return {'folder': folder, 'images': image_list(folder, home), 'slots': slots}
 
 
@@ -208,7 +210,7 @@ def set_image(slot, source, folder=DEFAULT_SPLASH_FOLDER, home=None):
     if target.is_file() and not entry:
         _atomic_copy(target, backup)
     _atomic_copy(path, target)
-    manifest[slot] = {'digest': _digest(target), 'original': original}
+    manifest[slot] = {'digest': _digest(target), 'original': original, 'source': path.name}
     _save(state, manifest)
     return status(folder, home)
 

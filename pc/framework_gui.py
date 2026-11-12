@@ -51,6 +51,29 @@ FRAME_UTILITY_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/c
 MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
 PORT = 47621
 INSTALL_BUNDLE = HERE / 'frame-install.tar.gz'
+def ssh_shared_options():
+    """Reuse one SSH connection to the Frame for every request.
+
+    The app asks the Frame for its state every few seconds. A new connection each time meant
+    a multicast name lookup (LLMNR/mDNS) on every network link, including the Steam Frame
+    Wireless Adapter's, and a full key exchange on the headset. A shared connection sends
+    neither: requests travel as channels of one idle TCP connection.
+    """
+    cache = Path.home() / '.cache/framework-pc'
+    try:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(cache, 0o700)
+    except OSError:
+        return []
+    return ['-o', 'ControlMaster=auto', '-o', 'ControlPath=' + str(cache / 'ssh-%C'),
+            '-o', 'ControlPersist=900', '-o', 'ServerAliveInterval=30']
+
+
+SSH_SHARED = ssh_shared_options()
+# Seconds between Frame state checks while the window is hidden in the tray.
+BACKGROUND_POLL_SECONDS = 30
+# This app's settings files that a backup holds (never the pairing token).
+PC_BACKUP_FILES = ('gui.json', 'steam_args.json')
 SPLASH_ACTIONS = ('splash_status', 'set_splash_folder', 'set_splash_image', 'restore_splash_image')
 SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 # Labelled readings per widget: (key, caption, has a meter).
@@ -765,7 +788,7 @@ class FrameBridge(QObject):
         process = QProcess(self)
         self.pending.add(process)
         process.setProgram('ssh')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                               '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
                               self.window.frame_host, FRAME_RPC_COMMAND])
         process.started.connect(lambda: (process.write((json.dumps(request) + '\n').encode()),
@@ -841,7 +864,7 @@ class FrameBridge(QObject):
         process = QProcess(self)
         self.pending.add(process)
         process.setProgram('scp')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=3',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=3',
                               *[str(path) for path in missing], self.window.frame_host + ':' + folder[2:] + '/'])
         def copied(_code, _status):
             if process in self.pending:
@@ -914,7 +937,7 @@ class FrameBridge(QObject):
         part = target.with_suffix('.part')
         process = QProcess(self)
         process.setProgram('scp')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                               '-o', 'ConnectTimeout=3', self.window.frame_host + ':' + path, str(part)])
         process.finished.connect(lambda code, _status: self._preview_copied(process, code, movie_id, part, target))
         process.start()
@@ -1071,7 +1094,7 @@ class FrameInstallDialog(QDialog):
         callback()
 
     def _ssh(self, script, callback, timeout=120000):
-        self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host, 'bash', '-s'],
                   callback, data=script, timeout=timeout)
 
@@ -1139,7 +1162,7 @@ class FrameInstallDialog(QDialog):
         self.archive_uploaded = True
         self.state.setText('Copying FrameWork to the Frame…')
         self.progress.setValue(3)
-        self._run('scp', ['-q', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        self._run('scp', ['-q', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', str(self.bundle),
                           self.window.frame_host + ':' + self.archive], self._remote_preflight)
 
@@ -1189,18 +1212,18 @@ class FrameInstallDialog(QDialog):
         self.install_phase = 'pairing'
         self.state.setText('FrameWork installed. Pairing the PC companion…')
         self.progress.setValue(5)
-        self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host,
                           'install -d -m 700 ~/.config/framework'], self._upload_pairing)
 
     def _upload_pairing(self):
-        self._run('scp', ['-q', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        self._run('scp', ['-q', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', str(STATE_DIR / 'pairing.json'),
                           self.window.frame_host + ':.config/framework/pc_companion.json'],
                   self._secure_pairing)
 
     def _secure_pairing(self):
-        self._run('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host,
                           'chmod 600 ~/.config/framework/pc_companion.json'], self._paired)
 
@@ -1259,7 +1282,7 @@ class FrameInstallDialog(QDialog):
             shutil.rmtree(self.workdir, ignore_errors=True)
             self.workdir = None
         if self.archive_uploaded:
-            QProcess.startDetached('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+            QProcess.startDetached('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
                                            self.window.frame_host, 'rm', '-f', self.archive])
             self.archive_uploaded = False
         super().reject()
@@ -1486,6 +1509,8 @@ class Window(QMainWindow):
         self._save_board_layout('overview')
 
     def _save_settings(self):
+        if getattr(self, '_settings_restored', False):
+            return
         STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         temp = GUI_FILE.with_name(GUI_FILE.name + '.' + uuid.uuid4().hex + '.tmp')
         temp.write_text(json.dumps({'frame_host': self.frame_host, 'pc_folder': self.pc_folder,
@@ -1777,7 +1802,8 @@ class Window(QMainWindow):
             item.summary.setVisible(bool(note))
 
     def refresh_dashboard_widgets(self):
-        if self.dashboard_refreshing or self.tabs.currentIndex() != 0 or not self.dashboard_widgets or not self.frame_config:
+        if (self.dashboard_refreshing or not self.isVisible() or self.tabs.currentIndex() != 0 or
+                not self.dashboard_widgets or not self.frame_config):
             return
         requested = [name for name in self.dashboard_widgets if name in ('cooling', 'diagnostics', 'devices', 'files', 'customization')]
         if not requested:
@@ -2095,6 +2121,22 @@ class Window(QMainWindow):
         col.addWidget(apply_folders, alignment=Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(box)
 
+        box, col = card('Backup')
+        note = QLabel('Saves the Frame app and PC Companion settings in one file under Backups in the '
+                      'PC root directory. Pairing tokens are not included.', objectName='muted')
+        note.setWordWrap(True)
+        col.addWidget(note)
+        save_backup = QPushButton('Back Up Configuration')
+        save_backup.clicked.connect(self.backup_configuration)
+        restore_backup = QPushButton('Restore Backup…')
+        restore_backup.clicked.connect(self.restore_configuration)
+        for button in (save_backup, restore_backup):
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        backup_row = row(save_backup, restore_backup)
+        backup_row.addStretch()
+        col.addLayout(backup_row)
+        layout.addWidget(box)
+
         box, col = card('Compatibility')
         conflicts = QPushButton('Check Conflicts')
         conflicts.clicked.connect(self.check_conflicts)
@@ -2110,6 +2152,94 @@ class Window(QMainWindow):
         layout.addStretch()
         self._enable_card_reorder(layout, 'settings')
         return page
+
+    def backup_configuration(self):
+        """One zip with the Frame's settings (when reachable) and this app's settings."""
+        def write(frame_bundle):
+            try:
+                folder = Path(self.pc_content_root) / 'Backups'
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                target = folder / datetime.now().strftime('FrameWork-backup-%Y%m%d-%H%M%S.zip')
+                temp = target.with_suffix('.zip.tmp')
+                with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr('manifest.json', json.dumps({
+                        'kind': 'framework-backup', 'schema': 1, 'created': datetime.now().isoformat(timespec='seconds'),
+                        'frame': frame_bundle is not None}))
+                    if frame_bundle is not None:
+                        archive.writestr('frame.json', json.dumps(frame_bundle))
+                    for name in PC_BACKUP_FILES:
+                        path = STATE_DIR / name
+                        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 512 * 1024:
+                            archive.write(path, 'pc/' + name)
+                os.chmod(temp, 0o600)
+                os.replace(temp, target)
+                self.message.setText('Backup saved: ' + str(target) +
+                                     ('' if frame_bundle is not None else ' (PC settings only; the Frame was unreachable)'))
+            except OSError as exc:
+                self.message.setText('Could not save the backup: ' + str(exc)[:160])
+        self._save_settings()
+        self.message.setText('Collecting settings…')
+        self._frame_rpc('backup_export', {}, lambda value: write(value if isinstance(value, dict) else None),
+                        lambda _exc: write(None))
+
+    def restore_configuration(self):
+        start = Path(self.pc_content_root) / 'Backups'
+        chosen, _filter = QFileDialog.getOpenFileName(self, 'Restore FrameWork Backup',
+                                                      str(start if start.is_dir() else Path.home()),
+                                                      'FrameWork backups (FrameWork-backup-*.zip)')
+        if not chosen:
+            return
+        try:
+            with zipfile.ZipFile(chosen) as archive:
+                names = set(archive.namelist())
+                if 'manifest.json' not in names or sum(item.file_size for item in archive.infolist()) > 8 * 1024 * 1024:
+                    raise ValueError('This is not a FrameWork backup')
+                manifest = json.loads(archive.read('manifest.json'))
+                if not isinstance(manifest, dict) or manifest.get('kind') != 'framework-backup':
+                    raise ValueError('This is not a FrameWork backup')
+                frame_bundle = json.loads(archive.read('frame.json')) if 'frame.json' in names else None
+                pc_files = {}
+                for name in PC_BACKUP_FILES:
+                    if 'pc/' + name in names:
+                        value = json.loads(archive.read('pc/' + name))
+                        if not isinstance(value, (dict, list)):
+                            raise ValueError('The backup holds an invalid ' + name)
+                        pc_files[name] = value
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            self.message.setText('Could not read the backup: ' + str(exc)[:160])
+            return
+        parts = (['PC Companion settings'] if pc_files else []) + (['Frame settings'] if frame_bundle else [])
+        if not parts:
+            self.message.setText('The backup holds no settings.')
+            return
+        answer = QMessageBox.question(self, 'Restore Backup', 'Replace the current ' + ' and '.join(parts) +
+                                      ' with this backup?\n\n' + Path(chosen).name)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for name, value in pc_files.items():
+                temp = STATE_DIR / (name + '.' + uuid.uuid4().hex + '.tmp')
+                temp.write_text(json.dumps(value) + '\n', encoding='utf-8')
+                os.chmod(temp, 0o600)
+                os.replace(temp, STATE_DIR / name)
+        except OSError as exc:
+            self.message.setText('Could not restore PC settings: ' + str(exc)[:160])
+            return
+        # Keep the restored file: this window must not write its own layout over it on exit.
+        self._settings_restored = bool(pc_files)
+        done = 'PC settings restored. Restart FrameWork PC to apply them.' if pc_files else ''
+        if not frame_bundle:
+            self.message.setText(done)
+            return
+        def restored(value):
+            if isinstance(value, dict) and 'config' in value:
+                self.frame_config = value['config']
+                self._theme_from_state(value)
+            self.message.setText((done + ' ' if done else '') + 'Frame settings restored.')
+        self._frame_rpc('backup_restore', {'bundle': frame_bundle, 'confirm': True}, restored,
+                        lambda exc: self.message.setText((done + ' ' if done else '') +
+                                                         'Frame settings were not restored: ' + str(exc)[:140]))
 
     def _build_tray(self):
         self.tray = None
@@ -2552,7 +2682,7 @@ class Window(QMainWindow):
         process = QProcess(self)
         self.utility_processes.add(process)
         process.setProgram('ssh')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                               '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
                               self.frame_host, command])
         if data:
@@ -2998,7 +3128,7 @@ class Window(QMainWindow):
         process = QProcess(self)
         self.utility_processes.add(process)
         process.setProgram('scp')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                               '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
                               source, destination])
         process.finished.connect(lambda code, _status: self._transfer_finished(process, code, label, side, queue_item))
@@ -3181,10 +3311,15 @@ class Window(QMainWindow):
     def refresh_theme(self):
         if self.theme_process and self.theme_process.state() != QProcess.ProcessState.NotRunning:
             return
+        # In the tray nothing is on screen to keep fresh; check far less often.
+        now = time.monotonic()
+        if not self.isVisible() and now - getattr(self, '_theme_polled', -1e9) < BACKGROUND_POLL_SECONDS:
+            return
+        self._theme_polled = now
         process = QProcess(self)
         self.theme_process = process
         process.setProgram('ssh')
-        process.setArguments(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                               '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
                               self.frame_host, FRAME_RPC_COMMAND])
         host = self.frame_host
@@ -3254,6 +3389,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='FrameWork PC companion GUI and tray')
     parser.add_argument('--tray', action='store_true', help='start hidden in the system tray')
     args = parser.parse_args(argv)
+    # The embedded Frame Controls page is a local file. Keep Chromium from probing the
+    # network on its own (device discovery multicast, background requests).
+    os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS',
+                          '--disable-features=MediaRouter,DialMediaRouteProvider --disable-background-networking')
     app = QApplication(sys.argv[:1])
     app.setApplicationName('FrameWork PC')
     app.setDesktopFileName('org.framework.PCCompanion')

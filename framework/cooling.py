@@ -1,5 +1,6 @@
 """Shared Cooling profile rules. The root controller validates again before use."""
 import json
+import re
 from pathlib import Path
 
 MIN_PWM = 30
@@ -52,12 +53,39 @@ def validate_curve(points):
     return points
 
 
+MAX_SAVED_PROFILES = 12
+PROFILE_ID = re.compile(r'^[a-z0-9]{8,32}$')
+
+
+def validate_saved_profiles(profiles):
+    """Named custom curves. Choosing one copies its curve into `custom_curve`, which is all the
+    root controller reads, so the controller needs no knowledge of the names."""
+    if not isinstance(profiles, list) or len(profiles) > MAX_SAVED_PROFILES:
+        raise ValueError('Too many saved fan profiles')
+    seen, names = set(), set()
+    for profile in profiles:
+        if (not isinstance(profile, dict) or set(profile) != {'id', 'name', 'curve'} or
+                not isinstance(profile['id'], str) or not PROFILE_ID.fullmatch(profile['id']) or
+                not isinstance(profile['name'], str) or not 1 <= len(profile['name'].strip()) <= 30 or
+                profile['name'] != profile['name'].strip()):
+            raise ValueError('Invalid saved fan profile')
+        validate_curve(profile['curve'])
+        if profile['id'] in seen or profile['name'].casefold() in names:
+            raise ValueError('Fan profile names must be different')
+        seen.add(profile['id']); names.add(profile['name'].casefold())
+    return profiles
+
+
 def validate_cooling(value):
     if not isinstance(value, dict) or not isinstance(value.get('enabled'), bool):
         raise ValueError('Invalid Cooling settings')
     if value.get('profile', 'stock') not in PROFILE_NAMES:
         raise ValueError('Invalid Cooling profile')
     validate_curve(upgrade_legacy_curve(value.get('custom_curve', DEFAULT_CUSTOM)))
+    saved = validate_saved_profiles(value.get('saved_profiles', []))
+    active = value.get('active_profile', '')
+    if not isinstance(active, str) or (active and active not in {profile['id'] for profile in saved}):
+        raise ValueError('Invalid active fan profile')
     return value
 
 

@@ -14,16 +14,18 @@ import uuid
 from pathlib import Path
 
 from .cdp import WebSocket, overlay_pages, pages
-from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS
+from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS, STRIP_ITEMS, CLOCK_SIZES
 from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
-from .cooling import MAX_PWM, PROFILE_NAMES, controller_state, validate_curve
+from .cooling import MAX_PWM, MAX_SAVED_PROFILES, PROFILE_NAMES, controller_state, validate_curve
+from . import audio
 from .conflicts import scan as scan_conflicts
 from .diagnostics import collect as diagnostic_collect, _route as wifi_route, _wifi as wifi_link, _battery as frame_battery
 from .connection import Health
-from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator
+from . import notifications
+from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator, press_stop, read_hosts, start_stream
 from .steam_frame import read_active_frame
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
@@ -36,6 +38,9 @@ from .customization import (theme_catalog, theme_colors, save_theme, delete_them
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from . import splash
+from . import backup
+from .config import validate as validate_config
+from .overlay import valid_placement
 from . import desktop_rpc
 from .desktop_utilities import (CONTENT_SUBFOLDERS, content_folders, list_files as list_transfer_files,
                                 transfer_folder, validate_pc_folder,
@@ -96,6 +101,8 @@ class FrameWork:
         self.started = time.monotonic()
         self._diagnostic_cpu = None
         self._stream_last = None
+        self._hosts = None  # (monotonic time, PCs that can stream VR to this Frame)
+        self._notes = None  # (monotonic time, Steam's notifications)
         self._conflicts = None
         self._conflicts_at = 0
         self._conflict_lock = asyncio.Lock()
@@ -109,6 +116,7 @@ class FrameWork:
             ('frame', self.frame_tracked),
             ('pc', self.pc_tracked)])
         self.frame_vr = vrsettings.Catalog(vrsettings.FRAME_SETTINGS)
+        self.appearance = vrsettings.Catalog(vrsettings.APPEARANCE_SETTINGS)
         self.health = Health(self.store.path.parent / 'connection_log.json')
         self.icons = Icons(directory=self.store.path.parent / "icons")
         self.pc = Companion(self.store.path.parent / 'pc_companion.json')
@@ -120,6 +128,7 @@ class FrameWork:
         self.frame_vr_saved = self.load_frame_vr_saved()
         self._strip = None     # (monotonic time, Control Strip readings)
         self.tray = {}         # SteamVR tray buttons the Control Strip carries, as the bar reports them
+        self.clock_hour24 = None  # Steam's clock: 24-hour (True), 12-hour (False) or not seen yet
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
         self.update_system_theme()
@@ -152,7 +161,7 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
-        return {'version': '1.0.21', 'config': self.store.snapshot(),
+        return {'version': '1.0.22', 'config': self.store.snapshot(),
                 'panel_attachment': {'attached': bool((self.overlay.load_placement() or {}).get('attached')),
                                      'available': self.overlay.native_available()},
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
@@ -277,7 +286,7 @@ class FrameWork:
                 json.dumps(sorted(self.verified_keys)) + ',' + json.dumps(self.aliases) + ',' +
                 json.dumps(self.alias_icons()) + ',' +
                 json.dumps([{'key': p['key'], 'label': p['label']} for p in self.programs.items],
-                           ensure_ascii=False) + ',' + json.dumps({'hide_tray': self.hide_tray(),
+                           ensure_ascii=False) + ',' + json.dumps({'hide_tray': self.hide_tray(), 'items': self.strip_items(),
                            'theme': theme_colors(self.store.state['modules'].get('customization', {}))
                            if self.module_enabled('customization') else {}}) + ')')
 
@@ -285,6 +294,11 @@ class FrameWork:
         """Hide the tray buttons the Control Strip carries: only while the strip is on."""
         strip = self.store.state['modules'].get('control_strip', {})
         return strip.get('enabled', True) and strip.get('hide_tray', True)
+
+    def strip_items(self):
+        """Which Control Bar items are switched on (all, unless switched off in Settings)."""
+        chosen = self.store.state['modules'].get('control_strip', {}).get('items', {})
+        return {name: chosen.get(name, True) for name in STRIP_ITEMS}
 
     def alias_icons(self):
         """Icons for programs with a running window, to fill Steam's blank placeholder."""
@@ -314,9 +328,44 @@ class FrameWork:
         except (OSError, ConnectionError, RuntimeError, TimeoutError):
             out['radios'] = {}
         out['tray'] = {name: dict(self.tray[name]) for name in TRAY_NAMES if name in self.tray}
+        out['clock'] = {'hour24': self.clock_hour24}
         # Connected stream links, so the strip can tell single-link from Multi-Link streaming.
         out['stream_links'] = sum(1 for link in self.health.links.values() if link['connected']) \
             if self.health.streaming else 0
+        # The streaming card: each link's latest reading (sampled in the background) and the host.
+        recent = self._stream_last if self._stream_last and \
+            time.time() - self._stream_last['observed_at'] <= 30 and self.health.streaming else None
+        label = out['tray'].get('streaming', {}).get('label', '')
+        out['stream'] = {'links': [dict(link) for link in recent['links']] if recent else [],
+                         'host': label[len('Streaming from '):] if label.startswith('Streaming from ') else '',
+                         'active': self.health.streaming is True, 'hosts': []}
+        def wifi_signal():
+            interface, _gateway = wifi_route(Path('/proc'))
+            link = wifi_link(interface, subprocess.run)
+            return link['signal_dbm'] if link['connected'] else None
+        items = self.strip_items()
+        if items['streaming'] and not out['stream']['active']:
+            # Paired PCs to start streaming from, read from Steam at most every few seconds.
+            if not self._hosts or time.monotonic() - self._hosts[0] > 5:
+                try:
+                    self._hosts = (time.monotonic(), await asyncio.wait_for(read_hosts(), 2.5))
+                except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                    self._hosts = (time.monotonic(), [])
+            out['stream']['hosts'] = [dict(host) for host in self._hosts[1]]
+        if items['wifi'] and out['radios'].get('wifi'):
+            out['wifi_signal'] = await asyncio.to_thread(wifi_signal)
+        if items['audio']:
+            out['audio'] = await asyncio.to_thread(audio.status)
+            out['microphone'] = await asyncio.to_thread(audio.status, target=audio.SOURCE)
+        if items['notifications']:
+            # Steam's notifications, read from Steam at most every few seconds.
+            if not self._notes or time.monotonic() - self._notes[0] > 4:
+                try:
+                    self._notes = (time.monotonic(), await asyncio.wait_for(notifications.read(), 3))
+                except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                    self._notes = (time.monotonic(), notifications.parse(None))
+            out['notifications'] = self._notes[1]
+        out['items'] = items
         if self.module_enabled('tweaks'):
             out['pc_stuck'] = self.pc_stuck
         self._strip = (time.monotonic(), out)
@@ -537,7 +586,7 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.21', 'config': self.store.snapshot(), 'battery': {
+            return {'version': '1.0.22', 'config': self.store.snapshot(), 'battery': {
                 key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
         if action == 'set_panel_attachment' and which == 'main':
             attached = arg.get('attached')
@@ -645,6 +694,72 @@ class FrameWork:
                     pc_transfer_folder=pc_transfer))
             await self.publish()
             return self.state()
+        if action in ('backup_status', 'backup_export', 'backup_save', 'backup_restore') and which == 'main':
+            directory = self.store.path.parent
+            logs = self.store.state['modules'].get('customization', {}).get('logs_folder', '~/Documents/FrameWork/Logs')
+            root = logs[:-len('/Logs')] if logs.endswith('/Logs') else '~/Documents/FrameWork'
+            folder = transfer_folder(root + '/Backups')
+            def status():
+                files = backup.saved(folder)
+                return {'folder': root + '/Backups', 'count': len(files),
+                        'latest': files[0].name if files else ''}
+            if action == 'backup_status':
+                return await asyncio.to_thread(status)
+            if action == 'backup_export':
+                return await asyncio.to_thread(backup.collect, directory, '1.0.22')
+            if action == 'backup_save':
+                bundle = await asyncio.to_thread(backup.collect, directory, '1.0.22')
+                await asyncio.to_thread(transfer_folder, root + '/Backups', True)
+                await asyncio.to_thread(backup.save, folder, bundle)
+                return await asyncio.to_thread(status)
+            if arg.get('confirm') is not True:
+                raise ValueError('Restoring a backup replaces current settings and needs confirmation')
+            bundle = arg.get('bundle')
+            if bundle is None:
+                files = await asyncio.to_thread(backup.saved, folder)
+                if not files:
+                    raise ValueError('No backup has been saved on the Frame yet')
+                bundle = await asyncio.to_thread(backup.load, files[0])
+            files = backup.checked(bundle)
+            # Validate what can be validated before anything is replaced.
+            if 'layout.json' in files:
+                validate_config(files['layout.json'])
+            if 'native_panel.json' in files and not valid_placement(files['native_panel.json']):
+                raise ValueError('The backup holds an invalid panel placement')
+            # Keep what is being replaced, so a restore can itself be undone.
+            await asyncio.to_thread(transfer_folder, root + '/Backups', True)
+            await asyncio.to_thread(backup.save, folder, backup.collect(directory, '1.0.22'))
+            async with self.lock:
+                if 'layout.json' in files:
+                    self.store.write(files['layout.json'])
+                for name, value in files.items():
+                    if name == 'native_panel.json':
+                        self.overlay.save_placement(value)
+                        await self.overlay.send({'type': 'placement', 'placement': valid_placement(value)})
+                    elif name != 'layout.json':
+                        await asyncio.to_thread(backup.write_json, directory / name, value)
+            self.update_system_theme()
+            await self.publish()
+            return {**self.state(), 'restored': sorted(files)}
+        if action in ('appearance_status', 'set_appearance') and which == 'main':
+            if not self.module_enabled('customization'):
+                raise ValueError('Customization is disabled')
+            try:
+                if action == 'set_appearance':
+                    changes = arg.get('changes')
+                    if not isinstance(changes, dict) or not changes or len(changes) > len(vrsettings.APPEARANCE_SETTINGS):
+                        raise ValueError('Choose a setting to change')
+                    # Validate everything before SteamVR sees any of it.
+                    checked = {name: self.appearance.validate(name, value) for name, value in changes.items()}
+                    if 'passthrough_hue' in checked and 'passthrough_auto_tint' not in checked:
+                        checked['passthrough_auto_tint'] = False  # or SteamVR replaces the hue at once
+                    for name in sorted(checked, key=lambda item: item != 'passthrough_auto_tint'):
+                        await asyncio.to_thread(self.appearance.write, name, checked[name])
+                return {'values': await asyncio.to_thread(self.appearance.read)}
+            except RuntimeError as exc:
+                if action == 'set_appearance':
+                    raise ValueError(str(exc)) from exc
+                return {'values': None, 'reason': str(exc)}
         if action in ('customization_status', 'set_movie_folder', 'download_startup_movie',
                       'import_startup_movie', 'select_startup_movie',
                       'remove_startup_movie', 'set_theme', 'save_theme', 'delete_theme',
@@ -768,8 +883,11 @@ class FrameWork:
                     label = item.get('label') if isinstance(item.get('label'), str) else ''
                     tray[name] = {'present': item.get('present') is True, 'active': item.get('active') is True,
                                   'label': label[:80], 'icon': clean_icon(item.get('icon'))}
-            if tray != self.tray:
-                self.tray, self._strip = tray, None
+            # Steam's clock format, so the Control Bar's clock reads the same.
+            clock = arg.get('clock') if isinstance(arg, dict) else None
+            hour24 = clock.get('hour24') if isinstance(clock, dict) and isinstance(clock.get('hour24'), bool) else None
+            if tray != self.tray or hour24 != self.clock_hour24:
+                self.tray, self.clock_hour24, self._strip = tray, hour24, None
             return {'ok': True}
         if action == 'strip_action' and which == 'main':
             if not self.module_enabled('control_strip'):
@@ -778,6 +896,35 @@ class FrameWork:
             try:
                 if name in ('wifi', 'airplane'):
                     await self.radios.set(name, arg.get('enabled'))
+                elif name == 'stop_streaming':
+                    if arg.get('confirm') is not True:
+                        raise ValueError('Confirm before stopping the stream')
+                    async def open_popup():
+                        await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray("streaming")')
+                    if not await press_stop(open_popup):
+                        raise ValueError("Steam's Stop Streaming button is not available right now")
+                elif name == 'start_streaming':
+                    if self.health.streaming is True:
+                        raise ValueError('Already streaming')
+                    await start_stream(arg.get('host'))
+                    self._hosts = None
+                elif name == 'volume':
+                    await asyncio.to_thread(audio.set_volume, arg.get('value'))
+                    if arg.get('live') is True:
+                        # Sent while the slider is still moving: no need to reread the whole bar.
+                        return {'volume': round(arg['value'])}
+                elif name == 'mute':
+                    await asyncio.to_thread(audio.set_muted, arg.get('enabled'))
+                elif name == 'mic_volume':
+                    await asyncio.to_thread(audio.set_volume, arg.get('value'), target=audio.SOURCE)
+                    if arg.get('live') is True:
+                        return {'volume': round(arg['value'])}
+                elif name == 'mic_mute':
+                    await asyncio.to_thread(audio.set_muted, arg.get('enabled'), target=audio.SOURCE)
+                elif name == 'notification':
+                    # Open one (its page in Steam), mark one read, dismiss it, mark all read, or mark the list viewed.
+                    await notifications.act(arg.get('do'), arg.get('id'))
+                    self._notes = None
                 elif name in TRAY_NAMES:
                     if not await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray(%s)' % json.dumps(name),
                                               require_truthy=True):
@@ -795,6 +942,26 @@ class FrameWork:
                 conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                 conf['modules']['control_strip']['hide_tray'] = hide
             self.store.mutate(set_hide)
+            await self.publish()
+            return self.state()
+        if action in ('set_clock_size', 'set_battery_size') and which == 'main':
+            # The Control Bar's clock and battery tabs: Small, Medium or Large.
+            size, key = arg.get('size'), action[4:]
+            if not isinstance(size, str) or size not in CLOCK_SIZES:
+                raise ValueError('Invalid clock size' if key == 'clock_size' else 'Invalid battery size')
+            self.store.mutate(lambda conf: conf['modules'].setdefault(
+                'control_strip', {'enabled': True, 'collapsed': False}).__setitem__(key, size))
+            await self.publish()
+            return self.state()
+        if action == 'set_strip_item' and which == 'main':
+            item, shown = arg.get('item'), arg.get('enabled')
+            if item not in STRIP_ITEMS or not isinstance(item, str) or not isinstance(shown, bool):
+                raise ValueError('Invalid Control Bar item')
+            def set_item(conf):
+                strip = conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
+                strip.setdefault('items', {})[item] = shown
+            self.store.mutate(set_item)
+            self._strip = None
             await self.publish()
             return self.state()
         if action == 'streaming_status' and which == 'main':
@@ -1256,13 +1423,79 @@ class FrameWork:
                     raise ValueError('Invalid Cooling profile')
                 if profile != 'stock' and not (await self.conflicts_status(fresh=True))['fan_safe']:
                     raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
-                self.store.mutate(lambda c: c['modules']['cooling'].update(profile=profile))
+                self.store.mutate(lambda c: c['modules']['cooling'].update(
+                    profile=profile, **({} if profile == 'custom' else {'active_profile': ''})))
             elif action == 'set_cooling_curve':
                 points = validate_curve(arg.get('points'))
                 if not (await self.conflicts_status(fresh=True))['fan_safe']:
                     raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
                 self.store.mutate(lambda c: c['modules']['cooling'].update(
-                    profile='custom', custom_curve=points))
+                    profile='custom', custom_curve=points, active_profile=''))
+            elif action == 'save_cooling_profile':
+                # A named custom curve: saving it also makes it the active profile.
+                ident, name = arg.get('id'), arg.get('name')
+                points = validate_curve(arg.get('points'))
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 30:
+                    raise ValueError('Give the fan profile a name of up to 30 characters')
+                if ident is not None and not isinstance(ident, str):
+                    raise ValueError('Invalid fan profile')
+                if not (await self.conflicts_status(fresh=True))['fan_safe']:
+                    raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+                def save_profile(conf):
+                    cooling = conf['modules']['cooling']
+                    saved = cooling.setdefault('saved_profiles', [])
+                    entry = next((item for item in saved if item['id'] == ident), None) if ident else None
+                    if ident and not entry:
+                        raise ValueError('That fan profile no longer exists')
+                    if any(item is not entry and item['name'].casefold() == name.strip().casefold() for item in saved):
+                        raise ValueError('Another fan profile already has that name')
+                    if not entry:
+                        if len(saved) >= MAX_SAVED_PROFILES:
+                            raise ValueError('Remove a saved fan profile before adding another')
+                        entry = {'id': uuid.uuid4().hex[:12]}
+                        saved.append(entry)
+                    entry.update(name=name.strip(), curve=[point.copy() for point in points])
+                    cooling.update(profile='custom', custom_curve=points, active_profile=entry['id'])
+                self.store.mutate(save_profile)
+            elif action == 'use_cooling_profile':
+                ident = arg.get('id')
+                entry = next((item for item in self.store.state['modules']['cooling'].get('saved_profiles', [])
+                              if item['id'] == ident), None)
+                if not entry:
+                    raise ValueError('That fan profile no longer exists')
+                if not (await self.conflicts_status(fresh=True))['fan_safe']:
+                    raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+                self.store.mutate(lambda c: c['modules']['cooling'].update(
+                    profile='custom', custom_curve=[point.copy() for point in entry['curve']],
+                    active_profile=entry['id']))
+            elif action == 'delete_cooling_profile':
+                ident = arg.get('id')
+                def delete_profile(conf):
+                    cooling = conf['modules']['cooling']
+                    saved = cooling.get('saved_profiles', [])
+                    if not any(item['id'] == ident for item in saved):
+                        raise ValueError('That fan profile no longer exists')
+                    cooling['saved_profiles'] = [item for item in saved if item['id'] != ident]
+                    if cooling.get('active_profile') == ident:
+                        # The fan never keeps running a curve that no longer has a name.
+                        cooling.update(active_profile='', profile='stock')
+                self.store.mutate(delete_profile)
+            elif action == 'set_panel_sides':
+                # Which edge of the active window the panel docks to, and which side of the
+                # panel its navigation bar is on.
+                sides = {key: arg[key] for key in ('dock_side', 'nav_side') if key in arg}
+                if not sides or any(value not in ('left', 'right') or not isinstance(value, str)
+                                    for value in sides.values()):
+                    raise ValueError('Choose left or right')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(sides))
+            elif action == 'set_panel_gaps':
+                # Centimetres between the active window and the docked panel, and between it
+                # and a Control Bar docked above it.
+                gaps = {key: arg[key] for key in ('dock_gap', 'bar_gap') if key in arg}
+                if not gaps or any(type(value) not in (int, float) or not 0 <= value <= 15 for value in gaps.values()):
+                    raise ValueError('Choose a gap from 0 to 15 cm')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(
+                    {key: round(float(value), 1) for key, value in gaps.items()}))
             elif action == 'reorder_member':
                 folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
                 items = self._members(folder_id)
@@ -1364,7 +1597,8 @@ class FrameWork:
         battery = frame_battery(Path('/sys'))
         for item in items:
             if item['class'] == 'headset' and battery['percent'] is not None:
-                item.update(battery=battery['percent'], charging=battery['charging'], power=battery['state'])
+                item.update(battery=battery['percent'], charging=battery['charging'], power=battery['state'],
+                            plugged=battery['plugged'])
         return items
 
     def pc_tracked(self):
@@ -1435,6 +1669,7 @@ class FrameWork:
         tasks.append(asyncio.create_task(self.watch_programs()))
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         tasks.append(asyncio.create_task(self.watch_active_frame()))
+        tasks.append(asyncio.create_task(self.overlay.keep_warm(self.stop)))
         tasks.append(asyncio.create_task(self.watch_pc()))
         tasks.append(asyncio.create_task(self.watch_connection()))
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))

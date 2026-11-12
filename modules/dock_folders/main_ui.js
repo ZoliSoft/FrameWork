@@ -5,7 +5,7 @@
   const PANEL = '@panel';
   const css = `
   #framework-main{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-accent-soft:var(--fw-theme-accent-soft,#7050b8);
-    --fw-tile-min:87px;--fw-tile-height:86px;--fw-grid-gap:10px;--fw-icon-shell:48px;
+    --fw-tile-min:87px;--fw-tile-height:86px;--fw-grid-gap:4px;--fw-icon-shell:48px;
     --fw-tile-icon:35px;--fw-rail-icon:32px;--fw-action-icon:39px;
     --fw-secondary-icon:31px;--fw-choice-icon:34px;--fw-choice-image:24px;
     --fw-accent-blue:var(--fw-theme-blue,#30b9ff);--fw-inactive:var(--fw-theme-inactive,#8795a5);
@@ -27,6 +27,26 @@
   /* Control Strip: the most-used controls in a separate card above the panel. */
   #framework-main .fw-strip{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:7px 8px;flex-wrap:wrap}
   #framework-main .fw-strip-spacer{flex:1}
+  /* The battery stands in a small tab on the bar's top-right corner, so it stays put however the
+     bar is sized or wraps. The bar leaves room above itself for the tab. */
+  #framework-main .fw-strip.fw-has-tab{position:relative;overflow:visible;margin-top:var(--fw-tab-h,28px)}
+  #framework-main .fw-strip-tab{position:absolute;bottom:100%;right:22px;height:28px;display:flex;
+    align-items:center;padding:3px 12px 0;background:var(--fw-surface);border:1px solid var(--fw-border);border-bottom:0;
+    border-radius:12px 12px 0 0;font-size:14px}
+  #framework-main .fw-strip-tab::before,#framework-main .fw-strip-tab::after{content:'';position:absolute;bottom:0;
+    width:10px;height:10px;pointer-events:none}
+  #framework-main .fw-strip-tab::before{left:-10px;background:radial-gradient(circle at 0 0,transparent 9.5px,var(--fw-surface) 10px)}
+  #framework-main .fw-strip-tab::after{right:-10px;background:radial-gradient(circle at 100% 0,transparent 9.5px,var(--fw-surface) 10px)}
+  /* The clock: the same tab, mirrored on the bar's top-left corner. */
+  #framework-main .fw-strip-tab.fw-clock-tab{right:auto;left:22px;height:var(--fw-clock-h,28px);
+    font-size:var(--fw-clock-font,14px);font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+  /* The time in the theme's blue-to-accent gradient, like FrameWork's icons. */
+  #framework-main .fw-clock-time{background:linear-gradient(90deg,var(--fw-accent-blue),var(--fw-accent));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  #framework-main .fw-strip-tab .fw-battery-meter{height:14px}
+  /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
+  #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
+  #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
@@ -44,11 +64,13 @@
   #framework-main button.fw-strip-btn.fw-on{background:var(--fw-selected)}
   #framework-main button.fw-strip-btn.fw-on::after{content:'';position:absolute;left:10px;right:10px;bottom:1px;
     height:3px;border-radius:3px;background:var(--fw-accent);box-shadow:0 0 8px var(--fw-accent)}
-  /* PC streaming: a line under the icon on one link, a glow around it on Multi-Link. */
-  #framework-main button.fw-strip-btn.fw-stream-single::after{content:'';position:absolute;left:10px;right:10px;bottom:1px;
-    height:3px;border-radius:3px;background:var(--fw-accent-blue)}
-  #framework-main button.fw-strip-btn.fw-stream-multi{background:var(--fw-selected);
-    box-shadow:0 0 0 2px var(--fw-accent),0 0 12px 2px var(--fw-accent)}
+  /* PC streaming: the usual bar while streaming or while its card is open; a glowing pip per
+     active link in the top-right corner, and the icon blue on one link, purple on Multi-Link. */
+  #framework-main .fw-stream-pips{position:absolute;top:3px;right:3px;display:flex;gap:3px;pointer-events:none}
+  #framework-main .fw-stream-pip{width:6px;height:6px;border-radius:50%;background:var(--fw-pip);
+    box-shadow:0 0 5px 1px var(--fw-pip)}
+  #framework-main .fw-stream-single{--fw-pip:var(--fw-accent-blue)}
+  #framework-main .fw-stream-multi{--fw-pip:var(--fw-accent)}
   #framework-main button.fw-strip-btn.fw-stream-single:disabled,
   #framework-main button.fw-strip-btn.fw-stream-multi:disabled{opacity:1}
   /* A closed module leaves only the Control Bar and the navigation rail. */
@@ -305,6 +327,10 @@
   #framework-main .fw-color-picker{padding:9px;border:1px solid var(--fw-border);border-radius:8px;background:var(--fw-surface)}
   #framework-main .fw-color-presets{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin:8px 0}
   #framework-main button.fw-color-choice{width:100%;min-width:0;min-height:34px;padding:0;border-radius:6px}
+  #framework-main .fw-hue-sample{width:28px;height:28px;flex:0 0 28px;border-radius:8px;border:1px solid var(--fw-border)}
+  #framework-main .fw-appearance-row{display:grid;grid-template-columns:130px 1fr 28px;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+  #framework-main .fw-appearance-row input[type=range]{width:100%;min-height:34px;padding:0;accent-color:var(--fw-accent)}
+  #framework-main .fw-appearance-row input[type=range]:disabled{opacity:.45}
   #framework-main .fw-color-sliders{display:grid;gap:4px}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
@@ -356,8 +382,93 @@
   #framework-main .fw-curve-temp{flex:1;min-width:0}
   #framework-main .fw-curve-pwm{min-width:42px;text-align:center;font-weight:700}
   #framework-main button.fw-curve-step{min-width:42px;padding:5px}
-  #framework-main .fw-curve-preview{width:100%;height:98px;margin:7px 0;display:block;
+  #framework-main .fw-curve-preview{width:100%;height:118px;margin:7px 0;display:block;
     border:1px solid var(--fw-border);border-radius:8px;background:var(--fw-surface-raised)}
+  /* Collapsible cards: one per section on Diagnostics, Customization and Tweaks. */
+  #framework-main .fw-card{margin:10px 0;border:1px solid var(--fw-border);border-radius:10px;
+    background:var(--fw-surface-raised);overflow:hidden}
+  #framework-main button.fw-card-head{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;
+    border:0;border-radius:0;background:transparent;text-align:left;font-weight:700;font-size:18px}
+  #framework-main button.fw-card-head:hover{background:var(--fw-control-hover)}
+  #framework-main .fw-card-title{flex:1;min-width:0}
+  #framework-main .fw-card-head .fw-symbol{width:22px;height:22px;flex:0 0 22px}
+  #framework-main .fw-card-body{padding:8px 12px 10px;border-top:1px solid var(--fw-border)}
+  #framework-main .fw-card-body .fw-label{margin:6px 0 5px}
+  #framework-main .fw-card-body .fw-movie-picker{margin:6px 0}
+  #framework-main .fw-card-body .fw-item,#framework-main .fw-card-body .fw-device,
+  #framework-main .fw-card-body .fw-cooling-status{background:var(--fw-surface)}
+  /* Icon buttons with one meaning everywhere: save, remove, preview. */
+  #framework-main button.fw-symbol-button.fw-armed{background:var(--fw-danger);outline:2px solid #ff8f8a;border-radius:9px}
+  #framework-main button.fw-symbol-button:disabled{opacity:.35}
+  #framework-main .fw-power-mark{width:22px;height:22px;flex:0 0 22px;display:inline-block;vertical-align:middle}
+  #framework-main .fw-battery-chip{display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
+  /* Volume row inside the Control Bar. */
+  #framework-main .fw-strip-row{flex:1 0 100%;display:flex;align-items:center;gap:8px;padding:2px 4px 0}
+  #framework-main .fw-strip-row input[type=range]{flex:1;min-width:0;min-height:34px;padding:0;accent-color:var(--fw-accent)}
+  #framework-main .fw-strip-row .fw-volume-value{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+  /* Streaming card inside the Control Bar: a card per link, then the general state. */
+  #framework-main .fw-stream-panel{flex:1 0 100%;display:grid;gap:5px;padding:2px 2px 0}
+  #framework-main .fw-stream-link{border:1px solid var(--fw-border);border-radius:9px;background:var(--fw-surface-raised);overflow:hidden}
+  #framework-main button.fw-stream-head{display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:4px 10px;
+    border:0;border-radius:0;background:transparent;text-align:left;font-size:15px;font-weight:650}
+  #framework-main button.fw-stream-head:hover{background:var(--fw-control-hover)}
+  #framework-main .fw-stream-head .fw-stream-name{flex:1;min-width:0}
+  #framework-main .fw-stream-state{font-weight:400;color:var(--fw-inactive);font-size:14px}
+  #framework-main .fw-stream-state.fw-live{color:var(--fw-accent)}
+  #framework-main .fw-stream-head .fw-symbol{width:18px;height:18px;flex:0 0 18px}
+  #framework-main .fw-steam-icon{width:30px;height:30px;flex:0 0 30px;display:block;color:var(--fw-text)}
+  #framework-main .fw-stream-body{padding:2px 10px 6px;border-top:1px solid var(--fw-border);font-size:14px}
+  #framework-main .fw-stream-body .fw-diagnostic-row{padding:3px 0;border-top:0}
+  #framework-main .fw-stream-general{display:flex;align-items:center;gap:9px;padding:2px 4px;font-size:15px}
+  #framework-main .fw-stream-general .fw-stream-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main .fw-stream-general button{min-height:36px;padding:5px 11px;font-size:14px}
+  /* Notifications: a bell left of the battery with an unread badge, and its card in the bar. */
+  #framework-main .fw-note-badge{position:absolute;top:0;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:9px;
+    background:var(--fw-accent);color:var(--fw-surface);font-size:11px;font-weight:800;line-height:17px;text-align:center;
+    box-shadow:0 0 6px var(--fw-accent);pointer-events:none}
+  #framework-main .fw-note-panel{flex:1 0 100%;display:grid;gap:5px;padding:2px 2px 0}
+  #framework-main .fw-note-head{display:flex;align-items:center;gap:8px;padding:2px 4px}
+  #framework-main .fw-note-head .fw-symbol{width:30px;height:30px;flex:0 0 30px}
+  #framework-main .fw-note-title{flex:1;font-size:16px;font-weight:700}
+  #framework-main .fw-note-head button{min-height:34px;padding:4px 10px;font-size:13px}
+  #framework-main .fw-note{display:flex;align-items:center;gap:8px;padding:5px 6px;border:1px solid var(--fw-border);
+    border-radius:9px;background:var(--fw-surface-raised)}
+  #framework-main .fw-note.fw-unread{border-left:3px solid var(--fw-accent)}
+  #framework-main .fw-note>.fw-symbol{width:32px;height:32px;flex:0 0 32px}
+  #framework-main .fw-note-text{flex:1;min-width:0}
+  #framework-main .fw-note-line{display:flex;gap:8px;align-items:baseline}
+  #framework-main .fw-note-name{flex:1;min-width:0;font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main .fw-note:not(.fw-unread) .fw-note-name{font-weight:500;color:var(--fw-inactive)}
+  #framework-main .fw-note-time{font-size:12px;color:var(--fw-inactive);white-space:nowrap}
+  #framework-main .fw-note-detail{font-size:13px;color:var(--fw-inactive);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main button.fw-note-more{justify-self:center;min-height:32px;padding:3px 12px;font-size:13px}
+  #framework-main .fw-stream-empty{padding:4px 6px;font-size:14px;color:var(--fw-inactive)}
+  /* Navigation bar on the left of the panel instead of the right. */
+  #framework-main.fw-nav-left .fw-body{flex-direction:row-reverse}
+  #framework-main.fw-nav-left .fw-rail{border-left:0;border-right:1px solid var(--fw-border)}
+  #framework-main.fw-nav-left .fw-body.fw-module-closed{align-self:flex-start}
+  #framework-main.fw-nav-left .fw-body.fw-module-closed .fw-rail{border-right:0}
+  #framework-main.fw-nav-left .fw-drag-hint,#framework-main.fw-nav-left .fw-trash-zone{left:calc(56px + (100% - 56px)/2)}
+  #framework-main .fw-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+  #framework-main .fw-two-col .fw-section{font-size:15px;color:var(--fw-inactive);margin:4px 0 2px}
+  #framework-main .fw-two-col .fw-row{flex-wrap:nowrap;margin:6px 0}
+  /* Colour picker: a saturation/brightness field, a hue strip and quick swatches. */
+  #framework-main .fw-pick{display:grid;gap:8px;margin:6px 0 10px}
+  #framework-main .fw-pick-head{display:flex;align-items:center;gap:8px;font-size:14px}
+  #framework-main .fw-pick-head span:first-child{flex:1}
+  #framework-main .fw-pick-field,#framework-main .fw-pick-hue{position:relative;border:1px solid var(--fw-border);
+    border-radius:8px;touch-action:none;cursor:crosshair;overflow:hidden}
+  #framework-main .fw-pick-field{height:120px}
+  #framework-main .fw-pick-hue{height:34px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+  #framework-main .fw-pick-knob{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;
+    border:2px solid #fff;box-shadow:0 0 0 1px #000,0 0 4px #000;pointer-events:none}
+  #framework-main .fw-pick-hue .fw-pick-knob{top:50%;height:26px;margin-top:-13px;width:10px;margin-left:-5px;border-radius:5px}
+  #framework-main .fw-pick-swatches{display:flex;gap:4px}
+  #framework-main button.fw-pick-swatch{flex:1;min-width:0;min-height:30px;padding:0;border-radius:6px}
+  #framework-main .fw-splash-stage{position:relative;width:min(100%,300px);aspect-ratio:1;margin:10px auto;border-radius:8px;
+    overflow:hidden;background:#000;border:1px solid var(--fw-border)}
+  #framework-main .fw-splash-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  #framework-main .fw-splash-stage .fw-muted{position:absolute;left:0;right:0;text-align:center}
   `;
   const style = document.createElement('style');
   style.dataset.framework = '1'; style.textContent = css;
@@ -368,20 +479,54 @@
   (document.body || document.documentElement).appendChild(panel);
   const callbacks = new Map();
   let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, moduleClosed = false, page = 'home';
+  // Whether the panel is collapsed to its navigation rail. Kept when the panel is hidden and shown
+  // again (and across restarts), so it reopens the way it was left.
+  try { moduleClosed = localStorage.getItem('framework-module-closed') === '1'; } catch (_) {}
+  function setModuleClosed(closed) {
+    moduleClosed = closed;
+    try { localStorage.setItem('framework-module-closed', closed ? '1' : '0'); } catch (_) {}
+  }
+  // A second tap on the open module's tab collapses the panel to the rail.
+  function collapseIfOpen(current) {
+    if (!current || moduleClosed) return false;
+    leavePage(); setModuleClosed(true); error = ''; render();
+    return true;
+  }
   let expandedFolder = '', addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let exitConfirm = false, removeFolderId = '', ignoredOpen = false;
+  let backupStatus = null, backupConfirm = false, backupNote = '', backupBusy = false;
+  async function backupAction(name, arg = {}) {
+    backupBusy = true; backupConfirm = false; render();
+    const reply = await call(name, arg);
+    backupBusy = false;
+    if (!reply.ok && name === 'backup_status') {
+      // An older Frame service has no backup support yet; say so once instead of raising an error.
+      backupStatus = {count:0, latest:'', folder:'', unavailable:true}; render(); return;
+    }
+    if (!reply.ok) { setError(reply.error || 'Backup failed'); return; }
+    error = '';
+    if (name === 'backup_restore') {
+      backupNote = 'Settings restored from the latest backup.';
+      receiveState(reply.value); backupAction('backup_status');
+    } else {
+      if (name === 'backup_save') backupNote = 'Saved ' + reply.value.latest;
+      backupStatus = reply.value; render();
+    }
+  }
   // Custom icon chooser shared by Add and Edit; addIcon is the Add page's pending choice.
   let iconPicker = {open:false, source:'system', query:'', results:null, loading:false}, addIcon = null;
-  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null, coolingDetailElement = null;
+  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null;
   let diagnosticsStatus = null, diagnosticsLoading = false, diagnosticsElement = null, diagnosticsTimeElement = null, healthExpanded = false;
   let tweaksStatus = null, tweaksLoading = false, repairConfirm = false, stopGameConfirm = '';
   let devicesStatus = null, devicesLoading = false, forgetConfirm = null, deviceWorking = null;
   let customizationStatus = null, customizationLoading = false, themePreview = '', themeDraft = null;
   let themeModalOpen = false, themeModalScroll = 0, themeColorKey = '', themeDeleteConfirm = '';
   let movieFolderDraft = '', movieModalOpen = false, movieModalScroll = 0, movieImportChoice = '';
-  let splashModalOpen = false, splashStatus = null, splashFolderDraft = '', splashChoice = '', splashBusy = false;
+  // Splash screen: `splashPick` holds a choice not saved yet for each slot (null: as installed).
+  let splashStatus = null, splashBusy = false, splashPick = {logo:null, background:null};
+  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false;
   let movieChoice = 'default', movieDropdownOpen = false, moviePreviewId = '';
   let movieRemoveConfirm = '', previewVideo = null, movieBusy = '';
   // A slider drag must not be cut short by a background state push rebuilding the panel.
@@ -397,6 +542,8 @@
   let stripStatus = null, stripLoading = false, stripBusy = '', stripElement = null;
   let stripArmed = '', stripArmTimer = 0;
   let coolingDraft = null, coolingDirty = false, coolingPickerOpen = false;
+  // The curve being edited: `coolingDraftKey` names whose it is (a saved profile's id, 'new', or 'custom').
+  let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingDeleteConfirm = false;
   let content = null, dragHint = null, pickerListElement = null, renderedPage = '';
   let audioContext = null;
   let press = null, suppressClick = null, dropMarked = null;
@@ -406,7 +553,7 @@
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
   const tweaksPoll = setInterval(() => { if (visible && page === 'tweaks') refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
-  const stripPoll = setInterval(() => { if (visible) refreshStrip(); }, 5000);
+  const stripPoll = setInterval(() => { if (visible) { tickClock(); refreshStrip(); } }, 5000);
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined && text !== null) el.textContent = String(text);
@@ -449,7 +596,7 @@
     return el;
   }
   // Small icons drawn without the octagon frame, for Control Strip chips.
-  const PLAIN_GLYPHS = new Set(['plug', 'battery', 'chevron_up', 'chevron_down', 'alert']);
+  const PLAIN_GLYPHS = new Set(['plug', 'plug_bolt', 'plug_check', 'battery', 'chevron_up', 'chevron_down', 'alert']);
   // `shapes` draws SteamVR's own 36x36 icon (filled paths) inside the octagon frame instead of
   // a FrameWork drawing; `fill` is its colour, FrameWork's gradient by default.
   function glyph(kind, shapes = null, fill = '') {
@@ -493,6 +640,24 @@
       playspace:'M11 47l9-13h24l9 13z M32 17a4 4 0 1 1 0 8a4 4 0 1 1 0-8z M32 25v13 M26 31h12',
       stream_pc:'M16 19h32v21H16z M26 46h12 M32 40v6 M25 31a10 10 0 0 1 14 0 M29 35a4 4 0 0 1 6 0',
       plug:'M26 12v11 M38 12v11 M21 23h22v8a11 11 0 0 1-22 0z M32 42v10',
+      plug_bolt:'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M50 12L38 33h10l-5 19 14-24H46z',
+      plug_check:'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M36 34l7 8 14-18',
+      remove:'M22 24h20 M25 24l1.6 23h10.8l1.6-23 M29 19h6 M30 30v11 M34 30v11',
+      save:'M18 17h22l7 7v23H18z M25 17v9h13v-9 M25 47V37h14v10',
+      eye:'M12 32s8-12 20-12 20 12 20 12-8 12-20 12-20-12-20-12z M32 26.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z',
+      speaker_off:'M18 27h7l10-8v26l-10-8h-7z M14 50L48 14',
+      microphone:'M26 19a6 6 0 0 1 12 0v12a6 6 0 0 1-12 0z M20 30a12 12 0 0 0 24 0 M32 42v7 M26 49h12',
+      microphone_off:'M26 19a6 6 0 0 1 12 0v12a6 6 0 0 1-12 0z M20 30a12 12 0 0 0 24 0 M32 42v7 M26 49h12 M16 49L48 15',
+      bell:'M32 14a3 3 0 0 1 3 3v1.5a11 11 0 0 1 8 10.5v7l4 5v2H17v-2l4-5v-7a11 11 0 0 1 8-10.5V17a3 3 0 0 1 3-3z M28 46a4 4 0 0 0 8 0',
+      check:'M20 33l8 8 16-17',
+      gift:'M17 26h30v8H17z M19 34h26v13H19z M32 26v21 M32 26c-4-8-12-6-9-1 M32 26c4-8 12-6 9-1',
+      friend:'M32 17a7 7 0 1 1 0 14a7 7 0 1 1 0-14z M19 47a13 13 0 0 1 26 0',
+      family:'M25 19a5 5 0 1 1 0 10a5 5 0 1 1 0-10z M40 21a4 4 0 1 1 0 8a4 4 0 1 1 0-8z M15 45a10 10 0 0 1 20 0 M33 45a8 8 0 0 1 16 0',
+      sale:'M17 31V17h14l17 17-14 14z M24 24h.5',
+      comment:'M16 18h32v20H30l-8 7v-7h-6z',
+      trade:'M18 26h26 M38 20l6 6-6 6 M46 40H20 M26 34l-6 6 6 6',
+      clip:'M16 20h32v24H16z M16 27h32 M22 20l4 7 M32 20l4 7 M42 20l4 7',
+      item:'M18 25l14-7 14 7v16l-14 7-14-7z M18 25l14 7 14-7 M32 32v16',
       battery:'M10 22h38v20H10z M48 28h5v8h-5',
       chevron_up:'M20 38l12-12 12 12',
       chevron_down:'M20 26l12 12 12-12',
@@ -529,6 +694,20 @@
       svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
         fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3) scale(.84) translate(6 6)'}));
       svg.appendChild(svgNode('circle', {cx:32,cy:32,r:5.5,fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5'}));
+    } else if (kind === 'wifi' && shapes?.level !== undefined) {
+      // The dot and three arcs, lit from the inside out by signal strength.
+      ['M32 49v.5', 'M26 43a8 8 0 0 1 12 0', 'M20 36a17 17 0 0 1 24 0', 'M14 29a26 26 0 0 1 36 0'].forEach((d, index) => {
+        const lit = shapes.level == null || index <= shapes.level;
+        target.appendChild(svgNode('path', {d, fill:'none', stroke:lit ? `url(#${id})` : 'var(--fw-inactive)',
+          'stroke-opacity':lit ? 1 : 0.3, 'stroke-width':'4', 'stroke-linecap':'round', 'stroke-linejoin':'round'}));
+      });
+    } else if (kind === 'speaker' && shapes?.volume !== undefined) {
+      // Volume: the speaker, then a dot and up to three waves, each larger, for the level.
+      const level = volumeLevel(shapes.volume);
+      ['M12 27h6l9-8v26l-9-8h-6z', 'M33 32v.5', 'M37 26a8 8 0 0 1 0 12', 'M41 21a14 14 0 0 1 0 22',
+       'M45 16a20 20 0 0 1 0 32'].slice(0, 1 + level).forEach((d, index) => target.appendChild(svgNode('path', {d,
+        fill:'none', stroke:`url(#${id})`, 'stroke-width':'4', 'stroke-linecap':'round', 'stroke-linejoin':'round',
+        ...(index ? {'data-fw-wave':index} : {})})));
     } else if (shapes?.length) {
       const group = target.appendChild(svgNode('g', {transform:'translate(14 14)'}));
       for (const shape of shapes) group.appendChild(svgNode('path', {d:shape.d, fill:fill || `url(#${id})`,
@@ -541,6 +720,71 @@
     const btn = action(null, click, 'fw-symbol-button' + (extraClass ? ' ' + extraClass : ''), false, soundKind);
     btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
     return btn;
+  }
+  // App-wide icon buttons: a floppy disk saves or applies, a trash can removes, an eye previews.
+  // `armed` shows a remove button waiting for its confirming second tap.
+  function saveButton(label, click, disabled = false) {
+    const btn = iconAction('save', label, click, 'fw-icon-save'); btn.disabled = !!disabled; return btn;
+  }
+  function eyeButton(label, click, disabled = false) {
+    const btn = iconAction('eye', label, click, 'fw-icon-eye'); btn.disabled = !!disabled; return btn;
+  }
+  function trashButton(label, click, disabled = false, armed = false) {
+    const btn = iconAction('remove', armed ? 'Tap again to confirm: ' + label : label, click,
+      'fw-icon-trash' + (armed ? ' fw-armed' : ''));
+    btn.disabled = !!disabled; return btn;
+  }
+  // The power mark beside a battery: a plug with a bolt while charging, a plug with a check
+  // mark when plugged in but not charging, nothing on battery power.
+  function powerMark(charging, plugged) {
+    if (!charging && !plugged) return null;
+    const label = charging ? 'Plugged in, charging' : 'Plugged in, not charging';
+    const wrap = node('span', null, 'fw-power-mark'); wrap.title = label;
+    wrap.setAttribute('role', 'img'); wrap.setAttribute('aria-label', label);
+    const mark = glyph(charging ? 'plug_bolt' : 'plug_check');
+    mark.style.width = '100%'; mark.style.height = '100%';
+    wrap.appendChild(mark);
+    return wrap;
+  }
+  function batteryMeter(percent, charging, plugged) {
+    const wrap = node('span', null, 'fw-battery-chip');
+    const low = percent <= 20 && !charging;
+    const meter = node('span', null, 'fw-battery-meter' + (low ? ' fw-low' : ''));
+    meter.setAttribute('aria-hidden', 'true');
+    for (let index = 0; index < 4; index++) {
+      const slice = node('span', null, 'fw-battery-segment');
+      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, (percent - index * 25) * 4))}%`);
+      meter.appendChild(slice);
+    }
+    const mark = powerMark(charging, plugged);
+    append(wrap, ...(mark ? [mark] : []), meter,
+      node('span', `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
+    return wrap;
+  }
+  // Collapsed cards are remembered on this device.
+  const collapsedCards = new Set();
+  try { for (const id of JSON.parse(localStorage.getItem('framework-collapsed') || '[]')) collapsedCards.add(String(id)); }
+  catch (_) { /* storage is optional */ }
+  // A section on a card of its own. `build` fills it through `content`, like a page does.
+  function card(id, title, build) {
+    const box = node('section', null, 'fw-card'); box.dataset.fwComponent = id;
+    const open = !collapsedCards.has(id);
+    const head = action(null, () => {
+      if (open) collapsedCards.add(id); else collapsedCards.delete(id);
+      try { localStorage.setItem('framework-collapsed', JSON.stringify([...collapsedCards])); } catch (_) {}
+      render();
+    }, 'fw-card-head', false, 'tab');
+    head.setAttribute('aria-expanded', String(open));
+    head.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title);
+    append(head, node('span', title, 'fw-card-title'), glyph(open ? 'chevron_up' : 'chevron_down'));
+    box.appendChild(head);
+    if (open) {
+      const body = node('div', null, 'fw-card-body'), outer = content;
+      content = body;
+      try { build(body); } finally { content = outer; }
+      box.appendChild(body);
+    }
+    return box;
   }
   // Dialog title with its close button on the same line.
   function dialogHead(title, close, label = 'Close') {
@@ -606,19 +850,23 @@
       document.documentElement.style.background = colors.surface || THEME_DEFAULTS.surface;
       document.body.style.background = colors.surface || THEME_DEFAULTS.surface;
     }
+    // The native panel's move and resize marks sit outside the panel element.
+    const themed = window.frameworkPanel && document.documentElement?.style ? [panel, document.documentElement] : [panel];
     for (const name of ['accent','accent-soft','blue','surface','surface-raised','control',
       'control-hover','border','focus','selected','scroll-thumb','text','inactive']) {
-      if (colors[name]) panel.style.setProperty?.('--fw-theme-' + name, colors[name]);
-      else panel.style.removeProperty?.('--fw-theme-' + name);
+      for (const target of themed) {
+        if (colors[name]) target.style.setProperty?.('--fw-theme-' + name, colors[name]);
+        else target.style.removeProperty?.('--fw-theme-' + name);
+      }
     }
   }
   function applyIconSize() {
     const size = snapshot?.config?.modules?.dock_folders?.icon_size || 'medium';
     const metrics = {
-      small: ['70px','72px','7px','38px','28px','27px','32px','65px','32px','18px','26px','28px','20px'],
-      medium: ['87px','86px','10px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'],
-      large: ['104px','102px','12px','58px','44px','38px','44px','95px','42px','22px','35px','40px','29px'],
-    }[size] || ['87px','86px','10px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'];
+      small: ['70px','72px','3px','38px','28px','27px','32px','65px','32px','18px','26px','28px','20px'],
+      medium: ['87px','86px','4px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'],
+      large: ['104px','102px','5px','58px','44px','38px','44px','95px','42px','22px','35px','40px','29px'],
+    }[size] || ['87px','86px','4px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'];
     ['--fw-tile-min','--fw-tile-height','--fw-grid-gap','--fw-icon-shell','--fw-tile-icon',
       '--fw-rail-icon','--fw-action-icon','--fw-icon-result-min','--fw-strip-icon','--fw-chip-icon',
       '--fw-secondary-icon','--fw-choice-icon','--fw-choice-image']
@@ -646,8 +894,142 @@
       h<240?[0,x,chroma]:h<300?[x,0,chroma]:[chroma,0,x];
     return '#'+[r,g,b].map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
   }
+  // Room View tint and Chaperone boundary: SteamVR's own settings, read from the running SteamVR.
+  let appearance = null, appearanceLoading = false;
+  async function refreshAppearance() {
+    if (appearanceLoading) return;
+    appearanceLoading = true;
+    const reply = await call('appearance_status');
+    appearanceLoading = false;
+    appearance = reply.ok ? reply.value : {values:null, reason:reply.error || 'SteamVR settings are unavailable'};
+    if (visible && page === 'customization') render();
+  }
+  async function setAppearance(changes) {
+    const reply = await call('set_appearance', {changes});
+    if (!reply.ok) { setError(reply.error || 'SteamVR refused the setting'); refreshAppearance(); return; }
+    error = ''; appearance = reply.value; render();
+  }
+  function appearanceSlider(label, min, max, step, value, sampleColor, disabled, commit) {
+    const range = node('input'); range.type = 'range'; range.min = min; range.max = max; range.step = step;
+    range.value = value; range.disabled = !!disabled; range.setAttribute('aria-label', label);
+    const sample = node('span', null, sampleColor ? 'fw-hue-sample' : '');
+    if (sampleColor) sample.style.backgroundColor = sampleColor(Number(value));
+    range.addEventListener('pointerdown', holdRender);
+    range.addEventListener('input', () => { if (sampleColor) sample.style.backgroundColor = sampleColor(Number(range.value)); });
+    range.addEventListener('change', () => { releaseRender(); commit(Number(range.value)); });
+    return append(node('label', null, 'fw-appearance-row'), node('span', label), range, sample);
+  }
+  function hsvToRgb(h, s, v) {
+    const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+    return [f(5), f(3), f(1)];
+  }
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), delta = max - Math.min(r, g, b);
+    let h = 0;
+    if (delta) h = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    return [(h * 60 + 360) % 360, max ? delta / max : 0, max];
+  }
+  const rgbCss = rgb => `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+  // A colour picker: quick swatches, a saturation/brightness field and a hue strip. `hueOnly`
+  // leaves out the field (Room View takes a hue and nothing else). `commit(h, s, v)` runs when
+  // a swatch is tapped or a drag ends.
+  function colorPicker(label, [hue, sat, val], hueOnly, commit) {
+    const state = {h:hue, s:hueOnly ? 1 : sat, v:hueOnly ? 1 : val};
+    const wrap = node('div', null, 'fw-pick');
+    wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', label);
+    const sample = node('span', null, 'fw-hue-sample');
+    wrap.appendChild(append(node('div', null, 'fw-pick-head'), node('span', label), sample));
+    const swatches = node('div', null, 'fw-pick-swatches');
+    const presets = Array.from({length:12}, (_, index) => [index * 30, 1, 1]);
+    if (!hueOnly) presets.push([0, 0, 1]);
+    for (const [h, s, v] of presets) {
+      const pick = action(null, () => commit(h, s, v), 'fw-pick-swatch');
+      pick.style.backgroundColor = rgbCss(hsvToRgb(h, s, v));
+      pick.setAttribute('aria-label', `${label}: ${s ? 'hue ' + h + '°' : 'white'}`);
+      swatches.appendChild(pick);
+    }
+    wrap.appendChild(swatches);
+    const field = hueOnly ? null : node('div', null, 'fw-pick-field');
+    const fieldKnob = field ? field.appendChild(node('span', null, 'fw-pick-knob')) : null;
+    const strip = node('div', null, 'fw-pick-hue'), stripKnob = strip.appendChild(node('span', null, 'fw-pick-knob'));
+    const paint = () => {
+      sample.style.backgroundColor = rgbCss(hsvToRgb(state.h, state.s, state.v));
+      stripKnob.style.left = (state.h / 360 * 100) + '%';
+      if (field) {
+        field.style.background = `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),${rgbCss(hsvToRgb(state.h, 1, 1))}`;
+        fieldKnob.style.left = (state.s * 100) + '%'; fieldKnob.style.top = ((1 - state.v) * 100) + '%';
+      }
+    };
+    // Dragging follows the pointer; the setting is written once, when the trigger is released.
+    const drag = (element, apply) => {
+      const move = event => {
+        const box = element.getBoundingClientRect();
+        apply(Math.max(0, Math.min(1, (event.clientX - box.left) / Math.max(1, box.width))),
+              Math.max(0, Math.min(1, (event.clientY - box.top) / Math.max(1, box.height))));
+        paint();
+      };
+      element.addEventListener('pointerdown', event => {
+        if (event.button > 0) return;
+        event.preventDefault(); holdRender(); move(event);
+        try { element.setPointerCapture?.(event.pointerId); } catch (_) {}
+        const finish = () => {
+          element.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', finish); document.removeEventListener('pointercancel', finish);
+          commit(state.h, state.s, state.v);
+        };
+        element.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', finish); document.addEventListener('pointercancel', finish);
+      });
+    };
+    if (field) { drag(field, (px, py) => { state.s = px; state.v = 1 - py; }); wrap.appendChild(field); }
+    drag(strip, px => { state.h = Math.min(359.9, px * 360); });
+    wrap.appendChild(strip);
+    paint();
+    return wrap;
+  }
+  function renderAppearance() {
+    const unavailable = () => {
+      content.appendChild(node('p', !appearance ? 'Reading SteamVR settings…' :
+        appearance.reason || 'SteamVR settings are unavailable', 'fw-muted'));
+    };
+    const v = appearance?.values;
+    const host = content;
+    host.appendChild(card('framework.customization.passthrough', 'Passthrough', () => {
+      if (!v) { unavailable(); return; }
+      const auto = switchInput(v.passthrough_auto_tint, 'Match passthrough tint to content');
+      auto.addEventListener('change', () => { auto.disabled = true; setAppearance({passthrough_auto_tint:auto.checked}); });
+      content.appendChild(append(node('label', null, 'fw-row'), auto, node('span', 'Match Passthrough Tint to Content')));
+      content.appendChild(colorPicker('Passthrough Color', [Math.min(359.9, v.passthrough_hue * 360), 1, 1], true,
+        hue => setAppearance({passthrough_hue:Math.round(hue / 360 * 1000) / 1000})));
+    }));
+    host.appendChild(card('framework.customization.chaperone', 'Chaperone', () => {
+      if (!v) { unavailable(); return; }
+      content.appendChild(node('div', 'Boundary Style', 'fw-label'));
+      content.appendChild(choices('Chaperone boundary style', [{id:0,name:'Beginner'},{id:1,name:'Intermediate'},
+        {id:2,name:'Squares'},{id:3,name:'Advanced'},{id:4,name:'Developer'}], v.chaperone_style,
+        style => setAppearance({chaperone_style:style})));
+      content.appendChild(node('p', "How much of the boundary SteamVR draws: Beginner is a full grid, " +
+        'Advanced only the edges, Developer the floor outline alone.', 'fw-muted'));
+      content.appendChild(colorPicker('Boundary Color',
+        rgbToHsv(v.chaperone_red, v.chaperone_green, v.chaperone_blue), false, (h, s, value) => {
+          const [red, green, blue] = hsvToRgb(h, s, value);
+          setAppearance({chaperone_red:red, chaperone_green:green, chaperone_blue:blue});
+        }));
+      content.appendChild(appearanceSlider('Opacity', 30, 255, 1, v.chaperone_opacity, null, false,
+        opacity => setAppearance({chaperone_opacity:Math.round(opacity)})));
+      content.appendChild(appearanceSlider('Activation Distance', 0.2, 2, 0.05, v.chaperone_distance, null, false,
+        distance => setAppearance({chaperone_distance:distance})));
+      content.appendChild(appearanceSlider('Wall Height', 1, 4, 0.1, v.chaperone_height, null, false,
+        height => setAppearance({chaperone_height:height})));
+      const floor = switchInput(v.chaperone_floor, 'Floor Bounds Always On');
+      floor.addEventListener('change', () => { floor.disabled = true; setAppearance({chaperone_floor:floor.checked}); });
+      content.appendChild(append(node('label', null, 'fw-row'), floor, node('span', 'Floor Bounds Always On')));
+    }));
+  }
   async function refreshCustomization() {
     if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
+    refreshAppearance(); refreshSplash();
     customizationLoading = true;
     const reply = await call('customization_status');
     customizationLoading = false;
@@ -669,10 +1051,8 @@
     coolingLoading = false;
     if (!visible || page !== 'cooling') return;
     coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
-    if (coolingLiveElement && coolingDetailElement && !coolingStatus.error) {
-      coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
-      coolingDetailElement.textContent = coolingDetail(coolingStatus);
-    } else render();
+    if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
+    else render();
   }
   async function refreshDiagnostics() {
     if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
@@ -708,9 +1088,11 @@
   }
   // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
   function updateStrip() {
+    if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
     if (!stripElement?.isConnected || !visible) { render(); return; }
     const fresh = renderStrip();
     stripElement.className = fresh.className;
+    for (const [name, value] of Object.entries(fresh.fwVars || {})) stripElement.style.setProperty(name, value);
     stripElement.replaceChildren(...fresh.children);
     if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);
   }
@@ -730,7 +1112,7 @@
   }
   function openPage(target) {
     if (!['home','cooling','diagnostics','devices','customization','tweaks'].includes(target)) return;
-    leavePage(); page = target; moduleClosed = false; error = ''; render();
+    leavePage(); page = target; setModuleClosed(false); error = ''; render();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
     if (target === 'tweaks') refreshTweaks();
@@ -762,66 +1144,363 @@
     if (on !== undefined) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     return btn;
   }
+  // The icons of SteamVR's own streaming panel (36 x 36 filled shapes), drawn in theme colours.
+  // `arcs`: its three signal arcs, lit by link quality.
+  const STEAM_ICONS = {
+    adapter: [{d:'M20.6562 8.56543L26.5586 2.5L34.0019 9.94336L28.0019 15.9648L20.6562 8.56543ZM28.6094 6.97071L26.9189 5.28028L23.3213 8.87793L25.0117 10.5684L28.6094 6.97071ZM31.3633 9.72461L29.6738 8.03516L26.0762 11.6328L27.7656 13.3223L31.3633 9.72461Z', evenodd:true},
+      {d:'M11.6279 33.5C10.9754 33.5 10.3627 33.2479 9.90624 32.79L3.7119 26.5967C2.76319 25.648 2.76319 24.103 3.7119 23.1543L18.2998 8.56543L27.9375 18.2022L13.3486 32.79C12.8908 33.2477 12.2802 33.4999 11.6279 33.5Z'}],
+    wifi: [{d:'M23 7.83887V5.5H27V11.7285L32.1973 16.7832L30.8027 18.2168L28.9971 16.4609L28.9824 32.3721H7L7.01465 16.4482L5.19727 18.2168L3.80273 16.7832L18 2.97754L23 7.83887ZM9.0166 14.8076L9.00195 30.3721H26.9844L26.999 14.8066L18.0078 6.14746L9.0166 14.8076Z'}],
+    host: [{d:'M34 6H2V28H10.6L9 34H27L25.4 28H34V6ZM30 24H6V10H30V24Z'}],
+    arcs: ['M7.9728 6.62415C7.67855 6.46671 7.3536 6.3861 7.02452 6.38891C6.69545 6.39173 6.37159 6.47788 6.07942 6.64034C5.78725 6.80279 5.53507 7.03694 5.3435 7.32362C5.17589 7.57445 4.85023 7.63252 4.61613 7.45332C4.38202 7.27413 4.32811 6.92553 4.49572 6.67471C4.78308 6.24468 5.16135 5.89347 5.5996 5.64978C6.03786 5.4061 6.52365 5.27686 7.01726 5.27264C7.51088 5.26843 7.9983 5.38934 8.43967 5.6255C8.88104 5.86167 9.26384 6.20637 9.55676 6.63144C9.72762 6.87937 9.67825 7.22885 9.4465 7.41203C9.21475 7.5952 8.88838 7.54271 8.71752 7.29478C8.52224 7.0114 8.26705 6.78159 7.9728 6.62415Z',
+      'M7.02829 2.63868C8.0361 2.63542 9.03018 2.86733 9.92956 3.31526C10.8291 3.76327 11.608 4.41478 12.203 5.21644C12.3922 5.47143 12.3362 5.82903 12.0775 6.01567C11.8187 6.20228 11.455 6.14697 11.2657 5.89192C10.7789 5.23607 10.1414 4.70319 9.40553 4.33666C8.66974 3.97021 7.85651 3.78013 7.03202 3.78277C6.20734 3.78548 5.39428 3.98045 4.66065 4.35183C3.92706 4.72321 3.29304 5.26057 2.81039 5.91964C2.62271 6.17592 2.25972 6.23401 1.99971 6.04911C1.73973 5.8642 1.68169 5.50639 1.86937 5.25012C2.45927 4.44465 3.23379 3.78757 4.13037 3.3337C5.02702 2.87981 6.02038 2.642 7.02829 2.63868Z',
+      'M6.99919 2.94894e-07C8.34461 -0.000354706 9.67111 0.319813 10.8701 0.933627C12.0692 1.5475 13.1069 2.43805 13.8981 3.53238C14.0711 3.77173 14.0185 4.10725 13.7805 4.28126C13.5425 4.45525 13.209 4.40199 13.0359 4.16274C12.3436 3.20519 11.4356 2.42555 10.3864 1.88841C9.33725 1.35131 8.17627 1.07186 6.99895 1.07223C5.82164 1.07262 4.66076 1.35327 3.61194 1.89104C2.56325 2.42881 1.65554 3.20813 0.963889 4.16597C0.790969 4.40545 0.4577 4.45933 0.219542 4.28545C-0.0184666 4.11158 -0.0710612 3.77623 0.101716 3.53681C0.892281 2.44197 1.92948 1.55052 3.1282 0.935903C4.32688 0.321317 5.65367 0.000419026 6.99919 2.94894e-07Z'],
+  };
+  // Steam's own drawings. The host computer is filled with the theme's blue-to-accent gradient,
+  // like FrameWork's own icons.
+  function steamIcon(name, arcs = null) {
+    const svg = svgNode('svg', {viewBox:'0 0 36 36', class:'fw-steam-icon', 'aria-hidden':'true'});
+    let paint = 'currentColor';
+    if (name === 'host') {
+      const id = 'fw-glyph-' + ++glyphSequence;
+      svg.appendChild(append(svgNode('defs'), append(svgNode('linearGradient', {id,x1:'0%',y1:'0%',x2:'100%',y2:'100%'}),
+        svgNode('stop', {offset:'0%','stop-color':'var(--fw-accent-blue)'}), svgNode('stop', {offset:'100%','stop-color':'var(--fw-accent)'}))));
+      paint = `url(#${id})`;
+    }
+    for (const shape of STEAM_ICONS[name]) svg.appendChild(svgNode('path', {d:shape.d, fill:paint,
+      ...(shape.evenodd ? {'fill-rule':'evenodd', 'clip-rule':'evenodd'} : {})}));
+    if (arcs !== null) STEAM_ICONS.arcs.forEach((d, index) => svg.appendChild(svgNode('path', {d,
+      fill:index < arcs ? 'var(--fw-accent-blue)' : 'var(--fw-inactive)', 'fill-opacity':index < arcs ? 1 : 0.35, 'data-fw-arc':index})));
+    return svg;
+  }
   // SteamVR's streaming icon: blue on one link, purple on Multi-Link, grey when not streaming.
+  // It opens FrameWork's own streaming card in the bar (Steam's pop-up cannot be moved).
+  // The bar's cards (volume, notifications, PC streaming): one open at a time.
+  let stripCard = '';
+  function toggleCard(name) { stripCard = stripCard === name ? '' : name; }
+  let stopArmed = false, stopTimer = 0;
+  const streamExpanded = new Set();
   function streamButton(status) {
-    const tray = status.tray || {}, links = status.stream_links || 0, present = !!tray.streaming?.present;
+    const tray = status.tray || {}, links = status.stream_links || 0;
+    // Usable to start a stream too, when Steam knows a PC that can stream VR here.
+    const present = !!tray.streaming?.present || !!status.stream?.hosts?.length;
     const fill = !present ? 'var(--fw-inactive)' : links >= 2 ? 'var(--fw-accent)' : 'var(--fw-accent-blue)';
     const label = !present ? 'Not streaming from a PC' :
-      `${tray.streaming.label || 'PC streaming'}${links >= 2 ? ' · Multi-Link' : links === 1 ? ' · single link' : ''}`;
-    const btn = stripButton('stream_pc', label, undefined, () => stripAction('stream_pc', 'strip_action', {name:'streaming'}),
-      '', !present, tray.streaming?.icon, fill);
+      `${tray.streaming?.label || 'PC streaming'}${links >= 2 ? ' · Multi-Link' : links === 1 ? ' · single link' : ''}`;
+    const btn = stripButton('stream_pc', label, present && (streamLive(status) || stripCard === 'stream'),
+      () => { toggleCard('stream'); stopArmed = false; updateStrip(); }, '', !present, tray.streaming?.icon, fill);
     btn.className += links >= 2 ? ' fw-stream-multi' : links === 1 ? ' fw-stream-single' : '';
+    if (links > 0) {
+      const pips = btn.appendChild(node('span', null, 'fw-stream-pips'));
+      for (let i = 0; i < Math.min(links, 2); i++) pips.appendChild(node('span', null, 'fw-stream-pip'));
+    }
+    btn.setAttribute('aria-expanded', String(stripCard === 'stream' && present));
     return btn;
+  }
+  function streamLive(status) { return status.stream?.active === true || (status.stream_links || 0) > 0; }
+  // Not streaming: each PC Steam can stream VR from, with Start Streaming (SteamVR's home, no game).
+  function streamStart(status, wrap) {
+    const hosts = status.stream?.hosts || [];
+    for (const host of hosts) {
+      const row = node('div', null, 'fw-stream-general');
+      row.dataset.fwHost = host.id;
+      const busy = stripBusy === 'start_streaming';
+      append(row, steamIcon('host'), node('span', host.name, 'fw-stream-name'),
+        node('span', host.online ? 'Available' : 'Offline', 'fw-stream-state' + (host.online ? ' fw-live' : '')),
+        action(busy ? 'Starting…' : 'Start Streaming', () => {
+          stripAction('start_streaming', 'strip_action', {name:'start_streaming', host:host.id});
+        }, '', busy || !host.online));
+      wrap.appendChild(row);
+    }
+    if (!hosts.length) wrap.appendChild(node('div', 'No PC is ready to stream VR. Pair one in Steam’s Remote Play settings.', 'fw-stream-empty'));
+    return wrap;
+  }
+  // A card per link (tap for quality, loss and ping), then the general state with Stop Streaming.
+  function streamPanel(status) {
+    const wrap = node('div', null, 'fw-stream-panel');
+    wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'PC Streaming');
+    if (!streamLive(status)) return streamStart(status, wrap);
+    const links = status.stream?.links || [], active = links.filter(link => link.connected).length;
+    for (const link of links) {
+      const open = streamExpanded.has(link.name);
+      const card = node('div', null, 'fw-stream-link'); card.dataset.fwLink = link.name;
+      const head = action(null, () => {
+        if (open) streamExpanded.delete(link.name); else streamExpanded.add(link.name);
+        updateStrip();
+      }, 'fw-stream-head', false, 'tab');
+      head.setAttribute('aria-expanded', String(open));
+      head.setAttribute('aria-label', `${link.name}: ${link.connected ? 'active' : 'inactive'}`);
+      const arcs = !link.connected ? 0 : ({Excellent:3, Good:2, Poor:1})[link.quality] || 0;
+      append(head, steamIcon(/wi-?fi/i.test(link.name) ? 'wifi' : 'adapter', arcs), node('span', link.name, 'fw-stream-name'),
+        node('span', link.connected ? 'Active' : 'Inactive', 'fw-stream-state' + (link.connected ? ' fw-live' : '')),
+        glyph(open ? 'chevron_up' : 'chevron_down'));
+      card.appendChild(head);
+      if (open) {
+        const body = node('div', null, 'fw-stream-body');
+        const row = (label, value) => body.appendChild(append(node('div', null, 'fw-diagnostic-row'), node('span', label), node('span', value)));
+        row('Quality', link.connected ? link.quality || 'Unavailable' : 'Not in use');
+        if (link.connected) {
+          row('Packet loss', link.packet_loss_percent == null ? 'Unavailable' : link.packet_loss_percent + '%');
+          row('Ping', link.ping_ms == null ? 'Unavailable' : link.ping_ms + ' ms');
+        }
+        card.appendChild(body);
+      }
+      wrap.appendChild(card);
+    }
+    const general = node('div', null, 'fw-stream-general');
+    const host = status.stream?.host || '';
+    const mode = active >= 2 ? 'Multi-Link Streaming' : active === 1 ? 'Single-link streaming' : links.length ? 'Connecting' : 'Streaming';
+    const stop = action(stopArmed ? 'Tap again to stop' : 'Stop Streaming', () => {
+      if (!stopArmed) {
+        stopArmed = true; clearTimeout(stopTimer);
+        stopTimer = setTimeout(() => { stopArmed = false; updateStrip(); }, 4000);
+        updateStrip(); return;
+      }
+      stopArmed = false; if (stripCard === 'stream') stripCard = '';
+      stripAction('stop_streaming', 'strip_action', {name:'stop_streaming', confirm:true});
+    }, stopArmed ? 'fw-danger' : '', stripBusy === 'stop_streaming');
+    append(general, steamIcon('host'), node('span', host ? `${host} · ${mode}` : mode, 'fw-stream-name'), stop);
+    wrap.appendChild(general);
+    return wrap;
+  }
+  // Control Bar items can be switched off one by one in Settings.
+  function stripItem(name) { return snapshot?.config?.modules?.control_strip?.items?.[name] !== false; }
+  // Wi-Fi arcs lit by signal strength: 0 (dot only) to 3 (all arcs); null lights everything.
+  function wifiLevel(dbm) { return dbm == null ? null : dbm >= -55 ? 3 : dbm >= -67 ? 2 : dbm >= -78 ? 1 : 0; }
+  function wifiGlyph(level) { return glyph('wifi', {level}); }
+  // Marks beside the speaker: 0 at 0%, a dot up to 25%, then one more wave per quarter.
+  function volumeLevel(volume) { return volume > 0 ? Math.min(4, Math.ceil(volume / 25)) : 0; }
+  function speakerGlyph(audio) { return audio.muted ? glyph('speaker_off') : glyph('speaker', {volume:audio.volume}); }
+  let speakerButton = null;
+  function micGlyph(mic) { return glyph(mic.muted ? 'microphone_off' : 'microphone'); }
+  // A level follows its slider while it moves: one request at a time per control, always the
+  // latest value next. Releasing the slider sends the final value and rereads the bar.
+  const liveLevels = {};
+  async function sendLive(name, value) {
+    const live = liveLevels[name] ||= {busy:false, next:null};
+    live.next = value;
+    if (live.busy) return;
+    live.busy = true;
+    while (live.next !== null) {
+      const next = live.next; live.next = null;
+      await call('strip_action', {name, value:next, live:true});
+    }
+    live.busy = false;
+  }
+  // One audio row: a mute button with the level's icon, a slider and the percentage.
+  function levelRow({label, level, muted, icon, muteName, levelName, mutedLabel, unmutedLabel, onLive}) {
+    const row = node('div', null, 'fw-strip-row');
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
+    const mute = stripButton(muteName, muted ? mutedLabel : unmutedLabel, muted,
+      () => stripAction(muteName, 'strip_action', {name:muteName, enabled:!muted}));
+    mute.replaceChildren(icon(level));
+    const range = node('input'); range.type = 'range'; range.min = 0; range.max = 100; range.step = 1;
+    range.value = level; range.setAttribute('aria-label', label);
+    const value = node('span', level + '%', 'fw-volume-value');
+    range.addEventListener('pointerdown', holdRender);
+    range.addEventListener('input', () => {
+      const next = Number(range.value);
+      value.textContent = next + '%';
+      mute.replaceChildren(icon(next));
+      onLive?.(next);
+      sendLive(levelName, next);
+    });
+    range.addEventListener('change', () => {
+      releaseRender();
+      if (liveLevels[levelName]) liveLevels[levelName].next = null;
+      stripAction(levelName, 'strip_action', {name:levelName, value:Number(range.value)});
+    });
+    return append(row, mute, range, value);
+  }
+  function volumeRow(audio) {
+    return levelRow({label:'Volume', level:audio.volume, muted:audio.muted, muteName:'mute', levelName:'volume',
+      mutedLabel:'Unmute', unmutedLabel:'Mute', icon:level => speakerGlyph({...audio, volume:level}),
+      onLive:level => {
+        if (!speakerButton?.isConnected) return;
+        speakerButton.replaceChildren(speakerGlyph({...audio, volume:level}));
+        speakerButton.dataset.fwVolumeLevel = audio.muted ? 'muted' : String(volumeLevel(level));
+      }});
+  }
+  function micRow(mic) {
+    return levelRow({label:'Microphone', level:mic.volume, muted:mic.muted, muteName:'mic_mute', levelName:'mic_volume',
+      mutedLabel:'Unmute microphone', unmutedLabel:'Mute microphone', icon:() => micGlyph(mic)});
+  }
+  // Steam's notifications: a bell left of the battery (a badge counts unread ones) that opens
+  // FrameWork's notifications card in the bar.
+  let notesAll = false, dismissArmed = '', dismissTimer = 0;
+  const NOTE_ICONS = {gift:'gift', friend:'friend', family:'family', sale:'sale', comment:'comment', trade:'trade',
+    game:'gamepad', clip:'clip', item:'item', steam:'bell'};
+  function noteAction(what, id) {
+    stripAction('notification', 'strip_action', {name:'notification', do:what, ...(id ? {id} : {})});
+  }
+  function notesButton(status) {
+    const notes = status.notifications || {}, unread = notes.unread || 0;
+    const label = !notes.available ? 'Notifications are unavailable' :
+      unread ? `Notifications: ${unread} unread` : 'Notifications';
+    const open = stripCard === 'notes';
+    const btn = stripButton('bell', label, open, () => {
+      toggleCard('notes'); notesAll = false; dismissArmed = '';
+      // Opening the list is what Steam counts as seeing it: its own bell stops calling.
+      if (stripCard === 'notes' && notes.unviewed > 0) noteAction('viewed'); else updateStrip();
+    });
+    if (unread) btn.appendChild(node('span', unread > 9 ? '9+' : String(unread), 'fw-note-badge'));
+    btn.setAttribute('aria-expanded', String(open));
+    return btn;
+  }
+  function ago(seconds) {
+    if (!seconds) return '';
+    const age = Math.max(0, Date.now() / 1000 - seconds);
+    if (age < 60) return 'now';
+    if (age < 3600) return Math.floor(age / 60) + ' min';
+    if (age < 86400) return Math.floor(age / 3600) + ' h';
+    if (age < 7 * 86400) return Math.floor(age / 86400) + ' d';
+    return new Date(seconds * 1000).toLocaleDateString();
+  }
+  function notesPanel(status) {
+    const notes = status.notifications || {};
+    const wrap = node('div', null, 'fw-note-panel');
+    wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'Notifications');
+    const busy = stripBusy === 'notification';
+    const head = append(node('div', null, 'fw-note-head'), glyph('bell'), node('span', 'Notifications', 'fw-note-title'));
+    if (notes.unread) head.appendChild(action('Mark All Read', () => noteAction('read_all'), '', busy));
+    wrap.appendChild(head);
+    if (!notes.available) {
+      wrap.appendChild(node('div', "Steam's notifications are not available right now.", 'fw-stream-empty'));
+      return wrap;
+    }
+    const items = notes.items || [];
+    for (const item of notesAll ? items : items.slice(0, 5)) {
+      const card = node('div', null, 'fw-note' + (item.read ? '' : ' fw-unread'));
+      card.dataset.fwNote = item.id;
+      const text = append(node('div', null, 'fw-note-text'),
+        append(node('div', null, 'fw-note-line'), node('span', item.title + (item.count > 1 ? ` (${item.count})` : ''), 'fw-note-name'),
+          node('span', ago(item.timestamp), 'fw-note-time')),
+        ...(item.detail ? [node('div', item.detail, 'fw-note-detail')] : []));
+      // Every notification has the same two buttons, sized and highlighted like the bar's own:
+      // the eye opens it (its page in Steam, marking it read), X dismisses it (two taps).
+      const armed = dismissArmed === item.id;
+      const view = iconAction('eye', 'View', () => noteAction('view', item.id), 'fw-strip-btn fw-note-act');
+      const dismiss = iconAction('close', armed ? 'Tap again to dismiss' : 'Dismiss', () => {
+        if (!armed) {
+          dismissArmed = item.id; clearTimeout(dismissTimer);
+          dismissTimer = setTimeout(() => { dismissArmed = ''; updateStrip(); }, 4000);
+          updateStrip(); return;
+        }
+        dismissArmed = ''; noteAction('dismiss', item.id);
+      }, 'fw-strip-btn fw-note-act' + (armed ? ' fw-armed' : ''));
+      view.disabled = dismiss.disabled = busy;
+      append(card, glyph(NOTE_ICONS[item.kind] || 'bell'), text, view, dismiss);
+      wrap.appendChild(card);
+    }
+    if (items.length > 5) wrap.appendChild(action(notesAll ? 'Show Fewer' : `Show All (${items.length})`,
+      () => { notesAll = !notesAll; updateStrip(); }, 'fw-note-more'));
+    if (!items.length) wrap.appendChild(node('div', 'No new notifications', 'fw-stream-empty'));
+    return wrap;
+  }
+  // The time in Steam's own clock format (12 or 24 hours, as the bar reports it), kept current
+  // by the bar's regular refresh.
+  let clockElement = null;
+  // Settings' clock sizes: the time's font size and its tab's height (pixels).
+  const CLOCK_SIZES = {small:[14, 28], medium:[18, 34], large:[23, 40]};
+  // Settings' text sizes: the native panel's magnification (Medium is its default).
+  const TEXT_SIZES = {small:0.70, medium:0.81, large:0.96};
+  function clockSize() {
+    const size = snapshot?.config?.modules?.control_strip?.clock_size;
+    return CLOCK_SIZES[size] ? size : 'small';
+  }
+  // Settings' battery sizes: the tab's scale (its height is 28 pixels at Small, as tall as the
+  // clock's tab of the same size at the others).
+  const BATTERY_SIZES = {small:1, medium:34 / 28, large:40 / 28};
+  function batterySize() {
+    const size = snapshot?.config?.modules?.control_strip?.battery_size;
+    return BATTERY_SIZES[size] ? size : 'small';
+  }
+  function clockText() {
+    const hour24 = stripStatus?.clock?.hour24;
+    const options = {hour:'numeric', minute:'2-digit', ...(typeof hour24 === 'boolean' ? {hour12:!hour24} : {})};
+    try { return new Date().toLocaleTimeString([], options); } catch (_) { return ''; }
+  }
+  function tickClock() {
+    if (!clockElement?.isConnected) return;
+    const text = clockText();
+    if (clockElement.textContent !== text) { clockElement.textContent = text; clockElement.parentElement?.setAttribute?.('aria-label', 'Time ' + text); }
   }
   function renderStrip() {
     const status = stripStatus || {};
     const strip = node('div', null, 'fw-strip');
     strip.dataset.fwComponent = 'framework.control_strip';
     strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Control Bar');
+    // The clock's tab on the bar's top-left corner, mirroring the battery's on the right.
+    clockElement = null;
+    if (stripItem('clock')) {
+      const time = clockText();
+      clockElement = node('span', time, 'fw-clock-time');
+      const tab = append(node('span', null, 'fw-strip-tab fw-clock-tab'), clockElement);
+      tab.setAttribute('role', 'img'); tab.setAttribute('aria-label', 'Time ' + time);
+      tab.dataset.fwClockSize = clockSize();
+      strip.appendChild(tab);
+    }
+    // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
+    const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
+    const batteryScale = BATTERY_SIZES[batterySize()];
+    const batteryShown = stripItem('battery') && status.battery?.percent != null;
+    const tabHeight = Math.ceil(Math.max(28, clockElement ? clockHeight : 0, batteryShown ? 28 * batteryScale : 0));
+    strip.fwVars = {'--fw-clock-font':clockFont + 'px', '--fw-clock-h':clockHeight + 'px', '--fw-tab-h':tabHeight + 'px',
+      '--fw-battery-scale':String(batteryScale)};
+    for (const [name, value] of Object.entries(strip.fwVars)) strip.style.setProperty(name, value);
+    if (window.frameworkPanel) document.documentElement?.style?.setProperty('--fw-tab-h', tabHeight + 'px');
     const battery = status.battery;
-    const batteryChip = battery?.percent != null ? (() => {
-      const power = node('span', null, 'fw-chip');
+    const batteryChip = stripItem('battery') && battery?.percent != null ? (() => {
+      const power = batteryMeter(battery.percent, battery.charging, battery.plugged);
+      power.className += ' fw-strip-tab';
+      power.dataset.fwBatterySize = batterySize();
       power.title = `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
-      const low = battery.percent <= 20 && !battery.charging;
-      const meter = node('span', null, 'fw-battery-meter' + (low ? ' fw-low' : ''));
-      meter.setAttribute('aria-hidden', 'true');
-      for (let index = 0; index < 4; index++) {
-        const slice = node('span', null, 'fw-battery-segment');
-        slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, (battery.percent - index * 25) * 4))}%`);
-        meter.appendChild(slice);
-      }
-      append(power, meter, node('span', `${battery.percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
       return power;
     })() : null;
     const native = window.frameworkPanel;
     const canDock = !!native || !!snapshot?.panel_attachment;
     const dockAvailable = !!native || !!snapshot?.panel_attachment?.available;
     const attached = native ? !!native.attached : !!snapshot?.panel_attachment?.attached;
-    if (canDock) strip.appendChild(stripButton('attach', !dockAvailable ?
+    if (canDock && stripItem('dock')) strip.appendChild(stripButton('attach', !dockAvailable ?
       'Dock is unavailable while the dashboard fallback is in use' : attached ?
       'Detach from the active window' : 'Dock beside the active window', attached, async () => {
         if (native) native.attach(!attached);
         else await request('set_panel_attachment', {attached:!attached});
       }, '', !dockAvailable));
+    const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
     {
       const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
       const airplane = radios.airplane === true;
-      if ('wifi' in radios) strip.appendChild(stripButton('wifi', radios.wifi ? 'Wi-Fi on' : 'Wi-Fi off', radios.wifi,
-        () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
-        radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : ''));
-      if (bt?.available) strip.appendChild(stripButton('bluetooth',
+      if ('wifi' in radios && stripItem('wifi')) {
+        const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
+        const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
+        const wifi = stripButton('wifi', !radios.wifi ? 'Wi-Fi off' : strength ?
+          `Wi-Fi on · ${strength} signal (${Math.round(status.wifi_signal)} dBm)` : 'Wi-Fi on', radios.wifi,
+          () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
+          radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
+        if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
+        strip.appendChild(wifi);
+      }
+      if (bt?.available && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
         `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt.enabled,
         () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ('airplane' in radios) strip.appendChild(stripButton('airplane', airplane ? 'Airplane mode on' : 'Airplane mode off',
+      if ('airplane' in radios && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
         airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
-      if (tray.room_view?.present) strip.appendChild(stripButton('room_view',
+      if (audio) {
+        const speaker = stripButton(audio.muted ? 'speaker_off' : 'speaker',
+          `Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`, stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
+        speaker.replaceChildren(speakerGlyph(audio));
+        speaker.dataset.fwVolumeLevel = audio.muted ? 'muted' : String(volumeLevel(audio.volume));
+        strip.appendChild(speaker); speakerButton = speaker;
+      }
+      if (tray.room_view?.present && stripItem('room_view')) strip.appendChild(stripButton('room_view',
         tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view.active,
         () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view.icon));
-      if (tray.playspace?.present) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
+      if (tray.playspace?.present && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
         () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace.icon));
     }
-    strip.appendChild(streamButton(status));
+    if (stripItem('streaming')) strip.appendChild(streamButton(status));
     if (status.pc_stuck) {
       const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
@@ -830,9 +1509,17 @@
     if (native?.strip) {
       const loose = !!native.stripDetached;
       strip.appendChild(stripButton('popout', loose ? 'Return the Control Bar to the panel' :
-        'Detach the Control Bar and move it on its own', loose, () => native.strip(!loose)));
+        'Detach the Control Bar: move it by its grip, or drop it above the docked window to dock it there',
+        loose, () => native.strip(!loose)));
     }
+    if (stripItem('notifications') && status.notifications) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
+    if (batteryChip || clockElement) strip.className += ' fw-has-tab';
+    if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
+    if (audio && stripCard === 'volume' && status.microphone?.available) strip.appendChild(micRow(status.microphone));
+    if (stripCard === 'notes' && stripItem('notifications') && status.notifications) strip.appendChild(notesPanel(status));
+    if (stripCard === 'stream' && stripItem('streaming') && (status.tray?.streaming?.present || status.stream?.hosts?.length))
+      strip.appendChild(streamPanel(status));
     return strip;
   }
   async function refreshDevices() {
@@ -855,7 +1542,7 @@
     if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
   }
   function leavePage() { if (page === 'devices') stopDeviceScan(); themePreview = ''; themeDraft = null;
-    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashModalOpen = false;
+    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     moviePreviewId = ''; movieRemoveConfirm = ''; forgetConfirm = null; stopGameConfirm = ''; }
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
@@ -900,7 +1587,8 @@
   }
   function toggleMenu() {
     if (visible) { hide(); return false; }
-    visible = true; moduleClosed = false; page = snapshot ? firstPage() : 'home'; error = ''; render();
+    // Shown again the way it was hidden: collapsed to the rail, or open on Apps (the first module).
+    visible = true; page = snapshot ? firstPage() : 'home'; error = ''; render();
     if (page === 'cooling') refreshCooling();
     if (page === 'diagnostics') refreshDiagnostics();
     if (page === 'tweaks') refreshTweaks();
@@ -915,9 +1603,9 @@
   function hide() {
     onPointerCancel();
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = ''; folderEditName = '';
-    removeFolderId = ''; exitConfirm = false; repairConfirm = false;
+    removeFolderId = ''; exitConfirm = false; repairConfirm = false; backupConfirm = false; backupNote = '';
     themePreview = ''; themeDraft = null; themeDeleteConfirm = '';
-    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; movieModalOpen = false; splashModalOpen = false;
+    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     movieRemoveConfirm = ''; renderHeld = false; renderPending = false;
     stopDeviceScan(); forgetConfirm = null;
     render(); call('menu_state', {open:false});
@@ -1350,20 +2038,20 @@
       iconFrame(member.label, memberIcon(member, candidate)), node('span', member.label)));
     const input = field('Display name', editName, 'edit-member:' + edit.location + ':' + edit.key);
     input.addEventListener('input', () => { editName = input.value; });
-    append(content, append(node('label', 'Display name', 'fw-form'), input));
-    content.appendChild(line(action('Save name', async () => {
-      const result = await request('rename_member', {folder_id:edit.location,key:edit.key,name:editName.trim()});
-      if (result) { page = 'home'; edit = null; render(); }
-    }, 'fw-primary')));
+    append(content, append(node('label', 'Display name', 'fw-form'), fieldRow(input,
+      saveButton('Save name', async () => {
+        const result = await request('rename_member', {folder_id:edit.location,key:edit.key,name:editName.trim()});
+        if (result) { page = 'home'; edit = null; render(); }
+      }),
+      trashButton('Remove ' + member.label + ' from FrameWork', async () => {
+        const result = await request('remove_member', {folder_id:edit.location,key:edit.key});
+        if (result) { page = 'home'; edit = null; selected = null; render(); }
+      }))));
     const setIcon = async path => {
       const result = await request('set_member_icon', {folder_id:edit.location,key:edit.key,path});
       if (result) { iconPicker.open = false; render(); }
     };
     content.appendChild(iconChooser(!!member.icon, entry => setIcon(entry.path), () => setIcon('')));
-    content.appendChild(line(action('Remove from FrameWork', async () => {
-      const result = await request('remove_member', {folder_id:edit.location,key:edit.key});
-      if (result) { page = 'home'; edit = null; selected = null; render(); }
-    }, 'fw-danger')));
   }
   function renderFolderEdit() {
     const folder = folders().find(f => f.id === folderEditId);
@@ -1371,12 +2059,12 @@
     const form = node('div', null, 'fw-form');
     const name = field('Folder name', folderEditName, 'edit-folder:' + folder.id); name.maxLength = 42;
     name.addEventListener('input', () => { folderEditName = name.value; });
-    append(form, append(node('label', 'Folder name'), name),
-      action('Save name', async () => {
+    append(form, append(node('label', 'Folder name'), fieldRow(name,
+      saveButton('Save name', async () => {
         const result = await request('rename_folder', {folder_id:folder.id,name:folderEditName.trim()});
         if (result) { folderEditId = ''; folderEditName = ''; page = 'home'; render(); }
-      }, 'fw-primary'));
-    append(form, action('Remove Folder', () => askRemoveFolder(folder.id), 'fw-danger'));
+      }),
+      trashButton('Remove folder ' + folder.name, () => askRemoveFolder(folder.id)))));
     content.appendChild(form);
   }
   function coolingLive(status) {
@@ -1399,13 +2087,6 @@
       card(status.fan_alarm == null ? '—' : status.fan_alarm === 0 ? 'Clear' : 'Alarm', 'Fan alarm'));
     return [banner, grid];
   }
-  function coolingDetail(status) {
-    const selected = coolingConfig().profile || 'stock';
-    if (selected !== 'stock' && !status.framework_controller)
-      return 'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.';
-    return status.controller_detail ||
-      'Live readings refresh every few seconds. Fan output is a percentage of the maximum controller setting; actual RPM may differ.';
-  }
   function renderCooling() {
     const status = coolingStatus;
     if (!status) {
@@ -1419,11 +2100,14 @@
     coolingLiveElement = node('div', null, 'fw-cooling-live');
     coolingLiveElement.replaceChildren(...coolingLive(status));
     content.appendChild(coolingLiveElement);
-    const profiles = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],
-      ['performance','Performance'],['full','Full'],['custom','Custom']];
-    const selected = coolingConfig().profile || 'stock';
+    const builtIn = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],
+      ['performance','Performance'],['full','Full']];
+    const conf = coolingConfig(), selected = conf.profile || 'stock';
+    const saved = conf.saved_profiles || [];
+    const active = selected === 'custom' ? saved.find(profile => profile.id === conf.active_profile) : null;
     const profileBox = node('div', null, 'fw-cooling-profile');
-    const selectedLabel = profiles.find(([id]) => id === selected)?.[1] || 'Stock';
+    const selectedLabel = coolingNew ? 'New Profile' : selected === 'custom' ? active?.name || 'Custom' :
+      builtIn.find(([id]) => id === selected)?.[1] || 'Stock';
     const toggle = action('Profile: ' + selectedLabel + '  ▾', () => {
       coolingPickerOpen = !coolingPickerOpen; render();
     }, 'fw-cooling-profile-toggle');
@@ -1432,33 +2116,79 @@
     profileBox.appendChild(toggle);
     if (coolingPickerOpen) {
       const list = node('div', null, 'fw-picker-list');
-      for (const [id, label] of profiles) {
-        const option = action(label, () => {
-          coolingPickerOpen = false;
-          request('set_cooling_profile', {profile:id});
+      const option = (label, chosen, pick) => {
+        const item = action(label, () => {
+          coolingPickerOpen = false; coolingNew = false; coolingDraftKey = ''; coolingDeleteConfirm = false; pick();
         }, 'fw-picker-option');
-        option.setAttribute('aria-selected', String(id === selected));
-        list.appendChild(option);
-      }
+        item.setAttribute('aria-selected', String(chosen));
+        list.appendChild(item);
+      };
+      for (const [id, label] of builtIn)
+        option(label, !coolingNew && id === selected, () => request('set_cooling_profile', {profile:id}));
+      for (const profile of saved)
+        option(profile.name, !coolingNew && active?.id === profile.id, () => request('use_cooling_profile', {id:profile.id}));
+      // A custom curve from before profiles had names stays selectable until it is saved under one.
+      if (selected === 'custom' && !active) option('Custom', !coolingNew, () => render());
+      option('+ New Profile', coolingNew, () => { coolingNew = true; render(); });
       profileBox.appendChild(list);
     }
     content.appendChild(profileBox);
-    coolingDetailElement = node('p', coolingDetail(status), 'fw-muted');
-    content.appendChild(coolingDetailElement);
-    if (selected === 'custom') renderCoolingCurve();
+    if (selected !== 'stock' && !status.framework_controller) content.appendChild(node('p',
+      'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.', 'fw-muted'));
+    if (coolingNew || selected === 'custom') renderCoolingCurve(active, saved.length);
   }
-  function renderCoolingCurve() {
-    if (!coolingDraft || !coolingDirty)
-      coolingDraft = (coolingConfig().custom_curve || [[40,30],[55,40],[70,58],[80,80],[90,98]])
+  function renderCoolingCurve(active, savedCount) {
+    const key = coolingNew ? 'new' : active?.id || 'custom';
+    if (!coolingDraft || coolingDraftKey !== key) {
+      coolingDraft = (active?.curve || coolingConfig().custom_curve || [[40,30],[55,40],[70,58],[80,80],[90,98]])
         .map(point => [...point]);
-    content.appendChild(node('div', 'Custom fan output (% of max)', 'fw-section'));
-    const plot = svgNode('svg', {viewBox:'0 0 320 98',class:'fw-curve-preview',
+      coolingDraftKey = key; coolingDirty = false; coolingDeleteConfirm = false;
+      coolingName = coolingNew ? '' : active?.name || '';
+    }
+    const name = field('Profile name', coolingName, 'cooling-profile-name'); name.maxLength = 30;
+    name.setAttribute('aria-label', 'Profile name');
+    const canSave = () => !!coolingName.trim() && (coolingDirty || coolingNew || !active || coolingName.trim() !== active.name);
+    const save = saveButton('Save fan profile', async () => {
+      const result = await request('save_cooling_profile',
+        {id:coolingNew ? null : active?.id || null, name:coolingName.trim(), points:coolingDraft});
+      if (result) { coolingDirty = false; coolingNew = false; coolingDraftKey = ''; render(); }
+    }, !canSave());
+    name.addEventListener('input', () => { coolingName = name.value; save.disabled = !canSave(); });
+    const buttons = [save];
+    if (coolingNew) buttons.push(action('Cancel', () => { coolingNew = false; coolingDraftKey = ''; render(); }));
+    else if (active) buttons.push(trashButton('Remove fan profile ' + active.name, async () => {
+      if (!coolingDeleteConfirm) { coolingDeleteConfirm = true; render(); return; }
+      coolingDeleteConfirm = false;
+      if (await request('delete_cooling_profile', {id:active.id})) { coolingDraftKey = ''; render(); }
+    }, false, coolingDeleteConfirm));
+    content.appendChild(fieldRow(name, ...buttons));
+    if (coolingNew && savedCount >= 12)
+      content.appendChild(node('p', 'Twelve profiles are saved. Remove one before saving another.', 'fw-error'));
+    content.appendChild(node('div', 'Fan output (% of max)', 'fw-section'));
+    const plot = svgNode('svg', {viewBox:'0 0 520 118',class:'fw-curve-preview',
       role:'img','aria-label':'Custom fan speed curve'});
+    const x = temp => 24 + (temp - 40) * 9.44, y = pwm => 88 - (pwm - 30) * 1.15;
+    // Dotted guides: one upright line at each temperature the curve is set at, and the
+    // lowest and highest fan output across.
+    for (const pwm of [30, 98]) plot.appendChild(svgNode('line', {x1:10, x2:510, y1:y(pwm), y2:y(pwm),
+      stroke:'var(--fw-inactive)', 'stroke-width':1, 'stroke-dasharray':'2 5', 'stroke-opacity':0.6}));
+    for (const [temp] of coolingDraft) {
+      plot.appendChild(svgNode('line', {x1:x(temp), x2:x(temp), y1:6, y2:94, stroke:'var(--fw-inactive)',
+        'stroke-width':1, 'stroke-dasharray':'2 4', 'data-fw-guide':temp}));
+      const label = svgNode('text', {x:x(temp), y:110, 'text-anchor':'middle', 'font-size':11, fill:'var(--fw-inactive)'});
+      label.textContent = temp + '°';
+      plot.appendChild(label);
+    }
     const graph = svgNode('polyline', {fill:'none',stroke:'var(--fw-accent)',
       'stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'});
-    plot.appendChild(graph); content.appendChild(plot);
-    const updateGraph = () => graph.setAttribute('points', coolingDraft.map(([temp,pwm]) =>
-      `${12 + (temp - 40) * 5.9},${83 - (pwm - 30)}`).join(' '));
+    plot.appendChild(graph);
+    const dots = coolingDraft.map(() => plot.appendChild(svgNode('circle', {r:5, fill:'var(--fw-surface)',
+      stroke:'var(--fw-accent-blue)', 'stroke-width':2.5})));
+    content.appendChild(plot);
+    const updateGraph = () => {
+      graph.setAttribute('points', coolingDraft.map(([temp,pwm]) => `${x(temp)},${y(pwm)}`).join(' '));
+      coolingDraft.forEach(([temp, pwm], index) => { dots[index].setAttribute('cx', x(temp)); dots[index].setAttribute('cy', y(pwm)); });
+    };
     updateGraph();
     coolingDraft.forEach((point, index) => {
       const row = node('div', null, 'fw-curve-row');
@@ -1478,32 +2208,22 @@
         value, up));
     });
     content.appendChild(node('p', 'Available output: 31–100%. At 80 °C the minimum is 80%; at 90 °C it is 100%. Charging keeps at least 41%.', 'fw-muted'));
-    const save = action('Save curve', async () => {
-      const result = await request('set_cooling_curve', {points:coolingDraft});
-      if (result) { coolingDirty = false; coolingDraft = null; render(); }
-    }, 'fw-primary');
-    save.disabled = !coolingDirty;
-    content.appendChild(line(save));
   }
   function diagnosticCards(status) {
     if (!status) return [node('p', 'Reading system and connection state…', 'fw-muted')];
     if (status.error) return [node('p', status.error, 'fw-error')];
     const cells = [];
     const value = (number, suffix = '') => number == null ? 'Unavailable' : `${number}${suffix}`;
-    const card = (title, id, rows) => {
-      const box = node('section', null, 'fw-diagnostic-card');
-      box.dataset.fwComponent = id;
-      box.appendChild(node('div', title, 'fw-diagnostic-title'));
+    const rowsCard = (title, id, rows) => card(id, title, box => {
       for (const [label, reading] of rows) box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
         node('span', label), node('span', reading)));
-      return box;
-    };
+    });
     const sys = status.system || {}, net = status.connection || {};
     const battery = sys.battery || {}, gpu = sys.gpu || {}, memory = sys.memory || {};
     const storage = sys.storage || {}, systemStorage = sys.system_storage || {};
     const fan = sys.fan || {};
     const stream = net.stream_telemetry && typeof net.stream_telemetry === 'object' ? net.stream_telemetry : {};
-    cells.push(card('System Status', 'framework.status', [
+    cells.push(rowsCard('System Status', 'framework.status', [
       ['Battery', battery.percent == null ? 'Unavailable' : `${battery.percent}% · ${battery.state}`],
       ['CPU load', sys.cpu_percent == null ? 'Waiting for next reading' : `${sys.cpu_percent}%`],
       ['GPU load', value(gpu.percent, '%')],
@@ -1517,7 +2237,7 @@
     ]));
     const conflicts = status.conflicts || {};
     const issues = Array.isArray(conflicts.issues) ? conflicts.issues : [];
-    cells.push(card('Compatibility', 'framework.conflicts', issues.length
+    cells.push(rowsCard('Compatibility', 'framework.conflicts', issues.length
       ? issues.map(issue => [issue.name || 'Conflict', issue.detail || 'Review the conflicting app'])
       : [['Conflicting apps', 'None detected'], ['Fan control', conflicts.fan_safe ? 'Single owner verified' : 'Ownership unavailable']]));
     cells.push(...connectionCard(status, net, stream, value));
@@ -1526,57 +2246,47 @@
   const SOURCE_LABELS = {stream:'Stream', wifi:'Wi-Fi', pc:'PC'};
   const HEALTH_LABELS = {good:'Streaming well', degraded:'Streaming with issues', idle:'Not streaming from a PC'};
   const wifiBand = mhz => mhz == null ? null : mhz < 3000 ? '2.4 GHz' : mhz < 5925 ? '5 GHz' : '6 GHz';
-  // One card for everything between the PC and this Frame: overall health, the stream links,
-  // the Frame's Wi-Fi underneath them, FrameWork's own Steam bridges, then the event history.
+  // Everything between the PC and this Frame, a card each: the stream links with overall
+  // health, the Frame's Wi-Fi underneath them, FrameWork's own Steam bridges, the event history.
   function connectionCard(status, net, stream, value) {
-    const box = node('section', null, 'fw-diagnostic-card');
-    box.dataset.fwComponent = 'framework.connection';
-    box.appendChild(node('div', 'Connection', 'fw-diagnostic-title'));
-    const row = (label, reading) => box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
+    const row = (box, label, reading) => box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
       node('span', label), node('span', reading)));
-    const section = (title, id) => {
-      const head = node('div', title, 'fw-diagnostic-section');
-      if (id) head.dataset.fwComponent = id;
-      box.appendChild(head);
-    };
     const health = status.health || null, summary = health?.summary || {};
     const wifi = net.wifi || {}, bridge = net.framework || {};
     const links = Array.isArray(stream.links) ? stream.links : [];
-
-    if (health) {
-      const state = summary.state || 'idle';
-      box.appendChild(append(node('div', null, 'fw-health-state fw-health-' + state),
-        node('span', null, 'fw-health-dot'), node('span', HEALTH_LABELS[state] || HEALTH_LABELS.idle)));
-      if (summary.issues?.length) row('Issues now', summary.issues.join(', '));
-    }
-
-    section('PC Streaming', 'framework.connection.stream');
-    row('Reading', stream.state === 'live' ? 'Live from SteamVR'
-      : stream.state === 'last_seen' && stream.observed_at != null
-        ? `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago` : 'Waiting for Steam streaming status');
-    for (const link of links) {
-      row(link.name, link.connected ? `Connected · ${link.quality || 'quality unavailable'}` : 'Disconnected');
-      if (link.connected) row(`${link.name} loss · ping`,
-        `${value(link.packet_loss_percent, '%')} · ${value(link.ping_ms, ' ms')}`);
-    }
-
-    section('Frame Wi-Fi');
-    row('Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected');
-    if (wifi.connected) {
-      const band = wifiBand(wifi.frequency_mhz);
-      row('Signal', `${value(wifi.signal_dbm, ' dBm')}${band ? ` · ${band} (${wifi.frequency_mhz} MHz)` : ''}`);
-      row('Link rate', wifi.rx_mbps == null || wifi.tx_mbps == null ? 'Unavailable' :
-        `RX ${wifi.rx_mbps} / TX ${wifi.tx_mbps} Mbit/s`);
-    }
-    row('Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable');
-
-    section('FrameWork');
-    row('Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected');
-    row('FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected');
-
-    if (health) {
-      section('Recent events', 'framework.connection.health');
-      row(`Warnings, last ${summary.recent_minutes || 10} min`, String(summary.recent_warnings || 0));
+    const cards = [];
+    cards.push(card('framework.connection.stream', 'PC Streaming', box => {
+      if (health) {
+        const state = summary.state || 'idle';
+        box.appendChild(append(node('div', null, 'fw-health-state fw-health-' + state),
+          node('span', null, 'fw-health-dot'), node('span', HEALTH_LABELS[state] || HEALTH_LABELS.idle)));
+        if (summary.issues?.length) row(box, 'Issues now', summary.issues.join(', '));
+      }
+      row(box, 'Reading', stream.state === 'live' ? 'Live from SteamVR'
+        : stream.state === 'last_seen' && stream.observed_at != null
+          ? `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago` : 'Waiting for Steam streaming status');
+      for (const link of links) {
+        row(box, link.name, link.connected ? `Connected · ${link.quality || 'quality unavailable'}` : 'Disconnected');
+        if (link.connected) row(box, `${link.name} loss · ping`,
+          `${value(link.packet_loss_percent, '%')} · ${value(link.ping_ms, ' ms')}`);
+      }
+    }));
+    cards.push(card('framework.connection.wifi', 'Frame Wi-Fi', box => {
+      row(box, 'Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected');
+      if (wifi.connected) {
+        const band = wifiBand(wifi.frequency_mhz);
+        row(box, 'Signal', `${value(wifi.signal_dbm, ' dBm')}${band ? ` · ${band} (${wifi.frequency_mhz} MHz)` : ''}`);
+        row(box, 'Link rate', wifi.rx_mbps == null || wifi.tx_mbps == null ? 'Unavailable' :
+          `RX ${wifi.rx_mbps} / TX ${wifi.tx_mbps} Mbit/s`);
+      }
+      row(box, 'Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable');
+    }));
+    cards.push(card('framework.connection.bridges', 'FrameWork', box => {
+      row(box, 'Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected');
+      row(box, 'FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected');
+    }));
+    if (health) cards.push(card('framework.connection.health', 'Recent Events', box => {
+      row(box, `Warnings, last ${summary.recent_minutes || 10} min`, String(summary.recent_warnings || 0));
       const events = Array.isArray(health.events) ? health.events : [];
       if (!events.length) box.appendChild(node('p', 'No connection events recorded yet.', 'fw-muted'));
       for (const event of events.slice(0, healthExpanded ? 30 : 6)) {
@@ -1598,8 +2308,8 @@
         render();
       }));
       if (buttons.length) box.appendChild(line(...buttons));
-    }
-    return [box];
+    }));
+    return cards;
   }
   function renderDiagnostics() {
     diagnosticsElement = node('div', null, 'fw-diagnostic-content');
@@ -1643,7 +2353,6 @@
     if (help) content.appendChild(vrHelp(help));
   }
   function renderPcDesktop(status) {
-    content.appendChild(node('div', 'PC Desktop', 'fw-section'));
     if (status.paired === false) {
       append(content, node('p', 'Steam on a Linux PC can leave the PC Desktop black after quickly ' +
         'restarting its desktop capture. The FrameWork PC companion watches for this and can fix it, and ' +
@@ -1689,7 +2398,8 @@
   function renderTweaks() {
     const status = tweaksStatus;
     if (!status) { content.appendChild(node('p', 'Checking the PC…', 'fw-muted')); return; }
-    renderPcDesktop(status);
+    const host = content;
+    host.appendChild(card('framework.tweaks.desktop', 'PC Desktop', () => renderPcDesktop(status)));
     const pcVr = status.status?.vr;
     // Older services do not report streaming; keep their controls editable as before.
     const streaming = status.streaming ? status.streaming.active === true : true;
@@ -1706,42 +2416,42 @@
     const pcLocked = !streaming || !!saved;
     const streamLocked = !streaming || !!frameSaved;
 
-    content.appendChild(node('div', 'Streaming', 'fw-section fw-section-break'));
-    if (!streaming) content.appendChild(append(node('div', null, 'fw-cooling-status fw-stream-note'),
-      node('span', null, 'fw-cooling-dot'),
-      node('span', 'Not streaming. Showing your current settings; start streaming from your PC to change them.')));
-    if (saved) content.appendChild(node('p', 'PC settings last read ' +
-      new Date(saved.saved_at * 1000).toLocaleString() + ', while the PC was reachable.', 'fw-muted'));
-    vrToggle('Multi-Link streaming', 'multilink', pc, pcReason,
-      'Streams over the Wireless Adapter and Wi-Fi at the same time. Turn off to use a single link, ' +
-      'which can help when one network is congested.', pcLocked);
+    host.appendChild(card('framework.tweaks.streaming', 'Streaming', () => {
+      if (!streaming) content.appendChild(append(node('div', null, 'fw-cooling-status fw-stream-note'),
+        node('span', null, 'fw-cooling-dot'), node('span', 'Not streaming.')));
+      if (saved) content.appendChild(node('p', 'PC settings last read ' +
+        new Date(saved.saved_at * 1000).toLocaleString() + ', while the PC was reachable.', 'fw-muted'));
+      vrToggle('Multi-Link streaming', 'multilink', pc, pcReason, '', pcLocked);
+    }));
 
-    content.appendChild(node('div', 'Foveated Streaming', 'fw-section fw-section-break'));
-    vrStepper('Foveated area', 'foveated_angle', pc, {min:-20, max:20, step:2, less:'More detail', more:'More area',
-      format:v => v === 0 ? 'Default' : (v > 0 ? '+' : '') + v + '°'}, pcReason,
-      'The sharp area that follows your gaze. Smaller gives it more detail; larger widens it.', pcLocked);
-    vrToggle('Foveated sharpening', 'foveated_sharpening', frame, frameReason,
-      'Sharpens the running application where you are looking.', streamLocked);
-    vrToggle('Sharpen before encoding', 'encode_sharpening', pc, pcReason,
-      'FidelityFX CAS sharpening on the PC before the stream is encoded.', pcLocked);
-    if (pc?.encode_sharpening) vrStepper('Sharpening strength', 'encode_sharpening_strength', pc,
-      {min:0, max:1, step:0.05, less:'Softer', more:'Sharper', format:v => v.toFixed(2)}, pcReason, '', pcLocked);
-    vrChoice('Highlight foveated areas', 'highlight_foveated', frame, [[0, 'Off'], [1, 'On'], [2, 'Solid']],
-      frameReason, 'Shows the foveated areas while you tune them.', streamLocked);
+    host.appendChild(card('framework.tweaks.foveated', 'Foveated Streaming', () => {
+      vrStepper('Foveated area', 'foveated_angle', pc, {min:-20, max:20, step:2, less:'More detail', more:'More area',
+        format:v => v === 0 ? 'Default' : (v > 0 ? '+' : '') + v + '°'}, pcReason,
+        'The sharp area that follows your gaze. Smaller gives it more detail; larger widens it.', pcLocked);
+      vrToggle('Foveated sharpening', 'foveated_sharpening', frame, frameReason,
+        'Sharpens the running application where you are looking.', streamLocked);
+      vrToggle('Sharpen before encoding', 'encode_sharpening', pc, pcReason,
+        'FidelityFX CAS sharpening on the PC before the stream is encoded.', pcLocked);
+      if (pc?.encode_sharpening) vrStepper('Sharpening strength', 'encode_sharpening_strength', pc,
+        {min:0, max:1, step:0.05, less:'Softer', more:'Sharper', format:v => v.toFixed(2)}, pcReason, '', pcLocked);
+      vrChoice('Highlight foveated areas', 'highlight_foveated', frame, [[0, 'Off'], [1, 'On'], [2, 'Solid']],
+        frameReason, 'Shows the foveated areas while you tune them.', streamLocked);
+    }));
 
-    content.appendChild(node('div', 'Eye Tracking', 'fw-section fw-section-break'));
-    vrToggle('Eye tracking', 'eye_tracking', frame, frameReason, '', !!frameSaved);
-    if (frame?.eye_tracking !== false) {
-      vrChoice('Dominant eye', 'dominant_eye', frame, [[0, 'Left'], [1, 'Right']], frameReason,
-        'Used for screenshots and spectator view.', !!frameSaved);
-      vrToggle('Track dominant eye only', 'dominant_eye_only', frame, frameReason,
-        'Eye tracking ignores the other eye.', !!frameSaved);
-    }
-    vrToggle('Share eye tracking with PC apps', 'share_eye_tracking', pc, pcReason,
-      'Lets other apps on the PC read your eye tracking data.', pcLocked);
-    vrToggle('Send tracking over OSC', 'osc', pc, pcReason,
-      'For apps such as VRChat that read eye tracking over OSC.', pcLocked);
-    if (pc?.osc) vrToggle('Include face tracking over OSC', 'osc_face', pc, pcReason, '', pcLocked);
+    host.appendChild(card('framework.tweaks.eyes', 'Eye Tracking', () => {
+      vrToggle('Eye tracking', 'eye_tracking', frame, frameReason, '', !!frameSaved);
+      if (frame?.eye_tracking !== false) {
+        vrChoice('Dominant eye', 'dominant_eye', frame, [[0, 'Left'], [1, 'Right']], frameReason,
+          'Used for screenshots and spectator view.', !!frameSaved);
+        vrToggle('Track dominant eye only', 'dominant_eye_only', frame, frameReason,
+          'Eye tracking ignores the other eye.', !!frameSaved);
+      }
+      vrToggle('Share eye tracking with PC apps', 'share_eye_tracking', pc, pcReason,
+        'Lets other apps on the PC read your eye tracking data.', pcLocked);
+      vrToggle('Send tracking over OSC', 'osc', pc, pcReason,
+        'For apps such as VRChat that read eye tracking over OSC.', pcLocked);
+      if (pc?.osc) vrToggle('Include face tracking over OSC', 'osc_face', pc, pcReason, '', pcLocked);
+    }));
   }
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',
@@ -1755,17 +2465,19 @@
     haptic_vest:'haptic_vest', haptic_arms:'haptic_arms', haptic_hands:'haptic_hands', haptic_feet:'haptic_feet',
     haptic_face:'haptic_face', haptic_glove:'haptic_glove'};
   const SIDE_LABELS = {left:'Left', right:'Right'};
-  // The kind, side and power of a device: "bHaptics sleeves · Left · Connected · 64% ⚡".
+  // The kind, side and power of a device: "bHaptics sleeves · Left · Connected" then its
+  // battery meter, with the plug mark while it is plugged in or charging.
   function deviceStatus(device, parts) {
     const status = node('span', null, 'fw-muted');
     status.textContent = parts.join(' · ');
+    const plugged = device.plugged === true || device.charging === true;
     if (device.battery !== null && device.battery !== undefined) {
       status.appendChild(node('span', ' · '));
-      status.appendChild(node('span', `${device.battery}%`, 'fw-battery' + (device.battery <= 20 && !device.charging ? ' fw-low' : '')));
+      status.appendChild(batteryMeter(device.battery, device.charging === true, plugged));
+    } else {
+      const mark = powerMark(device.charging === true, plugged);
+      if (mark) { status.appendChild(node('span', ' · ')); status.appendChild(mark); }
     }
-    // The Frame's own headset says exactly what its power is doing ("Plugged in · not charging").
-    if (device.power) status.appendChild(node('span', ' · ' + device.power, device.charging ? 'fw-charging' : ''));
-    else if (device.charging) status.appendChild(node('span', ' · Charging', 'fw-charging'));
     return status;
   }
   function deviceHead(device) {
@@ -1802,7 +2514,7 @@
       buttons.appendChild(act('Cancel', 'cancel_pair'));
     } else if (device.paired) {
       buttons.appendChild(device.connected ? act('Disconnect', 'disconnect') : act('Connect', 'connect', 'fw-primary'));
-      buttons.appendChild(action('Forget', () => { forgetConfirm = device.id; render(); }, '', busy));
+      buttons.appendChild(trashButton('Forget ' + device.name, () => { forgetConfirm = device.id; render(); }, busy));
     } else {
       buttons.appendChild(act('Pair', 'pair', 'fw-primary'));
     }
@@ -1888,9 +2600,9 @@
       name.maxLength = 40;
       name.addEventListener('input', () => {
         themeDraft.name = name.value;
-        if (saveButton) saveButton.disabled = !name.value.trim();
+        if (themeSave) themeSave.disabled = !name.value.trim();
       });
-      let saveButton = null;
+      let themeSave = null;
       dialog.appendChild(append(node('label', 'Name', 'fw-form'), name));
       const colors = node('div', null, 'fw-theme-colors');
       const gridSwatches = {};
@@ -1945,20 +2657,20 @@
         dialog.appendChild(picker);
       }
       const deleting = !!themeDraft.id && themeDeleteConfirm === themeDraft.id;
-      dialog.appendChild(line(saveButton = action('Save', async () => {
+      dialog.appendChild(line(themeSave = saveButton('Save theme', async () => {
         const draft = themeDraft;
         const saved = await request('save_theme', {id:draft.id,name:draft.name.trim(),colors:draft.colors});
         if (!saved) return;
         themePreview = draft.id || saved.themes?.at(-1)?.id || '';
         themeDraft = null; themeColorKey = ''; themeModalOpen = false; render();
-      }, 'fw-primary', !themeDraft.name.trim()), action(deleting ? 'Confirm delete' : 'Delete', async () => {
+      }, !themeDraft.name.trim()), trashButton('Delete theme', async () => {
         if (!deleting) { themeDeleteConfirm = themeDraft.id; render(); return; }
         const id = themeDraft.id;
         const deleted = await request('delete_theme', {id});
         if (!deleted) return;
         themePreview = ''; themeDraft = null; themeColorKey = ''; themeModalOpen = false;
         themeDeleteConfirm = ''; render();
-      }, 'fw-danger', !themeDraft.id)));
+      }, !themeDraft.id, deleting)));
     }
     panel.appendChild(append(backdrop, dialog));
     dialog.scrollTop = themeModalScroll;
@@ -2042,14 +2754,13 @@
     const folder = field('Folder under your home directory', movieFolderDraft, 'custom-boot-video-folder');
     folder.maxLength = 512;
     folder.addEventListener('input', () => { movieFolderDraft = folder.value; saveFolder.disabled = !folder.value.trim(); });
-    let saveFolder = action('Save', async () => {
+    let saveFolder = saveButton('Save folder', async () => {
       movieBusy = 'folder'; render();
       const reply = await call('set_movie_folder', {path:movieFolderDraft.trim()}, 20000);
       movieBusy = '';
       if (!reply.ok) { setError(reply.error || 'Could not save video folder'); return; }
       error = ''; customizationStatus = reply.value; movieFolderDraft = reply.value.movie_folder; movieImportChoice = ''; render();
-    }, 'fw-primary', !movieFolderDraft.trim() || !!movieBusy);
-    saveFolder.setAttribute('aria-label', 'Save folder');
+    }, !movieFolderDraft.trim() || !!movieBusy);
     const rescan = iconAction('refresh', 'Refresh videos', () => refreshCustomization());
     rescan.disabled = !!movieBusy;
     dialog.appendChild(append(node('label', 'Video folder', 'fw-form'), fieldRow(folder, saveFolder, rescan)));
@@ -2094,11 +2805,11 @@
         item.appendChild(node('strong', movie.name));
         const selected = !status.selection?.shuffle && status.selection?.id === '0' &&
           status.selection?.path === movie.steam_url;
-        item.appendChild(line(action('Preview', () => previewMovie(movie), '', !!movieBusy),
-          action('Set', () => setStartupMovie(movie.id), 'fw-primary',
+        item.appendChild(line(eyeButton('Preview ' + movie.name, () => previewMovie(movie), !!movieBusy),
+          saveButton('Use ' + movie.name + ' at startup', () => setStartupMovie(movie.id),
             !!movieBusy || selected || !status.selection_available),
-          ...(movie.managed ? [action(movieRemoveConfirm === movie.id ? 'Confirm remove' : 'Remove',
-            () => removeStartupMovie(movie), 'fw-danger', !!movieBusy)] : [])));
+          ...(movie.managed ? [trashButton('Remove ' + movie.name,
+            () => removeStartupMovie(movie), !!movieBusy, movieRemoveConfirm === movie.id)] : [])));
         dialog.appendChild(item);
       }
     }
@@ -2112,70 +2823,111 @@
     splashRefreshing = true;
     const reply = await call('splash_status');
     splashRefreshing = false;
-    if (!reply.ok) { setError(reply.error || 'Could not read splash images'); return; }
+    if (!reply.ok) { splashStatus = splashStatus || {error:reply.error || 'Could not read splash images'}; render(); return; }
     const changed = JSON.stringify(splashStatus) !== JSON.stringify(reply.value);
     splashStatus = reply.value;
-    if (!splashFolderDraft) splashFolderDraft = reply.value.folder;
-    if (changed) render();
+    if (changed && visible && page === 'customization') render();
   }
-  const splashPoll = setInterval(() => { if (splashModalOpen && !splashBusy) refreshSplash(); }, 3000);
-  async function splashAction(name, arg) {
-    splashBusy = true; render();
-    const reply = await call(name, arg, 20000);
+  const splashPoll = setInterval(() => {
+    if (visible && page === 'customization' && !splashBusy && !renderHeld && !collapsedCards.has('framework.customization.splash')) refreshSplash();
+  }, 5000);
+  const SPLASH_SLOTS = [['logo', 'Logo'], ['background', 'Background']];
+  // What a slot shows now: an image from the folder, '@stock', or '@other' (a custom image
+  // that did not come from this folder).
+  function splashCurrent(slot) {
+    const info = splashStatus?.slots?.[slot] || {};
+    const match = info.source && (splashStatus.images || []).find(item => item.path.split('/').pop() === info.source);
+    return match ? match.path : info.installed ? '@other' : '@stock';
+  }
+  function splashChosen(slot) { return splashPick[slot] ?? splashCurrent(slot); }
+  // Saves both pickers: sets the chosen images and returns a slot to stock where Stock is chosen.
+  async function saveSplash() {
+    splashBusy = true; splashOpen = ''; render();
+    let failure = '';
+    for (const [slot] of SPLASH_SLOTS) {
+      const chosen = splashChosen(slot), current = splashCurrent(slot);
+      if (chosen === current || chosen === '@other') continue;
+      const reply = chosen === '@stock'
+        ? (splashStatus.slots?.[slot]?.managed ? await call('restore_splash_image', {slot}, 20000) : {ok:true, value:splashStatus})
+        : await call('set_splash_image', {slot, path:chosen}, 20000);
+      if (!reply.ok) { failure = reply.error || 'Could not update the splash image'; break; }
+      splashStatus = reply.value;
+    }
     splashBusy = false;
-    if (!reply.ok) { setError(reply.error || 'Could not update splash image'); return; }
-    error = ''; splashStatus = reply.value;
-    splashFolderDraft = reply.value.folder;
-    render();
+    if (failure) { setError(failure); return; }
+    error = ''; splashPick = {logo:null, background:null}; render();
   }
-  function renderSplashModal() {
+  // Returns both slots to the stock images.
+  async function removeSplash() {
+    if (!splashRemoveConfirm) { splashRemoveConfirm = true; render(); return; }
+    splashRemoveConfirm = false; splashBusy = true; render();
+    let failure = '';
+    for (const [slot] of SPLASH_SLOTS) {
+      if (!splashStatus.slots?.[slot]?.managed) continue;
+      const reply = await call('restore_splash_image', {slot}, 20000);
+      if (!reply.ok) { failure = reply.error || 'Could not restore the stock image'; break; }
+      splashStatus = reply.value;
+    }
+    splashBusy = false;
+    if (failure) { setError(failure); return; }
+    error = ''; splashPick = {logo:null, background:null}; render();
+  }
+  function renderSplash() {
+    if (!splashStatus) { content.appendChild(node('p', 'Finding splash images…', 'fw-muted')); return; }
+    if (splashStatus.error) { content.appendChild(node('p', splashStatus.error, 'fw-error')); return; }
+    const images = splashStatus.images || [];
+    const nameOf = value => value === '@stock' ? 'Stock' : value === '@other' ? 'Custom image (not in the folder)' :
+      images.find(item => item.path === value)?.name || 'Stock';
+    for (const [slot, label] of SPLASH_SLOTS) {
+      const chosen = splashChosen(slot), current = splashCurrent(slot), open = splashOpen === slot;
+      const picker = node('div', null, 'fw-movie-picker');
+      const toggle = action(`${label}: ${nameOf(chosen)} ▾`, () => { splashOpen = open ? '' : slot; render(); }, 'fw-movie-toggle');
+      toggle.setAttribute('aria-label', label + ' image picker'); toggle.setAttribute('aria-expanded', String(open));
+      picker.appendChild(toggle);
+      if (open) {
+        const options = node('div', null, 'fw-movie-options'); options.setAttribute('role', 'listbox');
+        const option = (value, text) => {
+          const choice = action(text + (value === current ? ' · current' : ''), () => {
+            splashPick[slot] = value === current ? null : value; splashOpen = ''; splashRemoveConfirm = false; render();
+          });
+          choice.setAttribute('role', 'option'); choice.setAttribute('aria-selected', String(value === chosen));
+          options.appendChild(choice);
+        };
+        option('@stock', 'Stock');
+        if (current === '@other') option('@other', 'Custom image (not in the folder)');
+        for (const item of images) option(item.path, item.name);
+        picker.appendChild(options);
+      }
+      content.appendChild(picker);
+    }
+    const pending = SPLASH_SLOTS.some(([slot]) => splashPick[slot] !== null && splashChosen(slot) !== splashCurrent(slot));
+    const managed = SPLASH_SLOTS.some(([slot]) => splashStatus.slots?.[slot]?.managed);
+    content.appendChild(line(
+      eyeButton('Preview splash screen', () => { splashPreview = true; render(); }, splashBusy),
+      saveButton('Save splash screen', saveSplash, splashBusy || !pending),
+      trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm),
+      node('span', null, 'fw-spacer'), iconAction('refresh', 'Refresh images', refreshSplash)));
+    content.appendChild(node('p', (images.length ? '' : `No 2048 × 2048 PNG images found in ${splashStatus.folder}. `) +
+      'The splash screen appears before the startup video. A change shows from the next boot or the one after.', 'fw-muted'));
+  }
+  function renderSplashPreview() {
     const backdrop = node('div', null, 'fw-confirm-backdrop');
     const dialog = node('div', null, 'fw-confirm fw-movie-dialog');
     dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Splash Images');
-    dialog.appendChild(dialogHead('Splash Images', () => { splashModalOpen = false; render(); }, 'Close Splash Images'));
-    dialog.appendChild(node('p', 'Choose 2048 × 2048 PNG images for the Frame boot background or logo. SteamOS processes changes during boot; they may appear on the following boot.', 'fw-muted'));
-    const folder = field('Folder under your home directory', splashFolderDraft, 'custom-splash-folder');
-    folder.maxLength = 512;
-    folder.addEventListener('input', () => { splashFolderDraft = folder.value; });
-    const saveSplash = action('Save', () => splashAction('set_splash_folder', {path:folder.value.trim()}),
-      'fw-primary', splashBusy || !splashFolderDraft.trim());
-    saveSplash.setAttribute('aria-label', 'Save folder');
-    folder.addEventListener('input', () => { saveSplash.disabled = splashBusy || !folder.value.trim(); });
-    const rescan = iconAction('refresh', 'Refresh images', refreshSplash);
-    rescan.disabled = splashBusy;
-    dialog.appendChild(append(node('label', 'Image folder', 'fw-form'), fieldRow(folder, saveSplash, rescan)));
-    if (splashStatus && splashFolderDraft === splashStatus.folder) {
-      const images = splashStatus.images || [];
-      dialog.appendChild(node('div', 'Images in Folder', 'fw-section fw-section-break'));
-      if (!images.length) dialog.appendChild(node('p', 'No compatible PNG images found in this folder.', 'fw-muted'));
-      else {
-        const list = node('div', null, 'fw-movie-options');
-        list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Splash images in folder');
-        for (const item of images) {
-          const pick = action(item.name + ' · ' + movieSize(item.bytes), () => { splashChoice = item.path; render(); });
-          pick.setAttribute('role', 'option'); pick.setAttribute('aria-selected', String(splashChoice === item.path));
-          list.appendChild(pick);
-        }
-        dialog.appendChild(list);
-        const chosen = images.find(item => item.path === splashChoice);
-        if (chosen && window.frameworkPanel) {
-          const img = node('img', null, 'fw-splash-preview'); img.src = chosen.file_url; img.alt = chosen.name;
-          dialog.appendChild(img);
-        }
-        dialog.appendChild(line(
-          action('Set background', () => splashAction('set_splash_image', {slot:'background', path:chosen.path}),
-            'fw-primary', splashBusy || !chosen),
-          action('Set logo', () => splashAction('set_splash_image', {slot:'logo', path:chosen.path}),
-            'fw-primary', splashBusy || !chosen)));
-      }
-      for (const [slot, label] of [['background', 'Background'], ['logo', 'Logo']]) {
-        const installed = splashStatus.slots?.[slot];
-        dialog.appendChild(line(node('span', label + ': ' + (installed?.installed ? 'custom image installed' : 'stock image')),
-          node('span', null, 'fw-spacer'),
-          action('Restore', () => splashAction('restore_splash_image', {slot}), '', splashBusy || !installed?.managed)));
-      }
-    } else if (splashStatus) dialog.appendChild(node('p', 'Save the folder to see its images.', 'fw-muted'));
+    dialog.setAttribute('aria-label', 'Splash screen preview');
+    dialog.appendChild(dialogHead('Splash Screen Preview', () => { splashPreview = false; render(); }, 'Close preview'));
+    const stage = node('div', null, 'fw-splash-stage');
+    const notes = [];
+    for (const [slot, label] of [['background', 'Background'], ['logo', 'Logo']]) {
+      const item = (splashStatus?.images || []).find(entry => entry.path === splashChosen(slot));
+      if (item?.file_url) {
+        const img = node('img'); img.src = item.file_url; img.alt = label + ': ' + item.name;
+        img.addEventListener('error', () => { img.remove(); });
+        stage.appendChild(img);
+      } else notes.push(`${label}: ${splashChosen(slot) === '@other' ? 'the installed custom image' : 'the stock image'} (not shown here)`);
+    }
+    dialog.appendChild(stage);
+    for (const note of notes) dialog.appendChild(node('p', note, 'fw-muted'));
     panel.appendChild(append(backdrop, dialog));
   }
   function movieSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
@@ -2188,18 +2940,14 @@
     if (selection.path) return status.movies?.find(movie => movie.steam_url === selection.path)?.name || 'Custom video';
     return 'Steam default';
   }
-  function renderCustomization() {
-    const themeHeading = node('div', null, 'fw-section-row');
-    themeHeading.appendChild(node('div', 'Themes', 'fw-section'));
+  function renderThemes() {
     const systemWide = snapshot.config.modules.customization?.system_wide === true;
     const wide = switchInput(systemWide, 'Apply System-Wide');
     wide.addEventListener('change', async () => {
       wide.disabled = true;
       if (await request('set_system_theme', {enabled:wide.checked})) setTimeout(refreshCustomization, 2500);
     });
-    themeHeading.appendChild(append(node('label', null, 'fw-switch-label fw-system-wide'), wide,
-      node('span', 'Apply System-Wide')));
-    content.appendChild(themeHeading);
+    content.appendChild(append(node('label', null, 'fw-row'), wide, node('span', 'Apply System-Wide')));
     const cards = node('div', null, 'fw-theme-grid');
     const selected = themePreview || currentTheme();
     for (const theme of snapshot.themes || []) {
@@ -2217,96 +2965,94 @@
       pick.appendChild(swatches); cards.appendChild(pick);
     }
     content.appendChild(cards);
-    content.appendChild(line(action('Apply', async () => {
+    content.appendChild(line(saveButton('Save theme choice', async () => {
       const theme = themePreview;
       if (!theme) return;
       themePreview = '';
       await request('set_theme', {theme});
-    }, 'fw-primary', !themePreview || themePreview === currentTheme() || !!themeDraft),
+    }, !themePreview || themePreview === currentTheme() || !!themeDraft),
       action('Cancel', () => { themePreview = ''; themeDraft = null; themeDeleteConfirm = ''; render(); }, '', !themePreview && !themeDraft),
       node('span', null, 'fw-spacer'), action('Custom Themes', () => {
       themeModalOpen = true; themeModalScroll = 0; themeDraft = null; render();
     })));
-
-    content.appendChild(node('div', 'Startup Videos', 'fw-section fw-section-break'));
-    if (customizationStatus?.error) content.appendChild(node('p', customizationStatus.error, 'fw-error'));
-    else if (!customizationStatus) content.appendChild(node('p', 'Finding local videos…', 'fw-muted'));
-    else {
-      const status = customizationStatus;
-      const movies = status.movies || [];
-      const current = currentMovieLabel(status);
-      content.appendChild(node('p', current ? 'Now playing at startup: ' + current :
-        status.selection_error || 'Steam startup settings are unavailable.', 'fw-muted fw-movie-current'));
-      const chosen = movies.find(movie => movie.id === movieChoice);
-      const picker = node('div', null, 'fw-movie-picker');
-      const toggle = action((chosen?.name || 'Steam default') + ' ▾', () => {
-        movieDropdownOpen = !movieDropdownOpen; render();
-      }, 'fw-movie-toggle');
-      toggle.setAttribute('aria-label', 'Startup video picker');
-      toggle.setAttribute('aria-expanded', String(movieDropdownOpen));
-      picker.appendChild(toggle);
-      if (movieDropdownOpen) {
-        const options = node('div', null, 'fw-movie-options');
-        options.setAttribute('role', 'listbox');
-        const option = item => {
-          const isCurrent = item.id === 'default' ? current === 'Steam default' :
-            item.source === 'Owned' ? item.item_id === status.selection?.id :
-            !!item.steam_url && item.steam_url === status.selection?.path && status.selection?.id === '0';
-          const choice = action(item.name + (isCurrent ? ' · current' :
-            item.source === 'Owned' && !item.downloaded ? ' · download' : ''),
-            () => { movieChoice = item.id; movieDropdownOpen = false; movieRemoveConfirm = ''; render(); });
-          choice.setAttribute('role', 'option');
-          choice.setAttribute('aria-selected', String(movieChoice === item.id));
-          options.appendChild(choice);
-        };
-        option({id:'default', name:'Steam default'});
-        movies.filter(movie => movie.source === 'Custom').forEach(option);
-        const owned = movies.filter(movie => movie.source === 'Owned');
-        if (owned.length) {
-          options.appendChild(node('div', 'Owned on Steam', 'fw-movie-group'));
-          owned.forEach(option);
-        }
-        const builtIn = movies.filter(movie => !movie.selectable);
-        if (builtIn.length) {
-          options.appendChild(node('div', 'Steam clips · preview only', 'fw-movie-group'));
-          builtIn.forEach(option);
-        }
-        picker.appendChild(options);
+  }
+  function renderStartupVideos() {
+    if (customizationStatus?.error) { content.appendChild(node('p', customizationStatus.error, 'fw-error')); return; }
+    if (!customizationStatus) { content.appendChild(node('p', 'Finding local videos…', 'fw-muted')); return; }
+    const status = customizationStatus;
+    const movies = status.movies || [];
+    const current = currentMovieLabel(status);
+    content.appendChild(node('p', current ? 'Now playing at startup: ' + current :
+      status.selection_error || 'Steam startup settings are unavailable.', 'fw-muted fw-movie-current'));
+    const chosen = movies.find(movie => movie.id === movieChoice);
+    const picker = node('div', null, 'fw-movie-picker');
+    const toggle = action((chosen?.name || 'Steam default') + ' ▾', () => {
+      movieDropdownOpen = !movieDropdownOpen; render();
+    }, 'fw-movie-toggle');
+    toggle.setAttribute('aria-label', 'Startup video picker');
+    toggle.setAttribute('aria-expanded', String(movieDropdownOpen));
+    picker.appendChild(toggle);
+    if (movieDropdownOpen) {
+      const options = node('div', null, 'fw-movie-options');
+      options.setAttribute('role', 'listbox');
+      const option = item => {
+        const isCurrent = item.id === 'default' ? current === 'Steam default' :
+          item.source === 'Owned' ? item.item_id === status.selection?.id :
+          !!item.steam_url && item.steam_url === status.selection?.path && status.selection?.id === '0';
+        const choice = action(item.name + (isCurrent ? ' · current' :
+          item.source === 'Owned' && !item.downloaded ? ' · download' : ''),
+          () => { movieChoice = item.id; movieDropdownOpen = false; movieRemoveConfirm = ''; render(); });
+        choice.setAttribute('role', 'option');
+        choice.setAttribute('aria-selected', String(movieChoice === item.id));
+        options.appendChild(choice);
+      };
+      option({id:'default', name:'Steam default'});
+      movies.filter(movie => movie.source === 'Custom').forEach(option);
+      const owned = movies.filter(movie => movie.source === 'Owned');
+      if (owned.length) {
+        options.appendChild(node('div', 'Owned on Steam', 'fw-movie-group'));
+        owned.forEach(option);
       }
-      content.appendChild(picker);
-      if (status.owned_error) content.appendChild(node('p', status.owned_error, 'fw-muted'));
-      const owned = chosen?.source === 'Owned';
-      const selection = status.selection || {};
-      const inUse = !selection.shuffle && (owned ? selection.id === chosen.item_id :
-        selection.id === '0' && selection.path === (chosen?.steam_url || ''));
-      const removable = !!chosen?.managed || owned && chosen.downloaded;
-      const removing = removable && movieRemoveConfirm === chosen.id;
-      const busy = !!movieBusy;
-      content.appendChild(line(
-        action(movieBusy === 'download' ? 'Downloading…' : owned && !chosen.downloaded ? 'Download and Preview' : 'Preview',
-          () => previewMovie(chosen), '', !chosen || busy),
-        action('Set', () => setStartupMovie(movieChoice), 'fw-primary',
-          busy || !status.selection_available || (!!chosen && (!chosen.selectable || owned && !chosen.downloaded)) || inUse),
-        ...(removable ? [action(removing ? 'Confirm remove' : owned ? 'Remove download' : 'Remove', async () => {
-          await removeStartupMovie(chosen);
-        }, 'fw-danger', busy)] : []), node('span', null, 'fw-spacer'),
-        action('Custom Boot Videos', () => {
-          movieFolderDraft = status.movie_folder || '~/Documents/FrameWork/Boot_Videos'; movieImportChoice = '';
-          movieModalScroll = 0; movieModalOpen = true; render();
-        })));
-      if (owned) content.appendChild(node('p', chosen.downloaded ?
-        'Downloaded from your Steam Points Shop items.' :
-        'Owned on Steam. Download it to preview locally, then Set it for startup.', 'fw-muted'));
-      content.appendChild(node('p', 'For a screen-filling result, use a 16:9 video such as 1920 × 1080. Wider videos may be cropped. Steam plays the set video on its next startup.', 'fw-muted'));
+      const builtIn = movies.filter(movie => !movie.selectable);
+      if (builtIn.length) {
+        options.appendChild(node('div', 'Steam clips · preview only', 'fw-movie-group'));
+        builtIn.forEach(option);
+      }
+      picker.appendChild(options);
     }
-
-    content.appendChild(node('div', 'Splash Images', 'fw-section fw-section-break'));
-    content.appendChild(line(action('Customize Splash Images', () => {
-      splashModalOpen = true; splashStatus = null; splashChoice = ''; splashFolderDraft = '';
-      render(); refreshSplash();
-    })));
-    content.appendChild(node('p', 'The splash image appears before Steam’s startup video. Background and logo changes need a later boot to appear.', 'fw-muted'));
-    content.appendChild(node('p', 'Controller laser pointer styles are not customizable: SteamVR has no system-wide override on this Frame.', 'fw-muted'));
+    content.appendChild(picker);
+    if (status.owned_error) content.appendChild(node('p', status.owned_error, 'fw-muted'));
+    const owned = chosen?.source === 'Owned';
+    const selection = status.selection || {};
+    const inUse = !selection.shuffle && (owned ? selection.id === chosen.item_id :
+      selection.id === '0' && selection.path === (chosen?.steam_url || ''));
+    const removable = !!chosen?.managed || owned && chosen.downloaded;
+    const removing = removable && movieRemoveConfirm === chosen.id;
+    const busy = !!movieBusy;
+    content.appendChild(line(
+      eyeButton(movieBusy === 'download' ? 'Downloading…' : owned && !chosen.downloaded ? 'Download and preview' : 'Preview video',
+        () => previewMovie(chosen), !chosen || busy),
+      saveButton('Use this video at startup', () => setStartupMovie(movieChoice),
+        busy || !status.selection_available || (!!chosen && (!chosen.selectable || owned && !chosen.downloaded)) || inUse),
+      ...(removable ? [trashButton(owned ? 'Remove download' : 'Remove video', async () => {
+        await removeStartupMovie(chosen);
+      }, busy, removing)] : []), node('span', null, 'fw-spacer'),
+      action('Custom Boot Videos', () => {
+        movieFolderDraft = status.movie_folder || '~/Documents/FrameWork/Boot_Videos'; movieImportChoice = '';
+        movieModalScroll = 0; movieModalOpen = true; render();
+      })));
+    if (movieBusy === 'download') content.appendChild(node('p', 'Downloading from Steam…', 'fw-muted'));
+    if (owned) content.appendChild(node('p', chosen.downloaded ?
+      'Downloaded from your Steam Points Shop items.' :
+      'Owned on Steam. Preview downloads it; then save it for startup.', 'fw-muted'));
+    content.appendChild(node('p', 'For a screen-filling result, use a 16:9 video such as 1920 × 1080. Wider videos may be cropped. Steam plays the saved video on its next startup.', 'fw-muted'));
+  }
+  function renderCustomization() {
+    const host = content;
+    host.appendChild(card('framework.customization.themes', 'Themes', renderThemes));
+    renderAppearance();
+    host.appendChild(card('framework.customization.videos', 'Startup Videos', renderStartupVideos));
+    host.appendChild(card('framework.customization.splash', 'Splash Screen', renderSplash));
   }
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
@@ -2315,13 +3061,27 @@
       content.appendChild(node('div', 'Directories', 'fw-section fw-section-break'));
       const root = field('Root directory', contentRoot(), 'frame-content-root');
       root.maxLength = 480; root.setAttribute('aria-label', 'Root directory');
-      const save = action('Save', () => request('set_content_folders', {frame_root: root.value.trim().replace(/\/+$/, ''),
+      const save = saveButton('Save root directory', () => request('set_content_folders', {frame_root: root.value.trim().replace(/\/+$/, ''),
         pc_transfer_folder: snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork/Transfer'}));
-      save.setAttribute('aria-label', 'Save root directory');
       content.appendChild(append(node('label', null, 'fw-row'), node('span', 'Root'), fieldRow(root, save)));
       content.appendChild(node('p', 'Transfer, Logs, Boot_Videos and Splash_Images are kept inside this folder.', 'fw-muted'));
     }
-    content.appendChild(node('div', 'Modules', 'fw-section fw-section-break'));
+    content.appendChild(node('div', 'Backup', 'fw-section fw-section-break'));
+    if (!backupStatus && !backupBusy) backupAction('backup_status');
+    const restore = action(backupConfirm ? 'Confirm Restore' : 'Restore Latest Backup', () => {
+      if (!backupConfirm) { backupConfirm = true; render(); return; }
+      backupAction('backup_restore', {confirm:true});
+    }, backupConfirm ? 'fw-danger' : '', backupBusy || !backupStatus?.count);
+    content.appendChild(line(action('Back Up Configuration', () => backupAction('backup_save'), 'fw-primary', backupBusy),
+      restore, ...(backupConfirm ? [action('Cancel', () => { backupConfirm = false; render(); })] : [])));
+    content.appendChild(node('p', backupNote || (backupStatus?.unavailable ? 'Backup needs FrameWork 1.0.22 or newer on the Frame.' :
+      backupStatus ? (backupStatus.count ?
+      `Latest: ${backupStatus.latest} in ${backupStatus.folder}` : `Backups are saved in ${backupStatus.folder}`) :
+      'Checking backups…'), 'fw-muted'));
+    content.appendChild(node('div', 'Modules and Control Bar', 'fw-section fw-section-break'));
+    // Modules on the left; on the right, the items the Control Bar shows.
+    const columns = node('div', null, 'fw-two-col');
+    const moduleColumn = append(node('div'), node('div', 'Modules', 'fw-section'));
     for (const [id, label, enabled] of [
       ['dock_folders', 'Apps', appsEnabled()],
       ['cooling', 'Cooling', coolingEnabled()],
@@ -2336,8 +3096,22 @@
         toggle.disabled = true;
         request('set_module_enabled', {module_id:id,enabled:toggle.checked});
       });
-      append(content, append(node('label', null, 'fw-row'), toggle, node('span', label)));
+      append(moduleColumn, append(node('label', null, 'fw-row'), toggle, node('span', label)));
     }
+    const itemColumn = append(node('div'), node('div', 'Control Bar Items', 'fw-section'));
+    for (const [id, label] of [['clock', 'Clock'], ['dock', 'Dock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'], ['airplane', 'Airplane Mode'],
+      ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'], ['streaming', 'PC Streaming'], ['notifications', 'Notifications'],
+      ['battery', 'Battery']]) {
+      const toggle = switchInput(stripItem(id), `Show ${label} on the Control Bar`);
+      toggle.disabled = !stripEnabled();
+      toggle.dataset.fwStripItem = id;
+      toggle.addEventListener('change', () => {
+        toggle.disabled = true;
+        request('set_strip_item', {item:id, enabled:toggle.checked});
+      });
+      append(itemColumn, append(node('label', null, 'fw-row' + (stripEnabled() ? '' : ' fw-locked')), toggle, node('span', label)));
+    }
+    content.appendChild(append(columns, moduleColumn, itemColumn));
     content.appendChild(node('div', 'Consolidation', 'fw-section fw-section-break'));
     const checkbox = switchInput(!!dock().hide_grouped_icons, 'Hide assigned original icons');
     checkbox.addEventListener('change', () => { const enabled = checkbox.checked; checkbox.disabled = true;
@@ -2351,6 +3125,7 @@
         request('set_strip_hide_tray', {enabled}); });
       append(content, append(node('label', null, 'fw-row'), trayToggle,
         node('span', 'Hide Migrated System Tools')));
+      content.appendChild(node('p', "Hides Steam's own taskbar icons for the items the Control Bar shows.", 'fw-muted'));
     }
     content.appendChild(node('div', 'Interface', 'fw-section fw-section-break'));
     const sounds = switchInput(dock().sound_enabled !== false, 'Interface sounds');
@@ -2362,28 +3137,87 @@
     });
     append(content, append(node('label', null, 'fw-row'), sounds,
       node('span', 'Interface Sounds')));
-    const iconRow = node('div', null, 'fw-compact-row');
-    iconRow.appendChild(node('span', 'Icon Size', 'fw-grow'));
-    const iconSize = dock().icon_size || 'medium';
-    for (const [size, label] of [['small','S'],['medium','M'],['large','L']]) {
-      const choice = action(null, () => request('set_icon_size', {size}), 'fw-icon-size');
-      choice.setAttribute('aria-label', `${size[0].toUpperCase() + size.slice(1)} icons`);
-      choice.setAttribute('aria-pressed', String(iconSize === size));
-      choice.appendChild(append(node('span', null, `fw-size-example fw-size-example-${size}`),
-        node('span', label, 'fw-size-example-label')));
-      iconRow.appendChild(choice);
+    // Sizes, each as three S/M/L buttons drawn at their own size.
+    const sizeRow = (label, noun, current, pick, key, disabled = false) => {
+      const row = node('div', null, 'fw-compact-row');
+      row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
+      row.appendChild(node('span', label, 'fw-grow'));
+      for (const [size, letter] of [['small','S'],['medium','M'],['large','L']]) {
+        const choice = action(null, () => pick(size), 'fw-icon-size', disabled);
+        choice.setAttribute('aria-label', `${size[0].toUpperCase() + size.slice(1)} ${noun}`);
+        choice.setAttribute('aria-pressed', String(current === size));
+        if (key) choice.dataset[key] = size;
+        choice.appendChild(append(node('span', null, `fw-size-example fw-size-example-${size}`),
+          node('span', letter, 'fw-size-example-label')));
+        row.appendChild(choice);
+      }
+      return content.appendChild(row);
+    };
+    sizeRow('Icon Size', 'icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}), 'fwIconSize');
+    if (window.frameworkPanel) {
+      // The panel's text magnification (kept by the native panel with its size and position).
+      const native = window.frameworkPanel;
+      const level = typeof native.zoomLevel === 'number' ? native.zoomLevel : 0;
+      const current = Object.entries(TEXT_SIZES).find(([, value]) => Math.abs(value - level) < 0.02)?.[0] || '';
+      sizeRow('Text Size', 'text', current, size => {
+        if (native.zoomTo) native.zoomTo(TEXT_SIZES[size]);
+        else if (level > 0) native.zoom?.(TEXT_SIZES[size] / level);
+      }, 'fwTextSize');
     }
-    content.appendChild(iconRow);
+    sizeRow('Clock Size', 'clock', clockSize(), size => request('set_clock_size', {size}), 'fwClockSize', !stripEnabled());
+    sizeRow('Battery Size', 'battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize',
+      !stripEnabled());
+    // Which side of the panel its navigation bar is on. (Where the panel and the Control Bar
+    // dock is chosen by dropping them beside or above the window.)
+    for (const [key, label, enabled] of [['nav_side', 'NavBar Side', true]]) {
+      if (!enabled) continue;
+      const row = node('div', null, 'fw-compact-row');
+      row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
+      row.appendChild(node('span', label, 'fw-grow'));
+      const current = dock()[key] === 'left' ? 'left' : 'right';
+      for (const [side, text] of [['left', 'Left'], ['right', 'Right']]) {
+        const choice = action(text, () => request('set_panel_sides', {[key]:side}), side === current ? 'fw-primary' : '', side === current);
+        choice.setAttribute('aria-pressed', String(side === current));
+        choice.dataset.fwSide = key + ':' + side;
+        row.appendChild(choice);
+      }
+      content.appendChild(row);
+    }
     if (window.frameworkPanel) {
       const native = window.frameworkPanel;
+      // Space between the active window and the docked panel, and a Control Bar docked above it.
+      for (const [key, label] of [['dock_gap', 'Panel Gap'], ['bar_gap', 'Control Bar Gap']]) {
+        const value = typeof dock()[key] === 'number' ? dock()[key] : 3;
+        const set = next => request('set_panel_gaps', {[key]:Math.round(Math.max(0, Math.min(15, next)) * 10) / 10});
+        const row = node('div', null, 'fw-compact-row');
+        const less = action('−', () => set(value - 0.5), 'fw-compact', value <= 0);
+        const more = action('+', () => set(value + 0.5), 'fw-compact', value >= 15);
+        less.setAttribute('aria-label', `${label}: smaller`); more.setAttribute('aria-label', `${label}: larger`);
+        content.appendChild(append(row, node('span', label, 'fw-grow'), less,
+          node('span', value.toFixed(1) + ' cm', 'fw-stepper-value'), more));
+      }
+      // A Control Bar docked above the window can span the window's whole width (room for more controls).
+      const across = native.stripDock === 3;
+      const widthRow = node('div', null, 'fw-compact-row');
+      widthRow.setAttribute('role', 'group'); widthRow.setAttribute('aria-label', 'Control Bar Width');
+      widthRow.appendChild(node('span', 'Control Bar Width', 'fw-grow'));
+      for (const [wide, text] of [[false, 'Panel'], [true, 'Window']]) {
+        // A width dragged at the bar's right end is neither: Panel brings back the panel's width.
+        const chosen = wide ? across : !across && !native.stripSized;
+        const choice = action(text, () => native.stripPlace?.(wide ? 3 : 1), chosen ? 'fw-primary' : '', chosen);
+        choice.setAttribute('aria-pressed', String(chosen));
+        choice.setAttribute('aria-label', wide ? 'Control Bar across the top of the window' : 'Control Bar as wide as the panel');
+        widthRow.appendChild(choice);
+      }
+      content.appendChild(widthRow);
+      content.appendChild(node('p', "To dock, drop the panel beside the window's left or right edge, and the detached " +
+        "Control Bar just above its left end, middle or right end. Window width spans the bar across the top of " +
+        "the window while the panel is docked. A detached Control Bar can also be made wider or narrower on its " +
+        "own by holding and moving its right end.", 'fw-muted'));
       content.appendChild(node('div', 'Panel Size and Position', 'fw-section fw-section-break'));
-      const textRow = node('div', null, 'fw-compact-row');
-      const textLabel = node('span', 'Text Size', 'fw-grow');
-      const down = action('↓', () => native.zoom(0.9), 'fw-compact');
-      const up = action('↑', () => native.zoom(1.1), 'fw-compact');
-      down.setAttribute('aria-label', 'Decrease text size'); up.setAttribute('aria-label', 'Increase text size');
-      append(content, append(textRow, textLabel, down, up));
-      content.appendChild(line(action('Reset Panel', () => native.reset())));
+      // The Control Bar's own button returns it too; this one is here in case the bar is out of reach.
+      content.appendChild(line(action('Reset Panel', () => native.reset()),
+        ...(native.stripDetached && native.strip ? [action('Return Control Bar', () => native.strip(false))] : [])));
     }
     if (!window.FrameWorkDesktop) {
       const exit = action('Exit FrameWork', () => { exitConfirm = true; render(); }, 'fw-danger');
@@ -2416,7 +3250,7 @@
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
       panel.appendChild(append(backdrop, confirm));
     }
-    content.appendChild(node('p', 'FrameWork 1.0.21', 'fw-muted'));
+    content.appendChild(node('p', 'FrameWork 1.0.22', 'fw-muted'));
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
@@ -2433,42 +3267,50 @@
     panel.replaceChildren();
     const withStrip = stripEnabled() && !!snapshot;
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
-    panel.className = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '');
+    panel.className = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
+      (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '');
     stripElement = withStrip ? panel.appendChild(renderStrip()) : null;
     const body = node('div', null, 'fw-body');
     panel.appendChild(body);
-    coolingLiveElement = null; coolingDetailElement = null; diagnosticsElement = null; pickerListElement = null;
+    coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
     content = node('div', null, 'fw-content');
     renderedPage = page;
     body.appendChild(content);
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
-      leavePage(); page = 'home'; moduleClosed = false; error = ''; appPickerOpen = false; locationOpen = false; render();
+      if (collapseIfOpen(['home','add','edit','folder_edit'].includes(page))) return;
+      leavePage(); page = 'home'; setModuleClosed(false); error = ''; appPickerOpen = false; locationOpen = false; render();
     }, 'fw-rail-tab' + (['home','add','edit','folder_edit'].includes(page) ? ' fw-active' : ''), 'tab') : null;
     appsTab?.setAttribute('aria-current', ['home','add','edit','folder_edit'].includes(page) ? 'page' : 'false');
     const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
-      leavePage(); page = 'cooling'; moduleClosed = false; error = ''; render(); refreshCooling();
+      if (collapseIfOpen(page === 'cooling')) return;
+      leavePage(); page = 'cooling'; setModuleClosed(false); error = ''; render(); refreshCooling();
     }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
     coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
     const diagnosticsTab = diagnosticsEnabled() ? iconAction('heartbeat', 'Diagnostics', () => {
-      leavePage(); page = 'diagnostics'; moduleClosed = false; error = ''; render(); refreshDiagnostics();
+      if (collapseIfOpen(page === 'diagnostics')) return;
+      leavePage(); page = 'diagnostics'; setModuleClosed(false); error = ''; render(); refreshDiagnostics();
     }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
     diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
     const devicesTab = devicesEnabled() ? iconAction('bluetooth', 'Devices', () => {
-      leavePage(); page = 'devices'; moduleClosed = false; error = ''; render(); refreshDevices();
+      if (collapseIfOpen(page === 'devices')) return;
+      leavePage(); page = 'devices'; setModuleClosed(false); error = ''; render(); refreshDevices();
     }, 'fw-rail-tab' + (page === 'devices' ? ' fw-active' : ''), 'tab') : null;
     devicesTab?.setAttribute('aria-current', page === 'devices' ? 'page' : 'false');
     const customizationTab = customizationEnabled() ? iconAction('palette', 'Customization', () => {
-      leavePage(); page = 'customization'; moduleClosed = false; error = ''; render(); refreshCustomization();
+      if (collapseIfOpen(page === 'customization')) return;
+      leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
     const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
-      leavePage(); page = 'tweaks'; moduleClosed = false; error = ''; repairConfirm = false; render(); refreshTweaks();
+      if (collapseIfOpen(page === 'tweaks')) return;
+      leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
     tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
-      leavePage(); page = 'manage'; moduleClosed = false; error = ''; exitConfirm = false; render();
+      if (collapseIfOpen(page === 'manage')) return;
+      leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; render();
     }, 'fw-rail-tab fw-rail-bottom' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     append(rail, ...(appsTab ? [appsTab] : []), ...(coolingTab ? [coolingTab] : []),
@@ -2476,7 +3318,7 @@
       ...(customizationTab ? [customizationTab] : []),
       ...(tweaksTab ? [tweaksTab] : []), settingsTab);
     body.appendChild(rail);
-    bodyElement = body; looseStripNow = looseStrip;
+    bodyElement = body; railElement = rail; looseStripNow = looseStrip;
     reportLayout(body, looseStrip);
     if (moduleClosed) {
       body.classList.add('fw-module-closed');
@@ -2502,7 +3344,7 @@
     lock.setAttribute('aria-pressed', String(!layoutUnlocked));
     const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
-      leavePage(); moduleClosed = true; render();
+      leavePage(); setModuleClosed(true); render();
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
       ...(appPage ? [lock, add] : []), close);
@@ -2523,7 +3365,7 @@
     else renderHome();
     if (page === 'customization' && themeModalOpen) renderThemeModal();
     if (page === 'customization' && movieModalOpen) renderMovieModal();
-    if (page === 'customization' && splashModalOpen) renderSplashModal();
+    if (page === 'customization' && splashPreview) renderSplashPreview();
     if (page === 'customization' && moviePreviewId) {
       const movie = customizationStatus?.movies?.find(item => item.id === moviePreviewId);
       if (movie) renderMoviePreview(movie);
@@ -2559,6 +3401,7 @@
     document.removeEventListener?.('pointerup', onPointerUp);
     document.removeEventListener?.('pointercancel', onPointerCancel);
     window.removeEventListener?.('fw-panel-state', onPanelState);
+    window.removeEventListener?.('resize', relayout);
     if (panel.isConnected) panel.remove(); if (style.isConnected) style.remove();
     if (window.FrameWorkUI === api) delete window.FrameWorkUI;
   }
@@ -2570,20 +3413,30 @@
   function onPanelState() { if (visible) render(); }
   // The native panel draws one page onto its OpenVR surfaces. It needs to know when most of
   // the page is deliberately empty, and where a detached Control Bar ends and the panel begins.
-  let reportedLayout = '', bodyElement = null, looseStripNow = false;
-  function reportLayout(body, looseStrip) {
+  let reportedLayout = '', bodyElement = null, railElement = null, looseStripNow = false;
+  function reportLayout(body, looseStrip, force = false) {
     const native = window.frameworkPanel;
     if (!native?.layout) return;
     const ratio = window.devicePixelRatio || 1;
     const split = looseStrip && stripElement ? {
       strip: Math.round(stripElement.getBoundingClientRect().bottom * ratio),
       body: Math.round(body.getBoundingClientRect().top * ratio)} : {strip:0, body:0};
-    const next = JSON.stringify({sparse:moduleClosed, ...split});
-    if (next === reportedLayout) return;
-    reportedLayout = next; native.layout(moduleClosed, split.strip, split.body);
+    // A closed module leaves only the navigation rail: the panel's move grip goes to its top.
+    const box = moduleClosed && railElement?.isConnected ? railElement.getBoundingClientRect() : null;
+    const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left)} : null;
+    const next = JSON.stringify({sparse:moduleClosed, ...split, rail});
+    if (next === reportedLayout && !force) return;
+    reportedLayout = next; native.layout(moduleClosed, split.strip, split.body, rail);
   }
+  // The native panel resized or zoomed the page: the split moved in page pixels. It waits for
+  // this report before showing the next frame, so it is always sent, once the page has laid out.
+  function relayout() {
+    const send = () => { if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow, true); };
+    if (window.requestAnimationFrame) requestAnimationFrame(() => requestAnimationFrame(send)); else send();
+  }
+  window.addEventListener?.('resize', relayout);
   window.addEventListener?.('fw-panel-state', onPanelState);
-  const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,close:() => { if (visible) hide(); },
+  const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,relayout,close:() => { if (visible) hide(); },
     heartbeat:() => { lease = Date.now(); }};
   window.FrameWorkUI = api;
   call('get_state').then(r => { if (r.ok) receiveState(r.value); });

@@ -43,6 +43,36 @@
     body.fw-strip-loose #fw-grip-panel{display:grid}
     #framework-main.fw-with-strip.fw-strip-detached .fw-content{padding-top:40px!important}
     #framework-main.fw-with-strip.fw-strip-detached .fw-rail{padding-top:40px!important}
+    /* Control Bar across the window: the page is as wide as the bar, and the panel shows only
+       its own part of the page, from the left (--fw-panel-frac of the page's width). */
+    #framework-main .fw-body{margin-right:calc((1 - var(--fw-panel-frac, 1)) * 100%)!important}
+    #fw-grip-panel{left:calc(var(--fw-panel-frac, 1) * 50%)}
+    #fw-resize{right:calc((1 - var(--fw-panel-frac, 1)) * 100%)}
+    body.fw-collapsed #fw-resize{display:none}
+    #fw-grip.fw-on-rail,#fw-grip-panel.fw-on-rail{left:var(--fw-rail-left)!important;top:var(--fw-rail-top)!important;
+      width:var(--fw-rail-width)!important;transform:none!important}
+    #fw-grip.fw-on-rail::before,#fw-grip-panel.fw-on-rail::before{width:28px}
+    /* A detached bar with a width of its own: narrower than the page, it takes its own part of
+       it from the left (--fw-strip-frac), and its move grip is centred on it. */
+    #framework-main .fw-strip{margin-right:calc((1 - var(--fw-strip-frac, 1)) * 100%)!important}
+    #fw-grip{left:calc(var(--fw-strip-frac, 1) * 50%)}
+    /* The battery tab stands above the bar; the bar's move grip stays on the bar below it. */
+    #framework-main .fw-strip-tab{border:0!important}
+    body:has(#framework-main .fw-strip.fw-has-tab) #fw-grip:not(.fw-on-rail){top:var(--fw-tab-h, 28px)}
+    /* The detached bar's right end: hold and move it to change the bar's width alone. */
+    #fw-strip-resize{position:fixed;display:none;z-index:100001;width:26px;height:48px;
+      left:calc(var(--fw-strip-frac, 1) * 100% - 28px);top:calc(var(--fw-strip-bottom, 72px) - 54px);
+      place-items:center;touch-action:none;user-select:none;cursor:ew-resize}
+    /* Two upright lines (||), drawn like the panel's resize corner (//). */
+    #fw-strip-resize::before{content:'';width:14px;height:24px;opacity:.55;
+      background:linear-gradient(90deg,transparent 0 14%,var(--fw-inactive) 14% 36%,transparent 36% 64%,var(--fw-inactive) 64% 86%,transparent 86%)}
+    #fw-strip-resize:hover::before,#fw-strip-resize.fw-active::before{opacity:1;
+      background:linear-gradient(90deg,transparent 0 14%,var(--fw-accent) 14% 36%,transparent 36% 64%,var(--fw-accent) 64% 86%,transparent 86%);
+      filter:drop-shadow(0 0 5px var(--fw-accent))}
+    body.fw-strip-loose:not(.fw-strip-across) #fw-strip-resize{display:grid}
+    body.fw-strip-loose:not(.fw-strip-across) #framework-main .fw-strip{padding-right:32px!important}
+    #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
+    #fw-grip-panel.fw-on-rail:hover::before,#fw-grip-panel.fw-on-rail.fw-active::before{width:36px}
   </style>
   <script>
     window.frameworkCall = payload => console.log('FW_RPC:' + payload);
@@ -52,13 +82,38 @@
       scale: factor => console.log('FW_PANEL:' + JSON.stringify({action:'scale', factor})),
       reset: () => console.log('FW_PANEL:' + JSON.stringify({action:'reset'})),
       zoom: factor => console.log('FW_PANEL:' + JSON.stringify({action:'zoom', factor})),
+      // Sets the text magnification (Settings Text Size).
+      zoomTo: value => console.log('FW_PANEL:' + JSON.stringify({action:'zoomTo', value})),
+      zoomLevel: 0,
       attach: on => console.log('FW_PANEL:' + JSON.stringify({action:'attach', on:!!on})),
       // Detaches the Control Bar into its own movable surface, or returns it to the panel.
       strip: on => console.log('FW_PANEL:' + JSON.stringify({action:'strip', on:!!on})),
+      // Docks the bar above the window's left end (0), middle (1), right end (2) or across its
+      // whole width (3); -1 frees it.
+      stripPlace: place => console.log('FW_PANEL:' + JSON.stringify({action:'stripPlace', place})),
+      stripDock: -1,
+      // The detached bar has a width of its own, set by dragging its right end.
+      stripSized: false,
       // Page layout facts the helper cannot see: a mostly empty page, and the bar/panel split.
-      layout(sparse, strip, body) {
+      layout(sparse, strip, body, rail) {
         const mark = document.getElementById('fw-grip-panel');
         if (mark) mark.style.top = (body / (window.devicePixelRatio || 1)) + 'px';
+        // A closed module leaves only the navigation rail (`rail`, in CSS pixels): the panel's
+        // move grip sits on top of the rail and the resize corner, over empty space, is hidden.
+        // With the Control Bar on the panel, the top grip stays on the bar.
+        const collapsed = !!(sparse && rail);
+        document.body.classList.toggle('fw-collapsed', collapsed);
+        const onBar = !!document.getElementById('framework-main')?.classList.contains('fw-with-strip');
+        const moving = !collapsed ? null : this.stripDetached ? 'fw-grip-panel' : onBar ? null : 'fw-grip';
+        for (const id of ['fw-grip', 'fw-grip-panel'])
+          document.getElementById(id)?.classList.toggle('fw-on-rail', id === moving);
+        if (collapsed) {
+          const root = document.documentElement.style;
+          root.setProperty('--fw-rail-left', rail.left + 'px');
+          root.setProperty('--fw-rail-top', rail.top + 'px');
+          root.setProperty('--fw-rail-width', rail.width + 'px');
+        }
+        if (strip > 0) document.documentElement.style.setProperty('--fw-strip-bottom', (strip / (window.devicePixelRatio || 1)) + 'px');
         console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body}));
       },
       attached: false,
@@ -67,6 +122,16 @@
       setState(state) {
         this.attached = !!(state && state.attached);
         this.stripDetached = !!(state && state.stripDetached);
+        this.stripDock = state && Number.isInteger(state.stripDock) ? state.stripDock : -1;
+        this.stripSized = !!(state && state.stripSized);
+        this.zoomLevel = state && typeof state.zoom === 'number' ? state.zoom : 0;
+        const fraction = state && typeof state.panelFraction === 'number' && state.panelFraction > 0.05 &&
+          state.panelFraction <= 1 ? state.panelFraction : 1;
+        document.documentElement.style.setProperty('--fw-panel-frac', String(fraction));
+        const barFraction = state && typeof state.stripFraction === 'number' && state.stripFraction > 0.05 &&
+          state.stripFraction <= 1 ? state.stripFraction : 1;
+        document.documentElement.style.setProperty('--fw-strip-frac', String(barFraction));
+        document.body.classList.toggle('fw-strip-across', this.stripDock === 3);
         document.body.classList.toggle('fw-attached', this.attached);
         document.body.classList.toggle('fw-strip-loose', this.stripDetached);
         window.dispatchEvent(new Event('fw-panel-state'));
@@ -155,7 +220,8 @@
         };
         const marks = [handle('fw-grip', 'Hold and point to move', () => window.frameworkPanel.stripDetached ? 'strip' : 'move'),
                        handle('fw-grip-panel', 'Hold and point to move the panel', 'move'),
-                       handle('fw-resize', 'Hold and move to resize the panel', 'resize')];
+                       handle('fw-resize', 'Hold and move to resize the panel', 'resize'),
+                       handle('fw-strip-resize', 'Hold and move to change the Control Bar\u2019s width', 'stripResize')];
         const release = () => marks.forEach(m => m.classList.remove('fw-active'));
         document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release);
       });

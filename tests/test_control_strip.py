@@ -74,7 +74,112 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         for module in ('tweaks', 'devices', 'diagnostics'):
             await self.app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': module, 'enabled': False}})
         status = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
-        self.assertEqual(set(status), {'battery', 'radios', 'tray', 'stream_links'}, 'controls for turned-off modules are not shown')
+        self.assertEqual(set(status), {'battery', 'radios', 'tray', 'stream_links', 'stream', 'wifi_signal', 'audio',
+                                       'microphone', 'notifications', 'clock', 'items'},
+                         'controls for turned-off modules are not shown')
+
+    async def test_items_can_be_switched_off_one_by_one(self):
+        status = await self.app.rpc('main', {'action': 'strip_status'})
+        self.assertTrue(all(status['items'].values()), 'every item is shown until it is switched off')
+        self.assertIn('audio', status)
+        state = await self.app.rpc('main', {'action': 'set_strip_item', 'arg': {'item': 'audio', 'enabled': False}})
+        self.assertEqual(state['config']['modules']['control_strip']['items'], {'audio': False})
+        status = await self.app.rpc('main', {'action': 'strip_status'})
+        self.assertFalse(status['items']['audio'])
+        self.assertNotIn('audio', status, 'a switched-off item is not read at all')
+        self.assertIn('"audio": false', self.app.bar_state_js(), "Steam's own icon stays when the item is off")
+        for bad in ({'item': 'launcher', 'enabled': False}, {'item': 'audio', 'enabled': 'no'}):
+            with self.assertRaisesRegex(ValueError, 'Invalid Control Bar item'):
+                await self.app.rpc('main', {'action': 'set_strip_item', 'arg': bad})
+
+    async def test_stop_streaming_needs_confirmation_and_presses_steams_button(self):
+        from unittest.mock import patch
+        with self.assertRaisesRegex(ValueError, 'Confirm'):
+            await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'stop_streaming'}})
+        pressed = []
+        async def fake_press(open_popup):
+            await open_popup()
+            pressed.append(True)
+            return True
+        with patch('framework.server.press_stop', fake_press):
+            await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'stop_streaming', 'confirm': True}})
+        self.assertEqual(pressed, [True])
+        self.assertEqual(self.js[-1], ('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray("streaming")'))
+        async def missing(open_popup):
+            return False
+        with patch('framework.server.press_stop', missing):
+            with self.assertRaisesRegex(ValueError, 'not available'):
+                await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'stop_streaming', 'confirm': True}})
+
+    async def test_start_streaming_uses_steams_vr_stream_for_an_online_pc(self):
+        from unittest.mock import patch
+        from framework import stream_indicator
+        self.assertEqual(stream_indicator.parse_hosts([
+            {'name': 'Veratus-PC', 'id': '5780172204865573184', 'status': 'Connected', 'vr': True},
+            {'name': 'Laptop', 'id': '12', 'status': 'Offline', 'vr': True},
+            {'name': 'Deck', 'id': '13', 'status': 'Connected', 'vr': False},
+            {'name': 'Bad', 'id': '1; alert(1)', 'status': 'Connected', 'vr': True}]),
+            [{'name': 'Veratus-PC', 'id': '5780172204865573184', 'online': True},
+             {'name': 'Laptop', 'id': '12', 'online': False}])
+        async def hosts():
+            return [{'name': 'Veratus-PC', 'id': '57', 'online': True}]
+        with patch('framework.server.read_hosts', hosts):
+            status = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
+        self.assertEqual(status['stream']['hosts'], [{'name': 'Veratus-PC', 'id': '57', 'online': True}])
+        self.assertFalse(status['stream']['active'])
+        started = []
+        async def start(client):
+            started.append(client)
+        with patch('framework.server.start_stream', start):
+            await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'start_streaming', 'host': '57'}})
+            self.assertEqual(started, ['57'])
+            self.app.health.streaming = True
+            with self.assertRaisesRegex(ValueError, 'Already streaming'):
+                await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'start_streaming', 'host': '57'}})
+
+    async def test_start_stream_checks_the_pc_before_calling_steam(self):
+        from unittest.mock import patch
+        from framework import stream_indicator
+        sent = []
+        async def evaluate(tab, expression):
+            sent.append(expression)
+            if expression == stream_indicator.HOSTS_EXPRESSION:
+                return [{'name': 'Veratus-PC', 'id': '57', 'status': 'Connected', 'vr': True},
+                        {'name': 'Laptop', 'id': '12', 'status': 'Offline', 'vr': True}]
+            return True
+        async def shared():
+            return {'webSocketDebuggerUrl': 'ws://x'}
+        with patch.object(stream_indicator, '_evaluate', evaluate), patch.object(stream_indicator, '_shared', shared):
+            for bad, message in (('abc', 'Choose a PC'), ('99', 'not paired'), ('12', 'not available')):
+                with self.assertRaisesRegex(ValueError, message):
+                    await stream_indicator.start_stream(bad)
+            self.assertEqual((await stream_indicator.start_stream('57'))['name'], 'Veratus-PC')
+        self.assertEqual(sent[-1], '(() => { SteamClient.Apps.StreamGame(250820, "57", -1); return true; })()')
+
+    async def test_volume_actions_are_validated(self):
+        calls = []
+        def runner(command, **_):
+            calls.append(command)
+            class Result:
+                returncode = 0
+                stdout = 'Volume: 0.40 [MUTED]\n'
+            return Result()
+        from framework import audio
+        self.assertEqual(audio.status(runner), {'available': True, 'volume': 40, 'muted': True})
+        audio.set_volume(65, runner); audio.set_muted(False, runner)
+        self.assertEqual(calls[1:], [['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '0.65'],
+                                     ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '0']])
+        for bad in (-1, 101, '50', True):
+            with self.assertRaises(ValueError):
+                audio.set_volume(bad, runner)
+        with self.assertRaises(ValueError):
+            audio.set_muted('yes', runner)
+        # While the slider moves, a volume change answers at once without rereading the bar.
+        from unittest.mock import patch
+        with patch('framework.server.audio.set_volume') as set_volume:
+            reply = await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'volume', 'value': 55, 'live': True}})
+        set_volume.assert_called_once_with(55)
+        self.assertEqual(reply, {'volume': 55})
 
     async def test_tray_report_actions_and_hiding(self):
         await self.app.rpc('bar', {'action': 'tray', 'arg': {
@@ -87,6 +192,11 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
                          'only SVG path data is kept from the page')
         status = await self.app.rpc('main', {'action': 'strip_status'})
         self.assertTrue(status['tray']['room_view']['active'])
+        self.assertEqual(status['clock'], {'hour24': None}, "Steam's clock format is unknown until the bar reports it")
+        for clock, hour24 in (({'hour24': True}, True), ({'hour24': 'yes'}, None), ({'hour24': False}, False)):
+            await self.app.rpc('bar', {'action': 'tray', 'arg': {'clock': clock}})
+            status = await self.app.rpc('main', {'action': 'strip_status'})
+            self.assertEqual(status['clock'], {'hour24': hour24})
         await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'room_view'}})
         self.assertEqual(self.js[-1], ('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray("room_view")'))
         await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'wifi', 'enabled': False}})
@@ -160,3 +270,127 @@ console.log(JSON.stringify({out, calls}));
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NotificationTests(unittest.IsolatedAsyncioTestCase):
+    def test_steam_notifications_are_validated_and_described(self):
+        from framework import notifications
+        parsed = notifications.parse({'available': True, 'unviewed': 1,
+            'items': [
+                {'id': '198837809955', 'type': 8, 'timestamp': 1794265242, 'read': False, 'count': 1,
+                 'body': '{"appid":2569760,"count":1,"appids":[2569760]}'},
+                {'id': '197104407396', 'type': 5, 'timestamp': 1792656179, 'read': True, 'count': 1, 'body': '{"requestor_id":1}'},
+                {'id': '1); alert(1', 'type': 5, 'timestamp': 1, 'read': False, 'body': ''},
+                {'id': '5', 'type': 99, 'timestamp': 'soon', 'read': False, 'body': 'not json'}]})
+        self.assertEqual(parsed['unread'], 2)
+        self.assertEqual([item['id'] for item in parsed['items']], ['198837809955', '197104407396', '5'], 'newest first; bad ids dropped')
+        self.assertEqual(parsed['items'][0], {'id': '198837809955', 'kind': 'sale', 'title': 'Wishlist sale',
+            'detail': '1 game from your wishlist is on sale', 'timestamp': 1794265242, 'read': False, 'count': 1})
+        self.assertEqual(parsed['items'][2]['title'], 'Steam notification')
+        self.assertNotIn('summary', parsed, 'pending counts repeat the list, so they are not shown')
+        self.assertEqual(notifications.parse(None)['available'], False)
+
+    async def test_notification_actions_are_checked_before_steam_is_asked(self):
+        from unittest.mock import patch
+        from framework import notifications
+        sent = []
+        async def evaluate(tab, expression):
+            sent.append(expression)
+            return True
+        async def shared():
+            return {'webSocketDebuggerUrl': 'ws://x'}
+        with patch.object(notifications, '_evaluate', evaluate), patch.object(notifications, '_shared', shared):
+            for bad in (('delete', '1'), ('read', None), ('read', '1; x'), ('dismiss', 5)):
+                with self.assertRaises(ValueError):
+                    await notifications.act(*bad)
+            self.assertEqual(sent, [])
+            await notifications.act('read', '42')
+            self.assertIn('store.MarkItemRead("42")', sent[-1])
+            await notifications.act('dismiss', '42')
+            self.assertIn('store.MarkItemHidden("42")', sent[-1])
+            await notifications.act('read_all')
+            self.assertIn('store.MarkAllItemsRead()', sent[-1])
+            await notifications.act('viewed')
+            self.assertIn('window.NotificationStore.Viewed()', sent[-1])
+            with self.assertRaises(ValueError):
+                await notifications.act('view', 'x')
+
+    async def test_viewing_a_notification_marks_it_read_and_opens_its_page(self):
+        from unittest.mock import patch
+        from framework import notifications
+        sent = []
+        item = {'type': 5, 'body': '{"requestor_id":1}', 'steamid': '76561198000000001'}
+        async def evaluate(tab, expression):
+            sent.append(expression)
+            return item if len(sent) == 1 else True
+        async def shared():
+            return {'webSocketDebuggerUrl': 'ws://x'}
+        with patch.object(notifications, '_evaluate', evaluate), patch.object(notifications, '_shared', shared):
+            await notifications.act('view', '42')
+        self.assertIn('String(r.item.notification_id) === "42"', sent[0])
+        self.assertIn('store.MarkItemRead("42")', sent[1])
+        self.assertIn('nav.SteamWeb(target.url)', sent[1])
+        self.assertIn('"https://steamcommunity.com/profiles/76561198000000001/friends/pending"', sent[1])
+        sent.clear(); item = None
+        with patch.object(notifications, '_evaluate', evaluate), patch.object(notifications, '_shared', shared):
+            with self.assertRaises(ValueError):
+                await notifications.act('view', '42')
+
+    def test_each_notification_opens_the_page_steam_opens(self):
+        from framework import notifications as n
+        me = '76561198000000001'
+        self.assertEqual(n.target(8, '{"appid":2569760,"count":1,"appids":[2569760]}', me),
+                         {'url': 'https://store.steampowered.com/app/2569760/'})
+        self.assertEqual(n.target(8, '{"count":2,"appids":[10,20]}', me),
+                         {'url': f'https://store.steampowered.com/wishlist/profiles/{me}/?wng=10,20#sort=discount'})
+        self.assertEqual(n.target(5, '', 'bad'), {'url': 'https://steamcommunity.com/my/friends/pending'})
+        self.assertEqual(n.target(9, '', me), {'url': f'https://steamcommunity.com/profiles/{me}/tradeoffers'})
+        self.assertEqual(n.target(2, '', me), {'url': 'https://store.steampowered.com/gifts/'})
+        self.assertEqual(n.target(22, '{"appid":440}', me), {'app': 440})
+        self.assertEqual(n.target(10, '{"link":"https://store.steampowered.com/news/app/1"}', me),
+                         {'url': 'https://store.steampowered.com/news/app/1'})
+        # Only Steam's own sites; anything else is marked read without opening a page.
+        self.assertIsNone(n.target(10, '{"link":"https://evil.example/"}', me))
+        self.assertIsNone(n.target(10, '{"link":"javascript:alert(1)"}', me))
+        self.assertIsNone(n.target(24, 'not json', me))
+
+    def test_microphone_uses_the_default_source(self):
+        from framework import audio
+        calls = []
+        def runner(command, **_):
+            calls.append(command)
+            class Result:
+                returncode = 0
+                stdout = 'Volume: 0.80\n'
+            return Result()
+        self.assertEqual(audio.status(runner, target=audio.SOURCE), {'available': True, 'volume': 80, 'muted': False})
+        audio.set_volume(30, runner, target=audio.SOURCE); audio.set_muted(True, runner, target=audio.SOURCE)
+        self.assertEqual(calls, [['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@'],
+                                 ['wpctl', 'set-volume', '@DEFAULT_AUDIO_SOURCE@', '0.30'],
+                                 ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SOURCE@', '1']])
+
+
+class ClockSizeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clock_size_is_one_of_three(self):
+        import tempfile
+        from pathlib import Path
+        from framework.config import Store
+        from framework.server import FrameWork
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            async def publish():
+                return None
+            app.publish = publish
+            state = await app.rpc('main', {'action': 'set_clock_size', 'arg': {'size': 'large'}})
+            self.assertEqual(app.store.state['modules']['control_strip']['clock_size'], 'large')
+            for bad in ('huge', None, ['small'], 3):
+                with self.assertRaises(ValueError):
+                    await app.rpc('main', {'action': 'set_clock_size', 'arg': {'size': bad}})
+            self.assertEqual(app.store.state['modules']['control_strip']['clock_size'], 'large')
+            await app.rpc('main', {'action': 'set_battery_size', 'arg': {'size': 'medium'}})
+            strip = app.store.state['modules']['control_strip']
+            self.assertEqual((strip['battery_size'], strip['clock_size']), ('medium', 'large'))
+            for bad in ('tiny', None, {'size': 'large'}):
+                with self.assertRaises(ValueError):
+                    await app.rpc('main', {'action': 'set_battery_size', 'arg': {'size': bad}})
+            self.assertEqual(app.store.state['modules']['control_strip']['battery_size'], 'medium')

@@ -43,14 +43,14 @@ test('FrameWork taskbar entry remains available when Apps is disabled', () => {
     insertBefore(node) { mounted.push(node); }};
   const testRender = new Function('root', 'current', 'restoreAll', 'removeOwnedButtons',
     'button', 'call', 'showProgramIcons', 'candidates', 'canHide', 'assignedKeys',
-    'covered', 'hideTarget', 'trayButtons', 'reportTray', 'hideTray',
+    'covered', 'hideTarget', 'trayButtons', 'reportTray', 'hideTray', 'systemIcons',
     'let stopped = false, mountedMenu = null;\n' + source.slice(renderStart, renderEnd) +
     '\nrender(); return mountedMenu;');
   const menu = {title:'FrameWork'};
   const result = testRender(root, {enabled:false,hide_grouped_icons:true},
     () => calls.push('restore'), () => calls.push('remove'), () => menu,
     () => {}, () => calls.push('programs'), new Map(), () => false,
-    () => new Set(), () => false, () => {}, () => ({}), () => {}, () => {});
+    () => new Set(), () => false, () => {}, () => ({}), () => {}, () => {}, () => ({}));
   assert.equal(result, menu);
   assert.deepEqual(mounted, [menu]);
   assert.deepEqual(calls, ['remove','restore']);
@@ -106,4 +106,63 @@ test('tray buttons are found by tooltip, hidden only with the menu mounted, and 
   assert.equal(scheduled, 1, 'and hidden again by the next scan');
   assert.equal(api.pressTray('launch'), false, 'only the three known buttons can be pressed');
   assert.equal(launch.clicked, 0);
+});
+
+test("Steam's clock, battery, Wi-Fi, volume and notification icons hide only for items the Control Bar shows", () => {
+  const start = source.indexOf('  const TRAY = {');
+  const end = source.indexOf('  function restoreAll()', start);
+  const element = (extra = {}) => {
+    const style = new Map(), attrs = new Map();
+    return {isConnected:true, style:{setProperty:(k, v) => style.set(k, v), removeProperty:k => style.delete(k),
+      getPropertyValue:k => style.get(k) || '', getPropertyPriority:() => ''}, shown:() => style.get('display') !== 'none',
+      setAttribute:(k, v) => attrs.set(k, v), removeAttribute:k => attrs.delete(k), hasAttribute:k => attrs.has(k),
+      closest:() => null, contains:() => false, ...extra};
+  };
+  const menu = element({__reactFiber$x:{memoizedProps:{tooltip:'Quick Access Menu'}, return:null}});
+  const holder = (description, d) => {
+    const node = element({parentElement:menu});
+    if (description) node.__reactFiber$x = {memoizedProps:{description}, return:null};
+    node.svg = {parentElement:node, querySelectorAll:() => [{getAttribute:() => d}]};
+    return node;
+  };
+  const battery = holder('Power Settings', 'M-2 20C7 22'), wifi = holder('Internet Settings', 'M3 33H10.54'),
+    volume = holder('', 'M14.16 6L5.11 13.4H1V23.27'), other = holder('', 'M1 1'),
+    bell = holder('View Notifications', 'M9 2a5 5 0 0 1 5 5');
+  const time = element({parentElement:menu});
+  const text = {nodeType:3, textContent:'11:02 PM', parentElement:time};
+  time.childNodes = [text];
+  let svgs = [battery.svg, wifi.svg, volume.svg, other.svg, bell.svg];
+  menu.querySelectorAll = selector => selector === 'svg' ? svgs : selector === 'div,span' ? [time] : [];
+  const document = {querySelectorAll:() => [menu], createTreeWalker:() => { let i = 0; return {nextNode:() => [text][i++] || null}; }};
+  const hidden = new Map(), calls = [];
+  const hideTarget = node => { hidden.set(node, {value:'', priority:''}); node.style.setProperty('display', 'none');
+    node.setAttribute('data-framework-hidden', '1'); };
+  const api = new Function('document', 'call', 'hidden', 'schedule', 'setTimeout', 'lastError', 'hideTarget', 'mountedMenu', 'NodeFilter',
+    source.slice(start, end) + '\nreturn {systemIcons, hideTray, reportTray, set(hide, items) { trayHide = hide; trayItems = items; }};')(
+      document, (...args) => calls.push(args), hidden, () => {}, fn => fn(), '', hideTarget, {isConnected:true}, {SHOW_TEXT:4});
+  assert.deepEqual(Object.keys(api.systemIcons()).sort(), ['audio', 'battery', 'clock', 'notifications', 'wifi']);
+  api.reportTray({});
+  assert.deepEqual(calls.at(-1)[1].clock, {hour24:false}, "Steam's 12-hour clock is reported for the bar's clock");
+  const all = {clock:true, battery:true, wifi:true, audio:true, notifications:true};
+  api.set(true, {...all, audio:false});
+  api.hideTray({});
+  assert.deepEqual([time.shown(), battery.shown(), wifi.shown(), volume.shown(), other.shown(), bell.shown()],
+    [false, false, false, true, true, false]);
+  assert.equal(menu.shown(), true, 'the Quick Access button stays while it still shows something');
+  api.set(true, all);
+  api.hideTray({});
+  assert.equal(menu.shown(), true, 'an icon FrameWork does not carry keeps it');
+  svgs = [battery.svg, wifi.svg, volume.svg, bell.svg];
+  api.hideTray({});
+  assert.equal(menu.shown(), false, 'with everything in the Control Bar, the empty Quick Access area is hidden');
+  api.set(true, {...all, clock:false});
+  api.hideTray({});
+  assert.deepEqual([menu.shown(), time.shown()], [true, true], "with the Clock off the bar, Steam's clock and its area return");
+  api.set(true, {...all, notifications:false});
+  api.hideTray({});
+  assert.equal(bell.shown(), true, "with Notifications off the bar, Steam's own bell stays");
+  api.set(false, all);
+  api.hideTray({});
+  assert.deepEqual([menu.shown(), time.shown(), battery.shown(), wifi.shown(), volume.shown()], [true, true, true, true, true],
+    'nothing is hidden with the setting off');
 });

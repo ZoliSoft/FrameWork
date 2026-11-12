@@ -1,5 +1,6 @@
 """Read Steam's live PC streaming status, including each connection path."""
 import asyncio
+import json
 import re
 
 from .cdp import WebSocket, overlay_key, pages
@@ -127,3 +128,85 @@ async def read_indicator():
         if links:
             return links
     return []
+
+
+STOP_EXPRESSION = r'''(() => {
+  const button = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Stop Streaming');
+  if (!button) return false;
+  button.click();
+  return true;
+})()'''
+
+
+async def press_stop(open_popup):
+    """Presses Steam's own Stop Streaming button. It only exists while Steam's streaming
+    pop-up is open, so `open_popup` (pressing Steam's streaming button) is awaited once if
+    the button is not there yet."""
+    for attempt in range(8):
+        tabs = await pages(8080)
+        for tab in [tab for tab in tabs if isinstance(tab, dict) and tab.get('type') == 'page' and
+                    tab.get('webSocketDebuggerUrl') and
+                    (overlay_key(tab) or '').startswith('valve.steam.gamepadui.barpopup.')][:3]:
+            if await _evaluate(tab, STOP_EXPRESSION) is True:
+                return True
+        if attempt == 0:
+            await open_popup()
+        await asyncio.sleep(0.35)
+    return False
+
+
+# Steam's own "Stream VR From <PC>" entry calls SteamClient.Apps.StreamGame(SteamVR, clientId, -1):
+# SteamVR starts on that PC and streams its VR home, with no game launched.
+STEAMVR_APPID = 250820
+HOSTS_EXPRESSION = r'''(() => {
+  const store = window.RemotePlayStore_SteamUI;
+  const devices = store && Array.isArray(store.devices) ? store.devices : [];
+  return devices.slice(0, 8).map(d => ({name: d.clientName, id: d.clientId, status: d.status,
+    vr: d.bCanSteamVR === true || (d.bCanStreamVR === true && d.bHasSteamVRInstalled === true)}));
+})()'''
+CLIENT_ID = re.compile(r'^\d{1,20}$')
+
+
+def parse_hosts(raw):
+    """PCs paired with this Frame that can stream SteamVR; `online` when Steam sees them now."""
+    if not isinstance(raw, list):
+        return []
+    hosts = []
+    for item in raw[:8]:
+        if not isinstance(item, dict) or item.get('vr') is not True:
+            continue
+        name, client, status = item.get('name'), item.get('id'), item.get('status')
+        if not (isinstance(name, str) and 1 <= len(name.strip()) <= 64 and isinstance(client, str)
+                and CLIENT_ID.fullmatch(client) and isinstance(status, str)):
+            continue
+        hosts.append({'name': name.strip(), 'id': client, 'online': status == 'Connected'})
+    return hosts
+
+
+async def _shared():
+    tabs = await pages(8080)
+    return next((tab for tab in tabs if isinstance(tab, dict) and tab.get('title') == 'SharedJSContext'
+                 and tab.get('webSocketDebuggerUrl')), None)
+
+
+async def read_hosts():
+    tab = await _shared()
+    return parse_hosts(await _evaluate(tab, HOSTS_EXPRESSION)) if tab else []
+
+
+async def start_stream(client_id):
+    """Starts SteamVR streaming from a paired PC that Steam currently sees online."""
+    if not isinstance(client_id, str) or not CLIENT_ID.fullmatch(client_id):
+        raise ValueError('Choose a PC to stream from')
+    tab = await _shared()
+    hosts = parse_hosts(await _evaluate(tab, HOSTS_EXPRESSION)) if tab else []
+    host = next((host for host in hosts if host['id'] == client_id), None)
+    if not host:
+        raise ValueError('That PC is not paired for VR streaming')
+    if not host['online']:
+        raise ValueError(f"{host['name']} is not available right now")
+    expression = ('(() => { SteamClient.Apps.StreamGame(%d, %s, -1); return true; })()'
+                  % (STEAMVR_APPID, json.dumps(client_id)))
+    if await _evaluate(tab, expression) is not True:
+        raise ValueError('Steam could not start streaming')
+    return host
