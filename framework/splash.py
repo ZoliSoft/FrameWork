@@ -119,8 +119,12 @@ def image_list(folder=DEFAULT_SPLASH_FOLDER, home=None):
             info = image_info(path)
         except (OSError, ValueError):
             continue
+        try:
+            modified = int(path.stat().st_mtime)  # lets a copy elsewhere tell a replaced file
+        except OSError:
+            continue
         found.append({'path': str(path), 'name': path.stem.replace('_', ' ').replace('-', ' ').title(),
-                      'file_url': path.as_uri(), **info})
+                      'file_url': path.as_uri(), 'modified': modified, **info})
     return sorted(found, key=lambda item: item['name'].casefold())[:40]
 
 

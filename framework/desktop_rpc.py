@@ -54,7 +54,12 @@ async def _handle(app, reader, writer):
             raise ValueError('Invalid FrameWork control request')
         if request.get('action') in ('exit_framework', 'menu_state', 'tray', 'report', 'capture'):
             raise ValueError('This action is only available in the headset')
-        result = {'ok': True, 'value': await app.rpc('main', request)}
+        value = await app.rpc('main', request)
+        if isinstance(value, dict) and 'candidates' in value and getattr(app, 'overlay', None):
+            # Running-overlay thumbnails are Steam-relative URLs that only resolve in the headset;
+            # carry the same bounded image data the headset's own panel receives.
+            value = await app.overlay.native_state(value)
+        result = {'ok': True, 'value': value}
     except Exception as exc:  # client gets the same bounded action error as the headset UI
         result = {'ok': False, 'error': str(exc)[:300]}
     try:

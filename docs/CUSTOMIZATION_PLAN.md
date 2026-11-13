@@ -1,9 +1,14 @@
 # Customization work
 
+Current source baseline: **v1.0.22 development**, reviewed November 12. See the
+[master roadmap](FrameWork_Master_Roadmap_v0.5.md) and [live-state receipt](STATE_REVIEW_2026-11-12.md)
+for enabled settings, deployment evidence and open acceptance gates.
+
 ## Implemented
 
 - A painter's palette tab in the FrameWork rail.
-- Four built-in palettes and up to 20 named custom palettes. A custom palette can
+- Eight built-in themes (Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast)
+  and up to 20 named custom palettes. A custom palette can
   edit 13 colors, be saved, renamed, previewed, applied, or deleted. Custom theme
   management opens in one modal; color swatches and sliders replace hex entry.
   Apply and Cancel control the preview. Profiles are stored in the atomic FrameWork layout
@@ -17,7 +22,7 @@
   VP8, VP9, or AV1 at up to 1920 × 1200; optional audio uses Opus or Vorbis.
 - Custom Boot Videos opens a themed modal for choosing a source folder on the Frame,
   listing WebM files directly in it, and adding, previewing, setting, or removing
-  imported clips. The source defaults to `~/Videos`; the saved folder is created
+  imported clips. The source defaults to `~/Documents/FrameWork/Boot_Videos`; the saved folder is created
   when needed. Files are offered newest first.
 - Clips FrameWork imported (`framework_<name>_<hash>.webm`) can be removed. If the
   clip is Steam's current startup movie, Steam is switched to its default first; if
@@ -51,14 +56,29 @@ the new value, and restored the previous selection. Valve's
 documents the older `steamui/overrides/movies` path for Steam Deck. The Frame's
 current client uses `config/uioverrides/movies`.
 
-FrameWork now selects locally discovered custom clips and Steam default. Steam
-Points Shop movies remain managed by Steam. The account setting is read back
+FrameWork selects locally discovered custom clips, Steam default and owned Points
+Shop movies through Steam's store as described above. Download and Preview are
+separate from Set in the current UI. The account setting is read back
 after each change; failed changes restore the prior ID, path, and shuffle state.
 The dashboard can load metadata from the custom movie URL. The native panel's
 Qt WebEngine fully loaded a built-in 1920 × 1080 WebM from its `file://` URL
 (`readyState` 4, no media error) in an offscreen test helper on 2026-11-09.
 Visible playback with audio in the headset and actual cold-boot playback still
 need an observed test with the user's chosen movie. MP4 conversion is future work.
+
+## Splash, passthrough and Chaperone
+
+Logo and Background each have Preview, Save and Remove controls. Sources are validated
+2048 × 2048, 8-bit RGB/RGBA PNGs in `Root/Splash_Images` (20 MB maximum). The PC Frame
+Controls bridge can copy eligible PC splash PNGs to the Frame. The v1.0.18–1.0.20
+content-root location is superseded; installers migrate PNGs back into `Splash_Images`.
+An actual boot still needs to confirm the selected logo/background and timing.
+
+Customization also exposes SteamVR's own passthrough color/content-matching and Chaperone
+style, color, opacity, activation distance, wall height and floor-bound settings through
+the allowlist in `framework/vrsettings.py`. SteamVR must be running. These controls exist
+in source and in the deployed shared UI; their visual effects and stock restoration still
+need headset acceptance. The unsupported Center Marker control was removed.
 
 ## Controller laser pointers
 

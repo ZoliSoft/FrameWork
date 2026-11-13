@@ -22,6 +22,10 @@ ICON_LIMIT = 100_000
 # itself (bounded by the server's request limits) always fits alongside the icons.
 ICON_BUDGET = 1_200_000
 WARM_CHECK_SECONDS = 8
+# A new panel's placement, as Placement{} in frame_overlay.cpp (Reset Panel).
+DEFAULT_PLACEMENT = {'width': 0.48, 'height': 0.576, 'zoom': 0.81, 'right': 0.0, 'up': -0.10,
+                     'ahead': 0.85, 'ratio': 0.55}
+DEFAULT_STRIP = {'detached': False, 'right': 0.0, 'up': 0.25, 'ahead': 0.85, 'dock': -1}
 
 
 def steamvr_running(proc_root=Path('/proc')):
@@ -109,6 +113,7 @@ class OverlayWorker:
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
+        self.placement_waiters = []
 
     async def keep_warm(self, stop):
         """Keeps the helper running, closed, so every press of the FrameWork button opens the
@@ -167,7 +172,12 @@ class OverlayWorker:
             if not BINARY.is_file() or not HTML.is_file():
                 return False
             env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
-            env['QTWEBENGINE_CHROMIUM_FLAGS'] = '--disable-gpu'
+            # Software rendering. Composited scrolling keeps a scroll from repainting the whole
+            # scroller, and instant wheel scrolling avoids animating frames the panel copies at
+            # most 20 times a second anyway. The panel's page and a window-wide Control Bar's own
+            # page share one renderer process.
+            env['QTWEBENGINE_CHROMIUM_FLAGS'] = ('--disable-gpu --enable-prefer-compositing-to-lcd-text '
+                                                 '--disable-smooth-scrolling --process-per-site')
             try:
                 self.process = await asyncio.create_subprocess_exec(
                     str(BINARY), str(HTML), stdin=asyncio.subprocess.PIPE,
@@ -220,7 +230,16 @@ class OverlayWorker:
                 elif kind == 'rpc':
                     asyncio.create_task(self._rpc(message.get('request')))
                 elif kind == 'placement':
+                    before = self.panel_summary(self.load_placement() or {})
                     self.save_placement(message.get('placement'))
+                    for waiter in self.placement_waiters:
+                        if not waiter.done():
+                            waiter.set_result(True)
+                    self.placement_waiters.clear()
+                    # Docking, the Control Bar or the text size changed in the headset: other
+                    # views (the PC companion) see it with the next state.
+                    if self.panel_summary(self.load_placement() or {}) != before:
+                        asyncio.create_task(self.app.publish())
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
@@ -322,6 +341,65 @@ class OverlayWorker:
             budget -= len(icon)
             item['icon'] = icon
         return result
+
+    def panel_summary(self, placement):
+        """The panel facts other views show in Settings: docking, Control Bar and text size."""
+        strip = placement.get('strip') or {}
+        return {'available': self.native_available(), 'attached': bool(placement.get('attached')),
+                'stripDetached': bool(strip.get('detached')), 'stripDock': strip.get('dock', -1),
+                'stripSized': bool(strip.get('width')), 'zoom': placement.get('zoom', DEFAULT_PLACEMENT['zoom'])}
+
+    async def panel_action(self, arg):
+        """Applies one validated panel Settings action from the PC companion."""
+        action = arg.get('action')
+        if action == 'zoomTo':
+            value = arg.get('value')
+            if type(value) not in (int, float) or not math.isfinite(value) or \
+                    not PLACEMENT_OPTIONAL['zoom'][0] <= value <= PLACEMENT_OPTIONAL['zoom'][1]:
+                raise ValueError('Choose a text size')
+            request = {'action': 'zoomTo', 'value': round(float(value), 3)}
+        elif action == 'strip':
+            if not isinstance(arg.get('on'), bool):
+                raise ValueError('Choose whether to detach the Control Bar')
+            request = {'action': 'strip', 'on': arg['on']}
+        elif action == 'stripPlace':
+            place = arg.get('place')
+            if type(place) is not int or not -1 <= place <= 3:
+                raise ValueError('Choose where the Control Bar goes')
+            request = {'action': 'stripPlace', 'place': place}
+        elif action == 'reset':
+            request = {'action': 'reset'}
+        else:
+            raise ValueError('Unknown panel action')
+        if self.process and self.process.returncode is None and self.ready and self.ready.done():
+            waiter = asyncio.get_running_loop().create_future()
+            self.placement_waiters.append(waiter)
+            if await self.send({'type': 'panel', 'panel': request}):
+                try:
+                    await asyncio.wait_for(waiter, 3)
+                    return
+                except TimeoutError:
+                    raise ValueError('The Frame panel did not answer') from None
+            if waiter in self.placement_waiters:
+                self.placement_waiters.remove(waiter)
+        # The helper is not running (SteamVR is closed): change what it loads next time.
+        placement = self.load_placement() or dict(DEFAULT_PLACEMENT)
+        if action == 'reset':
+            placement = dict(DEFAULT_PLACEMENT)
+        elif action == 'zoomTo':
+            placement['zoom'] = request['value']
+        else:
+            strip = dict(placement.get('strip') or DEFAULT_STRIP)
+            if action == 'strip':
+                strip['detached'] = request['on']
+                if not request['on']:
+                    strip['dock'] = -1
+            else:
+                strip.update(detached=True, dock=request['place'])
+                strip.pop('width', None)
+            placement['strip'] = strip
+        if not self.save_placement(placement):
+            raise ValueError('Could not save the Frame panel placement')
 
     async def send_state(self, state):
         if self.process and self.process.returncode is None:

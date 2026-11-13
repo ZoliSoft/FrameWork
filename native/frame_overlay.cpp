@@ -1,5 +1,5 @@
 // FrameWork's independent OpenVR panel. Built on the Frame from its installed SDK.
-// JSON lines on stdin: state, reply, toggle, hide, placement, stop
+// JSON lines on stdin: state, reply, toggle, hide, placement, attach, panel, stop
 //   (test_* only with FRAMEWORK_OVERLAY_TEST_INPUT).
 // JSON lines on stdout: ready, rpc, menu, shown, placement, log. No network listener or root privileges.
 #include <openvr.h>
@@ -7,10 +7,10 @@
 
 #include <QApplication>
 #include <QByteArray>
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -29,6 +29,8 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <memory>
+#include <unordered_map>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -41,6 +43,11 @@ constexpr int kTexW = 1200, kTexH = 1200;
 // A Control Bar docked across the window's top is as wide as the window, so the page (and the
 // bar's texture) may be wider than any panel.
 constexpr int kPageW = 2048;
+// The Control Bar's own page (docked to the window) may be wider than the panel's: as wide as
+// the largest Steam window at the panel's text size.
+constexpr int kBarPageW = 8192;
+// A docked bar's width meaning "the window's whole width", whatever that becomes.
+constexpr float kBarFull = 8.0f;
 constexpr float kMinWidth = 0.22f, kMaxWidth = 1.40f, kMinHeight = 0.20f, kMaxHeight = 1.40f;
 constexpr float kMinRatio = 0.25f, kMaxRatio = 2.5f, kMinZoom = 0.6f, kMaxZoom = 2.0f;
 // Free-standing panels keep a constant pixel density, so dragging an edge adds room rather
@@ -68,11 +75,84 @@ void sendLine(const QJsonObject &object) {
   std::fwrite(line.constData(), 1, line.size(), stdout);
   std::fflush(stdout);
 }
+// Logs a step of the helper's main thread that took long enough to hold up following the window.
+struct SlowLog {
+  const char *name; QElapsedTimer timer; qint64 limit;
+  explicit SlowLog(const char *step, qint64 ms = 40) : name(step), limit(ms) { timer.start(); }
+  ~SlowLog() {
+    const qint64 ms = timer.elapsed();
+    if (ms >= limit) sendLine(QJsonObject{{"type", "log"}, {"text", QString("Slow step: %1 took %2 ms").arg(name).arg(ms)}});
+  }
+};
 QString jsValue(const QJsonValue &value) {
   const QByteArray wrapped = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
   return QString::fromUtf8(wrapped.mid(1, wrapped.size() - 2));
 }
 bool testMode() { return qEnvironmentVariableIsSet("FRAMEWORK_OVERLAY_TEST_INPUT"); }
+// The page's pixels as the textures take them: Qt's premultiplied ARGB, which is BGRA in memory
+// (the textures are B8G8R8A8 and the overlays are flagged premultiplied).
+QImage asTexture(const QImage &image) {
+  return image.format() == QImage::Format_ARGB32_Premultiplied ? image
+                                                               : image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+// A fast 64-bit fingerprint of a frame's pixels, to skip uploading an unchanged frame.
+// (SHA-1 over every 4-8 MB frame took most of the helper's CPU time.) Four independent lanes
+// keep the multiplier busy; a collision only delays one frame until the next change.
+QByteArray frameHash(const uchar *data, size_t size) {
+  constexpr uint64_t k = 0x9E3779B97F4A7C15ull;
+  uint64_t a = 0x243F6A8885A308D3ull ^ size, b = 0x13198A2E03707344ull, c = 0xA4093822299F31D0ull,
+           d = 0x082EFA98EC4E6C89ull;
+  const auto mix = [](uint64_t h, uint64_t w) { h = (h ^ w) * 0xFF51AFD7ED558CCDull; return (h << 29) | (h >> 35); };
+  size_t i = 0;
+  for (; i + 32 <= size; i += 32) {
+    uint64_t w[4]; std::memcpy(w, data + i, 32);
+    a = mix(a, w[0]); b = mix(b, w[1]); c = mix(c, w[2]); d = mix(d, w[3]);
+  }
+  for (; i < size; ++i) a = mix(a, data[i]);
+  uint64_t h = a ^ (b * k) ^ ((c << 17) | (c >> 47)) ^ (d * 0xC4CEB9FE1A85EC53ull);
+  h ^= h >> 33; h *= 0xFF51AFD7ED558CCDull; h ^= h >> 33;
+  return QByteArray(reinterpret_cast<const char *>(&h), sizeof h);
+}
+
+// A surface being resized shows the page at its own scale on a larger canvas, of which it shows
+// the part matching its size of the moment (a SteamVR surface keeps its picture's proportions,
+// so a stretched picture would grow both ways). Canvas the page does not cover yet takes the
+// page's background (the most common colour down its right edge) as one block: beside the
+// panel's rows (its painted right edge, widened over its rounded corners) and below the page
+// when the panel reaches its bottom. Premultiplied BGRA pixels, `w` x `h`, at the top left.
+void fillCanvas(QImage &canvas, int cw, int ch, const uchar *pixels, int w, int h) {
+  if (canvas.width() != cw || canvas.height() != ch) canvas = QImage(cw, ch, QImage::Format_ARGB32_Premultiplied);
+  const int rows = std::min(h, ch), cols = std::min(w, cw);
+  const auto *source = reinterpret_cast<const uint32_t *>(pixels);
+  auto opaque = [&](int x, int y) { return w > 0 && (source[size_t(y) * w + std::max(0, x)] >> 24) == 255; };
+  // The longest run of rows with a painted right edge: the panel (or the bar), not a tab above it.
+  int runStart = 0, runLength = 0;
+  for (int y = 0, start = -1; y < rows; ++y) {
+    if (!opaque(w - 1, y)) { start = -1; continue; }
+    if (start < 0) start = y;
+    if (y - start + 1 > runLength) { runLength = y - start + 1; runStart = start; }
+  }
+  constexpr int kCorner = 24;  // a little more than the cards' 18 px corner radius
+  int top = runStart, bottom = runStart + runLength;
+  while (top > 0 && runStart - top < kCorner && opaque(w - 1 - kCorner, top - 1)) --top;
+  while (bottom < rows && bottom - (runStart + runLength) < kCorner && opaque(w - 1 - kCorner, bottom)) ++bottom;
+  std::unordered_map<uint32_t, int> counts;
+  uint32_t background = 0; int best = 0;
+  for (int y = runStart; y < runStart + runLength && w >= 2; ++y) {
+    const uint32_t pixel = source[size_t(y) * w + w - 2];
+    if ((pixel >> 24) == 255 && ++counts[pixel] > best) { best = counts[pixel]; background = pixel; }
+  }
+  const bool reachesBottom = runLength > 0 && bottom >= rows;
+  for (int y = 0; y < ch; ++y) {
+    auto *line = reinterpret_cast<uint32_t *>(canvas.scanLine(y));
+    if (y < rows) {
+      std::memcpy(line, source + size_t(y) * w, size_t(cols) * 4);
+      std::fill(line + cols, line + cw, y >= top && y < bottom ? background : 0u);
+    } else {
+      std::fill(line, line + cw, reachesBottom ? background : 0u);
+    }
+  }
+}
 
 class BridgePage : public QWebEnginePage {
  public:
@@ -106,11 +186,10 @@ void mouseEvent(QWebEngineView &view, QEvent::Type type, const vr::VREvent_Mouse
                     button, buttons, Qt::NoModifier);
   QApplication::sendEvent(target, &event);
 }
-void wheelEvent(QWebEngineView &view, const QPoint &viewPoint, float xdelta, float ydelta, float scale) {
+void wheelAngle(QWebEngineView &view, const QPoint &viewPoint, const QPoint &angle) {
   QWidget *target = view.childAt(viewPoint);
   if (!target) target = &view;
   const QPoint local = target->mapFrom(&view, viewPoint);
-  const QPoint angle(int(std::lround(xdelta * scale)), int(std::lround(ydelta * scale)));
   if (angle.isNull()) return;
   QWheelEvent event(QPointF(local), QPointF(view.mapToGlobal(viewPoint)), QPoint(), angle,
                     Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -302,9 +381,13 @@ class VulkanUploader {
   // because SteamVR does not draw one Vulkan image on two surfaces.
   bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph, int slot = 0) {
     Surface &t = surfaces[slot];
-    if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH) return false;
+    // The staging buffer holds maxW x maxH pixels; a wide, short texture (the bar) fits as well.
+    if (!ready || pw < 1 || ph < 1 || pw > kBarPageW || ph > maxH || size_t(pw) * ph > size_t(maxW) * maxH) return false;
     collect();
-    if ((pw != t.w || ph != t.h) && !resizeImages(t, pw, ph)) { ready = false; return fail("image resize"); }
+    if (pw != t.w || ph != t.h) {
+      SlowLog slow("texture images", 15);
+      if (!resizeImages(t, pw, ph)) { ready = false; return fail("image resize"); }
+    }
     std::memcpy(mapped, rgba, size_t(pw) * ph * 4);
     const int index = t.next;
     vkResetCommandBuffer(command, 0);
@@ -334,6 +417,7 @@ class VulkanUploader {
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1; submit.pCommandBuffers = &command;
     if (vkQueueSubmit(queue, 1, &submit, fence) != VK_SUCCESS) return false;
+    SlowLog slowWait("texture copy wait", 15);
     const bool done = vkWaitForFences(device, 1, &fence, VK_TRUE, 1000000000ull) == VK_SUCCESS;
     vkResetFences(device, 1, &fence);
     if (!done) return false;
@@ -349,8 +433,9 @@ class VulkanUploader {
     data.m_pQueue = reinterpret_cast<VkQueue_T *>(queue);
     data.m_nQueueFamilyIndex = family;
     data.m_nWidth = uint32_t(t.w); data.m_nHeight = uint32_t(t.h);
-    data.m_nFormat = VK_FORMAT_R8G8B8A8_SRGB; data.m_nSampleCount = 1;
+    data.m_nFormat = VK_FORMAT_B8G8R8A8_SRGB; data.m_nSampleCount = 1;
     t.textures[index] = {&data, vr::TextureType_Vulkan, vr::ColorSpace_Auto};
+    SlowLog slowSet("texture hand-over to SteamVR", 15);
     const auto error = overlay->SetOverlayTexture(handle, &t.textures[index]);
     if (error != vr::VROverlayError_None) {
       std::fprintf(stderr, "SetOverlayTexture failed: %d; using raw uploads\n", int(error));
@@ -371,7 +456,7 @@ class VulkanUploader {
     VkMemoryRequirements requirements;
     for (int i = 0; i < 2; ++i) {
       VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-      imageInfo.imageType = VK_IMAGE_TYPE_2D; imageInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+      imageInfo.imageType = VK_IMAGE_TYPE_2D; imageInfo.format = VK_FORMAT_B8G8R8A8_SRGB;
       imageInfo.extent = {uint32_t(pw), uint32_t(ph), 1}; imageInfo.mipLevels = 1; imageInfo.arrayLayers = 1;
       imageInfo.samples = VK_SAMPLE_COUNT_1_BIT; imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
       imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -467,17 +552,34 @@ class PanelPose {
     vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid;
     vr::HmdVector2_t scale{};
     vr::HmdMatrix34_t reference{};
+    // Steam reports neither a size nor a scale change while its window is resized (only its
+    // centre moves), so a resize is noticed on the rendered surface itself: just inside the
+    // measured edge and top must hit it, just outside must not. `look` is the direction the
+    // measuring rays came from; `probe`: the checks held right after measuring.
+    V3 look{0, 0, 1};
+    bool probe = false;
   };
  public:
   PanelPose(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle) : overlay(overlay), handle(handle) {
     sinceTrack.start(); sinceMotion.start();
   }
   Placement placement;
+  // The widest a dragged edge may take the surface (a Control Bar docked above the window: the
+  // window's width).
+  float maxWidth = kMaxWidth;
+  // Which end a dragged width moves: 0 the right end (the left end stays), 1 both ends evenly
+  // (a Control Bar centred over the window), -1 the left end (a bar held at the window's right end).
+  int growth = 0;
   std::function<void()> resized;  // pixel size or zoom may have changed
   std::function<void()> changed;  // attached state changed (for the page)
 
   // The page is laid out for the size being dragged to; the surface shows the size last drawn.
   Pixels pixels() const {
+    // Docked at the window's height, the page's size depends only on the panel's proportions:
+    // worked out from them exactly, so a resized window never changes it by a rounding pixel.
+    if (attachedNow && !lagging && last.height > 0 && std::abs(height - last.height) < 0.0001f &&
+        std::abs(width - placement.ratio * height) < 0.0001f)
+      return pixelsFor(placement.ratio, 1.0f, placement.zoom, 1.0f);
     return pixelsFor(targetWidthMeters(), targetHeightMeters(), placement.zoom, attachedNow ? last.height : 0.0f);
   }
   float targetWidthMeters() const { return lagging ? targetW : width; }
@@ -501,6 +603,15 @@ class PanelPose {
   float widthMeters() const { return width; }
   // The docked window's width along its surface (0 when not docked beside a window).
   float windowSpan() const { return attachedNow && !last.overBar ? last.span : 0.0f; }
+  // Steam's window is being resized (its size changed in the last quarter second). The panel's
+  // picture then simply scales with it, as Steam's own does; its page is laid out again once
+  // the window holds still (each new layout needs new textures, which can stall SteamVR).
+  bool windowResizing() const { return sinceWindowSized.isValid() && sinceWindowSized.elapsed() < 250; }
+  // Docked, but the window it docks to has closed (the Steam UI was closed, for a game or the
+  // streamed desktop): the owner hides the panel and a docked bar until a window is back.
+  bool away() const { return awayNow; }
+  // The FrameWork button was pressed with the panel away: stand on Steam's taskbar.
+  void standOnTaskbar() { allowBar = true; targetDirty = true; }
   float heightMeters() const { return height; }
   V3 localPoint(V3 p) const { return apply(current, p); }
   const vr::HmdMatrix34_t &transform() const { return current; }
@@ -593,6 +704,7 @@ class PanelPose {
     // Gaze reference for this open: free placement uses it, and a later detach saves the
     // panel's position relative to it.
     const bool gaze = captureGaze();
+    allowBar = true; awayNow = false;  // opened without a window: Steam's taskbar will do
     if (placement.attached && attachToSteam()) return true;
     setAttached(false);
     width = placement.width; height = placement.height;
@@ -618,9 +730,13 @@ class PanelPose {
   }
   bool layoutAttached(const SteamRect &r) {
     const float h = std::clamp(r.height, kMinHeight, kMaxHeight);
-    const float w = std::clamp(placement.ratio * r.height, kMinWidth, kMaxWidth);
+    // In proportion to the window at any size (no minimum width), so its page keeps the same
+    // pixel size as the window is resized: nothing is laid out again and no new textures are
+    // needed (handing SteamVR a new texture can stall for a fifth of a second).
+    const float w = std::clamp(placement.ratio * h, 0.05f, kMaxWidth);
     const V3 lift = r.y * (r.height / 2 - h / 2);  // top-aligned (h == height unless clamped)
     const bool sizeChanged = !attachedNow || std::abs(width - w) > 0.0005f || std::abs(height - h) > 0.0005f;
+    if (sizeChanged && attachedNow && mode == None) sinceWindowSized.restart();
     width = w; height = h;
     const float s = float(r.side);
     if (r.radius > 0) {
@@ -711,21 +827,40 @@ class PanelPose {
       // scans are expensive and wait until movement settles or the source size changes.
       if (open && placement.attached) {
         bool needMeasure = !attachedNow || targetDirty;
-        if (attachedNow && !targetDirty) {
+        if (attachedNow && !targetDirty && !awayNow) {
           const int fast = followFast();
-          if (fast < 0) needMeasure = true;
+          if (fast == -1) needMeasure = true;
+          // The window is being resized: measured again every frame while it changes (a
+          // measure is about 150 rays, under 2 ms).
+          if (fast == -2) { sinceMotion.restart(); needMeasure = true; }
           if (fast > 0) sinceMotion.restart();
         }
         if (!needMeasure && sinceMotion.elapsed() > 500 && sinceTrack.elapsed() > 1000)
           needMeasure = true;
+        // Away, the window is looked for five times a second.
+        if (awayNow && !targetDirty && sinceTrack.elapsed() < 200) needMeasure = false;
         if (!needMeasure) return;
         sinceTrack.restart();
         SteamRect r;
-        if (steamRect(r) && (!attachedNow || targetDirty || length(r.edge - last.edge) > 0.003f ||
-                             std::abs(r.height - last.height) > 0.003f || std::abs(r.radius - last.radius) > 0.01f ||
-                             length(r.x - last.x) > 0.01f ||
-                             length(r.y - last.y) > 0.01f || length(r.z - last.z) > 0.01f))
+        if (!steamRect(r)) {
+          // Its window closed while docked: hidden until one is back (opened with none, it
+          // stays where it was put).
+          if (attachedNow && !awayNow) awayNow = true;
+          return;
+        }
+        if (!r.overBar) allowBar = false;  // docked to a window again: its closing hides the panel
+        r.probe = !r.overBar && fits(r);
+        if (awayNow || !attachedNow || targetDirty || length(r.edge - last.edge) > 0.003f ||
+            std::abs(r.height - last.height) > 0.003f || std::abs(r.radius - last.radius) > 0.01f ||
+            std::abs(r.span - last.span) > 0.003f || length(r.x - last.x) > 0.01f ||
+            length(r.y - last.y) > 0.01f || length(r.z - last.z) > 0.01f) {
+          awayNow = false;
           layoutAttached(r);
+        } else {
+          // Placement unchanged: keep the new readings so the change is not seen again.
+          last.scale = r.scale; last.reference = r.reference; last.target = r.target; last.span = r.span;
+          last.look = r.look; last.probe = r.probe;
+        }
       }
       return;
     }
@@ -745,9 +880,11 @@ class PanelPose {
     const V3 v = hit - topLeft;
     float w = startWidth, h = startHeight;
     // Docked on the left, the panel grows away from the window: leftwards.
-    if (attachedNow && last.side < 0)
-      w = std::clamp(startWidth - (dot(v, axisX) - gripFromCorner.x), kMinWidth, kMaxWidth);
-    else w = std::clamp(dot(v, axisX) + (startWidth - gripFromCorner.x), kMinWidth, kMaxWidth);
+    if ((attachedNow && last.side < 0) || growth < 0) w = startWidth - (dot(v, axisX) - gripFromCorner.x);
+    else w = dot(v, axisX) + (startWidth - gripFromCorner.x);
+    // Centred, both ends move: the held end stays under the controller.
+    if (growth > 0) w = startWidth + 2 * (w - startWidth);
+    w = std::clamp(w, kMinWidth, std::max(kMinWidth, maxWidth));
     if (mode != ResizeX) h = std::clamp(-dot(v, axisY) + (startHeight - gripFromCorner.y), kMinHeight, kMaxHeight);
     if (attachedNow) {
       // Recompute the attached pose on every drag frame. Moving a free panel's
@@ -831,10 +968,26 @@ class PanelPose {
     if (limitW > 0) w = std::min(w, limitW);
     if (limitH > 0) h = std::min(h, limitH);
     if (std::abs(w - width) < 0.0002f && std::abs(h - height) < 0.0002f) return;
+    vr::TrackedDevicePose_t head{};
+    if (appliedCurvature > 0.001f && width > 0.0f && pose(vr::k_unTrackedDeviceIndex_Hmd, head)) {
+      // Curved: the surface lies on a cylinder whose axis is on the wearer's side. Its left edge
+      // stays where it is on that cylinder and the centre moves along the arc (not the straight
+      // line, which took the surface off the curve it shares with the window).
+      const float radius = width / (2 * kPi * appliedCurvature);
+      const V3 x = unit(column(current, 0)), y = unit(column(current, 1)), c = column(current, 3);
+      V3 toward = unit(column(current, 2));
+      if (dot(toward, column(head.mDeviceToAbsoluteTracking, 3) - c) < 0) toward = toward * -1.0f;
+      const V3 axis = c + toward * radius, out = toward * -1.0f;
+      const float turn = (dot(axisX, x) >= 0 ? 1.0f : -1.0f) * (w - width) / 2 / radius;
+      const V3 nextOut = out * std::cos(turn) + x * std::sin(turn);
+      const V3 nextX = unit(x * std::cos(turn) - out * std::sin(turn));
+      current = fromAxes(nextX, y, cross(nextX, y), axis + nextOut * radius - y * ((h - height) / 2));
+    } else {
+      const V3 c = topLeft + axisX * (w / 2) - axisY * (h / 2);
+      current.m[0][3] = c.x; current.m[1][3] = c.y; current.m[2][3] = c.z;
+    }
     keepRadius(width, w);
     width = w; height = h;
-    const V3 c = topLeft + axisX * (w / 2) - axisY * (h / 2);
-    current.m[0][3] = c.x; current.m[1][3] = c.y; current.m[2][3] = c.z;
     if (anchored) setTransform(current);
     overlay->SetOverlayWidthInMeters(handle, width);
   }
@@ -878,17 +1031,33 @@ class PanelPose {
       return 0;
     }
     vr::HmdVector2_t scale{};
-    if (overlay->GetOverlayMouseScale(last.target, &scale) != vr::VROverlayError_None ||
-        std::abs(scale.v[0] - last.scale.v[0]) > 0.5f ||
-        std::abs(scale.v[1] - last.scale.v[1]) > 0.5f) return -1;
+    if (overlay->GetOverlayMouseScale(last.target, &scale) != vr::VROverlayError_None) return -1;
     vr::HmdMatrix34_t reference{};
     if (overlay->GetTransformForOverlayCoordinates(last.target, vr::TrackingUniverseStanding,
           {{0.5f * scale.v[0], 0.5f * scale.v[1]}}, &reference) != vr::VROverlayError_None) return -1;
+    if (std::abs(scale.v[0] - last.scale.v[0]) > 0.5f || std::abs(scale.v[1] - last.scale.v[1]) > 0.5f) return -2;
+    // Moved: carried along at once.
     const SteamRect r = moved(last, last.reference, reference);
     const bool changed = length(r.edge - last.edge) > 0.0005f ||
                          length(r.x - last.x) > 0.0005f || length(r.y - last.y) > 0.0005f;
     if (changed) layoutAttached(r);
+    if (last.probe && !fits(last)) return -2;
     return changed ? 1 : 0;
+  }
+  // The rendered window still ends where `r` says: four rays, about 10 µs each.
+  bool fits(const SteamRect &r) const {
+    auto hits = [&](V3 p) {
+      vr::VROverlayIntersectionParams_t params{};
+      params.eOrigin = vr::TrackingUniverseStanding;
+      const V3 from = p + r.look * 1.0f;
+      params.vSource = {{from.x, from.y, from.z}};
+      params.vDirection = {{-r.look.x, -r.look.y, -r.look.z}};
+      vr::VROverlayIntersectionResults_t result{};
+      return overlay->ComputeOverlayIntersection(r.target, &params, &result);
+    };
+    const float d = 0.008f;
+    const V3 top = r.edge - r.x * 0.03f + r.y * (r.height / 2);
+    return hits(r.edge - r.x * d) && !hits(r.edge + r.x * d) && hits(top - r.y * d) && !hits(top + r.y * d);
   }
   // `from`, measured while its window's reference pose was `was`, carried to the pose `now`.
   static SteamRect moved(const SteamRect &from, const vr::HmdMatrix34_t &was, const vr::HmdMatrix34_t &now) {
@@ -897,6 +1066,7 @@ class PanelPose {
     SteamRect r = from;
     r.edge = point(from.edge); r.axis = point(from.axis);
     r.x = axis(from.x); r.y = axis(from.y); r.z = axis(from.z);
+    r.look = axis(from.look);
     r.reference = now;
     return r;
   }
@@ -920,7 +1090,7 @@ class PanelPose {
     vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid;
     vr::HmdVector2_t barScale{};
     vr::HmdMatrix34_t barReference{};
-    if (taskbar(bar, barScale, barReference) && overTaskbar(bar, barScale, barReference, r)) {
+    if (allowBar && taskbar(bar, barScale, barReference) && overTaskbar(bar, barScale, barReference, r)) {
       reportTarget("valve.steam.gamepadui.bar (standing on the taskbar)");
       return true;
     }
@@ -1005,6 +1175,7 @@ class PanelPose {
     // at a large size it can be inside the visible Dashboard. Find the last ray
     // which intersects the rendered surface instead of assuming u=0 or u=1 is the edge.
     const V3 flatLeft = column(left, 3), flatSpan = column(right, 3) - flatLeft;
+    r.look = flatZ;
     auto intersectFrom = [&](V3 from, vr::VROverlayIntersectionResults_t &result) {
       vr::VROverlayIntersectionParams_t params{};
       params.eOrigin = vr::TrackingUniverseStanding;
@@ -1233,6 +1404,9 @@ class PanelPose {
   bool lagging = false;
   float targetW = 0.48f, targetH = 0.576f, limitW = 0.0f, limitH = 0.0f;
   bool anchored = false, attachedNow = false;
+  // `awayNow`: see away(). `allowBar`: with no window, the panel may stand on Steam's taskbar
+  // (true from opening until it docks to a window).
+  bool awayNow = false, allowBar = true;
   float appliedCurvature = -1.0f, cropTop = 0.0f;
   bool onCanvas = false;
   SteamRect last;
@@ -1240,7 +1414,7 @@ class PanelPose {
   Mode mode = None;
   vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
   V3 hitLocal, hitInController, topLeft, axisX, axisY, gripFromCorner;
-  QElapsedTimer sinceGrabEvent, sinceTrack, sinceMotion, sinceScan;
+  QElapsedTimer sinceGrabEvent, sinceTrack, sinceMotion, sinceScan, sinceWindowSized;
   vr::VROverlayHandle_t scanned = vr::k_ulOverlayHandleInvalid;
   std::string scannedKey, visibleKeys, reportedKey;
 };
@@ -1281,6 +1455,7 @@ int main(int argc, char **argv) {
     error = overlay->SetOverlayFlag(handle, vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
   if (error == vr::VROverlayError_None)
     error = overlay->SetOverlayFlag(handle, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
+  overlay->SetOverlayFlag(handle, vr::VROverlayFlags_IsPremultiplied, true);
   if (error != vr::VROverlayError_None) {
     std::fprintf(stderr, "Overlay setup failed: %d\n", int(error));
     overlay->DestroyOverlay(handle); vr::VR_Shutdown(); return 1;
@@ -1293,6 +1468,7 @@ int main(int argc, char **argv) {
                              "FrameWork Control Bar", &stripHandle) == vr::VROverlayError_None) {
     overlay->SetOverlayInputMethod(stripHandle, vr::VROverlayInputMethod_Mouse);
     overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_VisibleInDashboard, true);
+    overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_IsPremultiplied, true);
     overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
   } else {
     stripHandle = vr::k_ulOverlayHandleInvalid;
@@ -1324,11 +1500,27 @@ int main(int argc, char **argv) {
   double panelFraction = 1.0;
   // After the page is resized or zoomed, the bar/panel split it reported is stale until it
   // reports again; frames wait briefly for that so the panel never shows a misplaced band.
-  bool awaitLayout = false;
+  bool awaitLayout = false, layoutInFlight = false;
   QElapsedTimer sinceResize; sinceResize.start();
   VulkanUploader uploader;
   uploader.init(kPageW, kTexH);
   QByteArray previousStripHash;
+  // A Control Bar docked across the window is drawn by a page of its own (bar.html), as wide as
+  // the window and as tall as the bar, so the panel's page keeps the panel's width: pages are
+  // drawn in software here, and each frame costs in proportion to the page's size. The panel
+  // page keeps the bar's state and actions; the bar page shows a copy and passes taps back.
+  // `barMode`: the bar page is up and showing the bar. `barH`: the bar's height it reported.
+  std::unique_ptr<QWebEngineView> barView;
+  BridgePage *barPage = nullptr;
+  bool barLoaded = false, barMode = false, barNeedsAll = true;
+  // The docked bar's page is not yet laid out for the width the window now gives it: the bar
+  // takes that width at once, showing its last picture on a canvas until the page catches up.
+  bool barFollowing = false;
+  int barLaidW = 0;  // the width (pixels) the bar's page last reported drawing at
+  int barH = 0;
+  QElapsedTimer sinceBarDirty, sinceBarInput, sinceBarUpload;
+  sinceBarDirty.start(); sinceBarInput.start(); sinceBarUpload.start();
+  QWebEngineView *moveTarget = nullptr, *wheelTarget = nullptr;
 
   QWebEngineView view;
   view.resize(600, 720);
@@ -1337,11 +1529,17 @@ int main(int argc, char **argv) {
   page->setBackgroundColor(Qt::transparent);
   view.setPage(page);
   bool open = false, shown = false, leftDown = false, loaded = false;
+  bool stowed = false;  // docked, with its window closed: hidden (PanelPose::away)
   QPoint lastMouse(300, 360);
   vr::TrackedDeviceIndex_t lastPointer = vr::k_unTrackedDeviceIndexInvalid;
   QByteArray previousImageHash;
-  QElapsedTimer sinceInput, sinceUpload;
-  sinceInput.start(); sinceUpload.start();
+  // Frames are copied from the page only while something may be changing: for a moment after a
+  // click or scroll (`sinceInput`) and after the page reports a change (`sinceDirty`, which
+  // includes the laser moving onto another element); otherwise every 2 s.
+  QElapsedTimer sinceInput, sinceUpload, sinceDirty;
+  sinceInput.start(); sinceUpload.start(); sinceDirty.start();
+  // Copies a frame at once (the page just reported a change); set once the frame timer exists.
+  std::function<void()> grabNow;
   // Matches the page to the panel's physical shape: its pixel size and magnification.
   // While the corner is dragged, re-layout at most every 150 ms; the last size always lands.
   bool pixelsPending = false;
@@ -1354,9 +1552,34 @@ int main(int argc, char **argv) {
   SizingTexture panelTex, barTex;
   // A detached bar's own width in page pixels (the panel being `panelPx` wide), or 0 when it
   // simply takes the page's width.
+  // The widest the detached bar may be: docked above the window, the window's width (Steam's
+  // own surface), else the general limit.
+  auto barMaxWidth = [&]() {
+    const float span = panelPose.windowSpan();
+    return stripDock >= 0 && span > 0 ? std::clamp(span, kMinWidth, kBarFull) : kMaxWidth;
+  };
+  // A docked bar dragged out to the window's whole width keeps the window's width as it changes.
+  auto chooseBarWidth = [&](float dragged) {
+    const float most = barMaxWidth();
+    // (Within a few centimetres of the window's end counts: the end is hard to hit exactly.)
+    stripWidth = stripDock >= 0 && dragged >= most - std::max(0.03f, most * 0.03f) ? kBarFull
+                                                                                 : std::clamp(dragged, kMinWidth, most);
+  };
+  // The docked bar's width now: its own, or the window's.
+  auto dockedBarWidth = [&]() {
+    if (stripDock == 3) return panelPose.windowSpan();
+    return stripWidth > 0 ? std::min(stripWidth, barMaxWidth()) : panelPose.widthMeters();
+  };
+  // ... in pixels of its own page, the panel's page being `panelPx` wide.
+  auto barPixels = [&](int panelPx) {
+    const float barM = dockedBarWidth();
+    if (!(barM > 0 && panelPose.widthMeters() > 0)) return panelPx;
+    return std::clamp(int(std::lround(panelPx * barM / panelPose.widthMeters())), stripDock == 3 ? panelPx : 120, kBarPageW);
+  };
   auto barColumns = [&](int panelPx) {
-    if (!stripDetached || stripDock == 3 || stripWidth <= 0 || panelPose.targetWidthMeters() <= 0) return 0;
-    return std::max(120, int(std::lround(panelPx * stripWidth / panelPose.targetWidthMeters())));
+    if (barMode || !stripDetached || stripDock == 3 || stripWidth <= 0 || panelPose.targetWidthMeters() <= 0) return 0;
+    const float width = std::min(stripWidth, barMaxWidth());
+    return std::max(120, int(std::lround(panelPx * width / panelPose.targetWidthMeters())));
   };
   // The bar's part of a page `pageW` wide, for the next upload and for the page's layout.
   auto updateBarColumns = [&](int panelPx, int pageW) {
@@ -1366,25 +1589,35 @@ int main(int argc, char **argv) {
     if (std::abs(barFraction - stripFraction) > 0.0005) { stripFraction = barFraction; pushPanelStateLater = true; }
   };
   auto applyPixelsNow = [&]() {
+    SlowLog slow("page layout");
     pixelsPending = false; sinceRelayout.restart();
     Pixels px = panelPose.pixels();
     // Docked with the Control Bar on its own surface, the panel keeps the window's full height:
     // the page grows by the rows the bar takes, and the panel shows the page from below them.
-    if (stripDetached && splitBody > 0 && panelPose.attached()) px.h = std::min(kTexH, px.h + splitBody);
+    if (!barMode && stripDetached && splitBody > 0 && panelPose.attached()) px.h = std::min(kTexH, px.h + splitBody);
     // A bar docked across the window is as wide as the window: the page widens to it and the
     // panel shows only its own width, from the left of the page.
     // A detached bar with a width of its own does the same when wider than the panel, and
     // when narrower shows only its own width of the page, from the left.
-    // While the bar's end is dragged the page is laid out once, as wide as the bar may grow,
-    // and each step only changes how much of it the bar shows: no re-layout per step.
+    // (While a surface is resized it shows its last picture on a canvas; see relayoutDue.)
     int pageW = px.w;
     const float span = panelPose.windowSpan();
-    if (stripDetached && stripDock == 3 && span > 0 && panelPose.widthMeters() > 0) {
+    if (barMode) {
+      // A docked bar has a page of its own, as wide as the bar (up to the whole window); this
+      // page is the panel alone.
+      int barW = barPixels(px.w);
+      // The window's measured width wavers by a few pixels; don't re-lay the bar out for that.
+      if (std::abs(barW - barView->width()) <= 8 && barView->width() > 0) barW = barView->width();
+      const int barRows = std::clamp(barH > 0 ? barH : 200, 32, kTexH);
+      if (barView->width() != barW || barView->height() != barRows) {
+        barView->resize(barW, barRows);
+        previousStripHash.clear(); sinceBarInput.restart();
+      }
+      if (std::abs(barView->zoomFactor() - px.zoom) > 0.001) { barView->setZoomFactor(px.zoom); previousStripHash.clear(); }
+    } else if (stripDetached && stripDock == 3 && span > 0 && panelPose.widthMeters() > 0) {
       pageW = std::clamp(int(std::lround(px.w * span / panelPose.widthMeters())), px.w, kPageW);
       // The window's measured width wavers by a few pixels; don't re-lay the page out for that.
       if (view.width() > px.w && std::abs(pageW - view.width()) <= 8) pageW = view.width();
-    } else if (stripDetached && stripPose.resizing() && panelPose.widthMeters() > 0) {
-      pageW = std::clamp(int(std::lround(px.w * kMaxWidth / panelPose.widthMeters())), px.w, kPageW);
     } else {
       pageW = std::clamp(std::max(px.w, barColumns(px.w)), px.w, kPageW);
     }
@@ -1403,14 +1636,29 @@ int main(int argc, char **argv) {
       relayout = true;
     }
     if (std::abs(view.zoomFactor() - px.zoom) > 0.001) { view.setZoomFactor(px.zoom); previousImageHash.clear(); relayout = true; }
-    if (relayout && stripDetached) {
+    // While a resize grip is held, each layout is waited for (the page reports it once drawn)
+    // and shown before the next is asked for.
+    const bool held = panelPose.resizing() || stripPose.resizing();
+    if (relayout && held) layoutInFlight = true;
+    if (relayout && (stripDetached || held)) {
       awaitLayout = true; sinceResize.restart();
       page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.relayout&&FrameWorkUI.relayout()");
     }
   };
+  // While a resize grip is held the page is laid out for the size of the moment continuously, but
+  // one layout at a time: the next is asked for once the last is on screen (`layoutInFlight`).
+  // Asking every 60 ms regardless queued layouts faster than the software renderer draws them
+  // (it and this thread used most of a core each), so the edge lagged the hand and the picture
+  // jumped between sizes. Between layouts the surface follows the hand on a canvas (fillCanvas).
+  auto resizeHeld = [&]() { return panelPose.resizing() || stripPose.resizing(); };
+  auto relayoutDue = [&]() {
+    if (panelPose.windowResizing()) return false;
+    if (resizeHeld()) return !layoutInFlight || sinceRelayout.elapsed() > 600;
+    return !panelPose.grabbing() || sinceRelayout.elapsed() > 60;
+  };
   auto applyPixels = [&]() {
     pixelsPending = true;
-    if (!(panelPose.grabbing() || stripPose.resizing()) || sinceRelayout.elapsed() > 60) applyPixelsNow();
+    if (!resizeHeld() && relayoutDue()) applyPixelsNow();
   };
   // Page pixels per metre in a frame `panelW` x `ph` (from the size it was laid out for).
   auto drawnDensity = [&](int panelW, int ph) -> float {
@@ -1421,24 +1669,69 @@ int main(int argc, char **argv) {
   // While a surface is resized: the part of its texture that matches its size right now, set
   // every frame so the edge follows the controller while the page catches up.
   auto applySizingBounds = [&]() {
-    if (panelPose.sizing() && panelTex.w > 0) {
-      const float top = splitActive ? float(splitBody) / panelTex.h : 0.0f;
+    if (panelTex.w > 0) {
+      const bool split = !barMode && splitActive;
+      const float top = split ? float(splitBody) / panelTex.h : 0.0f;
+      // Docked, the page has the bar's rows above the panel's full height (see applyPixelsNow).
+      const float rows = panelPose.heightMeters() * panelTex.d / panelTex.h;
       const vr::VRTextureBounds_t b{0.0f, top, std::min(1.0f, panelPose.widthMeters() * panelTex.d / panelTex.w),
-                                    std::min(1.0f, panelPose.heightMeters() * panelTex.d / panelTex.h)};
+                                    std::min(1.0f, split && panelPose.attached() ? top + rows : rows)};
       overlay->SetOverlayTextureBounds(handle, &b);
     }
-    if (stripPose.sizing() && barTex.w > 0 && splitActive) {
+    if (barTex.w > 0 && splitActive) {
       const vr::VRTextureBounds_t b{0.0f, 0.0f, std::min(1.0f, stripPose.widthMeters() * barTex.d / barTex.w), 1.0f};
       overlay->SetOverlayTextureBounds(stripHandle, &b);
     }
   };
   // Matches both surfaces to the texture now on screen: which band of the page each shows,
   // its mouse space, and where the panel body sits once the bar has its own surface.
+  // Where the bar's surface goes and how big it is, from its size in page pixels at the panel's
+  // page density (`density`).
+  auto placeBar = [&](float barWidth, float barHeight) {
+    if (stripNeedsPlace && haveLastStrip) {
+      // Detached again: back where it was before it went onto the panel.
+      stripPose.placeAt(lastStripPose, barWidth, barHeight);
+      stripNeedsPlace = false;
+    } else if (stripNeedsPlace) {
+      // First detach: leave the bar exactly where it was, on top of the panel.
+      vr::HmdMatrix34_t pose = panelPose.transform();
+      // A docked panel then grows to the window's full height, so the bar goes just above it.
+      const V3 centre = panelPose.attached()
+          ? panelPose.localPoint({0, panelPose.heightMeters() / 2 + 0.012f + barHeight / 2, 0})
+          : panelPose.localPoint({0, panelPose.heightMeters() / 2 - barHeight / 2, 0});
+      pose.m[0][3] = centre.x; pose.m[1][3] = centre.y; pose.m[2][3] = centre.z;
+      stripPose.placeAt(pose, barWidth, barHeight);
+      stripNeedsPlace = false;
+      sendLine(QJsonObject{{"type", "log"}, {"text", QString("Control Bar detached at %1 %2 %3, %4 x %5 m")
+          .arg(centre.x, 0, 'f', 2).arg(centre.y, 0, 'f', 2).arg(centre.z, 0, 'f', 2)
+          .arg(barWidth, 0, 'f', 2).arg(barHeight, 0, 'f', 3)}});
+    } else if (!stripPose.sizing()) {
+      // (While its end is dragged the bar follows the controller instead.)
+      stripPose.setDimensions(barWidth, barHeight);
+    }
+  };
   auto applySplit = [&](int pw, int ph) {
+    if (barMode) {
+      // The panel shows its whole page; the bar's surface its own page (copyBar).
+      const bool panelSizing = panelTex.w > 0;
+      const vr::VRTextureBounds_t mainBounds{0.0f, 0.0f, 1.0f, 1.0f};
+      if (!panelSizing) overlay->SetOverlayTextureBounds(handle, &mainBounds);
+      panelPose.setCrop(0.0f);
+      panelPose.setRowOffset(0);
+      const MouseMap mainMap = panelSizing ? MouseMap{panelTex.w, panelTex.h, 0} : MouseMap{pw, ph, 0};
+      if (mainMap.w != gMainMap.w || mainMap.h != gMainMap.h) {
+        const vr::HmdVector2_t scale = {{float(mainMap.w), float(mainMap.h)}};
+        overlay->SetOverlayMouseScale(handle, &scale);
+      }
+      gMainMap = mainMap;
+      applySizingBounds();
+      applyPixels();
+      return;
+    }
     const bool split = stripDetached && stripHandle != vr::k_ulOverlayHandleInvalid &&
         splitStrip > 8 && splitBody >= splitStrip && splitBody < ph - 32;
     const float top = split ? float(splitBody) / ph : 0.0f;
-    const bool panelSizing = panelPose.sizing() && panelTex.w > 0;
+    const bool panelSizing = panelTex.w > 0;
     const vr::VRTextureBounds_t mainBounds{0.0f, top, 1.0f, 1.0f};
     if (!panelSizing) overlay->SetOverlayTextureBounds(handle, &mainBounds);
     // `fill`: the page already has the extra rows (see applyPixelsNow), so what shows below the
@@ -1464,30 +1757,8 @@ int main(int argc, char **argv) {
       // The bar's size comes from the page's pixels, never from the panel's size of the moment,
       // so resizing either surface leaves the other alone.
       (void)rows;
-      const float barHeight = splitStrip / density;
-      const float barWidth = barCols / density;
-      if (stripNeedsPlace && haveLastStrip) {
-        // Detached again: back where it was before it went onto the panel.
-        stripPose.placeAt(lastStripPose, barWidth, barHeight);
-        stripNeedsPlace = false;
-      } else if (stripNeedsPlace) {
-        // First detach: leave the bar exactly where it was, on top of the panel.
-        vr::HmdMatrix34_t pose = panelPose.transform();
-        // A docked panel then grows to the window's full height, so the bar goes just above it.
-        const V3 centre = panelPose.attached()
-            ? panelPose.localPoint({0, panelPose.heightMeters() / 2 + 0.012f + barHeight / 2, 0})
-            : panelPose.localPoint({0, panelPose.heightMeters() / 2 - barHeight / 2, 0});
-        pose.m[0][3] = centre.x; pose.m[1][3] = centre.y; pose.m[2][3] = centre.z;
-        stripPose.placeAt(pose, barWidth, barHeight);
-        stripNeedsPlace = false;
-        sendLine(QJsonObject{{"type", "log"}, {"text", QString("Control Bar detached at %1 %2 %3, %4 x %5 m")
-            .arg(centre.x, 0, 'f', 2).arg(centre.y, 0, 'f', 2).arg(centre.z, 0, 'f', 2)
-            .arg(barWidth, 0, 'f', 2).arg(barHeight, 0, 'f', 3)}});
-      } else if (!stripPose.sizing()) {
-        // (While its end is dragged the bar follows the controller instead.)
-        stripPose.setDimensions(barWidth, barHeight);
-      }
-      const int mapCols = stripPose.sizing() && barTex.w > 0 ? barTex.w : barCols;
+      placeBar(barCols / density, splitStrip / density);
+      const int mapCols = barTex.w > 0 ? barTex.w : barCols;
       if (gStripMap.w != mapCols || gStripMap.h != splitStrip) {
         const vr::HmdVector2_t scale = {{float(mapCols), float(splitStrip)}};
         overlay->SetOverlayMouseScale(stripHandle, &scale);
@@ -1504,6 +1775,7 @@ int main(int argc, char **argv) {
         jsValue(QJsonObject{{"attached", panelPose.attached()}, {"stripDetached", stripDetached},
                             {"stripDock", stripDock}, {"panelFraction", panelFraction},
                             {"stripFraction", stripFraction}, {"stripSized", stripWidth > 0},
+                            {"barView", barMode},
                             {"zoom", double(panelPose.zoomLevel())}}) + ")");
   };
   panelPose.resized = applyPixels;
@@ -1511,13 +1783,11 @@ int main(int argc, char **argv) {
   stripPose.resized = [&]() {
     if (!stripPose.resizing()) return;
     const bool first = stripWidth <= 0;
-    stripWidth = std::clamp(stripPose.targetWidthMeters(), kMinWidth, kMaxWidth);
+    chooseBarWidth(stripPose.targetWidthMeters());
     if (first) pushPanelStateLater = true;  // Settings: the bar now has a width of its own
-    // The first step widens the page (once); every step shows the bar's new part of it at once.
-    const Pixels px = panelPose.pixels();
-    if (view.width() < std::clamp(int(std::lround(px.w * kMaxWidth / std::max(0.01f, panelPose.targetWidthMeters()))), px.w, kPageW))
-      applyPixels();
-    updateBarColumns(px.w, view.width());
+    // The bar follows the hand on its canvas; the page is laid out for the new width once the
+    // hand pauses.
+    applyPixels();
     sinceInput.restart();
   };
   panelPose.changed = pushPanelState;
@@ -1541,7 +1811,9 @@ int main(int argc, char **argv) {
     stripPose.placement.ahead = float(bar.value("ahead").toDouble());
     stripDetached = bar.value("detached").toBool(false) && stripHandle != vr::k_ulOverlayHandleInvalid;
     stripDock = std::clamp(bar.value("dock").toInt(-1), -1, 3);
-    stripWidth = Placement::finiteIn(bar.value("width"), kMinWidth, kMaxWidth) ? float(bar.value("width").toDouble()) : 0.0f;
+    stripWidth = Placement::finiteIn(bar.value("width"), kMinWidth, kBarFull) ? float(bar.value("width").toDouble()) : 0.0f;
+    // Earlier versions stopped a docked bar at 1.40 m: one saved at that limit was as wide as allowed.
+    if (stripDock >= 0 && stripWidth >= kMaxWidth - 0.01f && stripWidth < kBarFull) stripWidth = kBarFull;
     lastStripDock = std::clamp(bar.value("lastDock").toInt(stripDock), -1, 3);
     stripSaved = bar.value("placed").toBool(false) || stripDetached;  // it has had a place of its own
     stripNeedsPlace = false;
@@ -1553,7 +1825,7 @@ int main(int argc, char **argv) {
     const bool stripMoved = stripPose.moving(), stripResized = stripPose.resizing();
     const bool a = panelPose.endGrab(), b = stripPose.endGrab();
     if (stripResized) {
-      stripWidth = std::clamp(stripPose.targetWidthMeters(), kMinWidth, kMaxWidth);
+      chooseBarWidth(stripPose.targetWidthMeters());
       applyPixelsNow();
     }
     if (b && stripMoved) {
@@ -1570,6 +1842,8 @@ int main(int argc, char **argv) {
         if (distance < nearest) { nearest = distance; stripDock = place; }
       }
       if (stripDock < 0) stripPose.flatten();
+      // Taken off the window, a bar that had the window's width keeps the width it has now.
+      if (stripDock < 0 && stripWidth >= kBarFull) stripWidth = std::clamp(stripPose.widthMeters(), kMinWidth, kMaxWidth);
       pushPanelStateLater = true;
     }
     return a || b;
@@ -1650,6 +1924,8 @@ int main(int argc, char **argv) {
     if (!open) previousImageHash.clear();
     sendLine(QJsonObject{{"type", "menu"}, {"open", open}});
   };
+  std::function<void(const QJsonObject &)> panelAction;
+  std::function<void()> pullBar;
   page->onConsole = [&](const QString &message) {
     if (message.startsWith("FW_RPC:")) {
       const QJsonDocument request = QJsonDocument::fromJson(message.mid(7).toUtf8());
@@ -1662,8 +1938,25 @@ int main(int argc, char **argv) {
       sendLine(QJsonObject{{"type", "rpc"}, {"request", object}});
     } else if (message.startsWith("FW_PANEL:")) {
       const QJsonObject object = QJsonDocument::fromJson(message.mid(9).toUtf8()).object();
-      const QString action = object.value("action").toString();
+      if (object.value("action").toString() == "bar") {
+        // The panel page's (hidden) bar changed: its copy goes to the bar's own page.
+        QTimer::singleShot(0, [&]() { if (pullBar) pullBar(); });
+        return;
+      }
       if (!open) return;
+      if (object.value("action").toString() == "dirty") {
+        // The page changed (or is animating): copy frames for a moment, the first one now.
+        sinceDirty.restart();
+        // Outside the console callback: copying renders the view.
+        if (sinceUpload.elapsed() >= 45) QTimer::singleShot(0, [&]() { if (grabNow) grabNow(); });
+        return;
+      }
+      panelAction(object);
+    }
+  };
+  panelAction = [&](const QJsonObject &object) {
+    {
+      const QString action = object.value("action").toString();
       if (action == "layout") {
         // What the page looks like now; the next upload applies it to the surfaces.
         sparsePage = object.value("sparse").toBool();
@@ -1772,6 +2065,91 @@ int main(int argc, char **argv) {
       }
     }
   };
+  // The bar's own page (see barView): made the first time a bar goes across the window.
+  const QString barHtml = QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteDir().filePath("bar.html");
+  std::function<void()> grabBarNow;
+  pullBar = [&]() {
+    if (!barMode || !barPage) return;
+    const bool all = barNeedsAll;
+    page->runJavaScript(QString("window.FrameWorkUI&&FrameWorkUI.barPayload?FrameWorkUI.barPayload(%1):''")
+                            .arg(all ? "true" : "false"), [&, all](const QVariant &result) {
+      const QByteArray json = result.toString().toUtf8();
+      if (json.isEmpty() || !barPage || !QJsonDocument::fromJson(json).isObject()) return;
+      if (all) barNeedsAll = false;
+      barPage->runJavaScript("window.fwBar&&fwBar.show(" + QString::fromUtf8(json) + ")");
+    });
+  };
+  auto ensureBarView = [&]() {
+    if (barView || !QFileInfo::exists(barHtml)) return;
+    barView = std::make_unique<QWebEngineView>();
+    barView->resize(kPageW, 200);
+    barView->setAttribute(Qt::WA_TranslucentBackground);
+    barPage = new BridgePage(barView.get());
+    barPage->setBackgroundColor(Qt::transparent);
+    barView->setPage(barPage);
+    barPage->onConsole = [&](const QString &message) {
+      if (message.startsWith("FW_PANEL:")) {
+        const QJsonObject object = QJsonDocument::fromJson(message.mid(9).toUtf8()).object();
+        if (!open || !barMode) return;
+        const QString action = object.value("action").toString();
+        if (action == "dirty") {
+          sinceBarDirty.restart();
+          if (object.value("w").isDouble()) barLaidW = object.value("w").toInt();
+          if (sinceBarUpload.elapsed() >= 45) QTimer::singleShot(0, [&]() { if (grabBarNow) grabBarNow(); });
+        } else if (action == "grab" && (object.value("mode").toString() == "strip" ||
+                                        object.value("mode").toString() == "stripResize")) {
+          // The bar's own move grip and width handle.
+          panelAction(QJsonObject{{"action", "grab"}, {"mode", object.value("mode").toString()}});
+        }
+      } else if (message.startsWith("FW_BAR:")) {
+        const QJsonObject object = QJsonDocument::fromJson(message.mid(7).toUtf8()).object();
+        const QString type = object.value("type").toString();
+        if (type == "size") {
+          const int rows = std::clamp(object.value("height").toInt(), 0, kTexH);
+          if (rows != barH) { barH = rows; previousStripHash.clear(); if (barMode) applyPixelsNow(); }
+        } else if (type == "release") {
+          page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.barEvent&&FrameWorkUI.barEvent({type:'release'})");
+        } else if (open && barMode && (type == "click" || type == "pointerdown" || type == "input" || type == "change")) {
+          // Only a bounded, known shape goes on to the panel page's bar.
+          const QJsonArray path = object.value("path").toArray();
+          if (path.isEmpty() || path.size() > 16) return;
+          QJsonArray clean;
+          for (const QJsonValue &step : path) {
+            if (!step.isDouble() || step.toInt(-1) < 0 || step.toInt() > 400) return;
+            clean.append(step.toInt());
+          }
+          QJsonObject forward{{"type", type}, {"path", clean}};
+          if (type == "click") forward.insert("label", object.value("label").toString().left(300));
+          if (object.value("value").isDouble()) forward.insert("value", object.value("value").toDouble());
+          page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.barEvent&&FrameWorkUI.barEvent(" + jsValue(forward) + ")");
+        }
+      }
+    };
+    QObject::connect(barView.get(), &QWebEngineView::loadFinished, [&](bool ok) {
+      if (!ok) std::fprintf(stderr, "Control Bar HTML failed to load\n");
+      barLoaded = ok; barNeedsAll = true;
+    });
+    barView->load(QUrl::fromLocalFile(barHtml));
+    barView->show();
+  };
+  // The bar takes its own page while it is docked across the window (and that page is up), and
+  // is part of the panel's page otherwise.
+  auto updateBarMode = [&]() {
+    const bool want = loaded && stripDetached && stripDock >= 0 && stripHandle != vr::k_ulOverlayHandleInvalid;
+    if (want) ensureBarView();
+    const bool next = want && barLoaded;
+    if (next == barMode) return;
+    barMode = next;
+    if (barView) { if (barMode) barView->show(); else barView->hide(); }
+    if (barMode) barNeedsAll = true;
+    else { barH = 0; splitActive = false; }
+    // The bar shows again once its page has drawn it (or once the panel page split does).
+    hideStrip();
+    previousImageHash.clear(); sinceInput.restart(); sinceBarInput.restart();
+    applyPixelsNow();
+    pushPanelState();
+    if (barMode) pullBar();
+  };
   QObject::connect(&view, &QWebEngineView::loadFinished, [&](bool ok) {
     if (!ok) { std::fprintf(stderr, "Panel HTML failed to load\n"); app.quit(); return; }
     loaded = true; sendLine(QJsonObject{{"type", "ready"}});
@@ -1842,6 +2220,19 @@ int main(int argc, char **argv) {
           savePlacement();
           pushPanelState();
         }
+      } else if (type == "panel" && loaded) {
+        // The PC companion's Settings: the same few actions as the panel's own Settings, applied
+        // whether or not the panel is open. The saved placement is always reported back.
+        const QJsonObject request = object.value("panel").toObject();
+        const QString action = request.value("action").toString();
+        if (action == "zoomTo" || action == "strip" || action == "stripPlace" || action == "reset") {
+          panelAction(request);
+          pushPanelState();
+        }
+        savePlacement();
+      } else if (type == "toggle" && loaded && open && stowed) {
+        // Put away with its window closed: the FrameWork button brings it back on the taskbar.
+        panelPose.standOnTaskbar();
       } else if (type == "toggle" && loaded) {
         page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false",
             [&](const QVariant &result) { setOpen(result.toBool()); });
@@ -1882,32 +2273,107 @@ int main(int argc, char **argv) {
 
   QTimer imageTimer;
   imageTimer.setInterval(50);
-  QObject::connect(&imageTimer, &QTimer::timeout, [&]() {
+  // Without Vulkan, SteamVR's raw upload takes RGBA bytes.
+  auto rawUpload = [&](vr::VROverlayHandle_t surface, const QImage &bgra) {
+    QImage rgba = bgra.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    return overlay->SetOverlayRaw(surface, rgba.bits(), uint32_t(rgba.width()), uint32_t(rgba.height()), 4) ==
+           vr::VROverlayError_None;
+  };
+  // The bar's own page onto the bar's surface (barMode), copied only while it may be changing:
+  // after a tap or the laser moving on it, or a change it reported; otherwise every 2 s.
+  QImage panelCanvasImage, barCanvasImage;
+  auto copyBar = [&](bool immediate) {
+    if (!open || !barMode || barH <= 0 || !shown) return;
+    SlowLog slow("bar copy");
+    const bool active = !stripShown || sinceBarInput.elapsed() < 200 || sinceBarDirty.elapsed() < 150 ||
+        stripPose.grabbing() || stripPose.sizing() || barFollowing;
+    if (!immediate && !active && sinceBarUpload.elapsed() < 2000) return;
+    // Following the window, the canvas keeps the last whole picture until the page has drawn
+    // itself at its new width.
+    if (barFollowing && barTex.w > 0 && std::abs(barView->width() - barLaidW) > 8) return;
+    sinceBarUpload.restart();
+    const int bw = barView->width(), bh = std::min(barH, barView->height());
+    if (bw <= 0 || bh <= 0) return;
+    const QImage band = asTexture(barView->grab(QRect(0, 0, bw, bh)).toImage());
+    if (band.width() != bw || band.height() != bh || band.bytesPerLine() != bw * 4) return;
+    // At the panel page's density, so text is the same size on both surfaces.
+    const float density = drawnDensity(view.width(), view.height());
+    if (stripPose.sizing() && !stripPose.grabbing() && !pixelsPending &&
+        std::abs(bw / density - stripPose.targetWidthMeters()) < 0.004f) stripPose.endSizing();
+    // Docked (always, drawn by its own page), its size and place come from the window each frame.
+    if (!barFollowing && stripDock < 0) placeBar(bw / density, bh / density);
+    if (gStripMap.w != bw || gStripMap.h != bh) {
+      const vr::HmdVector2_t scale = {{float(bw), float(bh)}};
+      overlay->SetOverlayMouseScale(stripHandle, &scale);
+    }
+    gStripMap = {bw, bh, 0};
+    // While its end is dragged the bar shows its last picture on a wider canvas, so nothing
+    // stretches; it ends once the page is drawn for the width let go at.
+    const bool canvas = stripPose.resizing() || stripPose.sizing() || barFollowing;
+    if (!canvas && barTex.w > 0) {
+      barTex = {}; previousStripHash.clear();
+      const vr::VRTextureBounds_t full{0.0f, 0.0f, 1.0f, 1.0f};
+      overlay->SetOverlayTextureBounds(stripHandle, &full);
+    }
+    const QByteArray hash = frameHash(band.constBits(), size_t(band.sizeInBytes())) +
+                            QByteArray::number(bw) + "x" + QByteArray::number(bh);
+    if (canvas && (hash != previousStripHash || barTex.w == 0)) {
+      // As wide as the bar's page can be, so a growing window never runs past it.
+      const int cw = std::max(bw, kBarPageW);
+      fillCanvas(barCanvasImage, cw, bh, band.constBits(), bw, bh);
+      if (!uploader.upload(overlay, stripHandle, barCanvasImage.constBits(), cw, bh, 1) &&
+          !rawUpload(stripHandle, barCanvasImage)) return;
+      previousStripHash = hash;
+      barTex = {cw, bh, density};
+      stripPose.setShowLimit(cw / density, 0.0f);
+      applySizingBounds();
+    } else if (!canvas && (hash != previousStripHash || !stripShown)) {
+      if (!uploader.upload(overlay, stripHandle, band.constBits(), bw, bh, 1) && !rawUpload(stripHandle, band)) return;
+      previousStripHash = hash;
+    }
+    if (!stripShown && overlay->ShowOverlay(stripHandle) == vr::VROverlayError_None) stripShown = true;
+    splitActive = true;  // the bar has its own surface: it follows the window, and its grip moves it
+    stripPose.reapply();
+  };
+  grabBarNow = [&]() { copyBar(true); };
+  QElapsedTimer sinceResizeEnd; sinceResizeEnd.start();
+  auto copyFrame = [&](bool immediate) {
     if (!open || !loaded) return;
+    SlowLog slow("panel copy");
+    // Put away (its window closed), only a free bar is still drawn.
+    if (stowed && !(stripDetached && stripDock < 0 && splitActive && !barMode)) return;
+    copyBar(false);
     if (awaitLayout && sinceResize.elapsed() < 400) return;
     awaitLayout = false;
-    // ~20 fps for 1.5 s after controller input (drag feedback), otherwise ~4 fps.
-    if (shown && sinceInput.elapsed() > 1500 && sinceUpload.elapsed() < 250) return;
+    // ~20 fps while something may be changing; otherwise one check every 2 s for anything the
+    // page did not report.
+    const bool active = (!shown && !stowed) || sinceInput.elapsed() < 200 || sinceDirty.elapsed() < 150 ||
+        panelPose.sizing() || stripPose.sizing() || resizeHeld();
+    if (!immediate && !active && sinceUpload.elapsed() < 2000) return;
     sinceUpload.restart();
-    const QImage image = view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
     const int pw = view.width(), ph = view.height();
-    if (image.width() != pw || image.height() != ph || image.bytesPerLine() != pw * 4) return;
+    // Only the panel's own columns are copied (a bar across the window makes the page wider; the
+    // bar's band is copied on its own below). Qt's premultiplied ARGB is BGRA in memory, which
+    // the textures take as they are: no per-pixel conversion.
+    const int panelW = pagePanelW > 0 && pagePanelW < pw ? pagePanelW : pw;
+    QImage image;
+    { SlowLog slowGrab("panel grab", 15); image = asTexture(view.grab(QRect(0, 0, panelW, ph)).toImage()); }
+    if (image.width() != panelW || image.height() != ph || image.bytesPerLine() != panelW * 4) return;
     // The rounded corners are transparent; require the centre to be fully painted before
     // showing a new frame so a partially rendered page cannot flash through the panel.
     // A page with a closed module is mostly empty on purpose; the gap between the Control Bar
     // and the panel is always transparent, so a few clear samples are expected.
     const uchar *pixels = image.constBits();
-    // The panel's own width of the page; the rest (a bar across the window) is clear below the bar.
-    const int panelW = pagePanelW > 0 && pagePanelW < pw ? pagePanelW : pw;
     if (!sparsePage) {
       int samples = 0, clear = 0;
       for (int y = std::min(32, ph / 4); y < ph - std::min(32, ph / 4); y += 79)
         for (int x = std::min(32, panelW / 4); x < panelW - std::min(32, panelW / 4); x += 73) {
           ++samples;
-          if (pixels[(y * pw + x) * 4 + 3] != 255) ++clear;
+          if (pixels[(y * panelW + x) * 4 + 3] != 255) ++clear;
         }
       if (clear * 5 > samples) return;
     }
+    layoutInFlight = false;  // the last layout is drawn: the next may be asked for
     // Resizing ends once the page is drawn for the final size: the surfaces go back to their
     // exact textures.
     if (panelPose.sizing() && !panelPose.grabbing()) {
@@ -1918,77 +2384,88 @@ int main(int argc, char **argv) {
           break;
         }
     }
-    if (stripPose.sizing() && !stripPose.grabbing() && !pixelsPending) stripPose.endSizing();
-    if (!panelPose.sizing() && panelTex.w > 0) { panelTex = {}; previousImageHash.clear(); }
-    if (!stripPose.sizing() && barTex.w > 0) {
+    if (!barMode && stripPose.sizing() && !stripPose.grabbing() && !pixelsPending) stripPose.endSizing();
+    // On a canvas while a size is being changed, until a frame laid out for the size the surface
+    // now has is up (a docked panel's width changes without `sizing`).
+    auto drawnForNow = [&]() {
+      for (auto it = laidOut.rbegin(); it != laidOut.rend(); ++it)
+        if (it->w == panelW && it->h == ph)
+          return std::abs(it->wm - panelPose.widthMeters()) < 0.002f && std::abs(it->hm - panelPose.heightMeters()) < 0.002f;
+      return false;
+    };
+    if (panelPose.resizing() || panelPose.sizing()) sinceResizeEnd.restart();
+    const bool panelCanvas = panelW < kPageW && ph <= kTexH && (panelPose.resizing() || panelPose.sizing() ||
+        (panelTex.w > 0 && !drawnForNow() && sinceResizeEnd.elapsed() < 1500));
+    const bool barCanvas = !barMode && splitActive && (stripPose.resizing() || stripPose.sizing());
+    if (!panelCanvas && panelTex.w > 0) { panelTex = {}; previousImageHash.clear(); }
+    if (!barMode && !barCanvas && barTex.w > 0) {
       barTex = {}; previousStripHash.clear(); previousImageHash.clear();
       const vr::VRTextureBounds_t full{0.0f, 0.0f, 1.0f, 1.0f};
       overlay->SetOverlayTextureBounds(stripHandle, &full);
     }
-    const QByteArray bytes(reinterpret_cast<const char *>(pixels), image.sizeInBytes());
-    const QByteArray hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1);
-    static int uploadedBarCols = -1;
-    const bool needCanvas = (panelPose.sizing() && panelTex.w == 0) || (stripPose.sizing() && barTex.w == 0);
-    if (hash == previousImageHash && shown && stripPagePx == uploadedBarCols && !needCanvas) return;
-    uploadedBarCols = stripPagePx;
-    // The panel's texture is exactly what it shows across: its own columns of the page.
-    const QImage panelImage = panelW < pw ? image.copy(0, 0, panelW, ph) : QImage();
-    const uchar *panelPixels = panelW < pw ? panelImage.constBits() : pixels;
-    if (panelW < pw && panelImage.bytesPerLine() != panelW * 4) return;
-    const float density = drawnDensity(panelW, ph);
-    if (panelPose.sizing() && panelW <= kTexW && ph <= kTexH) {
-      // Being resized: the page on a fixed transparent canvas, of which the surface shows the
-      // part matching its size of the moment (applySizingBounds).
-      QImage canvas(kTexW, kTexH, QImage::Format_RGBA8888);
-      canvas.fill(Qt::transparent);
-      for (int y = 0; y < ph; ++y)
-        std::memcpy(canvas.scanLine(y), panelPixels + size_t(y) * panelW * 4, size_t(panelW) * 4);
-      if (!uploader.upload(overlay, handle, canvas.constBits(), kTexW, kTexH) &&
-          overlay->SetOverlayRaw(handle, canvas.bits(), kTexW, kTexH, 4) != vr::VROverlayError_None)
-        return;
-      panelTex = {kTexW, kTexH, density};
-      panelPose.setShowLimit(kTexW / density, kTexH / density);
-    } else {
-      if (!uploader.upload(overlay, handle, panelPixels, panelW, ph) &&
-          overlay->SetOverlayRaw(handle, const_cast<uchar *>(panelPixels), panelW, ph, 4) != vr::VROverlayError_None)
-        return;
-      panelTex = {};
+    const QByteArray hash = frameHash(pixels, size_t(image.sizeInBytes()));
+    // The detached bar is the top `splitStrip` rows of the page: all its columns, or the bar's
+    // own narrower width of them.
+    const int barCols = stripPagePx > 0 && stripPagePx < pw ? stripPagePx : pw;
+    const int bandRows = std::min(splitStrip, ph);
+    QImage band;
+    if (!barMode && splitActive && bandRows > 0) {
+      // Within the panel's columns the band is already copied; wider, it is copied on its own.
+      band = barCols <= panelW ? image.copy(0, 0, barCols, bandRows)
+                               : asTexture(view.grab(QRect(0, 0, barCols, bandRows)).toImage());
     }
-    applySplit(pw, ph);  // the texture now on screen is exactly the page
-    if (splitActive) {
-      // The bar is the top `splitStrip` rows of the page: all its columns, or the bar's own
-      // narrower width of them.
-      // While its end is dragged, all the page's columns: the bar shows the part matching its
-      // width of the moment (applySizingBounds), and the page is wide enough for it to grow.
-      const bool barSizing = stripPose.sizing();
-      const int barCols = barSizing ? pw : stripPagePx > 0 && stripPagePx < pw ? stripPagePx : pw;
-      const QImage barImage = barCols < pw ? image.copy(0, 0, barCols, splitStrip) : QImage();
-      const uchar *barPixels = barCols < pw ? barImage.constBits() : pixels;
-      const bool barOk = barCols == pw || barImage.bytesPerLine() == barCols * 4;
-      const QByteArray band = QByteArray::fromRawData(reinterpret_cast<const char *>(barPixels), barCols * splitStrip * 4);
-      const QByteArray bandHash = QCryptographicHash::hash(band, QCryptographicHash::Sha1) + QByteArray::number(barCols);
-      if (barOk && (bandHash != previousStripHash || !stripShown)) {
-        if (uploader.upload(overlay, stripHandle, barPixels, barCols, splitStrip, 1) ||
-            overlay->SetOverlayRaw(stripHandle, const_cast<uchar *>(barPixels), barCols, splitStrip, 4) == vr::VROverlayError_None)
-          previousStripHash = bandHash;
+    const bool bandOk = !band.isNull() && band.width() == barCols && band.height() == bandRows &&
+                        band.bytesPerLine() == barCols * 4;
+    const QByteArray bandHash = bandOk ? frameHash(band.constBits(), size_t(band.sizeInBytes())) +
+                                         QByteArray::number(barCols) : QByteArray();
+    const bool bandSame = barMode || !splitActive || (bandOk && bandHash == previousStripHash && stripShown);
+    const bool needCanvas = (panelCanvas && panelTex.w == 0) || (barCanvas && barTex.w == 0);
+    if (hash == previousImageHash && bandSame && shown && !needCanvas) return;
+    const float density = drawnDensity(panelW, ph);
+    if (stowed) {
+      // The panel stays hidden; the free bar below is still drawn.
+    } else if (hash != previousImageHash || !shown || (panelCanvas && panelTex.w == 0)) {
+      if (panelCanvas) {
+        fillCanvas(panelCanvasImage, kPageW, kTexH, pixels, panelW, ph);
+        if (!uploader.upload(overlay, handle, panelCanvasImage.constBits(), kPageW, kTexH) &&
+            !rawUpload(handle, panelCanvasImage)) return;
+        panelTex = {kPageW, kTexH, density};
+        panelPose.setShowLimit(kPageW / density, kTexH / density);
+      } else if (!uploader.upload(overlay, handle, pixels, panelW, ph) && !rawUpload(handle, image)) {
+        return;
       }
-      if (barSizing) {
-        barTex = {pw, splitStrip, density};
-        stripPose.setShowLimit(pw / density, 0.0f);
-        applySizingBounds();
+    }
+    applySplit(pw, ph);  // the texture now on screen is exactly the page (or its canvas)
+    if (barMode) {
+      // The bar's surface is its own page's (copyBar).
+    } else if (splitActive) {
+      if (bandOk && barCanvas && (bandHash != previousStripHash || barTex.w == 0 || !stripShown)) {
+        fillCanvas(barCanvasImage, kPageW, bandRows, band.constBits(), barCols, bandRows);
+        if (uploader.upload(overlay, stripHandle, barCanvasImage.constBits(), kPageW, bandRows, 1) ||
+            rawUpload(stripHandle, barCanvasImage)) {
+          previousStripHash = bandHash;
+          barTex = {kPageW, bandRows, density};
+          stripPose.setShowLimit(kPageW / density, 0.0f);
+        }
+      } else if (bandOk && !barCanvas && (bandHash != previousStripHash || !stripShown)) {
+        if (uploader.upload(overlay, stripHandle, band.constBits(), barCols, bandRows, 1) || rawUpload(stripHandle, band))
+          previousStripHash = bandHash;
       }
       if (!stripShown && overlay->ShowOverlay(stripHandle) == vr::VROverlayError_None) stripShown = true;
       stripPose.reapply();
     } else {
       hideStrip();
     }
+    applySizingBounds();
     previousImageHash = hash;
-    if (!shown && overlay->ShowOverlay(handle) == vr::VROverlayError_None) {
+    if (!shown && !stowed && overlay->ShowOverlay(handle) == vr::VROverlayError_None) {
       shown = true;
       sendLine(QJsonObject{{"type", "shown"}, {"width", panelW}, {"height", ph},
                            {"texture", uploader.ready ? "vulkan" : "raw"}});
     }
-  });
+  };
+  QObject::connect(&imageTimer, &QTimer::timeout, [&]() { copyFrame(false); });
+  grabNow = [&]() { copyFrame(true); };
   imageTimer.start();
 
   QTimer heartbeatTimer;
@@ -2000,7 +2477,42 @@ int main(int argc, char **argv) {
 
   QTimer eventTimer;
   eventTimer.setInterval(16);
+  int closedTicks = 0;
+  // Controller input arrives with every headset frame. The page sees laser movement at most
+  // ~30 times a second and scrolling ~20 times a second (the deltas add up), the rate frames are
+  // copied: each scroll step repaints the page in software.
+  bool movePending = false; vr::VREvent_Mouse_t pendingMove{}; const MouseMap *moveMap = &gMainMap;
+  QPoint wheelPending; QElapsedTimer sinceMoveSent, sinceWheelSent;
+  sinceMoveSent.start(); sinceWheelSent.start();
+  // The page under the laser: the bar's own page on the bar's surface in barMode, else the
+  // panel's page (which holds the bar otherwise).
+  auto pageView = [&](vr::VROverlayHandle_t surface) -> QWebEngineView & {
+    return surface == stripHandle && barMode && barView ? *barView : view;
+  };
+  auto flushMove = [&]() {
+    if (!movePending) return;
+    movePending = false; sinceMoveSent.restart();
+    // In the coordinates of the surface the move came from.
+    const MouseMap *map = gMap;
+    gMap = moveMap;
+    mouseEvent(moveTarget ? *moveTarget : view, QEvent::MouseMove, pendingMove, Qt::NoButton,
+               leftDown ? Qt::LeftButton : Qt::NoButton);
+    gMap = map;
+  };
+  auto flushWheel = [&]() {
+    if (wheelPending.isNull()) return;
+    sinceWheelSent.restart();
+    wheelAngle(wheelTarget ? *wheelTarget : view, lastMouse, wheelPending);
+    wheelPending = {};
+  };
+  QElapsedTimer sinceTick; sinceTick.start();
   QObject::connect(&eventTimer, &QTimer::timeout, [&]() {
+    // Closed, nothing follows the window or the controller: check events ~10 times a second.
+    if (!open && ++closedTicks % 6) return;
+    if (open && sinceTick.elapsed() >= 150)
+      sendLine(QJsonObject{{"type", "log"}, {"text", QString("Slow step: %1 ms between frames").arg(sinceTick.elapsed())}});
+    sinceTick.restart();
+    SlowLog slow("frame");
     vr::VREvent_t event;
     if (vr::IVRSystem *system = vr::VRSystem()) {
       while (system->PollNextEvent(&event, sizeof(event))) {
@@ -2026,33 +2538,38 @@ int main(int argc, char **argv) {
     for (const auto surface : {handle, stripHandle}) {
     if (surface == vr::k_ulOverlayHandleInvalid) continue;
     gMap = surface == handle ? &gMainMap : &gStripMap;
+    QWebEngineView &target = pageView(surface);
     while (overlay->PollNextOverlayEvent(surface, &event, sizeof(event))) {
       if (!open) continue;  // Discard input queued while hidden.
       const bool mouse = event.eventType == vr::VREvent_MouseMove ||
           event.eventType == vr::VREvent_MouseButtonDown || event.eventType == vr::VREvent_MouseButtonUp;
       if (mouse) {
-        sinceInput.restart();
+        // (Hover changes from the laser moving are reported by the page itself.)
+        if (event.eventType != vr::VREvent_MouseMove) (&target != &view ? sinceBarInput : sinceInput).restart();
         panelPose.touch(); stripPose.touch();
-        lastMouse = viewPointOf(event.data.mouse, view.size());
+        lastMouse = viewPointOf(event.data.mouse, target.size());
       }
       switch (event.eventType) {
         case vr::VREvent_MouseMove:
-          mouseEvent(view, QEvent::MouseMove, event.data.mouse, Qt::NoButton,
-                     leftDown ? Qt::LeftButton : Qt::NoButton);
+          // Moving onto the other page: the last move on the page it left goes first.
+          if (movePending && (moveTarget != &target || moveMap != gMap)) flushMove();
+          pendingMove = event.data.mouse; movePending = true; moveTarget = &target; moveMap = gMap;
           break;
         case vr::VREvent_MouseButtonDown:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
+          flushMove();
           if (endGrabs()) savePlacement();  // A lost release ends a stuck grab.
           leftDown = true;
           lastPointer = event.trackedDeviceIndex;
-          mouseEvent(view, QEvent::MouseButtonPress, event.data.mouse,
+          mouseEvent(target, QEvent::MouseButtonPress, event.data.mouse,
                      Qt::LeftButton, Qt::LeftButton);
           break;
         case vr::VREvent_MouseButtonUp:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
+          flushMove();
           leftDown = false;
           if (endGrabs()) savePlacement();
-          mouseEvent(view, QEvent::MouseButtonRelease, event.data.mouse,
+          mouseEvent(target, QEvent::MouseButtonRelease, event.data.mouse,
                      Qt::LeftButton, Qt::NoButton);
           break;
         case vr::VREvent_FocusLeave:
@@ -2072,7 +2589,9 @@ int main(int argc, char **argv) {
             panelPose.touch(); stripPose.touch();
             panelPose.push(event.data.scroll.ydelta); stripPose.push(event.data.scroll.ydelta); break;
           }
-          wheelEvent(view, lastMouse, event.data.scroll.xdelta, event.data.scroll.ydelta, 240.0f);
+          if (wheelTarget != &target) { flushWheel(); wheelTarget = &target; }
+          wheelPending += QPoint(int(std::lround(event.data.scroll.xdelta * 240.0f)),
+                                 int(std::lround(event.data.scroll.ydelta * 240.0f)));
           break;
         case vr::VREvent_ScrollDiscrete:
           sinceInput.restart();
@@ -2080,23 +2599,64 @@ int main(int argc, char **argv) {
             panelPose.touch(); stripPose.touch();
             panelPose.push(event.data.scroll.ydelta); stripPose.push(event.data.scroll.ydelta); break;
           }
-          wheelEvent(view, lastMouse, event.data.scroll.xdelta, event.data.scroll.ydelta, 120.0f);
+          if (wheelTarget != &target) { flushWheel(); wheelTarget = &target; }
+          wheelPending += QPoint(int(std::lround(event.data.scroll.xdelta * 120.0f)),
+                                 int(std::lround(event.data.scroll.ydelta * 120.0f)));
           break;
         default: break;
       }
     }
     }
     gMap = &gMainMap;
+    if (movePending && (leftDown || sinceMoveSent.elapsed() >= 33)) flushMove();
+    if (!wheelPending.isNull() && sinceWheelSent.elapsed() >= 50) flushWheel();
     panelPose.update(open);
     if (splitActive) stripPose.update(open);
-    if (panelPose.sizing() || stripPose.sizing()) applySizingBounds();
-    if (pushPanelStateLater) { pushPanelStateLater = false; pushPanelState(); }
-    if (open && splitActive && stripDock >= 0 && !stripPose.grabbing()) {
-      vr::HmdMatrix34_t pose{}; float curvature = 0;
-      if (panelPose.aboveWindow(stripDock, stripPose.widthMeters(), stripPose.heightMeters(), pose, curvature))
-        stripPose.hold(pose, stripPose.widthMeters(), stripPose.heightMeters(), curvature);
+    // A docked panel whose window closed is put away, with a bar docked to the window; a free
+    // bar stays. Both come back when the window does.
+    if ((open && panelPose.away()) != stowed) {
+      stowed = !stowed;
+      if (stowed) {
+        endGrabs();
+        if (shown) { overlay->HideOverlay(handle); shown = false; }
+        if (stripDock >= 0 || !stripDetached) hideStrip();
+        sendLine(QJsonObject{{"type", "log"}, {"text", "Docked panel hidden: its window closed"}});
+      }
+      previousImageHash.clear(); previousStripHash.clear();
+      if (!stowed && grabNow) grabNow();
     }
-    if (pixelsPending && (!(panelPose.grabbing() || stripPose.resizing()) || sinceRelayout.elapsed() > 60)) applyPixelsNow();
+    if (panelTex.w > 0 || barTex.w > 0) applySizingBounds();
+    updateBarMode();  // also while closed, so the bar's page is ready when the panel opens
+    stripPose.maxWidth = barMaxWidth();
+    stripPose.growth = stripDock == 1 ? 1 : stripDock == 2 ? -1 : 0;
+    if (pushPanelStateLater) { pushPanelStateLater = false; pushPanelState(); }
+    // A docked bar with the window's width follows the window's size: at once on a canvas
+    // (below), and its page is laid out again for the new width.
+    const bool relayBar = open && barMode && barView && !stripPose.resizing() && !stripPose.sizing() &&
+        std::abs(barPixels(panelPose.pixels().w) - barView->width()) > 8;
+    const bool follow = relayBar || (open && barMode && barView && barFollowing &&
+                                     std::abs(barView->width() - barLaidW) > 8 && sinceBarUpload.elapsed() < 1500);
+    if (follow != barFollowing) { barFollowing = follow; if (grabBarNow) grabBarNow(); }
+    if (relayBar && !pixelsPending) applyPixels();
+    // A docked bar stays on the window's curve while its end is dragged, too.
+    if (open && splitActive && stripDock >= 0 && !stripPose.moving()) {
+      float w = stripPose.widthMeters(), h = stripPose.heightMeters();
+      // Drawn by its own page, the bar takes its width from the window every frame (its page's
+      // picture is the same as the window grows, so no new copy says so). Following a change
+      // of shape, it takes the new width once its canvas is up.
+      if (barMode && !stripPose.resizing() && !stripPose.sizing()) {
+        const float want = dockedBarWidth();
+        const int bw = barView ? barView->width() : 0, bh = barView ? std::min(barH, barView->height()) : 0;
+        if (!barFollowing && want > 0 && bw > 0 && bh > 0) { w = want; h = bh * want / bw; }
+        else if (barFollowing && want > 0 && barTex.w > 0 && want <= barTex.w / barTex.d + 0.002f) w = want;
+      }
+      vr::HmdMatrix34_t pose{}; float curvature = 0;
+      if (panelPose.aboveWindow(stripDock, w, h, pose, curvature)) {
+        stripPose.hold(pose, w, h, curvature);
+        if (barTex.w > 0) applySizingBounds();
+      }
+    }
+    if (pixelsPending && relayoutDue()) applyPixelsNow();
   });
   eventTimer.start();
 

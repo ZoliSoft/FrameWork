@@ -214,6 +214,58 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'set_panel_attachment', 'arg': {'attached': False}})
 
+    async def test_panel_settings_from_the_pc_reach_the_saved_headset_panel(self):
+        # Without a running helper (SteamVR closed) the saved placement changes for its next start.
+        with patch.object(self.app.overlay, 'native_available', return_value=True):
+            state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'zoomTo', 'value': 0.96}})
+            self.assertEqual(state['panel_state']['zoom'], 0.96)
+            state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'stripPlace', 'place': 3}})
+            self.assertEqual((state['panel_state']['stripDetached'], state['panel_state']['stripDock']), (True, 3))
+            state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'strip', 'on': False}})
+            self.assertEqual((state['panel_state']['stripDetached'], state['panel_state']['stripDock']), (False, -1))
+            state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'reset'}})
+            self.assertEqual(state['panel_state']['zoom'], 0.81)
+            self.assertFalse(state['panel_state']['attached'])
+            for bad in ({'action': 'zoomTo', 'value': 9}, {'action': 'zoomTo', 'value': True},
+                        {'action': 'strip', 'on': 'yes'}, {'action': 'stripPlace', 'place': 7},
+                        {'action': 'grab', 'mode': 'move'}, {'action': 'exit'}):
+                with self.assertRaises(ValueError):
+                    await self.app.rpc('main', {'action': 'panel_action', 'arg': bad})
+        with patch.object(self.app.overlay, 'native_available', return_value=False), self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'reset'}})
+
+    async def test_running_helper_applies_pc_panel_settings_and_reports_back(self):
+        overlay = self.app.overlay
+        overlay.process = type('Process', (), {'returncode': None})()
+        overlay.ready = asyncio.get_running_loop().create_future(); overlay.ready.set_result(True)
+        sent = []
+        async def send(message):
+            sent.append(message)
+            # The helper answers with its saved placement.
+            asyncio.get_running_loop().call_soon(lambda: [w.set_result(True) for w in overlay.placement_waiters if not w.done()])
+            return True
+        with patch.object(overlay, 'native_available', return_value=True), patch.object(overlay, 'send', side_effect=send):
+            await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'strip', 'on': True}})
+        self.assertIn({'type': 'panel', 'panel': {'action': 'strip', 'on': True}}, sent)
+        overlay.process = None
+
+    async def test_state_serial_tells_the_pc_its_copy_is_old(self):
+        with patch('framework.server.frame_battery', return_value={'percent': 50, 'state': '', 'charging': False, 'plugged': False}):
+            first = (await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}}))['state_serial']
+            await self.app.publish()
+            second = (await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}}))['state_serial']
+        self.assertGreater(second, first)
+
+    def test_frame_time_zone_comes_from_localtime(self):
+        from framework.server import frame_time_zone
+        zone_dir = Path(self.tmp.name) / 'usr/share/zoneinfo/America'
+        zone_dir.mkdir(parents=True)
+        (zone_dir / 'Los_Angeles').write_bytes(b'TZif')
+        link = Path(self.tmp.name) / 'localtime'
+        link.symlink_to(zone_dir / 'Los_Angeles')
+        self.assertEqual(frame_time_zone(link), 'America/Los_Angeles')
+        self.assertEqual(frame_time_zone(Path(self.tmp.name) / 'missing'), '')
+
     async def test_dashboard_status_limits_requested_modules(self):
         with patch.object(self.app, 'cooling_status', new_callable=AsyncMock, return_value={'rpm_estimate': 3200}):
             result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['cooling']}})

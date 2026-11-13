@@ -121,7 +121,7 @@ mkdir -p "$STAGE/modules/customization"
 cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
-   "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
+   "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/bar.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" "$STAGE/tools/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then

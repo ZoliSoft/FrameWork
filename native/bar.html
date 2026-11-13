@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <!-- A Control Bar docked across the window, drawn on its own: a copy of the panel page's bar,
+       as wide as the window and as tall as the bar. The headset draws pages in software and
+       each frame costs in proportion to the page's size, so the panel's page stays the panel's
+       width. The panel page keeps the bar's state and actions; this page only shows it and
+       passes taps and slider moves back (through the native helper). -->
+  <style>html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}
+    /* The width handle sits at the bar's free end, centred on its height (the panel page's
+       rules place it for that page). */
+    html body #fw-strip-resize{top:calc(var(--fw-bar-mid, 50%) - 24px)!important;left:auto!important;right:2px!important}
+    html body.fw-strip-dock-right #fw-strip-resize{left:2px!important;right:auto!important}</style>
+  <style id="fw-css"></style>
+  <script>
+    (() => {
+      const send = message => console.log('FW_BAR:' + JSON.stringify(message));
+      let wrap = null, held = null, reported = -1;
+      // A copy of the panel page's styles: its stylesheets, the page root's and the panel's
+      // inline variables (theme, icon and text sizes) and the panel's classes.
+      function setAttributes(target, source) {
+        for (const {name} of [...target.attributes]) if (!source.hasAttribute(name)) target.removeAttribute(name);
+        for (const {name, value} of [...source.attributes])
+          if (target.getAttribute(name) !== value) target.setAttribute(name, value);
+      }
+      // Brings `target` in line with `fresh` (same tag) changing only what differs: identical
+      // elements stay as drawn, an element of the same kind in the same place is updated in
+      // place (so a slider being dragged is never replaced), anything else is replaced.
+      function patch(target, fresh) {
+        setAttributes(target, fresh);
+        if (target.tagName === 'INPUT') return;  // its value is set from `values`
+        const old = [...target.childNodes], marks = old.map(n => n.nodeType === 1 ? n.outerHTML : null);
+        let cursor = 0;
+        for (const node of [...fresh.childNodes]) {
+          const here = old[cursor];
+          if (node.nodeType === 1) {
+            const hit = marks.indexOf(node.outerHTML, cursor);
+            if (hit >= 0) {
+              for (let i = cursor; i < hit; i++) old[i].remove();
+              cursor = hit + 1;
+              continue;
+            }
+            if (here?.nodeType === 1 && here.tagName === node.tagName &&
+                (here.getAttribute('class') || '') === (node.getAttribute('class') || '')) {
+              patch(here, node); cursor++; continue;
+            }
+          } else if (node.nodeType === 3 && here?.nodeType === 3) {
+            if (here.data !== node.data) here.data = node.data;
+            cursor++; continue;
+          }
+          target.insertBefore(node, here || null);
+        }
+        for (let i = cursor; i < old.length; i++) old[i].remove();
+      }
+      function at(path) {
+        let el = wrap?.firstElementChild;
+        for (const index of path) el = el?.children[index];
+        return el || null;
+      }
+      function pathOf(el) {
+        const path = [], strip = wrap?.firstElementChild;
+        while (el && el !== strip) {
+          if (!el.parentElement) return null;
+          path.unshift([...el.parentElement.children].indexOf(el));
+          el = el.parentElement;
+        }
+        return el ? path : null;
+      }
+      function measure() {
+        const strip = wrap?.firstElementChild;
+        if (!strip) return;
+        const rect = strip.getBoundingClientRect();
+        document.body.style.setProperty('--fw-bar-mid', (rect.top + rect.height / 2) + 'px');
+        const height = Math.ceil(rect.bottom * (window.devicePixelRatio || 1));
+        if (height > 0 && height !== reported) { reported = height; send({type:'size', height}); }
+      }
+      const resize = new ResizeObserver(() => measure());
+      function show(state) {
+        if (!state || typeof state.html !== 'string') return;
+        if (typeof state.css === 'string') document.getElementById('fw-css').textContent = state.css;
+        const root = document.documentElement;
+        if ((root.getAttribute('style') || '') !== (state.root || '')) root.setAttribute('style', state.root || '');
+        if (!wrap) { wrap = document.createElement('div'); wrap.id = 'framework-main'; document.body.prepend(wrap); }
+        if (wrap.className !== (state.cls || '')) wrap.className = state.cls || '';
+        if (typeof state.body === 'string' && document.body.className !== state.body) document.body.className = state.body;
+        if ((wrap.getAttribute('style') || '') !== (state.style || '')) wrap.setAttribute('style', state.style || '');
+        const template = document.createElement('template');
+        template.innerHTML = state.html;
+        const fresh = template.content.firstElementChild;
+        if (!fresh) return;
+        const strip = wrap.firstElementChild;
+        if (strip && strip.tagName === fresh.tagName) patch(strip, fresh);
+        else { wrap.replaceChildren(fresh); resize.disconnect(); resize.observe(fresh); }
+        // Slider positions are not in the markup; the one being dragged here keeps its own.
+        for (const [path, value] of state.values || []) {
+          const input = at(path);
+          if (input && input !== held && input.value !== String(value)) input.value = String(value);
+        }
+        requestAnimationFrame(measure);
+      }
+      window.fwBar = {show};
+      // Taps and slider moves go to the panel page's own bar, which acts on them.
+      document.addEventListener('click', event => {
+        const button = event.target.closest?.('#framework-main button');
+        const path = button && pathOf(button);
+        if (path) send({type:'click', path, label:button.getAttribute('aria-label') || ''});
+      }, true);
+      document.addEventListener('pointerdown', event => {
+        const input = event.target.closest?.('#framework-main input');
+        const path = input && pathOf(input);
+        if (path) { held = input; send({type:'pointerdown', path}); }
+      }, true);
+      // A slider let go here lets the panel page draw again (it holds its drawing while one moves).
+      const release = () => { if (held) send({type:'release'}); held = null; };
+      document.addEventListener('pointerup', release, true);
+      document.addEventListener('pointercancel', release, true);
+      for (const name of ['input', 'change']) document.addEventListener(name, event => {
+        const input = event.target.closest?.('#framework-main input');
+        const path = input && pathOf(input);
+        if (path) send({type:name, path, value:Number(input.value)});
+        if (name === 'change') held = null;
+      }, true);
+      // The helper copies this page only while it may be changing, as for the panel's page.
+      let queued = false;
+      const dirty = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          queued = false;
+          // With the width drawn at, so the helper knows when a new width is on screen.
+          console.log('FW_PANEL:' + JSON.stringify({action:'dirty', w:Math.round(innerWidth * (window.devicePixelRatio || 1))}));
+        }));
+      };
+      document.addEventListener('DOMContentLoaded', () => {
+        new MutationObserver(dirty).observe(document.documentElement,
+          {subtree:true, childList:true, attributes:true, characterData:true});
+        window.addEventListener('resize', dirty);  // laid out again for a new width
+        for (const name of ['transitionrun', 'transitionend', 'animationstart', 'animationend', 'load', 'input',
+                            'pointerover', 'pointerout', 'pointerdown', 'pointerup'])
+          document.addEventListener(name, dirty, true);
+        // The bar's move grip, and the handle that changes its width (a bar docked across the
+        // whole window has none).
+        const handle = (id, title, mode) => {
+          const mark = document.createElement('div');
+          mark.id = id; mark.title = title; mark.setAttribute('aria-label', title);
+          mark.addEventListener('pointerdown', event => {
+            event.preventDefault(); mark.classList.add('fw-active');
+            console.log('FW_PANEL:' + JSON.stringify({action:'grab', mode}));
+          });
+          document.body.appendChild(mark);
+          return mark;
+        };
+        const marks = [handle('fw-grip', 'Hold and point to move', 'strip'),
+                       handle('fw-strip-resize', 'Hold and move to change the Control Bar\u2019s width', 'stripResize')];
+        const letGo = () => marks.forEach(mark => mark.classList.remove('fw-active'));
+        document.addEventListener('pointerup', letGo); document.addEventListener('pointercancel', letGo);
+      });
+    })();
+  </script>
+</head>
+<body></body>
+</html>

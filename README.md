@@ -6,14 +6,18 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.22 source release with the Frame and PC companion modules.**
+**Status: v1.0.22 development source, deployed on the reviewed Frame and PC; hardware acceptance remains open.**
+The newest local release tag is v1.0.21. See the [November 12 state review](docs/STATE_REVIEW_2026-11-12.md)
+for live configuration, deployment gaps and validation results.
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
 worked. Later builds made the panel movable and resizable
 (remembered between sessions), added persistent launch-menu programs, and use the
 SteamOS system keyboard for text. See docs/RELEASE_NOTES.md for each build.
-The native panel in v1.0.17 showed a visibility regression on the headset, so current builds
-uses the readable Steam dashboard panel by default while native docking is retested.
+The native panel in v1.0.17 showed a visibility regression on the headset. Since v1.0.21,
+the installer builds and prefers the native panel when dependencies exist; the Steam
+dashboard fallback remains available. The native panel and detachable Control Bar have
+further docking and resize changes in v1.0.22 that still need headset acceptance.
 It cannot guarantee SteamOS update compatibility,
 reliable taskbar selectors,
 Steam controller navigation, or no performance impact. Those are release acceptance
@@ -27,7 +31,7 @@ service plus a **FrameWork PC** app launcher and system tray icon. The optional 
 argument pairs the Frame with the PC service; omit it if already paired. Opening
 the launcher raises the existing tray window.
 
-The Overview page shows capture, Steam and SteamVR state and offers a confirmed
+The Dashboard page shows capture, Steam and SteamVR state and offers a confirmed
 Steam + SteamVR restart. Its cards, and those in Utilities and Settings, can be
 reordered from the centered bar grip; a placement marker shows where each card
 will land. **Frame Controls** embeds the headset
@@ -49,7 +53,7 @@ made on the Frame are checked every five seconds.
 Closing the window restarts the lightweight tray service to release Qt WebEngine's
 browser memory. The hidden tray does not load Frame controls until the window opens.
 
-The desktop Overview cards can be dragged by their centered top bars and resized
+The desktop Dashboard cards can be dragged by their centered top bars and resized
 independently in width and height from the lower right corner. They wrap when the
 window is narrow. Settings → Frame Connection opens the guided Frame
 installer at any time. It also runs on window startup when the Frame service is
@@ -64,9 +68,9 @@ dialog. The dialogs show step progress; the PC dialog prompts for an application
 restart after it stages the files. Settings → Frame Connection → Check for updates
 repeats the check and restores any dismissed offer. The Dashboard cards' lower-right
 resize grips use the same two diagonal strokes as the Frame panel.
-Settings → Content Folders sets the PC and Frame roots for Transfer, Logs,
+Settings → Directories sets the PC and Frame roots for Transfer, Logs,
 Boot_Videos, and Splash Images. Both installers create the default tree under
-`~/Documents/FrameWork`; splash PNGs reside in that root. Custom boot videos and splash images use their matching
+`~/Documents/FrameWork`; splash PNGs reside in `Splash_Images`. Custom boot videos and splash images use their matching
 Frame folders; the Diagnostics card can open the PC Logs folder.
 FrameWork's Diagnostics page and the desktop Frame Connection card also check for
 known competing services and fan-service overrides. A fan ownership conflict
@@ -178,9 +182,9 @@ diagnostic output.
 
 1. Select the **puzzle piece inside an octagon** in Steam's bottom bar to
    open the panel. Select it again to close it. Hovering shows **FrameWork**. The
-   control is grey while closed and glows purple while open. This build uses the
-   Steam dashboard panel. The optional native renderer can place the panel over
-   Desktop, games, and other utilities after headset testing. Controller input over other apps needs a headset test.
+   control is grey while closed and glows purple while open. The native renderer is
+   preferred when installed; the Steam dashboard panel is its fallback. Visibility and
+   controller input over Desktop, games and other utilities still need headset acceptance.
    The native panel appears in front of where you are looking when it opens and stays
    fixed in place. Point and pull the trigger to select; scroll with the thumbstick/trackpad.
    Tapping a text field opens the SteamOS (SteamVR) system keyboard for the panel; the
@@ -188,7 +192,8 @@ diagnostic output.
    **Move:** hold the bar at the top centre of the panel and point where it should go;
    scroll while holding to push it away or pull it closer. **Resize:** hold the corner at the
    bottom right; when the panel is free it changes width and height independently.
-   Settings has a single-row **Text Size** control (**↓**, **↑**) and **Reset Panel**.
+   Settings → Interface has **S/M/L** choices for Icon, Text, Clock and Battery Size,
+   plus panel reset controls in Settings.
    The panel reopens at the same size and the same position
    relative to where you are looking.
    **Attach:** the **|←** button beside the lock docks the panel to the right of the
@@ -198,7 +203,8 @@ diagnostic output.
    again, or move the panel with the top bar, to detach it. The choice is remembered.
 2. **Panel apps** are shown at the top. Select a folder to expand its contents in
    the same panel; select it again to collapse. The **Apps** grid at the top of the
-   right rail returns here, and the gear at the bottom opens Settings.
+   navigation rail returns here, and the gear at the bottom opens Settings. Settings
+   can put the rail on either side of the panel.
 3. Select the global **+** at the top. Choose **App** or **Folder**. For an app, open the
    app and destination dropdowns, optionally give it a display name, then select **Add app**.
    The list holds running dashboard items, including Computer Streaming's Desktop
@@ -303,7 +309,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0.4 source release.
+why headset acceptance remains required for this v1.0.22 development build.
 
 ## Local test commands (development computer)
 

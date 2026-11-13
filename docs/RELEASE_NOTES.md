@@ -1,5 +1,36 @@
-# FrameWork v1.0.22 — Quiet networking, backups, passthrough and Chaperone
+# FrameWork v1.0.22 (development) — Quiet networking, backups, passthrough and Chaperone
 
+November 12 review: deployed development source; hardware acceptance remains open.
+See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](STATE_REVIEW_2026-11-12.md).
+
+- **Performance:** the headset panel copied and SHA-1-hashed its whole page 4 times a second
+  at idle and 20 times a second during any laser movement or scrolling (12% of a core idle,
+  over 60% in use, measured on the Frame). It now copies only when the page reports a change,
+  for a moment after input, or every 2 s. A fast fingerprint replaces SHA-1. Unchanged polls
+  and state pushes no longer rebuild the page, scrolling is composited and instant, the idle
+  audio stream is suspended, and the closed panel's event loop slows down. Closed: 0% measured.
+  Scrolling and laser movement reach the page at most 20 and 30 times a second, and laser
+  movement alone no longer starts copies. Only the visible panel and Control Bar are copied,
+  in the texture's own premultiplied byte order, with no per-pixel conversion.
+  Switching modules and the bar's own refresh redraw only the buttons and tabs that changed.
+  A Control Bar across the window is drawn by a small page of its own, so the panel's page
+  stays the panel's width (the page's width set most of the scrolling cost).
+  Resizing the panel or the Control Bar reflows the page continuously while the grip is held, one
+  layout at a time: the next is asked for once the last is on screen. Asking every 60 ms queued
+  layouts faster than the software renderer draws them, so the edge lagged and the picture jumped.
+  Between layouts the edge follows the hand with the page at its own scale (a SteamVR surface keeps
+  its picture's proportions, so a stretched picture grew both ways); any new area is filled with
+  the panel's background only for that moment. A Control Bar docked above the window stays on
+  the window's curve while its end is dragged (it used to slide along a straight line and jump
+  back on release); centred, it grows from both ends, and held at the window's right end, its
+  width mark is at its left end. Curved surfaces change size along their curve.
+A Control Bar docked above the window can be made at most as wide as the
+  window.
+- **Splash Screen:** the preview opens in the section, below the pickers, as wide as the section.
+- **PC Frame Controls:** Text Size, Panel and Control Bar Gap, Control Bar Width, Reset Panel and
+  the Control Bar detach/return button now change the headset's panel. The page follows changes
+  made in the headset, shows running-app icons, previews Frame-only splash images, shows the
+  Frame's time, and copies PC splash images only when asked. Its cards match the headset's.
 - **PC networking:** the PC app now reuses one SSH connection to the Frame. It used to open a
   new connection every five seconds, each with a multicast name lookup (LLMNR/mDNS) on every
   link, including the Steam Frame Wireless Adapter's, and a key exchange on the headset.
@@ -9,7 +40,9 @@
 - **Backup:** Frame Settings can save and restore the Frame's settings (Root/Backups on the
   Frame). PC Settings saves one zip with both the Frame's and the PC app's settings
   (Root/Backups on the PC) and restores from a chosen zip. Pairing tokens are never included;
-  a restore first saves the settings it replaces.
+  Frame restore first saves the Frame settings it replaces. PC restore needs an app
+  restart and does not yet save the PC settings it replaces; combined restore is not
+  atomic across devices.
 - **Customization:** Passthrough color with a content-matching switch, and Chaperone style,
   color, opacity, activation distance, wall height and floor bounds. These are SteamVR's own
   settings and apply while SteamVR is running.
@@ -27,9 +60,33 @@
   the left or right of the panel; Panel Gap and Control Bar Gap set the spacing.
 - **Control Bar Width:** Settings can stretch a docked Control Bar across the whole top of the
   window, leaving room for more controls; the docked panel keeps its own width below it.
-- **Dock while streaming:** with only Steam's taskbar on screen (a PC stream), the panel stands
-  on the taskbar's end. It used to dock beside where Steam's window had been, which put it far
-  to the side and further each time the taskbar was summoned again.
+- **Dock when the Steam UI closes:** a docked panel, and a Control Bar docked to the window, are
+  hidden when the window they dock to closes (a game, the streamed desktop) and come back docked
+  when it opens again. A free bar stays. Pressing the FrameWork button while the panel is hidden
+  this way, or opening it with no window on screen, stands the panel on the end of Steam's
+  taskbar, as before. It used to stay where the window had been. (The streamed desktop and a
+  streamed Steam are not OpenVR surfaces: while they show, only Steam's taskbar, its footer and
+  SteamVR's system UI are, so there is no window to dock to.)
+- **Dock follows resizing:** a docked panel and bar follow the Steam window every frame while it
+  is resized. The panel's picture scales with the window while it changes, as Steam's own does,
+  and its page is laid out again once the window holds still for a quarter second: each new
+  layout needs new textures, and handing those to SteamVR stalled the helper (once for 658 ms),
+  leaving the panel and bar behind the window. A docked panel is now always in proportion to the
+  window (it no longer stops at a 0.22 m minimum width on a small window), so its page keeps the
+  same pixel size at every window size, as the bar's does: a window resize lays nothing out
+  again and needs no new textures. Steps that take long enough to hold up following are logged
+  as "Slow step". Steam reports no size change for its window (only its centre moves), so the
+  helper checks the rendered edge itself each frame (four rays, about 40 µs) and measures the
+  window again when it has moved. The panel used to be carried along as if the window had only
+  moved, so a growing window covered it and a shrinking one left it in the air.
+- **Docked Control Bar width:** any bar docked above the window is drawn by its own page, which
+  may be as wide as the window (up to 8192 pixels; it was capped near 1 m by the panel page's
+  width). Dragged out to the window's full width, the bar keeps the window's width as the window
+  grows or shrinks (within 3 cm of the end counts; a docked width saved at the old 1.40 m limit
+  counts too); taken off the window it keeps the width it has. Its width handle is on the bar's
+  free end (the panel no longer shows a second one at its top right). While the window is resized the bar takes its new width every frame, showing its
+  last picture on a canvas until its page has drawn itself at that width (the page now reports
+  the width it drew at; before, a resize could leave the bar's old picture up for 2 s).
 - **Docking with a detached bar:** the panel no longer shows its header just under the bar for a
   moment after docking; the page reports its new layout before the next frame is shown.
 - **Navigation rail:** a second tap on the open module's tab collapses the panel to the rail.

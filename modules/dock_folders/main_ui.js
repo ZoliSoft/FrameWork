@@ -465,10 +465,12 @@
   #framework-main .fw-pick-hue .fw-pick-knob{top:50%;height:26px;margin-top:-13px;width:10px;margin-left:-5px;border-radius:5px}
   #framework-main .fw-pick-swatches{display:flex;gap:4px}
   #framework-main button.fw-pick-swatch{flex:1;min-width:0;min-height:30px;padding:0;border-radius:6px}
-  #framework-main .fw-splash-stage{position:relative;width:min(100%,300px);aspect-ratio:1;margin:10px auto;border-radius:8px;
-    overflow:hidden;background:#000;border:1px solid var(--fw-border)}
+  #framework-main .fw-splash-stage{position:relative;width:100%;max-width:100%;box-sizing:border-box;aspect-ratio:1;
+    margin:8px 0 4px;border-radius:8px;overflow:hidden;background:#000;border:1px solid var(--fw-border)}
   #framework-main .fw-splash-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-  #framework-main .fw-splash-stage .fw-muted{position:absolute;left:0;right:0;text-align:center}
+  #framework-main .fw-splash-stage .fw-splash-note{position:absolute;left:8px;right:8px;top:50%;transform:translateY(-50%);
+    margin:0;text-align:center}
+  #framework-main .fw-offline{margin:0 0 8px}
   `;
   const style = document.createElement('style');
   style.dataset.framework = '1'; style.textContent = css;
@@ -509,7 +511,7 @@
     error = '';
     if (name === 'backup_restore') {
       backupNote = 'Settings restored from the latest backup.';
-      receiveState(reply.value); backupAction('backup_status');
+      receiveState(reply.value, true); backupAction('backup_status');
     } else {
       if (name === 'backup_save') backupNote = 'Saved ' + reply.value.latest;
       backupStatus = reply.value; render();
@@ -526,7 +528,7 @@
   let movieFolderDraft = '', movieModalOpen = false, movieModalScroll = 0, movieImportChoice = '';
   // Splash screen: `splashPick` holds a choice not saved yet for each slot (null: as installed).
   let splashStatus = null, splashBusy = false, splashPick = {logo:null, background:null};
-  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false;
+  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false, splashImport = {busy:false, note:''};
   let movieChoice = 'default', movieDropdownOpen = false, moviePreviewId = '';
   let movieRemoveConfirm = '', previewVideo = null, movieBusy = '';
   // A slider drag must not be cut short by a background state push rebuilding the panel.
@@ -545,7 +547,26 @@
   // The curve being edited: `coolingDraftKey` names whose it is (a saved profile's id, 'new', or 'custom').
   let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingDeleteConfirm = false;
   let content = null, dragHint = null, pickerListElement = null, renderedPage = '';
-  let audioContext = null;
+  let audioContext = null, audioIdleTimer = 0, frameOffline = false;
+  // Background replies (polls and state pushes) re-render at most once per frame, and not at
+  // all when nothing they carry has changed: each rebuild repaints the whole panel, which the
+  // headset then copies and uploads.
+  let renderSoonQueued = false;
+  function renderSoon() {
+    if (renderSoonQueued) return;
+    renderSoonQueued = true;
+    const run = () => { renderSoonQueued = false; if (!stopped) render(); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(run); else Promise.resolve().then(run);
+  }
+  // Remembers the last reply of each kind; true when this one differs.
+  const lastReplies = new Map();
+  function replyChanged(kind, value) {
+    let text;
+    try { text = JSON.stringify(value); } catch (_) { return true; }
+    if (lastReplies.get(kind) === text) return false;
+    lastReplies.set(kind, text);
+    return true;
+  }
   let press = null, suppressClick = null, dropMarked = null;
   let stopped = false, error = '', lease = Date.now();
   const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
@@ -562,6 +583,48 @@
   }
   function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
   function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
+  // The headset draws this page in software: anything rebuilt is laid out and repainted again
+  // even when it looks the same, and a window-wide Control Bar is wide. A fresh build of the
+  // bar or the rail is compared with what is showing; elements that match stay in place and
+  // take the fresh build's click actions, so only what changed is drawn again. Subtrees with
+  // form fields or media are always replaced (their state is not in the markup).
+  const LIVE_PARTS = 'input,select,textarea,video,canvas,iframe';
+  function markup(el) {
+    if (el.matches?.(LIVE_PARTS) || el.querySelector?.(LIVE_PARTS)) return null;
+    const html = el.outerHTML;
+    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph') : null;
+  }
+  function adopt(kept, fresh, moved) {
+    if (fresh.fwClick) kept.fwClick = fresh.fwClick;
+    moved.set(fresh, kept);
+    for (let i = 0; i < fresh.children.length; i++) adopt(kept.children[i], fresh.children[i], moved);
+  }
+  // Brings `target`'s element children in line with `fresh`, keeping matching ones where they
+  // are. `moved` maps fresh elements to the kept ones that stand in for them.
+  function morphChildren(target, fresh, moved = new Map()) {
+    const old = Array.from(target.children), oldMarks = old.map(markup);
+    let cursor = 0;
+    for (const next of fresh) {
+      const mark = markup(next);
+      let hit = -1;
+      if (mark !== null) for (let i = cursor; i < old.length; i++) if (oldMarks[i] === mark) { hit = i; break; }
+      if (hit >= 0) {
+        for (let i = cursor; i < hit; i++) old[i].remove();
+        adopt(old[hit], next, moved);
+        cursor = hit + 1;
+      } else if (cursor < old.length) target.insertBefore(next, old[cursor]);
+      else target.appendChild(next);
+    }
+    for (let i = cursor; i < old.length; i++) old[i].remove();
+    return moved;
+  }
+  // Inline custom properties are set only when they change: a change on the page root restyles
+  // every element.
+  function setVar(target, name, value) {
+    if (!target?.style) return;
+    if (value) { if (target.style.getPropertyValue?.(name) !== value) target.style.setProperty?.(name, value); }
+    else if (target.style.getPropertyValue?.(name) !== '') target.style.removeProperty?.(name);
+  }
   function playSound(kind = 'tap') {
     if (snapshot?.config?.modules?.dock_folders?.sound_enabled === false) return;
     const Audio = window.AudioContext || window.webkitAudioContext;
@@ -582,11 +645,17 @@
         oscillator.connect(gain); gain.connect(audioContext.destination);
         oscillator.start(at); oscillator.stop(at + 0.1);
       });
+      // A running context keeps an audio output stream (and its thread) busy while idle;
+      // suspend it once the cue has played. The next cue resumes it.
+      clearTimeout(audioIdleTimer);
+      audioIdleTimer = setTimeout(() => { audioContext?.suspend?.()?.catch?.(() => {}); }, 1500);
     } catch (_) { /* Audio is optional when the web renderer cannot play it. */ }
   }
   function action(text, click, cls, disabled = false, soundKind = 'tap') {
     const btn = node('button', text, cls || ''); btn.type = 'button'; btn.disabled = disabled;
-    btn.addEventListener('click', event => { try { if (!btn.disabled) playSound(soundKind); click(event); }
+    // The action lives on the button, so a button kept by morphChildren runs its fresh build's action.
+    btn.fwClick = click;
+    btn.addEventListener('click', event => { try { if (!btn.disabled) playSound(soundKind); btn.fwClick(event); }
       catch (e) { setError(String(e)); } });
     return btn;
   }
@@ -712,7 +781,7 @@
       const group = target.appendChild(svgNode('g', {transform:'translate(14 14)'}));
       for (const shape of shapes) group.appendChild(svgNode('path', {d:shape.d, fill:fill || `url(#${id})`,
         ...(shape.evenodd ? {'fill-rule':'evenodd','clip-rule':'evenodd'} : {})}));
-    } else target.appendChild(svgNode('path', {d:paths[kind],fill:'none',stroke:`url(#${id})`,
+    } else if (paths[kind]) target.appendChild(svgNode('path', {d:paths[kind],fill:'none',stroke:`url(#${id})`,
       'stroke-width':'4','stroke-linecap':'round','stroke-linejoin':'round'}));
     return svg;
   }
@@ -824,7 +893,7 @@
     const resp = await call(act, arg);
     if (!resp.ok) { setError(resp.error || 'Action failed'); return null; }
     error = '';
-    if (resp.value?.config) receiveState(resp.value); else render();
+    if (resp.value?.config) receiveState(resp.value, true); else render();
     return resp.value;
   }
   function dock() { return snapshot.config.modules.dock_folders; }
@@ -847,17 +916,16 @@
     const id = customizationEnabled() ? themePreview || currentTheme() : 'classic';
     const colors = themeDraft?.colors || snapshot?.themes?.find(theme => theme.id === id)?.colors || {};
     if (window.FrameWorkDesktop) {
-      document.documentElement.style.background = colors.surface || THEME_DEFAULTS.surface;
-      document.body.style.background = colors.surface || THEME_DEFAULTS.surface;
+      // A darker backdrop than the cards, as the world is behind the headset's cards.
+      const backdrop = `color-mix(in srgb, ${colors.surface || THEME_DEFAULTS.surface} 55%, #000)`;
+      document.documentElement.style.background = backdrop;
+      document.body.style.background = backdrop;
     }
     // The native panel's move and resize marks sit outside the panel element.
     const themed = window.frameworkPanel && document.documentElement?.style ? [panel, document.documentElement] : [panel];
     for (const name of ['accent','accent-soft','blue','surface','surface-raised','control',
       'control-hover','border','focus','selected','scroll-thumb','text','inactive']) {
-      for (const target of themed) {
-        if (colors[name]) target.style.setProperty?.('--fw-theme-' + name, colors[name]);
-        else target.style.removeProperty?.('--fw-theme-' + name);
-      }
+      for (const target of themed) setVar(target, '--fw-theme-' + name, colors[name] || '');
     }
   }
   function applyIconSize() {
@@ -870,7 +938,7 @@
     ['--fw-tile-min','--fw-tile-height','--fw-grid-gap','--fw-icon-shell','--fw-tile-icon',
       '--fw-rail-icon','--fw-action-icon','--fw-icon-result-min','--fw-strip-icon','--fw-chip-icon',
       '--fw-secondary-icon','--fw-choice-icon','--fw-choice-image']
-      .forEach((name, index) => panel.style.setProperty?.(name, metrics[index]));
+      .forEach((name, index) => setVar(panel, name, metrics[index]));
   }
   function hexToHsl(hex) {
     const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255);
@@ -902,7 +970,7 @@
     const reply = await call('appearance_status');
     appearanceLoading = false;
     appearance = reply.ok ? reply.value : {values:null, reason:reply.error || 'SteamVR settings are unavailable'};
-    if (visible && page === 'customization') render();
+    if (visible && page === 'customization' && replyChanged('appearance', appearance)) renderSoon();
   }
   async function setAppearance(changes) {
     const reply = await call('set_appearance', {changes});
@@ -1040,7 +1108,7 @@
       movieChoice = customizationStatus.movies?.find(m => selection.id !== '0' ? m.item_id === selection.id :
         m.source !== 'Owned' && m.steam_url === selection.path)?.id || 'default';
     }
-    render();
+    renderSoon();
   }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
   function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
@@ -1051,8 +1119,9 @@
     coolingLoading = false;
     if (!visible || page !== 'cooling') return;
     coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
+    if (!replyChanged('cooling', coolingStatus) && (coolingLiveElement?.isConnected || coolingStatus.error)) return;
     if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
-    else render();
+    else renderSoon();
   }
   async function refreshDiagnostics() {
     if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
@@ -1076,7 +1145,7 @@
     tweaksLoading = false;
     if (!visible || page !== 'tweaks') return;
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
-    render();
+    if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   async function refreshStrip(fresh = false) {
     if (stripLoading || !visible || !stripEnabled()) return;
@@ -1084,17 +1153,25 @@
     const reply = await call('strip_status', {fresh});
     stripLoading = false;
     if (!visible) return;
-    if (reply.ok) { stripStatus = reply.value; updateStrip(); }
+    if (reply.ok && (replyChanged('strip', reply.value) || !stripElement?.isConnected)) { stripStatus = reply.value; updateStrip(); }
   }
   // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
   function updateStrip() {
     if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
     if (!stripElement?.isConnected || !visible) { render(); return; }
-    const fresh = renderStrip();
-    stripElement.className = fresh.className;
-    for (const [name, value] of Object.entries(fresh.fwVars || {})) stripElement.style.setProperty(name, value);
-    stripElement.replaceChildren(...fresh.children);
+    patchStrip(stripElement, renderStrip());
+    watchBar();
     if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);
+  }
+  // The bar showing takes a fresh build's state: unchanged buttons and tabs stay as drawn.
+  function patchStrip(shown, fresh) {
+    if (shown.className !== fresh.className) shown.className = fresh.className;
+    for (const [name, value] of Object.entries(fresh.fwVars || {})) setVar(shown, name, value);
+    shown.fwVars = fresh.fwVars;
+    const moved = morphChildren(shown, Array.from(fresh.children));
+    clockElement = moved.get(clockElement) || clockElement;
+    speakerButton = moved.get(speakerButton) || speakerButton;
+    return shown;
   }
   // A strip control uses the same validated action as its page, then rereads the strip and,
   // when that page is open, the page too.
@@ -1287,7 +1364,9 @@
     live.busy = false;
   }
   // One audio row: a mute button with the level's icon, a slider and the percentage.
-  function levelRow({label, level, muted, icon, muteName, levelName, mutedLabel, unmutedLabel, onLive}) {
+  // `apply` keeps the bar's known level at the slider's, so a redraw before Steam answers does not
+  // jump back to the old level.
+  function levelRow({label, level, muted, icon, muteName, levelName, mutedLabel, unmutedLabel, onLive, apply}) {
     const row = node('div', null, 'fw-strip-row');
     row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
     const mute = stripButton(muteName, muted ? mutedLabel : unmutedLabel, muted,
@@ -1301,10 +1380,12 @@
       const next = Number(range.value);
       value.textContent = next + '%';
       mute.replaceChildren(icon(next));
+      apply?.(next);
       onLive?.(next);
       sendLive(levelName, next);
     });
     range.addEventListener('change', () => {
+      apply?.(Number(range.value));
       releaseRender();
       if (liveLevels[levelName]) liveLevels[levelName].next = null;
       stripAction(levelName, 'strip_action', {name:levelName, value:Number(range.value)});
@@ -1314,6 +1395,7 @@
   function volumeRow(audio) {
     return levelRow({label:'Volume', level:audio.volume, muted:audio.muted, muteName:'mute', levelName:'volume',
       mutedLabel:'Unmute', unmutedLabel:'Mute', icon:level => speakerGlyph({...audio, volume:level}),
+      apply:level => { if (stripStatus?.audio) stripStatus.audio.volume = level; },
       onLive:level => {
         if (!speakerButton?.isConnected) return;
         speakerButton.replaceChildren(speakerGlyph({...audio, volume:level}));
@@ -1322,7 +1404,8 @@
   }
   function micRow(mic) {
     return levelRow({label:'Microphone', level:mic.volume, muted:mic.muted, muteName:'mic_mute', levelName:'mic_volume',
-      mutedLabel:'Unmute microphone', unmutedLabel:'Mute microphone', icon:() => micGlyph(mic)});
+      mutedLabel:'Unmute microphone', unmutedLabel:'Mute microphone', icon:() => micGlyph(mic),
+      apply:level => { if (stripStatus?.microphone) stripStatus.microphone.volume = level; }});
   }
   // Steam's notifications: a bell left of the battery (a badge counts unread ones) that opens
   // FrameWork's notifications card in the bar.
@@ -1417,7 +1500,26 @@
   function clockText() {
     const hour24 = stripStatus?.clock?.hour24;
     const options = {hour:'numeric', minute:'2-digit', ...(typeof hour24 === 'boolean' ? {hour12:!hour24} : {})};
+    // On the PC the bar shows the Frame's time, in the Frame's time zone.
+    const zone = window.FrameWorkDesktop && typeof stripStatus?.clock?.zone === 'string' ? stripStatus.clock.zone : '';
+    if (zone) try { return new Date().toLocaleTimeString([], {...options, timeZone:zone}); } catch (_) { /* unknown zone */ }
     try { return new Date().toLocaleTimeString([], options); } catch (_) { return ''; }
+  }
+  // The panel's own placement controls: the headset's native panel, or on the PC the same
+  // headset settings applied through validated requests (never a PC-only imitation).
+  function panelControls() {
+    const native = window.frameworkPanel;
+    if (native) return native;
+    const saved = snapshot?.panel_state;
+    if (!window.FrameWorkDesktop || !saved?.available) return null;
+    return {remote:true, attached:!!saved.attached, stripDetached:!!saved.stripDetached,
+      stripDock:Number.isInteger(saved.stripDock) ? saved.stripDock : -1, stripSized:!!saved.stripSized,
+      zoomLevel:typeof saved.zoom === 'number' ? saved.zoom : 0,
+      attach:on => request('set_panel_attachment', {attached:!!on}),
+      zoomTo:value => request('panel_action', {action:'zoomTo', value}),
+      strip:on => request('panel_action', {action:'strip', on:!!on}),
+      stripPlace:place => request('panel_action', {action:'stripPlace', place}),
+      reset:() => request('panel_action', {action:'reset'})};
   }
   function tickClock() {
     if (!clockElement?.isConnected) return;
@@ -1447,7 +1549,7 @@
     strip.fwVars = {'--fw-clock-font':clockFont + 'px', '--fw-clock-h':clockHeight + 'px', '--fw-tab-h':tabHeight + 'px',
       '--fw-battery-scale':String(batteryScale)};
     for (const [name, value] of Object.entries(strip.fwVars)) strip.style.setProperty(name, value);
-    if (window.frameworkPanel) document.documentElement?.style?.setProperty('--fw-tab-h', tabHeight + 'px');
+    if (window.frameworkPanel) setVar(document.documentElement, '--fw-tab-h', tabHeight + 'px');
     const battery = status.battery;
     const batteryChip = stripItem('battery') && battery?.percent != null ? (() => {
       const power = batteryMeter(battery.percent, battery.charging, battery.plugged);
@@ -1506,11 +1608,13 @@
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
-    if (native?.strip) {
-      const loose = !!native.stripDetached;
-      strip.appendChild(stripButton('popout', loose ? 'Return the Control Bar to the panel' :
+    const barHost = panelControls();
+    if (barHost?.strip) {
+      const loose = !!barHost.stripDetached;
+      strip.appendChild(stripButton('popout', loose ? 'Return the Control Bar to the panel' : barHost.remote ?
+        'Detach the Control Bar in the headset' :
         'Detach the Control Bar: move it by its grip, or drop it above the docked window to dock it there',
-        loose, () => native.strip(!loose)));
+        loose, () => barHost.strip(!loose)));
     }
     if (stripItem('notifications') && status.notifications) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
@@ -1529,7 +1633,7 @@
     devicesLoading = false;
     if (!visible || page !== 'devices') return;
     devicesStatus = reply.ok ? reply.value : {error:reply.error || 'Bluetooth unavailable'};
-    render();
+    if (replyChanged('devices', devicesStatus)) renderSoon();
   }
   async function deviceRequest(act, arg, working = null) {
     deviceWorking = working; render();
@@ -1561,8 +1665,13 @@
     return location === PANEL ? (dock().root_members || []) :
       (folders().find(f => f.id === location)?.members || []);
   }
-  function receiveState(state) {
+  function receiveState(state, force = false) {
     if (!state?.config?.modules?.dock_folders) return;
+    // The same state again (a refresh, or a push for something this page does not show)
+    // leaves the panel as it is.
+    const native = window.frameworkPanel;
+    const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
+      native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
     if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
     if (page === 'cooling' && !coolingEnabled()) page = firstPage();
@@ -1577,13 +1686,25 @@
     }
     if (removeFolderId && !folders().some(f => f.id === removeFolderId)) removeFolderId = '';
     if (visible) {
-      render();
+      if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
       if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'customization' && !customizationStatus) refreshCustomization();
     }
+  }
+  // On the PC, a state pushed from the headset must not rebuild the form under a field being
+  // typed in: it is applied when the field loses focus.
+  let typingDeferred = false;
+  function deferForTyping() {
+    const active = document.activeElement;
+    if (!window.FrameWorkDesktop || !active || active.tagName !== 'INPUT' || !panel.contains?.(active)) return false;
+    if (!typingDeferred) {
+      typingDeferred = true;
+      active.addEventListener('blur', () => { typingDeferred = false; if (visible && !stopped) setTimeout(render, 0); }, {once:true});
+    }
+    return true;
   }
   function toggleMenu() {
     if (visible) { hide(); return false; }
@@ -2826,7 +2947,7 @@
     if (!reply.ok) { splashStatus = splashStatus || {error:reply.error || 'Could not read splash images'}; render(); return; }
     const changed = JSON.stringify(splashStatus) !== JSON.stringify(reply.value);
     splashStatus = reply.value;
-    if (changed && visible && page === 'customization') render();
+    if (changed && visible && page === 'customization') renderSoon();
   }
   const splashPoll = setInterval(() => {
     if (visible && page === 'customization' && !splashBusy && !renderHeld && !collapsedCards.has('framework.customization.splash')) refreshSplash();
@@ -2902,33 +3023,74 @@
     }
     const pending = SPLASH_SLOTS.some(([slot]) => splashPick[slot] !== null && splashChosen(slot) !== splashCurrent(slot));
     const managed = SPLASH_SLOTS.some(([slot]) => splashStatus.slots?.[slot]?.managed);
-    content.appendChild(line(
-      eyeButton('Preview splash screen', () => { splashPreview = true; render(); }, splashBusy),
+    const previewButton = eyeButton(splashPreview ? 'Hide splash screen preview' : 'Preview splash screen',
+      () => { splashPreview = !splashPreview; render(); }, splashBusy);
+    previewButton.setAttribute('aria-pressed', String(splashPreview));
+    content.appendChild(line(previewButton,
       saveButton('Save splash screen', saveSplash, splashBusy || !pending),
       trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm),
       node('span', null, 'fw-spacer'), iconAction('refresh', 'Refresh images', refreshSplash)));
+    // The preview sits in the section, under the pickers and buttons, as wide as the section.
+    if (splashPreview) renderSplashPreview();
+    if (window.FrameWorkDesktop && window.frameworkSplashImport) {
+      const busy = splashImport.busy;
+      const importButton = action(busy ? 'Copying…' : 'Copy PNGs from this PC', () => {
+        splashImport = {busy:true, note:''}; render();
+        window.frameworkSplashImport(splashStatus.folder, result => {
+          splashImport = {busy:false, note:result?.error ? result.error : result?.copied ?
+            `Copied ${result.copied} image${result.copied === 1 ? '' : 's'} to the Frame.` +
+            (result.skipped ? ` ${result.skipped} already there or not valid.` : '') :
+            'No new 2048 × 2048 PNG images in the PC folder.', error:!!result?.error};
+          refreshSplash(); render();
+        }, (splashStatus.images || []).map(item => item.path.split('/').pop()));
+      }, '', busy || splashBusy);
+      importButton.setAttribute('aria-label', 'Copy splash images from this PC to the Frame');
+      content.appendChild(line(importButton));
+      if (splashImport.note) content.appendChild(node('p', splashImport.note, splashImport.error ? 'fw-error' : 'fw-muted'));
+    }
     content.appendChild(node('p', (images.length ? '' : `No 2048 × 2048 PNG images found in ${splashStatus.folder}. `) +
       'The splash screen appears before the startup video. A change shows from the next boot or the one after.', 'fw-muted'));
   }
+  // Where a splash image can be shown: in the headset its own file; on the PC a copy fetched
+  // from the Frame (keyed by path, size and time, so a changed file is fetched again).
+  const splashPreviews = new Map();
+  function splashPreviewSource(item) {
+    if (!window.FrameWorkDesktop) return {url:item.file_url || '', error:item.file_url ? '' : 'Not available'};
+    if (!window.frameworkSplashPreview) return {url:'', error:'This PC cannot show Frame images'};
+    const key = [item.path, item.bytes, item.modified].join('|');
+    let entry = splashPreviews.get(key);
+    if (!entry) {
+      entry = {url:'', error:'', pending:true};
+      splashPreviews.set(key, entry);
+      window.frameworkSplashPreview(item, (url, failure) => {
+        entry.pending = false; entry.url = url || ''; entry.error = url ? '' : failure || 'Could not copy the image';
+        if (visible && page === 'customization' && splashPreview) render();
+      });
+    }
+    return entry;
+  }
   function renderSplashPreview() {
-    const backdrop = node('div', null, 'fw-confirm-backdrop');
-    const dialog = node('div', null, 'fw-confirm fw-movie-dialog');
-    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Splash screen preview');
-    dialog.appendChild(dialogHead('Splash Screen Preview', () => { splashPreview = false; render(); }, 'Close preview'));
     const stage = node('div', null, 'fw-splash-stage');
+    stage.setAttribute('role', 'img'); stage.setAttribute('aria-label', 'Splash screen preview');
     const notes = [];
     for (const [slot, label] of [['background', 'Background'], ['logo', 'Logo']]) {
-      const item = (splashStatus?.images || []).find(entry => entry.path === splashChosen(slot));
-      if (item?.file_url) {
-        const img = node('img'); img.src = item.file_url; img.alt = label + ': ' + item.name;
-        img.addEventListener('error', () => { img.remove(); });
+      const chosen = splashChosen(slot);
+      const item = (splashStatus?.images || []).find(entry => entry.path === chosen);
+      if (!item) {
+        notes.push(`${label}: ${chosen === '@other' ? 'the installed custom image' : 'the stock image'} (not shown here)`);
+        continue;
+      }
+      const source = splashPreviewSource(item);
+      if (source.url) {
+        const img = node('img'); img.src = source.url; img.alt = label + ': ' + item.name;
+        // Say so rather than leave a blank where the image should be.
+        img.addEventListener('error', () => { img.replaceWith(node('p', `${label} could not be shown.`, 'fw-error fw-splash-note')); });
         stage.appendChild(img);
-      } else notes.push(`${label}: ${splashChosen(slot) === '@other' ? 'the installed custom image' : 'the stock image'} (not shown here)`);
+      } else if (source.pending) notes.push(`${label}: preparing preview…`);
+      else notes.push(`${label}: ${source.error}`);
     }
-    dialog.appendChild(stage);
-    for (const note of notes) dialog.appendChild(node('p', note, 'fw-muted'));
-    panel.appendChild(append(backdrop, dialog));
+    content.appendChild(stage);
+    for (const note of notes) content.appendChild(node('p', note, 'fw-muted'));
   }
   function movieSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
   function currentMovieLabel(status) {
@@ -3154,9 +3316,10 @@
       return content.appendChild(row);
     };
     sizeRow('Icon Size', 'icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}), 'fwIconSize');
-    if (window.frameworkPanel) {
+    const panelHost = panelControls();
+    if (panelHost) {
       // The panel's text magnification (kept by the native panel with its size and position).
-      const native = window.frameworkPanel;
+      const native = panelHost;
       const level = typeof native.zoomLevel === 'number' ? native.zoomLevel : 0;
       const current = Object.entries(TEXT_SIZES).find(([, value]) => Math.abs(value - level) < 0.02)?.[0] || '';
       sizeRow('Text Size', 'text', current, size => {
@@ -3183,8 +3346,8 @@
       }
       content.appendChild(row);
     }
-    if (window.frameworkPanel) {
-      const native = window.frameworkPanel;
+    if (panelHost) {
+      const native = panelHost;
       // Space between the active window and the docked panel, and a Control Bar docked above it.
       for (const [key, label] of [['dock_gap', 'Panel Gap'], ['bar_gap', 'Control Bar Gap']]) {
         const value = typeof dock()[key] === 'number' ? dock()[key] : 3;
@@ -3210,7 +3373,9 @@
         widthRow.appendChild(choice);
       }
       content.appendChild(widthRow);
-      content.appendChild(node('p', "To dock, drop the panel beside the window's left or right edge, and the detached " +
+      content.appendChild(node('p', native.remote ? 'These change the panel and Control Bar in the headset. ' +
+        'Docking and moving them is done in the headset by dropping them beside or above the window.' :
+        "To dock, drop the panel beside the window's left or right edge, and the detached " +
         "Control Bar just above its left end, middle or right end. Window width spans the bar across the top of " +
         "the window while the panel is docked. A detached Control Bar can also be made wider or narrower on its " +
         "own by holding and moving its right end.", 'fw-muted'));
@@ -3264,18 +3429,29 @@
     if (!visible) return;
     const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
     const pickerScroll = pickerListElement?.scrollTop || 0;
-    panel.replaceChildren();
     const withStrip = stripEnabled() && !!snapshot;
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
-    panel.className = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
+    const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
+      (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
       (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '');
-    stripElement = withStrip ? panel.appendChild(renderStrip()) : null;
-    const body = node('div', null, 'fw-body');
-    panel.appendChild(body);
+    if (panel.className !== panelClass) panel.className = panelClass;
+    // The bar and the body stay in place across renders (only what changed in them is redrawn);
+    // dialogs and the rest go.
+    const keptStrip = withStrip && stripElement?.parentNode === panel ? stripElement : null;
+    const keptBody = bodyElement?.parentNode === panel ? bodyElement : null;
+    for (const child of Array.from(panel.children)) if (child !== keptStrip && child !== keptBody) child.remove();
+    stripElement = !withStrip ? null : keptStrip ? patchStrip(keptStrip, renderStrip()) : renderStrip();
+    const body = keptBody || node('div', null, 'fw-body');
+    const bodyClass = 'fw-body' + (moduleClosed ? ' fw-module-closed' : '');
+    if (body.className !== bodyClass) body.className = bodyClass;
+    if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
+    if (!keptBody) panel.appendChild(body);
     coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
+    const keptRail = railElement?.parentNode === body ? railElement : null;
+    for (const child of Array.from(body.children)) if (child !== keptRail) child.remove();
     content = node('div', null, 'fw-content');
     renderedPage = page;
-    body.appendChild(content);
+    if (keptRail) body.insertBefore(content, keptRail); else body.appendChild(content);
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
@@ -3317,8 +3493,9 @@
       ...(diagnosticsTab ? [diagnosticsTab] : []), ...(devicesTab ? [devicesTab] : []),
       ...(customizationTab ? [customizationTab] : []),
       ...(tweaksTab ? [tweaksTab] : []), settingsTab);
-    body.appendChild(rail);
-    bodyElement = body; railElement = rail; looseStripNow = looseStrip;
+    if (keptRail) morphChildren(keptRail, Array.from(rail.children)); else body.appendChild(rail);
+    bodyElement = body; railElement = keptRail || rail; looseStripNow = looseStrip;
+    watchBar();
     reportLayout(body, looseStrip);
     if (moduleClosed) {
       body.classList.add('fw-module-closed');
@@ -3351,6 +3528,8 @@
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings, and ' +
+      'changes cannot be sent until it answers again.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
@@ -3365,7 +3544,6 @@
     else renderHome();
     if (page === 'customization' && themeModalOpen) renderThemeModal();
     if (page === 'customization' && movieModalOpen) renderMovieModal();
-    if (page === 'customization' && splashPreview) renderSplashPreview();
     if (page === 'customization' && moviePreviewId) {
       const movie = customizationStatus?.movies?.find(item => item.id === moviePreviewId);
       if (movie) renderMoviePreview(movie);
@@ -3402,6 +3580,7 @@
     document.removeEventListener?.('pointercancel', onPointerCancel);
     window.removeEventListener?.('fw-panel-state', onPanelState);
     window.removeEventListener?.('resize', relayout);
+    barObserver?.disconnect();
     if (panel.isConnected) panel.remove(); if (style.isConnected) style.remove();
     if (window.FrameWorkUI === api) delete window.FrameWorkUI;
   }
@@ -3410,7 +3589,17 @@
   document.addEventListener?.('pointerup', onPointerUp);
   document.addEventListener?.('pointercancel', onPointerCancel);
   // The native panel reports attach/detach; refresh the settings toggle if it is showing.
-  function onPanelState() { if (visible) render(); }
+  // Only what the page draws differently: the panel's and bar's fractions of the page are CSS
+  // variables (set by the native page), so a bar being resized does not rebuild the page.
+  let panelStateKey = '';
+  function onPanelState() {
+    const native = window.frameworkPanel || {};
+    const key = JSON.stringify([native.attached, native.stripDetached, native.stripDock, native.stripSized,
+      native.zoomLevel, native.barView]);
+    if (key === panelStateKey) return;
+    panelStateKey = key;
+    if (visible) render();
+  }
   // The native panel draws one page onto its OpenVR surfaces. It needs to know when most of
   // the page is deliberately empty, and where a detached Control Bar ends and the panel begins.
   let reportedLayout = '', bodyElement = null, railElement = null, looseStripNow = false;
@@ -3418,7 +3607,7 @@
     const native = window.frameworkPanel;
     if (!native?.layout) return;
     const ratio = window.devicePixelRatio || 1;
-    const split = looseStrip && stripElement ? {
+    const split = looseStrip && stripElement && !barElsewhere() ? {
       strip: Math.round(stripElement.getBoundingClientRect().bottom * ratio),
       body: Math.round(body.getBoundingClientRect().top * ratio)} : {strip:0, body:0};
     // A closed module leaves only the navigation rail: the panel's move grip goes to its top.
@@ -3436,7 +3625,89 @@
   }
   window.addEventListener?.('resize', relayout);
   window.addEventListener?.('fw-panel-state', onPanelState);
-  const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,relayout,close:() => { if (visible) hide(); },
+  // A Control Bar across the window is drawn by a small page of its own (native/bar.html), so this
+  // page stays the panel's width: the headset draws pages in software, at a cost that grows with
+  // their size. This page keeps the bar (hidden) with its state and actions, tells the helper
+  // when it changes, hands it a copy (barPayload) and acts on taps passed back (barEvent).
+  function barElsewhere() { return !!window.frameworkPanel?.barView; }
+  let barObserver = null, barWatched = null, barQueued = false, barLast = '', barCss = '';
+  function barPath(el) {
+    const path = [];
+    while (el && el !== stripElement) {
+      if (!el.parentNode) return null;
+      path.unshift(Array.prototype.indexOf.call(el.parentNode.children, el));
+      el = el.parentNode;
+    }
+    return el ? path : null;
+  }
+  function barState() {
+    if (!stripElement?.isConnected) return null;
+    const values = Array.from(stripElement.querySelectorAll?.('input') || [], input => [barPath(input), input.value]);
+    // The page's classes that shape a detached bar (its width handle and the end it sits at).
+    const body = String(document.body?.className || '').split(/\s+/)
+      .filter(name => ['fw-strip-loose', 'fw-strip-across', 'fw-strip-dock-right'].includes(name)).join(' ');
+    return {html:stripElement.outerHTML, cls:panel.className.replace(/\s*\bfw-bar-elsewhere\b/, ''),
+      style:panel.getAttribute('style') || '', root:document.documentElement?.getAttribute?.('style') || '', body, values};
+  }
+  function barChanged() {
+    if (barQueued) return;
+    barQueued = true;
+    Promise.resolve().then(() => {
+      barQueued = false;
+      const state = visible && barElsewhere() ? barState() : null;
+      const text = state ? JSON.stringify(state) : '';
+      if (!text || text === barLast) return;
+      barLast = text;
+      window.frameworkPanel?.barChanged?.();
+    });
+  }
+  function watchBar() {
+    const want = barElsewhere() && stripElement?.isConnected && typeof MutationObserver === 'function';
+    if (!want) { barObserver?.disconnect(); barWatched = null; barLast = ''; return; }
+    if (barWatched !== stripElement) {
+      barObserver ||= new MutationObserver(barChanged);
+      barObserver.disconnect();
+      barObserver.observe(stripElement, {subtree:true, childList:true, attributes:true, characterData:true});
+      barObserver.observe(panel, {attributes:true});
+      if (document.documentElement) barObserver.observe(document.documentElement, {attributes:true});
+      barWatched = stripElement;
+    }
+    barChanged();
+  }
+  // The bar's copy for its page; `full` adds the page's stylesheets (sent again when they change).
+  function barPayload(full = false) {
+    const state = barElsewhere() ? barState() : null;
+    if (!state) return '';
+    const css = Array.from(document.querySelectorAll?.('style') || [], style => style.textContent).join('\n');
+    if (full || css !== barCss) { state.css = css; barCss = css; }
+    return JSON.stringify(state);
+  }
+  // A tap or slider move on the bar's page, on the same element of this page's bar. A tap is only
+  // passed on to the button it was meant for (same place and label).
+  function barEvent(event) {
+    if (event?.type === 'release') { releaseRender(); return true; }
+    if (!barElsewhere() || !stripElement?.isConnected || !Array.isArray(event?.path) || !event.path.length) return false;
+    let el = stripElement;
+    for (const index of event.path) el = Number.isInteger(index) ? el?.children?.[index] : null;
+    if (!el) return false;
+    if (event.type === 'click') {
+      if (el.tagName !== 'BUTTON' || (el.getAttribute('aria-label') || '') !== String(event.label || '')) return false;
+      el.click();
+      return true;
+    }
+    if (el.tagName !== 'INPUT' || !['pointerdown', 'input', 'change'].includes(event.type)) return false;
+    if (typeof event.value === 'number' && Number.isFinite(event.value)) el.value = String(event.value);
+    el.dispatchEvent(new Event(event.type, {bubbles:true}));
+    return true;
+  }
+  // The PC companion reports when the Frame stops or starts answering.
+  function connection(online) {
+    if (frameOffline === !online) return;
+    frameOffline = !online;
+    if (visible) render();
+  }
+  const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
+    close:() => { if (visible) hide(); },
     heartbeat:() => { lease = Date.now(); }};
   window.FrameWorkUI = api;
   call('get_state').then(r => { if (r.ok) receiveState(r.value); });

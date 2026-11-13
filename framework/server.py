@@ -129,6 +129,8 @@ class FrameWork:
         self._strip = None     # (monotonic time, Control Strip readings)
         self.tray = {}         # SteamVR tray buttons the Control Strip carries, as the bar reports them
         self.clock_hour24 = None  # Steam's clock: 24-hour (True), 12-hour (False) or not seen yet
+        # Counts state pushes, so the PC companion can tell its embedded page is out of date.
+        self.state_serial = 0
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
         self.update_system_theme()
@@ -161,9 +163,11 @@ class FrameWork:
         return [key] if key.startswith('overlay:') and any(c['key'] == key for c in self.candidates) else []
 
     def state(self):
+        placement = self.overlay.load_placement() or {}
         return {'version': '1.0.22', 'config': self.store.snapshot(),
-                'panel_attachment': {'attached': bool((self.overlay.load_placement() or {}).get('attached')),
+                'panel_attachment': {'attached': bool(placement.get('attached')),
                                      'available': self.overlay.native_available()},
+                'panel_state': self.overlay.panel_summary(placement),
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
@@ -272,6 +276,7 @@ class FrameWork:
         return False
 
     async def publish(self):
+        self.state_serial += 1
         snap = self.state()
         await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.receiveState(' +
                            json.dumps(snap, ensure_ascii=False) + ')')
@@ -328,7 +333,7 @@ class FrameWork:
         except (OSError, ConnectionError, RuntimeError, TimeoutError):
             out['radios'] = {}
         out['tray'] = {name: dict(self.tray[name]) for name in TRAY_NAMES if name in self.tray}
-        out['clock'] = {'hour24': self.clock_hour24}
+        out['clock'] = {'hour24': self.clock_hour24, 'zone': frame_time_zone()}
         # Connected stream links, so the strip can tell single-link from Multi-Link streaming.
         out['stream_links'] = sum(1 for link in self.health.links.values() if link['connected']) \
             if self.health.streaming else 0
@@ -586,8 +591,17 @@ class FrameWork:
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.22', 'config': self.store.snapshot(), 'battery': {
-                key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+            return {'version': '1.0.22', 'config': self.store.snapshot(), 'state_serial': self.state_serial,
+                    'battery': {key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+        if action == 'panel_action' and which == 'main':
+            # The PC companion's equivalents of the headset panel's own Settings: text size,
+            # Control Bar detach/return and width, and Reset Panel. Validated here and again by
+            # the helper; applied to the saved placement when the helper is not running.
+            if not self.overlay.native_available():
+                raise ValueError('The Frame panel settings are unavailable without the native panel')
+            await self.overlay.panel_action(arg)
+            await self.publish()
+            return self.state()
         if action == 'set_panel_attachment' and which == 'main':
             attached = arg.get('attached')
             if not isinstance(attached, bool):
@@ -1687,6 +1701,17 @@ class FrameWork:
             await self.system_theme.restore()  # leave Steam with its own colors
             self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
+
+
+def frame_time_zone(localtime=Path('/etc/localtime')):
+    """The Frame's IANA time zone (for the PC's copy of the Control Bar clock), or ''."""
+    try:
+        target = str(localtime.resolve())
+    except (OSError, RuntimeError):
+        return ''
+    marker = '/zoneinfo/'
+    zone = target.split(marker, 1)[1] if marker in target else ''
+    return zone if re.fullmatch(r'[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}', zone) else ''
 
 
 class Session:

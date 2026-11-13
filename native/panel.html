@@ -71,6 +71,13 @@
       filter:drop-shadow(0 0 5px var(--fw-accent))}
     body.fw-strip-loose:not(.fw-strip-across) #fw-strip-resize{display:grid}
     body.fw-strip-loose:not(.fw-strip-across) #framework-main .fw-strip{padding-right:32px!important}
+    /* Held at the window's right end, the bar grows leftwards: its width mark is at its left end. */
+    body.fw-strip-dock-right #fw-strip-resize{left:2px}
+    body.fw-strip-loose.fw-strip-dock-right:not(.fw-strip-across) #framework-main .fw-strip{padding-right:8px!important;padding-left:32px!important}
+    /* A bar across the window drawn by its own page (bar.html): this page keeps it hidden, and
+       the panel's own grip, at its top, moves the panel. */
+    #framework-main.fw-bar-elsewhere .fw-strip{display:none!important}
+    body.fw-bar-view #fw-grip,body.fw-bar-view #fw-strip-resize{display:none!important}
     #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
     #fw-grip-panel.fw-on-rail:hover::before,#fw-grip-panel.fw-on-rail.fw-active::before{width:36px}
   </style>
@@ -118,6 +125,10 @@
       },
       attached: false,
       stripDetached: false,
+      // The Control Bar across the window is drawn by its own page (bar.html): this page tells
+      // the helper when its hidden bar changes, and the helper fetches a copy for that page.
+      barView: false,
+      barChanged: () => console.log('FW_PANEL:{"action":"bar"}'),
       // Pushed by the native helper whenever the panel attaches or detaches.
       setState(state) {
         this.attached = !!(state && state.attached);
@@ -125,6 +136,8 @@
         this.stripDock = state && Number.isInteger(state.stripDock) ? state.stripDock : -1;
         this.stripSized = !!(state && state.stripSized);
         this.zoomLevel = state && typeof state.zoom === 'number' ? state.zoom : 0;
+        this.barView = !!(state && state.barView);
+        document.body.classList.toggle('fw-bar-view', this.barView);
         const fraction = state && typeof state.panelFraction === 'number' && state.panelFraction > 0.05 &&
           state.panelFraction <= 1 ? state.panelFraction : 1;
         document.documentElement.style.setProperty('--fw-panel-frac', String(fraction));
@@ -132,6 +145,7 @@
           state.stripFraction <= 1 ? state.stripFraction : 1;
         document.documentElement.style.setProperty('--fw-strip-frac', String(barFraction));
         document.body.classList.toggle('fw-strip-across', this.stripDock === 3);
+        document.body.classList.toggle('fw-strip-dock-right', this.stripDetached && this.stripDock === 2);
         document.body.classList.toggle('fw-attached', this.attached);
         document.body.classList.toggle('fw-strip-loose', this.stripDetached);
         window.dispatchEvent(new Event('fw-panel-state'));
@@ -204,6 +218,35 @@
         const target = event.target.closest?.('#framework-main input[type="text"]');
         if (target && !target.disabled) open(target);
       }, true);
+    })();
+    // The helper copies the page into the headset only while it may be changing. Report every
+    // change (DOM, scrolling, transitions, images, playing video or running animations) once
+    // per frame, after it has been painted.
+    (() => {
+      let queued = false;
+      const report = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          queued = false; console.log('FW_PANEL:{"action":"dirty"}');
+        }));
+      };
+      window.frameworkPanel.dirty = report;
+      document.addEventListener('DOMContentLoaded', () => {
+        new MutationObserver(report).observe(document.documentElement,
+          {subtree:true, childList:true, attributes:true, characterData:true});
+        // Hover and press styles change without a DOM change: report the laser entering or leaving
+        // an element and the trigger going down or up (not every movement).
+        for (const name of ['scroll', 'transitionrun', 'transitionend', 'animationstart', 'animationend',
+                            'load', 'play', 'seeked', 'input', 'pointerover', 'pointerout', 'pointerdown',
+                            'pointerup', 'focusin', 'focusout'])
+          document.addEventListener(name, report, true);
+        setInterval(() => {
+          if (document.getElementById('framework-main')?.style.display === 'none') return;
+          const playing = [...document.querySelectorAll('video')].some(video => !video.paused && !video.ended);
+          if (playing || document.getAnimations?.().some(animation => animation.playState === 'running')) report();
+        }, 100);
+      });
     })();
     (() => {
       document.addEventListener('DOMContentLoaded', () => {

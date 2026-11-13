@@ -192,11 +192,11 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
                          'only SVG path data is kept from the page')
         status = await self.app.rpc('main', {'action': 'strip_status'})
         self.assertTrue(status['tray']['room_view']['active'])
-        self.assertEqual(status['clock'], {'hour24': None}, "Steam's clock format is unknown until the bar reports it")
+        self.assertEqual(status['clock']['hour24'], None, "Steam's clock format is unknown until the bar reports it")
         for clock, hour24 in (({'hour24': True}, True), ({'hour24': 'yes'}, None), ({'hour24': False}, False)):
             await self.app.rpc('bar', {'action': 'tray', 'arg': {'clock': clock}})
             status = await self.app.rpc('main', {'action': 'strip_status'})
-            self.assertEqual(status['clock'], {'hour24': hour24})
+            self.assertEqual(status['clock']['hour24'], hour24)
         await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'room_view'}})
         self.assertEqual(self.js[-1], ('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray("room_view")'))
         await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'wifi', 'enabled': False}})

@@ -14,7 +14,7 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status,
+from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status, frame_state_serial,
                            parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
 
 
@@ -264,6 +264,13 @@ class PcGuiTests(unittest.TestCase):
         self.assertIsNone(parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())[3]['percent'])
         with self.assertRaises(ValueError):
             parse_frame_status(b'{"ok":false,"error":"Frame unavailable"}')
+
+    def test_state_serial_from_desktop_status(self):
+        self.assertEqual(frame_state_serial(b'{"ok":true,"value":{"state_serial":7}}'), 7)
+        for raw in (b'{"ok":true,"value":{}}', b'{"ok":true,"value":{"state_serial":true}}', b'not json',
+                    b'{"ok":true,"value":{"state_serial":"7"}}'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(frame_state_serial(raw))
 
     def test_builtin_and_custom_frame_palettes(self):
         config = {'modules': {'customization': {'theme': 'hev', 'profiles': []}}}

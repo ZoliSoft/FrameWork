@@ -1,14 +1,20 @@
-# FrameWork v1.0 hardware acceptance checklist
+# FrameWork hardware acceptance checklist — v1.0.22 development
 
 The release is **not accepted** unless tests below pass on an actual Steam Frame.
-The test is intended to be reversible and to preserve existing Framey functionality.
+The test is intended to be reversible and to preserve other applications' functionality.
+The [November 12 state review](STATE_REVIEW_2026-11-12.md) records SSH health and local test
+results; the [roadmap](FrameWork_Master_Roadmap_v0.5.md) separates those receipts from
+observed headset acceptance. Unchecked items remain open for the current build even
+when an older build has a partial receipt.
 
 ## Installation and isolation
 
 - [ ] Run `python3 frameworkctl.py preflight` from extracted package before install;
       both targets and bar landmark pass, no non-loopback debugger listeners.
 - [ ] Install as `steamos` without sudo. Service activates without user-bus errors.
-- [ ] Framey still works, including its existing fan-control UI and other modules.
+- [ ] Review competing services and fan overrides. If Framey or another fan controller is
+      present, preserve its configuration and verify coexistence without two fan writers.
+      Framey was inactive and no conflicts were detected in the November 12 review.
 - [ ] No new LAN debug port exposures or modifications to Valve root files.
 - [ ] `frameworkctl.py doctor` finds both local Steam main/bar targets.
 - [ ] One blue/purple puzzle piece inside an octagon is visible; no separate folder buttons remain.
@@ -92,10 +98,13 @@ The test is intended to be reversible and to preserve existing Framey functional
 - [ ] Before opening any assigned app from FrameWork, enable consolidation; the
       checkbox stays checked and all assigned, matched originals hide immediately.
 - [ ] Start or stop an unrelated app; assigned matches and checkbox state remain stable.
-- [ ] Confirm Steam bar retains its native Home, Library, Steam, quick access controls.
+- [ ] Confirm Steam bar retains native app/navigation actions. With Hide Migrated System
+      Tools on, only covered system controls and a fully migrated empty Quick Access
+      area hide; switching an item off or stopping FrameWork restores its native access.
 - [ ] Disable consolidation; all original entries return immediately.
-- [ ] Previously assigned Headset Battery appears unavailable; remove it from
-      the saved folder. Right-side battery/status controls stay native.
+- [ ] Previously assigned Headset Battery appears unavailable; remove it from the saved
+      folder. Battery is not an app candidate; its native system control may be hidden
+      only while the enabled Control Bar supplies it and migrated-tool hiding is on.
 - [ ] Disconnect the main panel or stop FrameWork; originals return.
 - [ ] Close/quit a grouped utility; folder updates status, app lifecycle unaffected.
 
@@ -109,6 +118,68 @@ The test is intended to be reversible and to preserve existing Framey functional
 - [ ] Test removal; no Steam or other app files removed, layout retained by default.
 - [ ] Reinstall; previous layout returns.
 - [ ] Test a real SteamOS/SteamVR update on a recoverable test setup and rerun all checks.
+
+## v1.0.22 panel, controls and appearance
+
+- [ ] Native panel remains visible at rest and during hover/click/drag without flashing or
+      overlapping Steam. Correlate this boot's Qt graphics initialization warnings with
+      the final renderer path; document recovery or fix the failure before sign-off.
+- [ ] Dock on each side of a tilted/curved Steam window; move and resize Steam, switch
+      to PC Desktop and taskbar-only streaming, and summon the taskbar repeatedly.
+      Alignment, gap and pointer hit mapping stay correct without accumulated drift.
+- [ ] Detach the Control Bar, move it, change its width with the end handle, return it,
+      and detach again. Pose/width/dock persist across panel close and service restart.
+      Return Control Bar recovers it; each window-top dock position and full width work.
+- [ ] Resize panel and bar independently, narrow and wide; edges follow the controller
+      smoothly, curvature remains consistent and every control remains clickable.
+- [ ] Tapping the open module tab collapses to the rail; hide/show and restart preserve
+      the collapsed choice. Grip and resize controls occupy the visible surface.
+- [ ] Icon, Text, Clock and Battery S/M/L choices persist. Clock follows Steam's format;
+      battery percentage, charging and plugged-in marks match the actual power state.
+- [ ] Audio and microphone sliders change the corresponding default PipeWire device
+      live; mute/readback work and absent devices report unavailable.
+- [ ] Notification count/list match Steam; view opens the correct Steam destination,
+      dismiss asks for its second tap, viewing updates viewed state and Mark All Read works.
+      Only one of notifications, audio and streaming cards remains open at once.
+- [ ] Streaming card shows correct single-/multi-link quality/loss/ping and themed pips.
+      Start targets the selected reachable host; Stop requires confirmation and ends
+      the stream. Missing/offline hosts do not appear available.
+- [ ] Toggle every Control Bar item and migrated-tool hiding; all matching native controls
+      restore when coverage is removed, the UI disconnects or FrameWork stops.
+- [ ] Passthrough tint/content matching and each Chaperone appearance control visibly
+      affect SteamVR, read back correctly and restore previous values. Verify text,
+      bounds and keyboard readability with HEV and High contrast themes.
+
+## Cooling deployment and safety
+
+- [ ] Update the root wrapper through the privileged installer with stock recovery available;
+      verify `/var/lib/framework-cooling/{controller,cooling,conflicts}.py` against source.
+      November 12 inspection found older controller/cooling files and no conflicts helper.
+- [ ] Confirm one fan writer, named profile save/select/remove, Custom floors, Stock restore
+      and disabling Cooling. Reboot and verify the intended profile and ownership.
+- [ ] Exercise conflict/sensor/config/fan-feedback failures, wrapper/service failure and
+      watchdog recovery under the existing Cooling safety procedure; record actual stock
+      restoration and sustained thermal readings. A single normal sample is insufficient.
+
+## PC companion, updates and backups
+
+- [ ] Exercise Dashboard/Utilities/Settings twelve-column card placement, resize, collapse,
+      persistence and embedded Frame Controls, including unavailable Frame/PC states.
+- [ ] Check SSH reconnect and connection reuse; hidden tray checks use the reduced polling
+      rate and no Dashboard widget polling. Measure CPU/memory/network with window open/hidden.
+- [ ] Verify manual two-way clipboard, file sizes up to the supported limit, multiple files,
+      duplicate names, nested browsing, confirmed deletion, interrupted transfer and full disk.
+      Record the current generated-name collision behavior and partial-file limitations.
+- [ ] Verify `Root/Splash_Images` migration, PNG validation/preview and combined log ZIP output.
+- [ ] Test Frame-only and PC-only update offers, dismiss/recheck, invalid or unavailable
+      authenticated metadata, interrupted install/rollback and PC restart after staging.
+- [ ] Save Frame JSON backup and restore with confirmation; changed layout/placement return,
+      prior Frame settings are retained, retention is bounded and tokens are excluded.
+- [ ] Save/restore combined PC ZIP and PC-only ZIP with Frame unavailable. Test malformed,
+      oversized and partial archives, PC restart and failure between PC and Frame restore.
+      Document that assets and full SteamVR appearance state are not restored by settings backup.
+- [ ] Add and verify recovery of replaced PC settings before closing backup hardening;
+      current PC restore lacks that safety copy and combined restore is not atomic.
 
 ## Streaming-only Tweaks
 
@@ -133,23 +204,23 @@ The test is intended to be reversible and to preserve existing Framey functional
 
 ## Known open risks
 
-1. The fifth hardware test confirmed the old Steam-main-page panel did not appear
-   over Desktop, games, or other utilities. The sixth build has a separate OpenVR
-   overlay; its renderer and scripted press/hold/drag input passed smoke tests on the
-   Frame, but headset visibility, laser-pointer input, scroll direction, and placement
-   still require acceptance.
+1. v1.0.17 had an invisible/flashing/overlapping native-panel regression. v1.0.21
+   restored native installation by default; v1.0.22 changes docking, detached textures
+   and resize further. November 12 SSH health and a running helper do not establish
+   visual recovery; visibility, controller input, scroll and placement remain gates.
 2. Programmatic click may not fully reproduce Valve's special VR input/overlay semantics.
 3. Adding DOM nodes inside Steam's React-managed bottom bar may conflict with future UI
    reconciliation; real headset tests are essential.
 4. Drag, long press, and keyboard input need a headset controller test. Local DOM
    and synthetic native-input tests do not prove Steam's actual pointer behavior.
-5. Headset Battery in the first build's candidate list was not established as the
-   battery indicator visible outside the dashboard. Consolidation covers only
-   currently matched running-app controls in the left bar.
+5. App consolidation covers matched running-app controls. Migrated system-tool hiding
+   is a separate Control Bar option and needs its own coverage/restoration checks.
 6. Normal SteamOS updates typically retain user home data, but this is not a substitute
    for testing upgrades and exports. Factory resets are not covered.
-7. The default does not hide native icons. When enabled, consolidation hides assigned
-   originals immediately, so verify panel access and recovery before relying on it.
+7. App consolidation defaults off, while migrated system-tool hiding defaults on.
+   Verify access and restoration for each. The reviewed live Frame has both enabled.
+8. The installed root Cooling wrapper predates the current source. Matching the user
+   release does not update privileged code; accept these installations separately.
 
 **Required next diagnostic if any step fails:**
 `python3 ~/.local/share/framework/current/frameworkctl.py snapshot`

@@ -7,19 +7,40 @@ const source = readFileSync(new URL('../modules/dock_folders/main_ui.js', import
 
 class Element {
   constructor(tag) {
-    this.tag = tag; const classes = new Set();
-    this.classList = {add: name => classes.add(name), remove: name => classes.delete(name),
-      contains: name => classes.has(name)};
+    this.tag = tag; this.className = '';
+    // One class list, as in a browser: className and classList are the same attribute.
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    this.classList = {add: name => { if (!names().includes(name)) this.className = [...names(), name].join(' '); },
+      remove: name => { this.className = names().filter(other => other !== name).join(' '); },
+      contains: name => names().includes(name)};
     this.children = []; this.handlers = new Map(); this.attributes = new Map();
     this.dataset = {}; this.style = {setProperty(name, value) { this[name] = value; },
       removeProperty(name) { delete this[name]; }}; this.isConnected = true; this.ownText = '';
   }
   set textContent(value) { this.ownText = String(value); this.children = []; }
   get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
-  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  appendChild(child) { child.detach?.(); child.parent = this; this.children.push(child); return child; }
+  insertBefore(child, before) {
+    if (!before) return this.appendChild(child);
+    child.detach?.(); child.parent = this; this.children.splice(this.children.indexOf(before), 0, child); return child;
+  }
+  detach() { const at = this.parent?.children.indexOf(this) ?? -1; if (at >= 0) this.parent.children.splice(at, 1); this.parent = null; }
   replaceChildren(...children) { this.children = []; this.ownText = ''; children.forEach(child => this.appendChild(child)); }
-  remove() { this.isConnected = false; }
+  remove() { this.detach(); this.isConnected = false; }
   replaceWith(other) { const index = this.parent.children.indexOf(this); this.parent.children[index] = other; other.parent = this.parent; }
+  get parentNode() { return this.parent || null; }
+  click() { if (!this.disabled) this.fire('click'); }
+  dispatchEvent(event) { this.handlers.get(event.type)?.(event); return true; }
+  querySelectorAll(selector) { return descendants(this).slice(1).filter(child => child.matches(selector)); }
+  get tagName() { return this.tag.toUpperCase(); }
+  matches(selector) { return selector.split(',').includes(this.tag); }
+  querySelector(selector) { return descendants(this).slice(1).find(child => child.matches(selector)) || null; }
+  // Enough markup to tell two builds apart: what the UI sets on its elements.
+  get outerHTML() {
+    const style = Object.entries(this.style).filter(([, value]) => typeof value !== 'function');
+    const own = JSON.stringify([this.className, this.title, this.disabled, this.type, [...this.attributes], this.dataset, style]);
+    return `<${this.tag} ${own}>${this.ownText}${this.children.map(child => child.outerHTML).join('')}</${this.tag}>`;
+  }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name) || ''; }
   addEventListener(name, handler) { this.handlers.set(name, handler); }
@@ -374,9 +395,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.textContent === 'Moon').fire('click');
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Moon/);
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview splash screen').fire('click');
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Splash screen preview'));
+  const stage = find(panel, el => el.attributes.get('aria-label') === 'Splash screen preview');
+  assert.ok(stage, 'the preview opens in the section');
+  assert.ok(!find(panel, el => el.className === 'fw-confirm-backdrop'), 'not as a dialog over the panel');
+  const pickerIndex = content => descendants(content).findIndex(el => el.attributes.get('aria-label') === 'Background image picker');
+  assert.ok(descendants(panel).indexOf(stage) > pickerIndex(panel), 'below the pickers and buttons');
   assert.ok(panel.textContent.includes('Logo: the stock image'));
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Hide splash screen preview').fire('click');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Splash screen preview'), 'the eye hides it again');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save splash screen').fire('click');
   await flush(); await flush(); await flush();
   assert.deepEqual(state.splashCalls.at(-1), ['set_splash_image',
@@ -484,7 +510,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   brightness.fire('pointerdown');
   brightness.value = 80; brightness.fire('input');
   assert.match(panel.style['--fw-theme-accent'], /^#[0-9a-f]{6}$/);
-  window.FrameWorkUI.receiveState(state); await flush();
+  // A changed state (an identical one is not rendered at all).
+  window.FrameWorkUI.receiveState({...state, pushed:1}); await flush();
   assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Brightness'), brightness,
     'a state push during a slider drag waits for the drag to end');
   brightness.fire('change');
@@ -1172,6 +1199,20 @@ test('closed module, detachable Control Bar, streaming marks, and Root directory
   byLabel('Apps').fire('click'); await flush();
   assert.ok(!collapsed());
   assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
+  // Switching modules redraws only what changed: the bar, its buttons and the untouched rail
+  // tabs stay the same elements, and a kept tab still opens its module.
+  const barNow = () => find(panel, el => /(^|\s)fw-strip(\s|$)/.test(el.className || ''));
+  const bar = barNow(), barButtons = barNow().children.slice(), settingsTab = byLabel('FrameWork settings');
+  byLabel('Diagnostics').fire('click'); await flush();
+  assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Diagnostics');
+  assert.equal(barNow(), bar, 'the Control Bar is kept');
+  assert.deepEqual(barNow().children, barButtons, 'and so are its buttons');
+  assert.equal(byLabel('FrameWork settings'), settingsTab, 'an unchanged rail tab is kept');
+  assert.ok(byLabel('Diagnostics').className.includes('fw-active'), 'the changed tabs are redrawn');
+  assert.ok(!byLabel('Apps').className.includes('fw-active'));
+  settingsTab.fire('click'); await flush();
+  assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Settings');
+  byLabel('Apps').fire('click'); await flush();
   window.FrameWorkUI.toggleMenu(); await flush();
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   assert.ok(!collapsed(), 'reopens open, on Apps');
@@ -1186,6 +1227,25 @@ test('closed module, detachable Control Bar, streaming marks, and Root directory
   assert.match(panel.className, /fw-strip-detached/);
   assert.deepEqual(layouts.at(-1), [false, 82, 90, null], 'bar and panel rows are reported once detached');
   assert.ok(byLabel('Return the Control Bar to the panel'));
+  // Across the window the bar has a page of its own: this page hides its bar, reports no split,
+  // hands out a copy, and acts on taps passed back only for the button they were meant for.
+  native.barView = true;
+  byLabel('FrameWork settings').fire('click'); await flush();
+  assert.match(panel.className, /fw-bar-elsewhere/);
+  assert.deepEqual(layouts.at(-1).slice(1, 3), [0, 0], 'no bar rows on this page');
+  const copy = JSON.parse(window.FrameWorkUI.barPayload(true));
+  assert.match(copy.html, /Return the Control Bar to the panel/);
+  assert.ok(!/fw-bar-elsewhere/.test(copy.cls), 'the copy is shown, not hidden');
+  assert.equal(typeof copy.css, 'string');
+  assert.equal(JSON.parse(window.FrameWorkUI.barPayload()).css, undefined, 'styles are sent again only when they change');
+  const shownBar = find(panel, el => /(^|\s)fw-strip(\s|$)/.test(el.className || ''));
+  const popout = byLabel('Return the Control Bar to the panel');
+  const path = [shownBar.children.indexOf(popout)];
+  assert.equal(window.FrameWorkUI.barEvent({type:'click', path, label:'Something else'}), false);
+  assert.deepEqual(strips, [true], 'a tap meant for another button does nothing');
+  assert.equal(window.FrameWorkUI.barEvent({type:'click', path, label:'Return the Control Bar to the panel'}), true);
+  assert.deepEqual(strips, [true, false]);
+  assert.equal(window.FrameWorkUI.barEvent({type:'click', path:[99], label:''}), false);
   window.FrameWorkUI.dispose();
 });
 
@@ -1436,4 +1496,60 @@ test('streaming link pips take their colors from the theme', () => {
   assert.ok(!/#[0-9a-f]{3,8}\b|rgb\(/i.test(css), 'no fixed colors in the pip styles');
   assert.match(css, /--fw-pip:var\(--fw-accent-blue\)/, 'one link: the theme blue');
   assert.match(css, /--fw-pip:var\(--fw-accent\)/, 'Multi-Link: the theme accent');
+});
+
+test('PC Frame Controls show the headset panel settings and only re-render on changes', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{control_strip:{enabled:true},devices:{enabled:true},dock_folders:{enabled:true,
+    hide_grouped_icons:false,ignored_apps:[],root_members:[],folders:[],dock_gap:3,bar_gap:3}}},
+    themes:[], candidates:[], recovered:false,
+    panel_attachment:{available:true, attached:false},
+    panel_state:{available:true, attached:false, stripDetached:true, stripDock:3, stripSized:false, zoom:0.81}};
+  const calls = []; let deviceReads = 0;
+  const devices = {available:true, enabled:true, paired:[], scanning:false};
+  const window = {FrameWorkDesktop:true, frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    calls.push([req.action, req.arg]);
+    if (req.action === 'devices_status') deviceReads++;
+    if (req.action === 'panel_action' && req.arg.action === 'zoomTo') state.panel_state = {...state.panel_state, zoom:req.arg.value};
+    if (req.action === 'panel_action' && req.arg.action === 'strip') state.panel_state = {...state.panel_state, stripDetached:req.arg.on};
+    const value = req.action === 'devices_status' ? devices : req.action === 'strip_status' ?
+      {clock:{hour24:true, zone:'Asia/Tokyo'}} : state;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
+  }};
+  let devicesTick = null;
+  vm.runInNewContext(source, {window, document, setInterval:(fn, ms) => { if (ms === 2000) devicesTick = fn; return 1; },
+    clearInterval:() => {}, setTimeout:() => 1, clearTimeout:() => {}, Date, Math, Promise});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  byLabel('FrameWork settings').fire('click'); await flush();
+  // The headset's own settings, not a PC-only imitation.
+  assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
+  byLabel('Large text').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
+  assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
+  assert.equal(byLabel('Control Bar across the top of the window').attributes.get('aria-pressed'), 'true');
+  assert.ok(byLabel('Panel Gap: larger'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
+  byLabel('Return the Control Bar to the panel').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
+  assert.ok(byLabel('Detach the Control Bar in the headset'), 'the bar button follows the headset');
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork'), 'exit stays in the headset');
+  // The Frame's time, in its own time zone.
+  const clock = find(panel, el => el.className === 'fw-clock-time');
+  assert.equal(clock.textContent, new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit', hour12:false, timeZone:'Asia/Tokyo'}));
+  // A poll that brings nothing new leaves the page as it is.
+  byLabel('Devices').fire('click'); await flush(); await flush(); await flush();
+  const before = panel.children[1];
+  devicesTick(); await flush(); await flush(); await flush();
+  assert.ok(deviceReads >= 2);
+  assert.equal(panel.children[1], before, 'an unchanged devices reading does not rebuild the panel');
+  window.FrameWorkUI.connection(false);
+  assert.match(panel.textContent, /The Frame is not answering/);
+  window.FrameWorkUI.connection(true);
+  assert.doesNotMatch(panel.textContent, /The Frame is not answering/);
 });
