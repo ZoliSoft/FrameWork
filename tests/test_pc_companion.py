@@ -107,7 +107,18 @@ class ApiTests(unittest.TestCase):
         (self.tmp / 'log.txt').write_text(HANG)
         self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
         self.service.follower.poll()
-        self.vr = {'store': {('driver_vrlink', 'allowMultipleLinks'): True}, 'calls': [], 'down': False}
+        # A fake SteamVR: OpenVR calls go to fake_call, and like vrserver it saves what is set to
+        # config/steamvr.vrsettings, which is where status polls read from.
+        self.vr = {'store': {('driver_vrlink', 'allowMultipleLinks'): True}, 'calls': [], 'down': False,
+                   'saves': True}
+        self.service.steam = self.tmp / 'Steam'
+        (self.service.steam / 'config').mkdir(parents=True)
+        def save():
+            saved = {}
+            for (section, key), value in self.vr['store'].items():
+                saved.setdefault(section, {})[key] = value
+            (self.service.steam / 'config' / 'steamvr.vrsettings').write_text(json.dumps(saved))
+        save()
         def fake_call(ops):
             self.vr['calls'].append(ops)
             if self.vr['down']:
@@ -117,8 +128,11 @@ class ApiTests(unittest.TestCase):
                 if value is not None:
                     self.vr['store'][(section, key)] = value
                 replies.append({'value': self.vr['store'].get((section, key))})
+            if self.vr['saves']:
+                save()
             return replies
         self.service.vr.call = fake_call
+        self.service.vr_up = lambda: not self.vr['down']
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), pc.make_handler(self.service))
         self.addCleanup(self.server.server_close)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -172,6 +186,22 @@ class ApiTests(unittest.TestCase):
         status = self.client.call('POST', '/multilink', {'enabled': False})
         self.assertFalse(status['vr']['values']['multilink'], 'the 1.0.14 Multi-Link endpoint still works')
 
+    def test_status_polls_never_connect_to_steamvr(self):
+        for _ in range(4):
+            self.service.vr_cache = (-1e9, None)
+            self.assertTrue(self.client.call('GET', '/status')['vr']['values']['multilink'])
+        self.assertEqual(self.vr['calls'], [], 'reads come from the settings file, not an OpenVR client')
+
+    def test_a_written_value_shows_before_steamvr_saves_it(self):
+        self.vr['saves'] = False
+        status = self.client.call('POST', '/vr-setting', {'name': 'osc', 'value': True})
+        self.assertTrue(status['vr']['values']['osc'], 'the file still says off')
+        self.vr['saves'] = True
+        self.client.call('POST', '/vr-setting', {'name': 'osc_face', 'value': True})
+        self.service.vr_cache = (-1e9, None)
+        self.assertTrue(self.client.call('GET', '/status')['vr']['values']['osc'])
+        self.assertEqual(self.service.vr_pending, {}, 'saved values replace the pending ones')
+
     def test_vr_settings_are_allowlisted_and_range_checked(self):
         for body, message in (({'name': 'steamvr/anything', 'value': True}, 'Unknown setting'),
                               ({'name': 'foveated_angle', 'value': 45}, 'out of range'),
@@ -203,6 +233,10 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(len(calls), 1, 'Frame polls reuse a recent reading')
             self.service.tracked_cache = (-1e9, [])
             self.assertEqual(self.client.call('GET', '/vr-devices'), {'devices': []})
+            self.vr['down'] = True
+            self.service.tracked_cache = (-1e9, [])
+            self.assertEqual(self.client.call('GET', '/vr-devices'), {'devices': []})
+            self.assertEqual(len(calls), 2, 'nothing is started while SteamVR is not running')
 
     def test_unreachable_is_connection_error(self):
         self.server.shutdown(); self.server.server_close()

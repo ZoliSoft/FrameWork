@@ -3,6 +3,15 @@
 November 12 review: deployed development source; hardware acceptance remains open.
 See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](STATE_REVIEW_2026-11-12.md).
 
+- **No more SteamVR crashes from FrameWork's settings reads:** FrameWork used to open and close a
+  SteamVR connection for every settings read and device list, about every 15 seconds on the PC
+  while the Frame was connected. Each time a connection closed, VR Link tore down its swap
+  textures, and on November 13 that faulted the GPU mid-game and took SteamVR down. Now each side
+  (PC and Frame) holds one connection for the whole SteamVR session, which closes only when
+  SteamVR quits. If that connection ends unexpectedly, FrameWork waits two minutes before opening
+  another one, so it can never loop. The PC also reads its VR Link settings for status updates
+  straight from SteamVR's settings files, without connecting at all. Changing a setting, the
+  Devices tab, Tweaks and Customization all use the held connection.
 - **Performance:** the headset panel copied and SHA-1-hashed its whole page 4 times a second
   at idle and 20 times a second during any laser movement or scrolling (12% of a core idle,
   over 60% in use, measured on the Frame). It now copies only when the page reports a change,

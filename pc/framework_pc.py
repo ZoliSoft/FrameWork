@@ -486,6 +486,9 @@ def keep_share_grants(steam=None, run=subprocess.run):
 # sharpening before encoding, and sharing eye/face tracking with other PC apps. They are
 # changed through OpenVR's settings interface (framework/vrsettings.py, installed next to
 # this file) so the running vrserver applies and saves them, never by editing its files.
+# Status polls read them from SteamVR's settings files instead of connecting: every OpenVR
+# client that disconnects makes VR Link tear down its swap textures, which faulted the GPU
+# mid-game on 2026-11-13. Writes and the device list share vrsettings' one held connection.
 
 HERE = Path(__file__).resolve().parent
 for _place in (HERE, HERE.parent / 'framework'):
@@ -505,6 +508,7 @@ PC_SETTINGS = {
     'osc_face': ('driver_vrlink', 'useOSCFace', 'bool', False, None, None),
 }
 VR_CACHE = 15.0
+VR_PENDING = 30.0  # a value just written wins over the settings file until vrserver has saved it
 TRACKED_CACHE = 5.0
 
 
@@ -527,8 +531,10 @@ class Service:
         self.rules = rules
         self.steam, self.run = STEAM_ROOT, subprocess.run
         self.share_stamps, self.share_remembered = None, False
-        self.vr = vrsettings.Catalog(PC_SETTINGS)
+        self.vr = vrsettings.Catalog(PC_SETTINGS, saved=self.saved_vr_settings)
+        self.vr_up = steamvr_up
         self.vr_cache = (-VR_CACHE, None)
+        self.vr_pending = {}  # name: (value, monotonic time written)
         self.tracked_cache = (-TRACKED_CACHE, [])
 
     def status(self):
@@ -543,14 +549,29 @@ class Service:
                 'steamvr': {'running': steamvr_up()},
                 'games': running_games()}
 
+    def saved_vr_settings(self, ops):
+        """VR Link settings as SteamVR has saved them; no OpenVR client connects for this."""
+        if not self.vr_up():
+            raise RuntimeError('SteamVR is not running')
+        return vrsettings.read_saved(ops, str(self.steam / 'config' / 'steamvr.vrsettings'),
+                                     str(self.steam / 'steamapps' / 'common' / 'SteamVR'))
+
     def vr_settings(self):
         """{'values': {name: value}} or {'values': None, 'reason': ...}; cached between Frame polls."""
         at, value = self.vr_cache
         if value is None or time.monotonic() - at > VR_CACHE:
             try:
-                value = {'values': self.vr.read()}
+                values = self.vr.read()
             except RuntimeError as exc:
                 value = {'values': None, 'reason': str(exc)}
+            else:
+                now = time.monotonic()
+                for name, (wrote, when) in list(self.vr_pending.items()):
+                    if values.get(name) == wrote or now - when > VR_PENDING:
+                        self.vr_pending.pop(name, None)
+                    else:
+                        values[name] = wrote
+                value = {'values': values}
             self.vr_cache = (time.monotonic(), value)
         return value
 
@@ -559,7 +580,7 @@ class Service:
         at, devices = self.tracked_cache
         if time.monotonic() - at > TRACKED_CACHE:
             try:
-                devices = vrsettings.tracked()
+                devices = vrsettings.tracked() if self.vr_up() else []
             except RuntimeError:
                 devices = []
             self.tracked_cache = (time.monotonic(), devices)
@@ -567,9 +588,11 @@ class Service:
 
     def set_vr_setting(self, name, value):
         try:
-            self.vr.write(name, value)
+            written = self.vr.write(name, value)
         except RuntimeError as exc:
             raise ValueError(str(exc))
+        if written is not None:
+            self.vr_pending[name] = (written, time.monotonic())
         self.vr_cache = (-VR_CACHE, None)
         return self.status()
 

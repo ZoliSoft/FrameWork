@@ -1,10 +1,13 @@
-"""SteamVR settings helper: allowlist, validation, defaults, child protocol, and routing."""
+"""SteamVR settings helper: allowlist, validation, defaults, the held connection, saved files, routing."""
 import asyncio
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from framework import vrsettings
@@ -29,7 +32,7 @@ class CatalogTests(unittest.TestCase):
         values = self.catalog.read()
         self.assertEqual(values['dominant_eye'], 1)
         self.assertIs(values['dominant_eye_only'], False, 'unset setting reports its default')
-        self.assertEqual(len(self.calls), 1, 'one child process for every setting')
+        self.assertEqual(len(self.calls), 1, 'one request for every setting')
 
     def test_write_validates_before_touching_steamvr(self):
         for name, value, message in (('steamvr', True, 'Unknown'), ('dominant_eye', 2, 'out of range'),
@@ -44,35 +47,181 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(set(vrsettings.PC_SETTING_NAMES) & set(vrsettings.FRAME_SETTINGS))
 
 
-class ChildProtocolTests(unittest.TestCase):
-    def test_call_parses_last_line_and_errors(self):
-        ops = [['steamvr', 'sharpening', 'bool', None]]
-        def run(cmd, **_):
-            self.assertEqual(cmd[-2:], ['--vr-settings', json.dumps(ops)])
-            return SimpleNamespace(stdout='library noise\n[{"value": true}]\n')
-        self.assertEqual(vrsettings.call(ops, run=run), [{'value': True}])
-        with self.assertRaisesRegex(RuntimeError, 'not running'):
-            vrsettings.call(ops, run=lambda *a, **k: SimpleNamespace(stdout='{"error": "SteamVR is not running"}'))
-        with self.assertRaisesRegex(RuntimeError, 'did not answer'):
-            vrsettings.call(ops, run=lambda *a, **k: SimpleNamespace(stdout='[]'))
+# A stand-in for `vrsettings.py --session`: same pipe protocol, no SteamVR. Every start is
+# counted, because each start is one OpenVR connection and each end one disconnect.
+FAKE_HELPER = r"""
+import json, os, sys
+mode, starts, devices = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(starts, 'a') as f:
+    f.write('x')
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + '\n'); sys.stdout.flush()
+if mode == 'down':
+    send({'error': 'SteamVR is not running'}); sys.exit(0)
+send({'ready': True})
+answered = 0
+for line in sys.stdin:
+    request = json.loads(line)
+    if mode == 'hang':
+        continue
+    if request['op'] == 'devices':
+        send(json.load(open(devices)))
+    elif any(op[1] == 'broken' for op in request['ops']):
+        send({'error': 'SteamVR could not read the setting (2)'})
+    else:
+        send([{'value': op[3] if op[3] is not None else True} for op in request['ops']])
+    answered += 1
+    if mode in ('crash', 'quit') and answered == 1:
+        sys.exit(1 if mode == 'crash' else 0)
+"""
 
-
-class TrackedTests(unittest.TestCase):
-    def test_child_call_and_cleaning(self):
-        raw = [{'index': 0, 'class': 'headset', 'connected': True, 'role': 0, 'model': 'Steam Frame', 'serial': 'S',
+RAW_DEVICES = [{'index': 0, 'class': 'headset', 'connected': True, 'role': 0, 'model': 'Steam Frame', 'serial': 'S',
                 'maker': 'Valve', 'type': 'frame_hmd', 'battery': 100, 'charging': True},
                {'index': 1, 'class': 'controller', 'connected': True, 'role': 1, 'model': 'Roy_Left', 'serial': 'L',
                 'battery': 140, 'charging': 'yes'},
                {'index': 2, 'class': 'display_redirect'}, 'junk']
-        def run(cmd, **_):
-            self.assertEqual(cmd[-1], '--vr-devices')
-            return SimpleNamespace(stdout=json.dumps(raw))
-        cleaned = vrsettings.clean_tracked(vrsettings.tracked(run=run), 'frame')
+
+
+class SessionTests(unittest.TestCase):
+    """One held OpenVR connection: never one per request, and no reconnect loop after a fault."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        (self.tmp / 'helper.py').write_text(FAKE_HELPER)
+        (self.tmp / 'devices.json').write_text(json.dumps(RAW_DEVICES))
+        self.now = 1000.0
+
+    def session(self, *modes, server=None):
+        modes = list(modes)
+        def spawn():
+            mode = modes.pop(0) if len(modes) > 1 else modes[0]
+            return subprocess.Popen([sys.executable, '-I', str(self.tmp / 'helper.py'), mode,
+                                     str(self.tmp / 'starts'), str(self.tmp / 'devices.json')],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        session = vrsettings.Session(spawn=spawn, server=lambda: server, clock=lambda: self.now,
+                                     timeout=1.0, start_timeout=5.0)
+        self.addCleanup(lambda: session.proc and session._stop(session.proc))
+        return session
+
+    def starts(self):
+        path = self.tmp / 'starts'
+        return len(path.read_text()) if path.exists() else 0
+
+    def test_many_requests_share_one_connection(self):
+        session = self.session('ok')
+        ops = [['steamvr', 'sharpening', 'bool', None]]
+        for _ in range(12):
+            self.assertEqual(vrsettings.call(ops, session=session), [{'value': True}])
+            cleaned = vrsettings.clean_tracked(vrsettings.tracked(session=session), 'frame')
         self.assertEqual([(d['class'], d['side'], d['battery'], d['charging']) for d in cleaned],
                          [('headset', None, 100, True), ('controller', 'left', None, False)])
+        self.assertEqual(self.starts(), 1, 'one connection for every settings read and device poll')
         self.assertEqual(vrsettings.clean_tracked({'error': 1}, 'pc'), [])
+
+    def test_errors_from_steamvr_keep_the_connection(self):
+        session = self.session('ok')
+        with self.assertRaisesRegex(RuntimeError, 'could not read'):
+            vrsettings.call([['steamvr', 'broken', 'bool', None]], session=session)
+        vrsettings.call([['steamvr', 'sharpening', 'bool', None]], session=session)
+        self.assertEqual(self.starts(), 1)
+
+    def test_steamvr_not_running_is_retried_after_a_pause(self):
+        session = self.session('down', 'ok')
         with self.assertRaisesRegex(RuntimeError, 'not running'):
-            vrsettings.tracked(run=lambda *a, **k: SimpleNamespace(stdout='{"error": "SteamVR is not running"}'))
+            vrsettings.tracked(session=session)
+        with self.assertRaisesRegex(RuntimeError, 'not running'):
+            vrsettings.tracked(session=session)
+        self.assertEqual(self.starts(), 1, 'no new attempt inside the pause')
+        self.now += vrsettings.RETRY_SOON + 1
+        self.assertTrue(vrsettings.tracked(session=session))
+        self.assertEqual(self.starts(), 2)
+
+    def test_a_helper_that_dies_mid_session_is_not_restarted_in_a_loop(self):
+        session = self.session('crash', 'ok')
+        vrsettings.tracked(session=session)
+        time.sleep(0.3)  # it has exited with an error
+        for _ in range(5):
+            with self.assertRaisesRegex(RuntimeError, 'did not answer'):
+                vrsettings.tracked(session=session)
+        self.assertEqual(self.starts(), 1, 'no reconnect while the same SteamVR keeps running')
+        self.now += vrsettings.RETRY_AFTER_FAULT + 1
+        vrsettings.tracked(session=session)
+        self.assertEqual(self.starts(), 2)
+
+    def test_a_hung_helper_is_stopped_and_not_replaced_at_once(self):
+        session = self.session('hang', 'ok')
+        with self.assertRaisesRegex(RuntimeError, 'did not answer'):
+            vrsettings.tracked(session=session)
+        self.assertIsNone(session.proc)
+        with self.assertRaisesRegex(RuntimeError, 'did not answer'):
+            vrsettings.tracked(session=session)
+        self.assertEqual(self.starts(), 1)
+
+    def test_after_steamvr_quits_reconnect_depends_on_whether_it_is_the_same_vrserver(self):
+        ended = subprocess.Popen([sys.executable, '-c', 'pass']); ended.wait()
+        cases = ((ended.pid, 0.0, 2, 'that vrserver is gone: reconnect at once'),
+                 (None, vrsettings.RETRY_SOON + 1, 2, 'unknown vrserver: after a short pause'),
+                 (os.getpid(), vrsettings.RETRY_SOON + 1, 1, 'same vrserver still up: wait out RETRY_AFTER_FAULT'))
+        for server, wait, starts, why in cases:
+            (self.tmp / 'starts').unlink(missing_ok=True)
+            session = self.session('quit', 'ok', server=server)
+            vrsettings.tracked(session=session)
+            time.sleep(0.3)  # SteamVR said quit; the helper left cleanly
+            try:
+                vrsettings.tracked(session=session)
+            except RuntimeError:
+                self.now += wait
+                try:
+                    vrsettings.tracked(session=session)
+                except RuntimeError:
+                    pass
+            self.assertEqual(self.starts(), starts, why)
+
+
+class SavedSettingsTests(unittest.TestCase):
+    """read_saved answers like SteamVR does, from its files, without connecting."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.user, self.runtime = root / 'steamvr.vrsettings', root / 'SteamVR'
+        common = self.runtime / 'resources' / 'settings'
+        driver = self.runtime / 'drivers' / 'vrlink' / 'resources' / 'settings'
+        common.mkdir(parents=True); driver.mkdir(parents=True)
+        (common / 'default.vrsettings').write_text(json.dumps({'steamvr': {'preferredFoveatedAngle': 0.0}}))
+        (driver / 'default.vrsettings').write_text(json.dumps(
+            {'driver_vrlink': {'useSharpening': False, 'sharpeningStrength': 0.2, 'allowMultipleLinks': True}}))
+        self.ops = [['driver_vrlink', 'useSharpening', 'bool'], ['driver_vrlink', 'sharpeningStrength', 'float'],
+                    ['driver_vrlink', 'allowMultipleLinks', 'bool'], ['steamvr', 'preferredFoveatedAngle', 'int'],
+                    ['driver_vrlink', 'useOSCFace', 'bool']]
+
+    def read(self):
+        return vrsettings.read_saved(self.ops, str(self.user), str(self.runtime))
+
+    def test_saved_value_then_driver_default_then_steamvr_default(self):
+        self.user.write_text(json.dumps({'driver_vrlink': {'useSharpening': True, 'sharpeningStrength': 0.4567},
+                                         'steamvr': {'preferredFoveatedAngle': -6}}))
+        self.assertEqual(self.read(), [True, 0.457, True, -6, None])
+
+    def test_missing_user_file_means_defaults_and_wrong_types_fall_through(self):
+        self.assertEqual(self.read(), [False, 0.2, True, 0, None])
+        self.user.write_text(json.dumps({'driver_vrlink': {'useSharpening': 'yes'}}))
+        self.assertEqual(self.read()[0], False)
+
+    def test_unreadable_user_file_is_an_error(self):
+        self.user.write_text('{"driver_vrlink": ')
+        with self.assertRaisesRegex(RuntimeError, 'unreadable'):
+            self.read()
+
+    def test_catalog_reads_through_saved_without_calling_steamvr(self):
+        def no_connection(ops):
+            raise AssertionError('connected to SteamVR for a read')
+        catalog = vrsettings.Catalog({'osc_face': ('driver_vrlink', 'useOSCFace', 'bool', False, None, None),
+                                      'strength': ('driver_vrlink', 'sharpeningStrength', 'float', 0.45, 0.0, 1.0)},
+                                     call=no_connection, saved=lambda ops: vrsettings.read_saved(
+                                         ops, str(self.user), str(self.runtime)))
+        self.assertEqual(catalog.read(), {'osc_face': False, 'strength': 0.2})
 
 
 class RoutingTests(unittest.IsolatedAsyncioTestCase):
