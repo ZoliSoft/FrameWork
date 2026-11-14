@@ -3,6 +3,12 @@
 November 12 review: deployed development source; hardware acceptance remains open.
 See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](STATE_REVIEW_2026-11-12.md).
 
+- **The PC's Desktop, Library and Settings tabs can be grouped again:** Steam's November 2026
+  update replaced the connected PC's two bar tabs (Desktop and Steam) with three (Desktop,
+  Library and Settings). FrameWork recognised only the old pair, so the PC tiles stopped matching
+  and the new tabs could not be added. All three are recognised now, and Hide Original Icons
+  covers them. Desktop keeps its old identity, so Desktop tiles saved before the update work
+  again unchanged. A saved PC Steam tile stays unavailable, because that tab no longer exists.
 - **No more SteamVR crashes from FrameWork's settings reads:** FrameWork used to open and close a
   SteamVR connection for every settings read and device list, about every 15 seconds on the PC
   while the Frame was connected. Each time a connection closed, VR Link tore down its swap

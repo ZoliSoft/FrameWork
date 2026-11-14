@@ -12,6 +12,8 @@
   const candidates = new Map();
   const protectedLabels = new Set(['home', 'library', 'steam', 'quick access', 'settings',
     'search', 'desktop', 'notifications', 'power', 'friends', 'downloads', 'store']);
+  // Tab names Computer Streaming gives the connected PC's tabs (see describe()).
+  const STREAM_TABS = ['Desktop', 'Library', 'Settings', 'Steam'];
   let sequence = 0, stopped = false, timer = 0, observer = null, watchdog = 0;
   let lease = Date.now(), root = null, appStrip = null, mountedMenu = null;
   let current = { enabled: true, hide_grouped_icons: false, folders: [] };
@@ -120,22 +122,31 @@
     const tab = tabInfo(node);
     if (!img && tab.name && /^gamescope\.[A-Za-z0-9._-]{1,200}$/.test(tab.overlay))
       return { key:'overlay:' + tab.overlay, label:tab.name, icon:'' };
-    // Computer Streaming exposes Desktop and Steam as adjacent running tabs with
-    // no thumbnail URL. Recognize the pair from Steam's own tab metadata, and
-    // keep stable IDs across streaming reconnects (the numeric tab IDs change).
-    if (!img && !tab.overlay && (tab.name === 'Desktop' || tab.name === 'Steam') &&
-        Number.isSafeInteger(tab.tabId) && Number.isSafeInteger(tab.frameId) && appStrip) {
-      const peerName = tab.name === 'Desktop' ? 'Steam' : 'Desktop';
-      const peer = Array.from(appStrip.querySelectorAll('[role="button"]')).some(el => {
-        if (el === node) return false;
-        const other = tabInfo(el);
-        return other.name === peerName && !other.overlay &&
-          Number.isSafeInteger(other.tabId) && Number.isSafeInteger(other.frameId) &&
-          Math.abs(other.tabId - tab.tabId) === 1 &&
-          Math.abs(other.frameId - tab.frameId) === 1;
-      });
-      if (peer) return {key:'stream:' + tab.name.toLowerCase(),
-        label:'Computer ' + tab.name, icon:''};
+    // Computer Streaming adds the connected PC's tabs to the bar with no thumbnail or
+    // overlay: Desktop, Library and Settings (Steam builds before November 2026: Desktop
+    // and Steam). Steam numbers them as one run of consecutive tab and frame IDs, apart
+    // from the Frame's own tabs, so a tab is the PC's only when it is part of such a run
+    // with another of these names. Keys stay stable across streaming reconnects (the
+    // numeric IDs change); 'stream:desktop' keeps Desktop tiles saved before the update.
+    const streamName = name => STREAM_TABS.includes(name);
+    const plain = info => streamName(info.name) && !info.overlay &&
+      Number.isSafeInteger(info.tabId) && Number.isSafeInteger(info.frameId);
+    if (!img && plain(tab) && appStrip) {
+      const others = Array.from(appStrip.querySelectorAll('[role="button"]'))
+        .filter(el => el !== node).map(tabInfo).filter(plain);
+      const run = [tab];
+      for (let grown = true; grown;) {
+        grown = false;
+        for (const other of others) {
+          if (run.includes(other)) continue;
+          if (run.some(member => Math.abs(member.tabId - other.tabId) === 1 &&
+                                 Math.abs(member.frameId - other.frameId) === 1)) {
+            run.push(other); grown = true;
+          }
+        }
+      }
+      if (run.some(member => member.name !== tab.name))
+        return {key:'stream:' + tab.name.toLowerCase(), label:'Computer ' + tab.name, icon:''};
     }
     const lookup = (el) => el && (el.getAttribute('aria-label') || el.getAttribute('title') ||
       el.getAttribute('data-tooltip-text') || el.getAttribute('data-tooltip') || '');
