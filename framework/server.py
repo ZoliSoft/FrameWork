@@ -19,9 +19,10 @@ from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
-from .cooling import MAX_PWM, MAX_SAVED_PROFILES, PROFILE_NAMES, controller_state, validate_curve
+from .cooling import MAX_PWM, MAX_SAVED_PROFILES, PERFORMANCE_NAMES, PROFILE_NAMES, controller_state, validate_curve
 from . import audio
 from .conflicts import scan as scan_conflicts
+from .incidents import Recorder as IncidentRecorder
 from .diagnostics import collect as diagnostic_collect, _route as wifi_route, _wifi as wifi_link, _battery as frame_battery
 from .connection import Health
 from . import notifications
@@ -29,11 +30,13 @@ from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator, press_sto
 from .steam_frame import read_active_frame
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
+from . import controls as controls_settings
+from .input_worker import InputWorker
 from .programs import PREFIX as PROGRAM, Programs
 from .devices import Devices
 from .radios import Radios
 from . import vrsettings
-from .customization import (theme_catalog, theme_colors, save_theme, delete_theme, movie_catalog,
+from .customization import (theme_catalog, theme_colors, save_theme, delete_theme, reset_theme, passthrough_hue, movie_catalog,
                             import_movie, importable_movies, remove_movie, save_movie_folder, DEFAULT_MOVIE_FOLDER)
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
@@ -85,6 +88,9 @@ CLEAN = {
 }
 
 
+PANEL_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'tweaks', 'manage')
+
+
 class FrameWork:
     def __init__(self, store=None):
         self.store = store or Store()
@@ -111,6 +117,7 @@ class FrameWork:
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
         self.overlay = OverlayWorker(self)
+        self.controls = InputWorker(self)  # the aux button, knocks and headset taps (Controls)
         self.programs = Programs()
         self.devices = Devices(self.programs._evaluate, sources=[
             ('frame', self.frame_tracked),
@@ -118,6 +125,12 @@ class FrameWork:
         self.frame_vr = vrsettings.Catalog(vrsettings.FRAME_SETTINGS)
         self.appearance = vrsettings.Catalog(vrsettings.APPEARANCE_SETTINGS)
         self.health = Health(self.store.path.parent / 'connection_log.json')
+        # Optional incident capture (Diagnostics): fed by Connection Health's own readings.
+        self.pc_status_last = None
+        self.incidents = IncidentRecorder(self.store.path.parent / 'incidents', pc_status=lambda: self.pc_status_last)
+        self.incidents.set_enabled(self.incident_capture_on())
+        self.health.listener = lambda kind, *args: (self.incidents.sample(*args) if kind == 'sample'
+                                                    else self.incidents.event(*args))
         self.icons = Icons(directory=self.store.path.parent / "icons")
         self.pc = Companion(self.store.path.parent / 'pc_companion.json')
         self.pc_stuck = False  # last PC Desktop capture verdict, for the Tweaks badge
@@ -185,6 +198,33 @@ class FrameWork:
         wanted = conf.get('system_wide') is True and self.module_enabled('customization')
         self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
 
+    def theme_tint(self):
+        """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""
+        conf = self.store.state['modules'].get('customization', {})
+        if conf.get('passthrough_theme') is not True or not self.module_enabled('customization'):
+            return None
+        return passthrough_hue(theme_colors(conf))
+
+    async def sync_theme_tint(self, values=None, strict=False):
+        """Writes the theme's passthrough tint to SteamVR when it differs (and turns SteamVR's
+        content-aware tint off, which would replace it). Returns the values SteamVR now has."""
+        hue = self.theme_tint()
+        if hue is None:
+            return values
+        try:
+            if values is None:
+                values = await asyncio.to_thread(self.appearance.read)
+            if values.get('passthrough_auto_tint') is not False:
+                await asyncio.to_thread(self.appearance.write, 'passthrough_auto_tint', False)
+            if abs(float(values.get('passthrough_hue', -1)) - hue) > 0.0015:
+                await asyncio.to_thread(self.appearance.write, 'passthrough_hue', hue)
+            return {**values, 'passthrough_auto_tint': False, 'passthrough_hue': hue}
+        except RuntimeError as exc:
+            if strict:
+                raise ValueError(str(exc)) from exc
+            LOG.info('Theme passthrough tint not applied yet: %s', exc)
+            return values
+
     async def customization_status(self):
         folder = self.store.state['modules']['customization'].get('movie_folder', DEFAULT_MOVIE_FOLDER)
         movies = movie_catalog()
@@ -249,6 +289,8 @@ class FrameWork:
             'framework_controller': framework_controller,
             'controller_mode': controller.get('mode') if framework_controller else None,
             'controller_detail': controller.get('detail') if framework_controller else '',
+            # The standalone performance profile the root controller has applied (None: not installed).
+            'performance': controller.get('performance') if framework_controller else None,
             'override_present': override,
             'rpm_estimate': data['rpm_estimate'],
             'pwm': data['pwm_raw'],
@@ -313,6 +355,88 @@ class FrameWork:
 
     def module_enabled(self, module_id):
         return self.store.state['modules'].get(module_id, {}).get('enabled', True)
+
+    def controls_conf(self):
+        return controls_settings.merged(self.store.state['modules'].get('controls'))
+
+    async def controls_status(self, extra=None):
+        return {'settings': self.controls_conf(), 'status': self.controls.public(),
+                'replaced': await asyncio.to_thread(controls_settings.replaced_apps), **(extra or {})}
+
+    async def controls_rpc(self, action, arg):
+        """Controls (the aux button, knocks and headset taps): settings, onboarding, calibration."""
+        def store(conf):
+            self.store.mutate(lambda c: c['modules'].__setitem__('controls', conf))
+        if action == 'controls_status':
+            return await self.controls_status()
+        if action == 'controls_takeover':
+            # Onboarding: take what Frame Aux Shortcuts and KnockThru are set to do, turn
+            # Controls on, and stop those apps (nothing is deleted; Restore puts them back).
+            if arg.get('confirm') is not True:
+                raise ValueError('Taking over from the other apps needs confirmation')
+            conf, found = await asyncio.to_thread(controls_settings.import_existing, self.controls_conf())
+            conf['enabled'] = True
+            done = await asyncio.to_thread(controls_settings.stop_replaced_apps)
+            store(conf)
+            LOG.info('Controls took over (imported: %s; %s)', ', '.join(found) or 'nothing', '; '.join(done) or 'no apps stopped')
+            self.controls.retry_at = 0
+            return await self.controls_status({'imported': found, 'done': done})
+        if action == 'controls_restore_apps':
+            if arg.get('confirm') is not True:
+                raise ValueError('Bringing back the other apps needs confirmation')
+            conf = self.controls_conf()
+            conf['enabled'] = False
+            store(conf)
+            await self.controls.stop_helper()
+            done = await asyncio.to_thread(controls_settings.restore_replaced_apps)
+            LOG.info('Controls handed back: %s', '; '.join(done) or 'nothing to restore')
+            return await self.controls_status({'done': done})
+        if action == 'set_controls':
+            conf = controls_settings.apply_changes(self.controls_conf(), arg.get('changes'))
+            store(conf)
+            await self.controls.send_config()
+            return await self.controls_status()
+        if action == 'controls_block_game':
+            blocked, key = arg.get('blocked'), self.controls.scene['key']
+            if not isinstance(blocked, bool) or not key:
+                raise ValueError('No game is running')
+            conf = self.controls_conf()
+            games = [g for g in conf['knocks']['blocked_apps'] if g != key] + ([key] if blocked else [])
+            store(controls_settings.apply_changes(conf, [[['knocks', 'blocked_apps'], games]]))
+            return await self.controls_status()
+        if not self.controls_conf()['enabled']:
+            raise ValueError('Controls is turned off')
+        if action == 'controls_run':
+            name = arg.get('action')
+            known = {item['id'] for item in controls_settings.catalog(self.controls_conf())}
+            if name not in known or name in controls_settings.HOLD_ONLY:
+                raise ValueError('Choose an action to try')
+            try:
+                detail = await self.controls.run(name)
+                self.controls.note(f'Tried: {controls_settings.ACTIONS.get(name, (name,))[0]}', True, detail or '')
+            except (RuntimeError, OSError, TimeoutError) as exc:
+                raise ValueError(str(exc)) from exc
+            return await self.controls_status({'result': detail or 'done'})
+        if action == 'controls_calibrate':
+            await self.controls.calibrate(arg.get('kind'))
+        elif action == 'controls_trial':
+            await self.controls.check_calibration()
+        elif action == 'controls_calibration_cancel':
+            await self.controls.cancel_calibration()
+        elif action == 'controls_calibration_undo':
+            await self.controls.undo_calibration()
+        elif action == 'controls_calibration_reset':
+            kind = arg.get('kind')
+            if kind not in controls_settings.KINDS:
+                raise ValueError('Choose together, surface or headset')
+            store(controls_settings.apply_changes(self.controls_conf(), [[['knocks', 'calibration', kind], None]]))
+            await self.controls.send_config()
+        elif action == 'controls_record':
+            logs = self.store.state['modules'].get('customization', {}).get('logs_folder', '~/Documents/FrameWork/Logs')
+            await self.controls.record(transfer_folder(logs, create=True))
+        else:
+            raise ValueError('Invalid Controls request')
+        return await self.controls_status()
 
     async def strip_status(self, fresh=False):
         """The Control Strip's few live readings, cheap enough to poll while the panel is open:
@@ -448,6 +572,9 @@ class FrameWork:
     def tweaks_enabled(self):
         return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
 
+    def incident_capture_on(self):
+        return self.store.state['modules'].get('diagnostics', {}).get('incident_capture', False) is True
+
     async def pc_status(self):
         """The PC companion's view of Steam's desktop capture, for the Tweaks page."""
         if not self.pc.paired():
@@ -458,6 +585,7 @@ class FrameWork:
             except (ConnectionError, ValueError, LookupError) as exc:
                 result = {'paired': True, 'error': str(exc)[:200]}
         if 'status' in result:
+            self.pc_status_last = result['status']
             self.health.observe_pc(result['status'])
         stuck = result.get('status', {}).get('capture', {}).get('state') == 'stuck'
         if 'error' not in result and stuck != self.pc_stuck:
@@ -618,7 +746,7 @@ class FrameWork:
             return self.state()
         if action == 'dashboard_status' and which == 'main':
             requested = arg.get('widgets', [])
-            allowed = {'cooling', 'diagnostics', 'devices', 'files', 'customization'}
+            allowed = {'cooling', 'diagnostics', 'devices', 'files', 'customization', 'controls'}
             if not isinstance(requested, list) or len(requested) > len(allowed) or any(
                     not isinstance(name, str) or name not in allowed for name in requested):
                 raise ValueError('Invalid dashboard widgets')
@@ -628,10 +756,34 @@ class FrameWork:
             if 'diagnostics' in requested:
                 sample, self._diagnostic_cpu = await asyncio.to_thread(diagnostic_collect, self._diagnostic_cpu)
                 system = sample['system']
-                result['diagnostics'] = {'cpu_percent': system['cpu_percent'],
-                                         'memory': system['memory'], 'storage': system['storage']}
+                result['diagnostics'] = {'battery': system['battery'], 'cpu_percent': system['cpu_percent'],
+                                         'gpu_percent': system['gpu']['percent'], 'memory': system['memory'],
+                                         'storage': system['storage'], 'system_storage': system['system_storage']}
+                # Temperatures and fan output from the same readings Cooling shows (one read when both ask).
+                try:
+                    cooling = result.get('cooling') or await self.cooling_status()
+                    temps = cooling['temperatures_c']
+                    def hottest(prefix):
+                        found = [value for name, value in temps.items() if name.startswith(prefix) and value is not None]
+                        return max(found) if found else None
+                    result['diagnostics'].update(
+                        cpu_temp_c=hottest('cpu'), gpu_temp_c=hottest('gpu'),
+                        fan_percent=round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None)
+                except (OSError, ValueError, KeyError, TimeoutError) as exc:
+                    LOG.debug('Dashboard temperatures unavailable: %s', exc)
             if 'devices' in requested:
                 result['devices'] = (await self.strip_status()).get('bluetooth', {'available': False})
+            if 'controls' in requested:
+                live = self.controls.public()
+                conf = self.controls_conf()
+                last = live['events'][0] if live['events'] else None
+                result['controls'] = {
+                    'running': live['running'], 'available': live['available'],
+                    'aux': conf['aux']['enabled'], 'aux_conflict': live['aux']['conflict'],
+                    'head_pointer': live['aux']['head_pointer'],
+                    'knocks': conf['knocks']['enabled'], 'taps': conf['taps']['enabled'],
+                    'calibrated': sorted(conf['knocks']['calibration']),
+                    'last': {'text': last['text'], 'ok': last['ok'], 'at': last['at']} if last else None}
             if 'files' in requested:
                 folder = self.store.state['modules']['customization'].get('transfer_folder')
                 try:
@@ -767,17 +919,24 @@ class FrameWork:
                     checked = {name: self.appearance.validate(name, value) for name, value in changes.items()}
                     if 'passthrough_hue' in checked and 'passthrough_auto_tint' not in checked:
                         checked['passthrough_auto_tint'] = False  # or SteamVR replaces the hue at once
+                    if {'passthrough_hue', 'passthrough_auto_tint'} & set(checked) and self.theme_tint() is not None:
+                        # A tint of its own replaces the theme's.
+                        async with self.lock:
+                            self.store.mutate(lambda c: c['modules']['customization'].update(passthrough_theme=False))
+                        await self.publish()
                     for name in sorted(checked, key=lambda item: item != 'passthrough_auto_tint'):
                         await asyncio.to_thread(self.appearance.write, name, checked[name])
-                return {'values': await asyncio.to_thread(self.appearance.read)}
+                values = await asyncio.to_thread(self.appearance.read)
+                # SteamVR may have been closed when the theme last changed: catch up now.
+                return {'values': await self.sync_theme_tint(values)}
             except RuntimeError as exc:
                 if action == 'set_appearance':
                     raise ValueError(str(exc)) from exc
                 return {'values': None, 'reason': str(exc)}
         if action in ('customization_status', 'set_movie_folder', 'download_startup_movie',
                       'import_startup_movie', 'select_startup_movie',
-                      'remove_startup_movie', 'set_theme', 'save_theme', 'delete_theme',
-                      'set_system_theme', 'splash_status', 'set_splash_folder',
+                      'remove_startup_movie', 'set_theme', 'save_theme', 'delete_theme', 'reset_theme',
+                      'set_system_theme', 'set_theme_tint', 'splash_status', 'set_splash_folder',
                       'set_splash_image', 'restore_splash_image') and which == 'main':
             if not self.module_enabled('customization'):
                 raise ValueError('Customization is disabled')
@@ -800,6 +959,29 @@ class FrameWork:
                 async with self.lock:
                     self.store.mutate(lambda c: c['modules']['customization'].update(theme=theme))
                 self.update_system_theme()
+                await self.sync_theme_tint()
+                await self.publish()
+                return self.state()
+            if action == 'set_theme_tint':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid Match Tint to Theme setting')
+                async with self.lock:
+                    self.store.mutate(lambda c: c['modules']['customization'].update(passthrough_theme=enabled))
+                try:
+                    await self.sync_theme_tint(strict=True)
+                except ValueError:
+                    async with self.lock:
+                        self.store.mutate(lambda c: c['modules']['customization'].update(passthrough_theme=False))
+                    await self.publish()
+                    raise
+                await self.publish()
+                return self.state()
+            if action == 'reset_theme':
+                async with self.lock:
+                    self.store.mutate(lambda c: reset_theme(c['modules']['customization'], arg.get('id')))
+                self.update_system_theme()
+                await self.sync_theme_tint()
                 await self.publish()
                 return self.state()
             if action == 'set_system_theme':
@@ -816,12 +998,14 @@ class FrameWork:
                     self.store.mutate(lambda c: save_theme(c['modules']['customization'],
                                             arg.get('name'), arg.get('colors'), arg.get('id')))
                 self.update_system_theme()
+                await self.sync_theme_tint()
                 await self.publish()
                 return self.state()
             if action == 'delete_theme':
                 async with self.lock:
                     self.store.mutate(lambda c: delete_theme(c['modules']['customization'], arg.get('id')))
                 self.update_system_theme()
+                await self.sync_theme_tint()
                 await self.publish()
                 return self.state()
             if action == 'set_movie_folder':
@@ -1083,7 +1267,41 @@ class FrameWork:
                 'panel': self.overlay.process is not None and self.overlay.process.returncode is None}
             snapshot['conflicts'] = await self.conflicts_status()
             snapshot['health'] = self.health.public(limit=30)
+            snapshot['incidents'] = await asyncio.to_thread(self.incidents.public)
             return snapshot
+        if action in ('incidents_status', 'set_incident_capture', 'incident_get', 'incident_delete',
+                      'incident_export') and which == 'main':
+            if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+                raise ValueError('Diagnostics is disabled')
+            if action == 'set_incident_capture':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('enabled must be true or false')
+                self.store.mutate(lambda conf: conf['modules'].setdefault('diagnostics', {'enabled': True})
+                                  .update(incident_capture=enabled))
+                self.incidents.set_enabled(enabled)
+                LOG.info('Incident capture %s', 'on' if enabled else 'off')
+            elif action == 'incident_get':
+                return await asyncio.to_thread(self.incidents.get, arg.get('id'))
+            elif action == 'incident_delete':
+                if arg.get('all') is True:
+                    if arg.get('confirm') is not True:
+                        raise ValueError('Deleting every incident needs confirmation')
+                    await asyncio.to_thread(self.incidents.delete)
+                else:
+                    await asyncio.to_thread(self.incidents.delete, arg.get('id'))
+            elif action == 'incident_export':
+                logs = self.store.state['modules'].get('customization', {}).get('logs_folder',
+                                                                                 '~/Documents/FrameWork/Logs')
+                incident_id = arg.get('id')
+                path = await asyncio.to_thread(self.incidents.export, transfer_folder(logs, create=True),
+                                               incident_id if incident_id else None)
+                return {**self.incidents.public(), 'exported': logs.rstrip('/') + '/' + path.name}
+            return await asyncio.to_thread(self.incidents.public)
+        if action.startswith('controls_') or action == 'set_controls':
+            if which != 'main':
+                raise ValueError('Invalid request')
+            return await self.controls_rpc(action, arg)
         if action == 'connection_clear' and which == 'main':
             if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
                 raise ValueError('Diagnostics is disabled')
@@ -1109,6 +1327,17 @@ class FrameWork:
                 LOG.warning('main toggle failed: %s', err)
                 return {'ok': False, 'open': False}
             return {'ok': isinstance(opened, bool), 'open': opened if isinstance(opened, bool) else False}
+        if action == 'panel_scene' and which == 'main':
+            # tools/perf_suite.py drives the panel through its scenes over the user-only control
+            # socket: a known page, open or closed. Nothing is saved.
+            opened, page = arg.get('open'), arg.get('page')
+            if opened is not None and not isinstance(opened, bool):
+                raise ValueError('Invalid panel scene')
+            if page is not None and page not in PANEL_PAGES:
+                raise ValueError('Unknown panel page')
+            if opened and not self.overlay.open:
+                await self.refresh_active_frame()
+            return await self.overlay.scene(opened, page)
         if action == 'menu_state' and which == 'main':
             opened = arg.get('open')
             if not isinstance(opened, bool):
@@ -1348,7 +1577,8 @@ class FrameWork:
                 folder_id = arg.get('folder_id')
                 self._folder(folder_id)
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(
-                    folders=[f for f in c['modules']['dock_folders']['folders'] if f['id'] != folder_id]))
+                    folders=[f for f in c['modules']['dock_folders']['folders'] if f['id'] != folder_id],
+                    open_folders=[f for f in c['modules']['dock_folders'].get('open_folders', []) if f != folder_id]))
             elif action == 'remove_member':
                 folder_id, key = arg.get('folder_id'), arg.get('key')
                 if not isinstance(key, str) or not any(m['key'] == key for m in self._members(folder_id)):
@@ -1405,6 +1635,19 @@ class FrameWork:
                     conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                     conf['modules']['control_strip']['collapsed'] = collapsed
                 self.store.mutate(collapse)
+            elif action == 'set_folder_open':
+                # Which Apps folders are expanded: any number at once, kept across restarts and
+                # shared by the headset panel and the PC's Frame Controls.
+                folder_id, opened = arg.get('folder_id'), arg.get('open')
+                self._folder(folder_id)
+                if not isinstance(opened, bool):
+                    raise ValueError('Invalid folder state')
+                def open_folder(conf):
+                    dock = conf['modules']['dock_folders']
+                    ids = {f['id'] for f in dock['folders']}
+                    current = [item for item in dock.get('open_folders', []) if item in ids and item != folder_id]
+                    dock['open_folders'] = current + [folder_id] if opened else current
+                self.store.mutate(open_folder)
             elif action == 'set_sounds':
                 enabled = arg.get('enabled')
                 if not isinstance(enabled, bool):
@@ -1418,7 +1661,7 @@ class FrameWork:
             elif action == 'set_module_enabled':
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
                 if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices',
-                                     'control_strip', 'customization') or not isinstance(enabled, bool):
+                                     'control_strip', 'customization', 'controls') or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
                 def toggle_module(conf):
                     conf['modules'].setdefault('diagnostics', {'enabled': True})
@@ -1426,9 +1669,11 @@ class FrameWork:
                     conf['modules'].setdefault('devices', {'enabled': True})
                     conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                     conf['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
+                    conf['modules']['controls'] = controls_settings.merged(conf['modules'].get('controls'))
                     conf['modules'][module_id]['enabled'] = enabled
                     if module_id == 'cooling' and not enabled:
                         conf['modules']['cooling']['profile'] = 'stock'
+                        conf['modules']['cooling']['performance'] = 'stock'
                 self.store.mutate(toggle_module)
                 self.update_system_theme()
             elif action == 'set_cooling_profile':
@@ -1439,6 +1684,12 @@ class FrameWork:
                     raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
                 self.store.mutate(lambda c: c['modules']['cooling'].update(
                     profile=profile, **({} if profile == 'custom' else {'active_profile': ''})))
+            elif action == 'set_performance_profile':
+                name = arg.get('profile')
+                if not isinstance(name, str) or name not in PERFORMANCE_NAMES:
+                    raise ValueError('Invalid performance profile')
+                self.store.mutate(lambda c: c['modules']['cooling'].update(performance=name))
+                LOG.info('Performance profile set to %s', name)
             elif action == 'set_cooling_curve':
                 points = validate_curve(arg.get('points'))
                 if not (await self.conflicts_status(fresh=True))['fan_safe']:
@@ -1634,6 +1885,12 @@ class FrameWork:
                     self.health.observe_wifi(await asyncio.to_thread(sample))
                 except Exception as exc:  # a sampling fault must never end the watcher
                     LOG.debug('Wi-Fi sample unavailable: %s', exc)
+            try:
+                captured = await asyncio.to_thread(self.incidents.tick)
+                if captured:
+                    LOG.info('Incident captured: %s', captured.name)
+            except OSError as exc:
+                LOG.warning('Incident capture could not be written: %s', exc)
             if time.monotonic() - saved > 30:
                 await asyncio.to_thread(self.health.save)
                 saved = time.monotonic()
@@ -1684,6 +1941,7 @@ class FrameWork:
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         tasks.append(asyncio.create_task(self.watch_active_frame()))
         tasks.append(asyncio.create_task(self.overlay.keep_warm(self.stop)))
+        tasks.append(asyncio.create_task(self.controls.keep_running(self.stop)))
         tasks.append(asyncio.create_task(self.watch_pc()))
         tasks.append(asyncio.create_task(self.watch_connection()))
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
@@ -1691,6 +1949,7 @@ class FrameWork:
         try:
             await self.stop.wait()
         finally:
+            await self.controls.stop_helper()
             await self.overlay.stop()
             for which in TARGETS:
                 await self.send_js(which, CLEAN[which])

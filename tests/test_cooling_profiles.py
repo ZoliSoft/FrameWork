@@ -188,3 +188,62 @@ class ProfileRpcTests(unittest.IsolatedAsyncioTestCase):
                 'folder_id':'@panel','key':'stream:desktop'}})
             self.assertEqual(Store(path).state['modules']['dock_folders']['root_members'][0]['key'],
                              'stream:desktop')
+
+
+class PerformanceControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.applied = []
+        self.fail = False
+        fake = type('P', (), {})()
+        fake.validate = lambda name: name if name in ('stock', 'responsive') else (_ for _ in ()).throw(ValueError('x'))
+
+        def apply(name):
+            if self.fail:
+                raise OSError('Permission denied')
+            self.applied.append(name)
+        fake.apply = apply
+        self.saved = controller.perf_profiles, dict(controller.PERFORMANCE)
+        controller.perf_profiles = fake
+        controller.PERFORMANCE.update(profile=None, detail='')
+
+    def tearDown(self):
+        controller.perf_profiles = self.saved[0]
+        controller.PERFORMANCE.clear(); controller.PERFORMANCE.update(self.saved[1])
+
+    def test_applies_once_per_change_and_retries_after_a_failure(self):
+        controller.set_performance('stock')
+        controller.set_performance('stock')
+        controller.set_performance('responsive')
+        self.assertEqual(self.applied, ['stock', 'responsive'])
+        self.fail = True
+        controller.set_performance('stock')
+        self.assertIn('not applied', controller.PERFORMANCE['detail'])
+        self.assertEqual(controller.PERFORMANCE['profile'], 'responsive')
+        self.fail = False
+        controller.set_performance('stock')
+        self.assertEqual((controller.PERFORMANCE['profile'], controller.PERFORMANCE['detail']), ('stock', ''))
+
+    def test_reads_the_choice_from_cooling_settings(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'layout.json'
+            store = Store(path)
+            store.mutate(lambda c: c['modules']['cooling'].update(performance='responsive'))
+            os.chmod(path, 0o600)
+            self.assertEqual(controller.read_performance(path, os.getuid()), 'responsive')
+            store.mutate(lambda c: c['modules']['cooling'].update(enabled=False))
+            self.assertEqual(controller.read_performance(path, os.getuid()), 'stock')
+
+
+class PerformanceRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_profile_is_validated_and_saved(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = FrameWork(Store(Path(root) / 'layout.json'))
+            async def send_js(*_args, **_kwargs):
+                return None
+            app.send_js = send_js
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'set_performance_profile', 'arg': {'profile': 'overclock'}})
+            await app.rpc('main', {'action': 'set_performance_profile', 'arg': {'profile': 'battery_saver'}})
+            self.assertEqual(app.store.state['modules']['cooling']['performance'], 'battery_saver')
+            await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'cooling', 'enabled': False}})
+            self.assertEqual(app.store.state['modules']['cooling']['performance'], 'stock')

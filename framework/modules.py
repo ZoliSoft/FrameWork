@@ -17,6 +17,8 @@ PERMISSIONS = {
     'framework.control_strip.quick_controls',
     'framework.customization.theme',
     'framework.customization.local_movies',
+    'framework.controls.aux_button',
+    'framework.controls.gestures',
 }
 
 
@@ -25,7 +27,8 @@ class ModuleRegistry:
         self.base = Path(base)
         self.modules = {}
         # Explicit allowlist: do not execute untrusted plugins in a Steam UI context.
-        for mod_id in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices', 'control_strip', 'customization'):
+        for mod_id in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices', 'control_strip', 'customization',
+                       'controls'):
             directory = self.base / mod_id
             data = json.loads((directory / 'manifest.json').read_text('utf-8'))
             if (data.get('api_version') != 1 or data.get('id') != mod_id
@@ -49,7 +52,7 @@ class ModuleRegistry:
         return [{'id': mod_id, 'name': entry['manifest']['name'],
                  'icon': entry['manifest'].get('icon'),
                  'version': entry['manifest']['version'],
-                 'enabled': bool((config or {}).get(mod_id, {}).get('enabled', True))}
+                 'enabled': bool((config or {}).get(mod_id, {}).get('enabled', mod_id != 'controls'))}
                 for mod_id, entry in self.modules.items()]
 
     def context(self, mod_id, ctx):

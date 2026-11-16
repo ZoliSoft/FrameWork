@@ -7,6 +7,8 @@ import itertools
 import json
 import os
 import re
+import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -24,7 +26,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager,
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
                                QMainWindow, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
@@ -79,16 +81,26 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 DASHBOARD_READINGS = {
     'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
     'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest sensor', True), ('fan', 'Fan', True)),
-    'diagnostics': (('cpu', 'CPU', True), ('memory', 'Memory', True), ('storage', 'Storage', True)),
+    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
+                    ('memory', 'Memory Used', True), ('system_disk', 'System Disk Free', True),
+                    ('user_disk', 'User Disk Free', True), ('cpu_temp', 'CPU Temp', True),
+                    ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
     'devices': (('connected', 'Connected devices', False),),
+    'controls': (('aux', 'Aux button', False), ('knocks', 'Knocks', False), ('last', 'Last action', False)),
     'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
     'tweaks': (('protection', 'Capture Protection', False),),
     'clipboard': (('preview', 'PC clipboard', False),),
     'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
     'frame_connection': (('host', 'Address', False), ('battery', 'Battery', True)),
 }
-DASHBOARD_MODULES = {'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
+# Connections and Desktop Capture were fixed cards before dashboard layout version 2; they are
+# widgets like the rest now, on the Dashboard by default and removable.
+DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
+DASHBOARD_VERSION = 2
+DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'tweaks'),
+                     'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
+                     'controls': ('Controls', 'controls'),
                      'customization': ('Customization', 'customization'), 'tweaks': ('Tweaks', 'tweaks'),
                      'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
                      'compatibility': ('Compatibility', 'settings'),
@@ -125,6 +137,8 @@ def read_settings(path=GUI_FILE):
                  if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}
     dashboard_widgets = data.get('dashboard_widgets', []) if isinstance(data, dict) else []
     dashboard_widgets = [name for name in dashboard_widgets if isinstance(name, str) and name in DASHBOARD_MODULES] if isinstance(dashboard_widgets, list) else []
+    if not isinstance(data, dict) or data.get('dashboard_version', 1) < DASHBOARD_VERSION:
+        dashboard_widgets = [*DASHBOARD_DEFAULTS, *dashboard_widgets]
     dashboard_widgets = list(dict.fromkeys(dashboard_widgets))
     pc_folders = content_folders(pc_root)
     frame_folders = content_folders(frame_root)
@@ -143,6 +157,181 @@ def read_settings(path=GUI_FILE):
             'collapsed_cards': collapsed,
             'dashboard_widgets': dashboard_widgets,
             'dismissed_update': dismissed}
+
+
+# Transfers: rsync over the shared SSH connection. An interrupted file waits in this hidden folder
+# beside its destination, so a resume sends only what is missing.
+PARTIAL_DIR = '.framework-partial'
+# While the Frame streams from this PC, transfers are held to this rate so the stream keeps its bandwidth.
+STREAM_BWLIMIT = '20m'
+TRANSFER_STALL_MS = 120 * 1000
+TRANSFER_PROGRESS = re.compile(rb'([\d,]+)B?\s+(\d+)%\s+(\S+/s)')
+
+
+def streaming_from_this_pc(tables=('/proc/net/tcp', '/proc/net/tcp6')):
+    """Whether Steam is streaming from this PC (an established connection on its streaming ports)."""
+    for table in tables:
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            if len(fields) > 3 and fields[3] == '01' and int(fields[1].rsplit(':', 1)[1], 16) in (27036, 27037):
+                return True
+    return False
+
+
+def rsync_arguments(source, destination, limit=None):
+    ssh = shlex.join(['ssh', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                      '-o', 'ConnectTimeout=5'])
+    arguments = ['-s', '--partial-dir=' + PARTIAL_DIR, '--info=progress2', '-e', ssh]
+    if limit:
+        arguments.append('--bwlimit=' + limit)
+    return [*arguments, '--', source, destination]
+
+
+def transfer_progress(raw):
+    """(percent, rate) from the last progress line in rsync output, or None."""
+    found = TRANSFER_PROGRESS.findall(raw.replace(b'\r', b'\n'))
+    if not found:
+        return None
+    _bytes, percent, rate = found[-1]
+    return int(percent), rate.decode('ascii', errors='replace')
+
+
+def free_name(name, taken):
+    """`name`, or "stem (2).ext" and so on when it is taken."""
+    if name not in taken:
+        return name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    for number in range(2, 1000):
+        candidate = f'{stem} ({number}){suffix}'
+        if candidate not in taken:
+            return candidate
+    return stem + '_' + uuid.uuid4().hex[:8] + suffix
+
+
+def auto_repair_summary(history):
+    """The latest automatic-repair decision, in words."""
+    entry = history[-1] if history and isinstance(history[-1], dict) else None
+    if not entry or not isinstance(entry.get('at'), (int, float)):
+        return ''
+    when = datetime.fromtimestamp(entry['at']).strftime('%b %d %H:%M')
+    if entry.get('action') == 'restart':
+        result = {'pending': 'checking whether it helped', 'fixed': 'it fixed the capture',
+                  'not fixed': 'the capture was still stuck'}.get(entry.get('result'), '')
+        return f'Last automatic restart {when}: {result}.'
+    return f'Automatic restart skipped {when}: {entry.get("detail", "")}.'
+
+
+INCIDENT_FILE = re.compile(r'incidents/(incident-\d{8}-\d{6}-[0-9a-f]{8}\.json|timeline\.txt)')
+PC_LOG_LINE = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\S*\s+\S+\s+(.*)$')
+
+
+def pc_timeline(text):
+    """journalctl --output=short-iso lines as '<time>  PC  <message>', to sort beside Frame incidents."""
+    out = []
+    for line in text.splitlines():
+        match = PC_LOG_LINE.match(line)
+        if match:
+            out.append(f'{match.group(1)}.0  PC  {match.group(2)[:300]}')
+    return out
+
+
+def pairing_summary(path=None):
+    """One line on how the Frame reaches this PC's companion."""
+    try:
+        pairing = json.loads(Path(path or STATE_DIR / 'pairing.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return 'Not paired yet: install FrameWork on the Frame from here to pair it.'
+    pin = pairing.get('fingerprint') if isinstance(pairing, dict) else None
+    if not pin:
+        return 'Paired without encryption (an older pairing). Pair Again to encrypt the connection.'
+    return (f'Encrypted (TLS); the Frame trusts only this PC\'s certificate {pin[:8]}…{pin[-8:]}. '
+            'Pair Again replaces the token and certificate, so any old copy stops working.')
+
+
+def write_backup(folder, frame_bundle, label=''):
+    """A backup zip of the Frame's settings (when given) and this app's settings; its path."""
+    folder = Path(folder)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+    target = folder / f'FrameWork-backup-{stamp}{label}.zip'
+    for number in range(2, 100):
+        if not target.exists():
+            break
+        target = folder / f'FrameWork-backup-{stamp}{label}-{number}.zip'
+    temp = target.with_suffix('.zip.tmp')
+    with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('manifest.json', json.dumps({
+            'kind': 'framework-backup', 'schema': 1, 'created': datetime.now().isoformat(timespec='seconds'),
+            'frame': frame_bundle is not None}))
+        if frame_bundle is not None:
+            archive.writestr('frame.json', json.dumps(frame_bundle))
+        for name in PC_BACKUP_FILES:
+            path = STATE_DIR / name
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 512 * 1024:
+                archive.write(path, 'pc/' + name)
+    os.chmod(temp, 0o600)
+    os.replace(temp, target)
+    return target
+
+
+def read_backup(path):
+    """(Frame bundle or None, {PC file name: value}) from a backup zip; ValueError if it is not one."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            if 'manifest.json' not in names or sum(item.file_size for item in archive.infolist()) > 8 * 1024 * 1024:
+                raise ValueError('This is not a FrameWork backup')
+            manifest = json.loads(archive.read('manifest.json'))
+            if not isinstance(manifest, dict) or manifest.get('kind') != 'framework-backup':
+                raise ValueError('This is not a FrameWork backup')
+            frame_bundle = json.loads(archive.read('frame.json')) if 'frame.json' in names else None
+            if frame_bundle is not None and not isinstance(frame_bundle, dict):
+                raise ValueError('The backup holds invalid Frame settings')
+            pc_files = {}
+            for name in PC_BACKUP_FILES:
+                if 'pc/' + name in names:
+                    value = json.loads(archive.read('pc/' + name))
+                    if not isinstance(value, (dict, list)):
+                        raise ValueError('The backup holds an invalid ' + name)
+                    pc_files[name] = value
+    except (KeyError, zipfile.BadZipFile, UnicodeError) as exc:
+        raise ValueError('This is not a FrameWork backup') from exc
+    return frame_bundle, pc_files
+
+
+def replace_pc_files(pc_files):
+    """Writes the restored PC settings files, all or none: on a failure the earlier files go back."""
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    earlier = {}
+    for name in pc_files:
+        path = STATE_DIR / name
+        earlier[name] = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    written = []
+    temp = None
+    try:
+        for name, value in pc_files.items():
+            temp = STATE_DIR / (name + '.' + uuid.uuid4().hex + '.tmp')
+            temp.write_text(json.dumps(value) + '\n', encoding='utf-8')
+            os.chmod(temp, 0o600)
+            os.replace(temp, STATE_DIR / name)
+            written.append(name)
+    except OSError:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+        for name in written:
+            path = STATE_DIR / name
+            try:
+                if earlier[name] is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(earlier[name])
+            except OSError:
+                pass
+        raise
 
 
 def parse_frame_theme(raw):
@@ -251,6 +440,17 @@ def action_icon(name, color):
     renderer.render(painter)
     painter.end()
     return QIcon(pixmap)
+
+
+def controls_widget(data):
+    """(headline, note) for the Controls widget from the Frame's dashboard reading."""
+    if not data:
+        return 'Checking', ''
+    if not data.get('available'):
+        return 'Not installed', 'Update FrameWork on the Frame to add Controls.'
+    if not data.get('running'):
+        return 'Waiting for SteamVR', 'Controls starts with SteamVR on the Frame.'
+    return 'Running', ''
 
 
 def battery_fill_levels(percent):
@@ -764,6 +964,135 @@ def row(*widgets):
     for widget in widgets:
         line.addWidget(widget)
     return line
+
+
+# The Frame's own glyphs (64-unit SVG paths stroked with its blue-to-accent gradient), so both
+# apps draw the same marks.
+FRAME_GLYPHS = {
+    'plug_bolt': 'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M50 12L38 33h10l-5 19 14-24H46z',
+    'plug_check': 'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M36 34l7 8 14-18',
+}
+STATE_COLORS = {'good': '#4fd18b', 'warn': '#ffb35c', 'bad': '#ff7d7a'}
+
+
+def frame_glyph(name, colors, size):
+    blue, accent = colors.get('blue', ''), colors.get('accent', '')
+    if name not in FRAME_GLYPHS or not all(re.fullmatch(r'#[0-9a-fA-F]{6}', c) for c in (blue, accent)):
+        raise ValueError('Invalid glyph')
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>'
+           '<linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">'
+           f'<stop offset="0%" stop-color="{blue}"/><stop offset="100%" stop-color="{accent}"/></linearGradient></defs>'
+           f'<path d="{FRAME_GLYPHS[name]}" fill="none" stroke="url(#g)" stroke-width="4" '
+           'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    renderer = QSvgRenderer(QByteArray(svg.encode('utf-8')))
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    renderer.render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(2)
+    return pixmap
+
+
+class PowerMark(QLabel):
+    """The mark beside a battery, as on the Frame: a plug with a bolt while charging, a plug
+    with a check mark when plugged in but not charging, nothing on battery power."""
+    def __init__(self, size=22):
+        super().__init__(objectName='powerMark')
+        self.mark_size = size
+        self.setFixedSize(size, size)
+        self.state = (False, False)
+        self.hide()
+
+    def set_state(self, charging, plugged, colors):
+        self.state = (bool(charging), bool(plugged))
+        if not charging and not plugged:
+            self.hide()
+            return
+        self.setPixmap(frame_glyph('plug_bolt' if charging else 'plug_check', colors, self.mark_size))
+        label = 'Plugged in, charging' if charging else 'Plugged in, not charging'
+        self.setToolTip(label)
+        self.setAccessibleName(label)
+        self.show()
+
+
+def set_pill(label, state, text):
+    """A status pill like the Frame's: a coloured dot (good, warn, bad, or off) and a few words."""
+    color = STATE_COLORS.get(state)
+    dot = f'<span style="color:{color}">●</span>' if color else '<span>○</span>'
+    label.setText(dot + '&nbsp;&nbsp;' + text.replace('&', '&amp;').replace('<', '&lt;'))
+    label.setAccessibleName(text)
+    label.setProperty('state', state)
+
+
+def pill(state='off', text='Checking'):
+    label = QLabel(objectName='pill')
+    label.setTextFormat(Qt.TextFormat.RichText)
+    set_pill(label, state, text)
+    return label
+
+
+def setting_row(label, hint='', *controls):
+    """One setting, laid out as on the Frame: its name (and a one-line hint) on the left, its
+    controls on the right. `hint` may be a ready QLabel that the caller keeps updating."""
+    widget = QWidget(objectName='settingRow')
+    line = QHBoxLayout(widget)
+    line.setContentsMargins(16, 11, 16, 11)
+    line.setSpacing(12)
+    text = QVBoxLayout()
+    text.setSpacing(2)
+    name = QLabel(label, objectName='rowLabel')
+    text.addWidget(name)
+    note = hint if isinstance(hint, QLabel) else QLabel(hint, objectName='rowHint')
+    note.setWordWrap(True)
+    if not isinstance(hint, QLabel):
+        note.setVisible(bool(hint))
+    text.addWidget(note)
+    line.addLayout(text, 1)
+    for control in controls:
+        line.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+    widget.label, widget.hint = name, note
+    widget.setMinimumHeight(56)
+    return widget
+
+
+class SettingsGroup(QWidget):
+    """A titled group of rows, as on the Frame's Customization, Tweaks and Settings pages."""
+    def __init__(self, title='', aside=''):
+        super().__init__(objectName='settingsGroup')
+        self.title = title
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(7)
+        head = QHBoxLayout()
+        head.setContentsMargins(5, 0, 5, 0)
+        self.heading = QLabel(title.upper(), objectName='groupTitle')
+        self.aside = QLabel(aside, objectName='groupAside')
+        head.addWidget(self.heading)
+        head.addStretch()
+        head.addWidget(self.aside)
+        outer.addLayout(head)
+        self.heading.setVisible(bool(title))
+        self.body = QFrame(objectName='groupBody')
+        self.rows = QVBoxLayout(self.body)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(0)
+        outer.addWidget(self.body, 1)
+
+    def add(self, widget, stretch=0):
+        if self.rows.count():
+            line = QFrame(objectName='groupLine')
+            line.setFixedHeight(1)
+            self.rows.addWidget(line)
+        self.rows.addWidget(widget, stretch)
+        return widget
+
+    def add_block(self, layout, stretch=0):
+        """Free content (a file browser, a list) inside the group, with the rows' margins."""
+        holder = QWidget(objectName='groupBlock')
+        layout.setContentsMargins(16, 12, 16, 14)
+        holder.setLayout(layout)
+        return self.add(holder, stretch)
 
 
 class FrameBridge(QObject):
@@ -1446,6 +1775,7 @@ class Window(QMainWindow):
         self.connection_label = QLabel('Disconnected')
         self.connection_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.connection_label.setToolTip('Checking FrameWork on the Frame')
+        self.power_mark = PowerMark()
         self.battery_bar = SegmentedBattery()
         self.battery_label = QLabel('—', objectName='batteryPercent')
         self.battery_label.setMinimumWidth(40)
@@ -1454,6 +1784,8 @@ class Window(QMainWindow):
         status_row.addWidget(self.connection_dot)
         status_row.addWidget(self.connection_label)
         status_row.addSpacing(13)
+        status_row.addWidget(self.power_mark)
+        status_row.addSpacing(3)
         status_row.addWidget(self.battery_bar)
         status_row.addWidget(self.battery_label)
         header.addWidget(status)
@@ -1572,6 +1904,7 @@ class Window(QMainWindow):
                                     'card_rows': self.card_rows, 'card_grid': self.card_grid,
                                     'collapsed_cards': self.collapsed_cards,
                                     'dashboard_widgets': self.dashboard_widgets,
+                                    'dashboard_version': DASHBOARD_VERSION,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -1579,22 +1912,29 @@ class Window(QMainWindow):
     def _overview(self):
         page, layout = self._scroll_page()
         box, col = card('Connections')
-        self.service_label = QLabel('PC service: connecting')
-        self.frame_label = QLabel('Frame: connecting')
-        self.steam_label = QLabel('Steam: checking')
-        self.steamvr_label = QLabel('SteamVR: checking')
-        for label in (self.service_label, self.frame_label, self.steam_label, self.steamvr_label):
-            col.addWidget(label)
+        # One line each, with the same status pills the Frame's Tweaks page uses.
+        self.service_label, self.frame_label = pill('off', 'Connecting'), pill('off', 'Connecting')
+        self.steam_label, self.steamvr_label = pill(), pill()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(9)
+        grid.setColumnStretch(2, 1)
+        for index, (caption, label) in enumerate((('PC service', self.service_label), ('Frame', self.frame_label),
+                                                  ('Steam', self.steam_label), ('SteamVR', self.steamvr_label))):
+            grid.addWidget(QLabel(caption, objectName='muted'), index, 0)
+            grid.addWidget(label, index, 1)
+        col.addLayout(grid)
         self.refresh_button = self._symbol_button('refresh', 'Refresh connections', self.refresh_all)
         box.set_header_action(self.refresh_button)
-        connection_card = box
+        self.fixed_cards = {'connections': box}
 
-        box, col = card('Desktop capture')
-        self.capture_label = QLabel('Checking capture state', objectName='metric')
+        box, col = card('Desktop Capture')
+        box.card_id = 'desktop_capture'
+        self.capture_label = QLabel('Checking', objectName='metric')
         self.capture_label.setMinimumHeight(32)
         self.capture_reason = QLabel('', objectName='muted')
         self.capture_reason.setWordWrap(True)
-        self.hangs_label = QLabel('Detected failures: —', objectName='muted')
+        self.hangs_label = QLabel('Stuck captures: —', objectName='muted')
         col.addWidget(self.capture_label)
         col.addWidget(self.capture_reason)
         col.addWidget(self.hangs_label)
@@ -1605,10 +1945,21 @@ class Window(QMainWindow):
         self.repair_label = QLabel('', objectName='muted')
         self.repair_label.setWordWrap(True)
         col.addWidget(self.repair_label)
-        capture_card = box
-        cards = [connection_card, capture_card]
-        for name in self.dashboard_widgets:
-            cards.append(self._dashboard_card(name))
+        self.auto_repair_switch = ThemedSwitch('Restart Automatically When Stuck')
+        self.auto_repair_switch.setToolTip('Restarts Steam and SteamVR when desktop capture stays stuck, never while a '
+                                           'game is running, at most 3 times a day and 30 minutes apart.')
+        self.auto_repair_switch.toggled.connect(lambda on: self._post('/auto-repair', {'enabled': on}))
+        col.addWidget(self.auto_repair_switch)
+        self.auto_repair_label = QLabel('', objectName='muted')
+        self.auto_repair_label.setWordWrap(True)
+        self.auto_repair_label.hide()
+        col.addWidget(self.auto_repair_label)
+        self.fixed_cards['desktop_capture'] = box
+        # Their readings keep updating while removed, so they are built once and only hidden.
+        for name, item in self.fixed_cards.items():
+            item.set_header_action(self._remove_widget_button(name))
+            item.hide()
+        cards = [self._dashboard_card(name) for name in self.dashboard_widgets]
         for item in cards:
             item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
             item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
@@ -1618,15 +1969,30 @@ class Window(QMainWindow):
         layout.addStretch()
         return page
 
+    def _remove_widget_button(self, name):
+        remove = QPushButton('×', objectName='cardRemove')
+        remove.setFixedSize(30, 30)
+        remove.setToolTip('Remove widget from Dashboard')
+        remove.setAccessibleName('Remove ' + DASHBOARD_MODULES[name][0] + ' from Dashboard')
+        remove.clicked.connect(lambda _checked=False, kind=name: self.remove_dashboard_widget(kind))
+        return remove
+
     def _dashboard_card(self, name):
-        """A live widget: one headline reading, labelled readings with meters, then its actions."""
-        title, target = DASHBOARD_MODULES[name]
+        """A live widget: one headline reading, labelled readings with meters, then its actions.
+        Everything is shown and done here: the Dashboard never sends you to another page."""
+        if name in self.fixed_cards:
+            self.dashboard_widget_cards[name] = self.fixed_cards[name]
+            return self.fixed_cards[name]
+        title, _target = DASHBOARD_MODULES[name]
         box, col = card(title)
         box.card_id = 'widget_' + name
         box.default_units = 5
         box.headline = QLabel('—', objectName='metric')
         box.headline.setMinimumHeight(32)
         col.addWidget(box.headline)
+        if name == 'diagnostics':
+            box.headline.hide()  # nine readings, each with its meter, say it all
+            box.default_units = 9
         box.readings = {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -1663,30 +2029,27 @@ class Window(QMainWindow):
             button('Send to Frame', self.send_clipboard_to_frame)
             button('Get from Frame', self.receive_clipboard_from_frame)
         elif name == 'files':
-            button('Open Files', lambda: self.open_frame_module('utilities'))
             button('Open PC Folder', lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.pc_folder)))
         elif name == 'compatibility':
             button('Check Conflicts', self.check_conflicts)
         elif name == 'frame_connection':
             button('Refresh', self.refresh_all)
-            button('Open Settings', lambda: self.open_frame_module('settings'))
         elif name == 'devices':
             box.toggle = button('Turn Bluetooth On', lambda: self._widget_rpc(
                 'set_bluetooth', {'enabled': not self.dashboard_live.get('devices', {}).get('enabled')}))
-            button('Open Devices', lambda: self.open_frame_module(target))
+        elif name == 'controls':
+            box.toggle = button('Turn Knocks Off', lambda: self._widget_rpc('set_controls', {'changes': [
+                [['knocks', 'enabled'], not self.dashboard_live.get('controls', {}).get('knocks')]]}),
+                'Knocks on the headset or a surface: on or off')
         elif name == 'cooling':
             for profile, label in (('stock', 'Stock'), ('quiet', 'Quiet'), ('balanced', 'Balanced'),
                                    ('performance', 'Performance')):
                 button(label, lambda chosen=profile: self._widget_rpc('set_cooling_profile', {'profile': chosen}),
                        'Use the ' + label + ' Cooling profile').setProperty('profile', profile)
-            button('Open Cooling', lambda: self.open_frame_module(target))
         elif name == 'tweaks':
             box.toggle = button('Turn Protection On', lambda: self.set_prevention(
                 not (self.status or {}).get('prevention', {}).get('installed')),
                 'Capture Protection keeps the PC desktop capture from hanging')
-            button('Open Tweaks', lambda: self.open_frame_module(target))
-        else:
-            button('Open ' + title, lambda: self.open_frame_module(target))
         box.buttons = buttons
         choices = [item for item in buttons if item.property('profile')]
         if choices:
@@ -1697,16 +2060,19 @@ class Window(QMainWindow):
             for item in choices:
                 item.setObjectName('choice')
             col.addLayout(picker)
+        if name == 'cooling':
+            # The profiles saved on the Frame (Cooling → Save Profile), one button each, rebuilt
+            # when the Frame's list changes.
+            box.saved_row = row()
+            box.saved_row.setSpacing(6)
+            box.saved_ids = None
+            col.addLayout(box.saved_row)
         actions = row(*[item for item in buttons if item not in choices])
         actions.setSpacing(8)
         actions.addStretch()
         col.addLayout(actions)
         box._finished = True  # the stretch above already keeps the actions on the bottom edge
-        remove = QPushButton('×', objectName='cardRemove')
-        remove.setFixedSize(30, 30)
-        remove.setToolTip('Remove widget from Dashboard')
-        remove.clicked.connect(lambda _checked=False, kind=name: self.remove_dashboard_widget(kind))
-        box.set_header_action(remove)
+        box.set_header_action(self._remove_widget_button(name))
         self.dashboard_widget_cards[name] = box
         return box
 
@@ -1723,8 +2089,9 @@ class Window(QMainWindow):
     def show_widget_menu(self):
         menu = QMenu(self)
         for name, (title, _target) in DASHBOARD_MODULES.items():
-            action = menu.addAction(title)
-            action.setEnabled(name not in self.dashboard_widgets)
+            present = name in self.dashboard_widgets
+            action = menu.addAction(title + ('  ·  on Dashboard' if present else ''))
+            action.setEnabled(not present)
             action.triggered.connect(lambda _checked=False, kind=name: self.add_dashboard_widget(kind))
         menu.exec(self.add_widget_button.mapToGlobal(QPoint(0, self.add_widget_button.height())))
 
@@ -1746,13 +2113,16 @@ class Window(QMainWindow):
         item = self.dashboard_widget_cards.pop(name)
         self.overview_board.remove_card(item)
         item.hide()
-        item.deleteLater()
+        if name not in self.fixed_cards:
+            item.deleteLater()
         self._save_overview_layout()
 
     def _update_dashboard_widgets(self):
         modules = (self.frame_config or {}).get('modules', {})
         live = self.dashboard_live
         for name, item in self.dashboard_widget_cards.items():
+            if name in self.fixed_cards:
+                continue  # Connections and Desktop Capture update with the PC status
             def show(key, text, percent=None, card=item):
                 value, bar = card.readings[key]
                 value.setText(text)
@@ -1762,7 +2132,7 @@ class Window(QMainWindow):
                         bar.setValue(max(0, min(100, round(percent))))
             note = ''
             config = modules.get('dock_folders' if name == 'apps' else name, {})
-            frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'tweaks')
+            frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'tweaks', 'controls')
             if frame_module and not config:
                 headline, note = 'Frame unavailable', 'Readings appear when the Frame is reachable.'
             elif frame_module and config.get('enabled') is False:
@@ -1805,9 +2175,35 @@ class Window(QMainWindow):
                      100 * pwm / pwm_max if isinstance(pwm, (int, float)) and pwm_max else None)
                 show('temperature', f'{temp:.1f} °C' if isinstance(temp, (int, float)) else '—',
                      temp if isinstance(temp, (int, float)) else None)
-                for control in item.buttons:
-                    if control.property('profile'):
-                        control.setProperty('active', control.property('profile') == profile)
+                saved = [entry for entry in config.get('saved_profiles', [])
+                         if isinstance(entry, dict) and isinstance(entry.get('id'), str)]
+                active_saved = config.get('active_profile', '') if profile == 'custom' else ''
+                ids = [(entry['id'], str(entry.get('name', ''))[:40]) for entry in saved]
+                if ids != item.saved_ids:
+                    item.saved_ids = ids
+                    while item.saved_row.count():
+                        old = item.saved_row.takeAt(0).widget()
+                        if old:
+                            old.deleteLater()
+                    for ident, label in ids:
+                        control = QPushButton(label or 'Custom', objectName='choice')
+                        control.setProperty('saved_profile', ident)
+                        control.setToolTip('Use your ' + (label or 'custom') + ' fan curve')
+                        control.clicked.connect(lambda _checked=False, chosen=ident: self._widget_rpc(
+                            'use_cooling_profile', {'id': chosen}))
+                        item.saved_row.addWidget(control)
+                    item.saved_row.addStretch()
+                saved_name = next((label for ident, label in ids if ident == active_saved), '')
+                if saved_name:
+                    show('profile', saved_name)
+                elif profile == 'custom':
+                    show('profile', 'Custom (unsaved)')
+                controls = [*item.buttons, *(item.saved_row.itemAt(index).widget()
+                                             for index in range(item.saved_row.count()))]
+                for control in filter(None, controls):
+                    if control.property('profile') or control.property('saved_profile'):
+                        control.setProperty('active', control.property('profile') == profile if control.property('profile')
+                                            else control.property('saved_profile') == active_saved)
                         control.style().unpolish(control)
                         control.style().polish(control)
             elif name == 'customization':
@@ -1817,16 +2213,30 @@ class Window(QMainWindow):
                 show('splash', str(data.get('splash_images', '—')))
             elif name == 'diagnostics':
                 data = live.get('diagnostics', {})
-                battery = self._battery.get('percent') if isinstance(self._battery, dict) else None
-                cpu, memory, storage = data.get('cpu_percent'), data.get('memory', {}), data.get('storage', {})
-                headline = f'{battery}% battery' if battery is not None else 'Battery unavailable'
-                show('cpu', f'{cpu:.0f}%' if isinstance(cpu, (int, float)) else '—', cpu if isinstance(cpu, (int, float)) else None)
+                number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+                battery = (data.get('battery') or {}).get('percent')
+                if not number(battery) and isinstance(self._battery, dict):
+                    battery = self._battery.get('percent')
+                headline = ''
+                show('battery', f'{battery}%' if number(battery) else '—', battery if number(battery) else None)
+                for key, field in (('cpu', 'cpu_percent'), ('gpu', 'gpu_percent')):
+                    value = data.get(field)
+                    show(key, f'{value:.0f}%' if number(value) else '—', value if number(value) else None)
+                memory = data.get('memory') or {}
                 used, total = memory.get('used_mib'), memory.get('total_mib')
-                show('memory', f'{used / 1024:.1f} / {total / 1024:.1f} GiB' if used is not None and total else '—',
-                     100 * used / total if used is not None and total else None)
-                free, size = storage.get('free_gib'), storage.get('total_gib')
-                show('storage', f'{free:.0f} GiB free' if isinstance(free, (int, float)) else '—',
-                     100 * (size - free) / size if isinstance(free, (int, float)) and size else None)
+                show('memory', f'{used / 1024:.1f} / {total / 1024:.1f} GiB' if number(used) and total else '—',
+                     100 * used / total if number(used) and total else None)
+                for key, field in (('system_disk', 'system_storage'), ('user_disk', 'storage')):
+                    disk = data.get(field) or {}
+                    free, size = disk.get('free_gib'), disk.get('total_gib')
+                    # Labelled "Free": the meter fills with free space.
+                    show(key, f'{free:.1f} / {size:.0f} GiB' if number(free) and size else '—',
+                         100 * free / size if number(free) and size else None)
+                for key, field in (('cpu_temp', 'cpu_temp_c'), ('gpu_temp', 'gpu_temp_c')):
+                    value = data.get(field)  # the meter runs to 100 °C
+                    show(key, f'{value:.1f} °C' if number(value) else '—', value if number(value) else None)
+                fan = data.get('fan_percent')
+                show('fan', f'{fan}%' if number(fan) else '—', fan if number(fan) else None)
             elif name == 'devices':
                 bt = live.get('devices', {})
                 if not bt.get('available'):
@@ -1837,10 +2247,24 @@ class Window(QMainWindow):
                 if item.toggle:
                     item.toggle.setEnabled(bool(bt.get('available')))
                     item.toggle.setText('Turn Bluetooth Off' if bt.get('enabled') else 'Turn Bluetooth On')
+            elif name == 'controls':
+                data = live.get('controls', {})
+                headline, note = controls_widget(data)
+                show('aux', 'Frame Aux Shortcuts has it' if data.get('aux_conflict') else
+                     'On' if data.get('aux') else 'Off' if data else '—')
+                calibrated = len(data.get('calibrated', []))
+                show('knocks', ('On' + (f' · {calibrated} calibrated' if calibrated else '')) if data.get('knocks') else
+                     'Off' if data else '—')
+                last = data.get('last') or {}
+                show('last', (('' if last.get('ok') else 'Failed: ') + str(last.get('text', ''))[:60]) if last else '—')
+                if item.toggle:
+                    item.toggle.setEnabled(bool(data))
+                    item.toggle.setText('Turn Knocks Off' if data.get('knocks') else 'Turn Knocks On')
             elif name == 'tweaks':
                 capture = (self.status or {}).get('capture', {})
                 protection = (self.status or {}).get('prevention', {}).get('installed')
-                headline = str(capture.get('state', 'Checking')).replace('_', ' ').title()
+                headline = {'idle': 'Capture ready', 'starting': 'Capture starting', 'streaming': 'Capture running',
+                            'stuck': 'Capture stuck'}.get(capture.get('state'), 'Checking')
                 show('protection', 'On' if protection else 'Off' if protection is False else 'Checking')
                 if item.toggle:
                     item.toggle.setEnabled(protection is not None)
@@ -1855,7 +2279,8 @@ class Window(QMainWindow):
         if (self.dashboard_refreshing or not self.isVisible() or self.tabs.currentIndex() != 0 or
                 not self.dashboard_widgets or not self.frame_config):
             return
-        requested = [name for name in self.dashboard_widgets if name in ('cooling', 'diagnostics', 'devices', 'files', 'customization')]
+        requested = [name for name in self.dashboard_widgets
+                     if name in ('cooling', 'diagnostics', 'devices', 'files', 'customization', 'controls')]
         if not requested:
             self._update_dashboard_widgets()
             return
@@ -1884,17 +2309,29 @@ class Window(QMainWindow):
 
     def _utilities(self):
         page, layout = self._scroll_page()
-        box, col = card('Clipboard')
-        send = QPushButton('Send PC clipboard to Frame')
+        layout.setSpacing(20)
+        group = SettingsGroup('Clipboard')
+        send = QPushButton('Send to Frame')
+        send.setAccessibleName('Send PC clipboard to Frame')
         send.clicked.connect(self.send_clipboard_to_frame)
-        receive = QPushButton('Send Frame clipboard to PC')
+        receive = QPushButton('Get from Frame')
+        receive.setAccessibleName('Send Frame clipboard to PC')
         receive.clicked.connect(self.receive_clipboard_from_frame)
-        clipboard_actions = row(send, receive)
-        clipboard_actions.addStretch()
-        col.addLayout(clipboard_actions)
-        layout.addWidget(box)
+        group.add(setting_row('Text', 'Copies text between this PC and the Frame.', send, receive))
+        layout.addWidget(group)
+        group = SettingsGroup('Diagnostics')
+        pull = QPushButton('Pull Logs')
+        pull.setAccessibleName('Pull diagnostic logs')
+        pull.clicked.connect(self.pull_diagnostics)
+        open_logs = QPushButton('Open Folder')
+        open_logs.setAccessibleName('Open Log Folder')
+        open_logs.clicked.connect(self.open_log_folder)
+        group.add(setting_row('Logs', 'Frame and PC logs, in one zip in the Logs folder.', pull, open_logs))
+        layout.addWidget(group)
 
-        box, col = card('Files')
+        files = SettingsGroup('Files', 'Double-click a folder to open it')
+        col = QVBoxLayout()
+        col.setSpacing(10)
         paths = QHBoxLayout()
         paths.setSpacing(14)
         for side in ('pc', 'frame'):
@@ -1972,21 +2409,24 @@ class Window(QMainWindow):
         self.transfer_queue.setMaximumHeight(140)
         self.transfer_queue.setColumnWidth(0, 230)
         self.transfer_queue.setColumnWidth(1, 130)
+        self.transfer_queue.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.transfer_queue.hide()
         col.addWidget(self.transfer_queue)
-        layout.addWidget(box)
-
-        box, col = card('Diagnostics')
-        pull = QPushButton('Pull diagnostic logs')
-        pull.clicked.connect(self.pull_diagnostics)
-        open_logs = QPushButton('Open Log Folder')
-        open_logs.clicked.connect(self.open_log_folder)
-        actions = row(pull, open_logs)
-        actions.addStretch()
-        col.addLayout(actions)
-        layout.addWidget(box)
-        layout.addStretch()
-        self._enable_card_reorder(layout, 'utilities')
+        queue_actions = QHBoxLayout()
+        self.transfer_buttons = (QPushButton('Cancel'), QPushButton('Resume'), QPushButton('Clear Finished'))
+        for button, action, tip in zip(self.transfer_buttons,
+                                       (self.cancel_transfers, self.resume_transfers, self.clear_finished_transfers),
+                                       ('Stop the selected transfers (or all); what arrived is kept for a resume',
+                                        'Continue cancelled or failed transfers from where they stopped',
+                                        'Remove finished, cancelled and failed transfers from the list')):
+            button.setToolTip(tip)
+            button.clicked.connect(action)
+            button.hide()
+            queue_actions.addWidget(button)
+        queue_actions.addStretch()
+        col.addLayout(queue_actions)
+        files.add_block(col, 1)
+        layout.addWidget(files, 1)
         return page
 
     def _frame_panel(self):
@@ -2110,123 +2550,114 @@ class Window(QMainWindow):
             self.frame_view.reload()
         self.frame_bridge.refresh()
 
+    def _settings_column(self):
+        """A scroll page whose content is a centred column, like the Frame's settings pages."""
+        page, outer = self._scroll_page()
+        line = QHBoxLayout()
+        column = QWidget()
+        column.setMaximumWidth(880)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(20)
+        line.addStretch(1)
+        line.addWidget(column, 100)
+        line.addStretch(1)
+        outer.addLayout(line)
+        outer.addStretch()
+        return page, layout
+
     def _settings(self):
-        page, layout = self._scroll_page()
-        box, col = card('Frame Connection')
+        page, layout = self._settings_column()
+        group = SettingsGroup('Frame Connection')
         self.host_edit = QLineEdit(self.frame_host)
         self.host_edit.setPlaceholderText('steamos@frame')
-        self.host_edit.setMaximumWidth(340)
+        self.host_edit.setFixedWidth(240)
         self.host_edit.setAccessibleName('Frame address')
-        save = QPushButton('Save Frame address')
+        save = QPushButton('Save')
+        save.setToolTip('Save the Frame address')
+        save.setAccessibleName('Save Frame address')
         save.clicked.connect(self.save_host)
-        save.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        address_row = row(self.host_edit, save)
-        address_row.addStretch()
-        col.addLayout(address_row)
+        group.add(setting_row('Frame Address', 'The SSH address this PC reaches the Frame at.', self.host_edit, save))
         install = QPushButton('Install FrameWork')
         install.clicked.connect(self.show_installation)
-        install.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        check_updates = QPushButton('Check for updates')
+        check_updates = QPushButton('Check for Updates')
         check_updates.clicked.connect(lambda: self.check_for_updates(manual=True))
-        check_updates.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        actions = row(install, check_updates)
         self.frame_update_button = QPushButton('Update Frame')
         self.frame_update_button.clicked.connect(lambda: self.show_updates('frame'))
         self.frame_update_button.hide()
-        actions.addWidget(self.frame_update_button)
         self.pc_update_button = QPushButton('Update PC Companion')
         self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
         self.pc_update_button.hide()
-        actions.addWidget(self.pc_update_button)
-        actions.addStretch()
-        col.addLayout(actions)
-        layout.addWidget(box)
+        group.add(setting_row('FrameWork', f'PC Companion {SOURCE_VERSION}. Installs or updates FrameWork on the Frame.',
+                              install, check_updates, self.frame_update_button, self.pc_update_button))
+        renew = QPushButton('Pair Again')
+        renew.setToolTip('Make a new pairing token and certificate; the old pairing stops working')
+        renew.clicked.connect(self.renew_pairing)
+        self.pairing_label = QLabel(pairing_summary(), objectName='rowHint')
+        self.pairing_label.setWordWrap(True)
+        group.add(setting_row('Pairing', self.pairing_label, renew))
+        layout.addWidget(group)
 
-        box, col = card('Directories')
-        box.card_id = 'content_folders'
+        group = SettingsGroup('Folders', 'Applied to both devices')
         self.content_folder_edits = {'pc': {}, 'frame': {}}
         for side, heading, folders in (('pc', 'This PC', self.pc_content_folders),
                                        ('frame', 'Frame', self.frame_content_folders)):
-            col.addWidget(QLabel(heading, objectName='settingsLabel'))
-            folder_grid = QGridLayout()
-            folder_grid.setHorizontalSpacing(12)
-            folder_grid.setVerticalSpacing(8)
-            folder_grid.setColumnStretch(1, 1)
             root = QLineEdit(self.pc_content_root if side == 'pc' else self.frame_content_root)
             root.setAccessibleName(heading + ' root folder')
+            root.setMinimumWidth(340)
             root.returnPressed.connect(self.save_content_folders)
             self.content_folder_edits[side]['root'] = root
-            folder_grid.addWidget(QLabel('Root'), 0, 0)
-            folder_grid.addWidget(root, 0, 1)
+            group.add(setting_row(heading + ' Root', 'Transfer, Logs, Boot Videos and Splash Images are kept inside it.'
+                                  if side == 'pc' else 'On the Frame, under its home folder (~/).', root))
+            # Where each kind of content goes, read from the root (the transfer folder can differ).
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(4)
+            grid.setColumnStretch(1, 1)
             for number, (kind, label) in enumerate((('transfer', 'Transfer'), ('logs', 'Logs'),
                                                      ('boot_videos', 'Boot Videos'),
-                                                     ('splash_images', 'Splash Images')), 1):
-                edit = QLineEdit(folders[kind])
-                edit.setAccessibleName(heading + ' ' + label + ' folder')
-                edit.setReadOnly(True)
-                self.content_folder_edits[side][kind] = edit
-                folder_grid.addWidget(QLabel(label), number, 0)
-                folder_grid.addWidget(edit, number, 1)
+                                                     ('splash_images', 'Splash Images'))):
+                path = QLabel(folders[kind], objectName='folderPath')
+                path.setAccessibleName(heading + ' ' + label + ' folder')
+                path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                self.content_folder_edits[side][kind] = path
+                grid.addWidget(QLabel(label, objectName='rowHint'), number, 0)
+                grid.addWidget(path, number, 1)
+            grid.setContentsMargins(16, 0, 16, 12)
+            group.rows.addLayout(grid)
             root.textChanged.connect(lambda value, target=side: self._update_content_folder_fields(target, value))
-            col.addLayout(folder_grid)
         apply_folders = QPushButton('Apply Folders')
-        apply_folders.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         apply_folders.clicked.connect(self.save_content_folders)
-        col.addWidget(apply_folders, alignment=Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(box)
+        actions = row(apply_folders)
+        actions.addStretch()
+        group.add_block(actions)
+        layout.addWidget(group)
 
-        box, col = card('Backup')
-        note = QLabel('Saves the Frame app and PC Companion settings in one file under Backups in the '
-                      'PC root directory. Pairing tokens are not included.', objectName='muted')
-        note.setWordWrap(True)
-        col.addWidget(note)
+        group = SettingsGroup('Backup')
         save_backup = QPushButton('Back Up Configuration')
+        save_backup.setObjectName('primary')
         save_backup.clicked.connect(self.backup_configuration)
         restore_backup = QPushButton('Restore Backup…')
         restore_backup.clicked.connect(self.restore_configuration)
-        for button in (save_backup, restore_backup):
-            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        backup_row = row(save_backup, restore_backup)
-        backup_row.addStretch()
-        col.addLayout(backup_row)
-        layout.addWidget(box)
+        group.add(setting_row('Configuration', 'The Frame app and PC Companion settings in one file under Backups in '
+                              'the PC root. Pairing tokens are not included.', save_backup, restore_backup))
+        layout.addWidget(group)
 
-        box, col = card('Compatibility')
+        group = SettingsGroup('Compatibility')
         conflicts = QPushButton('Check Conflicts')
         conflicts.clicked.connect(self.check_conflicts)
-        conflicts.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        box.set_header_action(conflicts)
-        self.conflicts_label = QLabel('Checking for conflicts…', objectName='conflictsStatus')
-        self.conflicts_label.setWordWrap(True)
-        self.conflicts_label.setMinimumHeight(52)
+        # Other Frame tools that would fight FrameWork over the dashboard or the fan.
+        self.conflicts_label = QLabel('Checking for conflicts…', objectName='rowHint')
         self.conflicts_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        col.addWidget(self.conflicts_label)
-        layout.addWidget(box)
-
-        layout.addStretch()
-        self._enable_card_reorder(layout, 'settings')
+        group.add(setting_row('Conflicting Tools', self.conflicts_label, conflicts))
+        layout.addWidget(group)
         return page
 
     def backup_configuration(self):
         """One zip with the Frame's settings (when reachable) and this app's settings."""
         def write(frame_bundle):
             try:
-                folder = Path(self.pc_content_root) / 'Backups'
-                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-                target = folder / datetime.now().strftime('FrameWork-backup-%Y%m%d-%H%M%S.zip')
-                temp = target.with_suffix('.zip.tmp')
-                with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
-                    archive.writestr('manifest.json', json.dumps({
-                        'kind': 'framework-backup', 'schema': 1, 'created': datetime.now().isoformat(timespec='seconds'),
-                        'frame': frame_bundle is not None}))
-                    if frame_bundle is not None:
-                        archive.writestr('frame.json', json.dumps(frame_bundle))
-                    for name in PC_BACKUP_FILES:
-                        path = STATE_DIR / name
-                        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 512 * 1024:
-                            archive.write(path, 'pc/' + name)
-                os.chmod(temp, 0o600)
-                os.replace(temp, target)
+                target = write_backup(Path(self.pc_content_root) / 'Backups', frame_bundle)
                 self.message.setText('Backup saved: ' + str(target) +
                                      ('' if frame_bundle is not None else ' (PC settings only; the Frame was unreachable)'))
             except OSError as exc:
@@ -2241,59 +2672,94 @@ class Window(QMainWindow):
         chosen, _filter = QFileDialog.getOpenFileName(self, 'Restore FrameWork Backup',
                                                       str(start if start.is_dir() else Path.home()),
                                                       'FrameWork backups (FrameWork-backup-*.zip)')
-        if not chosen:
-            return
+        if chosen:
+            self._restore_from(chosen)
+
+    def _ask(self, title, text):
+        return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    def _restore_from(self, chosen):
+        """Restores a backup in steps that can be undone: the current settings of both devices are
+        saved first (a "before-restore" backup), the Frame is restored, and only then the PC's files.
+        If the PC's files can't be written, the Frame gets its earlier settings back."""
         try:
-            with zipfile.ZipFile(chosen) as archive:
-                names = set(archive.namelist())
-                if 'manifest.json' not in names or sum(item.file_size for item in archive.infolist()) > 8 * 1024 * 1024:
-                    raise ValueError('This is not a FrameWork backup')
-                manifest = json.loads(archive.read('manifest.json'))
-                if not isinstance(manifest, dict) or manifest.get('kind') != 'framework-backup':
-                    raise ValueError('This is not a FrameWork backup')
-                frame_bundle = json.loads(archive.read('frame.json')) if 'frame.json' in names else None
-                pc_files = {}
-                for name in PC_BACKUP_FILES:
-                    if 'pc/' + name in names:
-                        value = json.loads(archive.read('pc/' + name))
-                        if not isinstance(value, (dict, list)):
-                            raise ValueError('The backup holds an invalid ' + name)
-                        pc_files[name] = value
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            frame_bundle, pc_files = read_backup(chosen)
+        except (OSError, ValueError) as exc:
             self.message.setText('Could not read the backup: ' + str(exc)[:160])
             return
         parts = (['PC Companion settings'] if pc_files else []) + (['Frame settings'] if frame_bundle else [])
         if not parts:
             self.message.setText('The backup holds no settings.')
             return
-        answer = QMessageBox.question(self, 'Restore Backup', 'Replace the current ' + ' and '.join(parts) +
-                                      ' with this backup?\n\n' + Path(chosen).name)
-        if answer != QMessageBox.StandardButton.Yes:
+        if not self._ask('Restore Backup', 'Replace the current ' + ' and '.join(parts) + ' with this backup?\n\n' +
+                         Path(chosen).name + '\n\nThe current settings are saved to Backups first.'):
             return
-        try:
-            STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-            for name, value in pc_files.items():
-                temp = STATE_DIR / (name + '.' + uuid.uuid4().hex + '.tmp')
-                temp.write_text(json.dumps(value) + '\n', encoding='utf-8')
-                os.chmod(temp, 0o600)
-                os.replace(temp, STATE_DIR / name)
-        except OSError as exc:
-            self.message.setText('Could not restore PC settings: ' + str(exc)[:160])
-            return
-        # Keep the restored file: this window must not write its own layout over it on exit.
-        self._settings_restored = bool(pc_files)
-        done = 'PC settings restored. Restart FrameWork PC to apply them.' if pc_files else ''
-        if not frame_bundle:
-            self.message.setText(done)
-            return
-        def restored(value):
-            if isinstance(value, dict) and 'config' in value:
-                self.frame_config = value['config']
-                self._theme_from_state(value)
-            self.message.setText((done + ' ' if done else '') + 'Frame settings restored.')
-        self._frame_rpc('backup_restore', {'bundle': frame_bundle, 'confirm': True}, restored,
-                        lambda exc: self.message.setText((done + ' ' if done else '') +
-                                                         'Frame settings were not restored: ' + str(exc)[:140]))
+        self._save_settings()
+        restart = ' Restart FrameWork PC to apply the PC settings.' if pc_files else ''
+
+        def apply_pc():
+            if not pc_files:
+                return None
+            try:
+                replace_pc_files(pc_files)
+            except OSError as exc:
+                return exc
+            # Keep the restored file: this window must not write its own layout over it on exit.
+            self._settings_restored = True
+            return None
+
+        def saved_first(current_frame):
+            try:
+                saved = write_backup(Path(self.pc_content_root) / 'Backups', current_frame, '-before-restore')
+            except OSError as exc:
+                self.message.setText('Nothing was restored: the current settings could not be saved first: ' +
+                                     str(exc)[:140])
+                return
+            kept = ' The settings replaced are in ' + saved.name + '.'
+            if not frame_bundle:
+                failed = apply_pc()
+                self.message.setText('Could not restore PC settings: ' + str(failed)[:140] if failed else
+                                     'PC settings restored.' + restart + kept)
+                return
+
+            def frame_restored(value):
+                if isinstance(value, dict) and 'config' in value:
+                    self.frame_config = value['config']
+                    self._theme_from_state(value)
+                failed = apply_pc()
+                if failed is None:
+                    self.message.setText('Frame settings restored.' + (' PC settings restored.' if pc_files else '') +
+                                         restart + kept)
+                    return
+                note = 'Could not write the PC settings (' + str(failed)[:100] + ')'
+                if current_frame is None:
+                    self.message.setText(note + '; the Frame settings were restored.' + kept)
+                    return
+                def put_back(value):
+                    if isinstance(value, dict) and 'config' in value:
+                        self.frame_config = value['config']
+                        self._theme_from_state(value)
+                    self.message.setText(note + ', so the Frame settings were put back. Nothing changed.')
+                self._frame_rpc('backup_restore', {'bundle': current_frame, 'confirm': True}, put_back,
+                                lambda exc: self.message.setText(note + ', and putting the Frame settings back failed: ' +
+                                                                 str(exc)[:80] + '.' + kept))
+
+            def frame_failed(exc):
+                reason = str(exc)[:120]
+                if pc_files and self._ask('Restore Backup', 'The Frame settings could not be restored (' + reason +
+                                          ').\n\nRestore the PC Companion settings only?'):
+                    failed = apply_pc()
+                    self.message.setText('Could not restore PC settings: ' + str(failed)[:140] if failed else
+                                         'PC settings restored; the Frame settings were not.' + restart + kept)
+                else:
+                    self.message.setText('Nothing was restored: the Frame settings could not be restored (' +
+                                         reason + ').')
+
+            self._frame_rpc('backup_restore', {'bundle': frame_bundle, 'confirm': True}, frame_restored, frame_failed)
+
+        self.message.setText('Saving the current settings first…')
+        self._frame_rpc('backup_export', {}, lambda value: saved_first(value if isinstance(value, dict) else None),
+                        lambda _exc: saved_first(None))
 
     def _build_tray(self):
         self.tray = None
@@ -2674,11 +3140,26 @@ class Window(QMainWindow):
             QLineEdit { background: %(control)s; border: 1px solid %(border)s;
                         border-radius: 7px; padding: 7px; }
             QTabWidget::pane { background: %(surface)s; border: 0; }
-            QTabBar::tab { background: %(surface-raised)s; color: %(inactive)s; padding: 9px 20px;
-                           margin-right: 6px; margin-bottom: 5px; border: 1px solid %(border)s;
-                           border-radius: 10px; }
-            QTabBar::tab:selected { color: %(text)s; background: %(control)s; border: 1px solid %(accent)s; }
-            QTabBar::tab:hover { color: %(text)s; border-color: %(focus)s; }
+            QTabBar::tab { background: transparent; color: %(inactive)s; padding: 9px 22px;
+                           margin-right: 4px; margin-bottom: 6px; border: 1px solid transparent;
+                           border-radius: 9px; font-size: 14px; font-weight: 650; }
+            QTabBar::tab:selected { color: %(text)s; background: %(selected)s; border: 1px solid %(accent-soft)s;
+                                    border-bottom: 3px solid %(accent)s; }
+            QTabBar::tab:hover:!selected { color: %(text)s; background: %(surface-raised)s; }
+            QWidget#settingsGroup, QWidget#groupBlock { background: transparent; }
+            QLabel#groupTitle { color: %(inactive)s; font-size: 11px; font-weight: 750; letter-spacing: 1px; }
+            QLabel#groupAside { color: %(inactive)s; font-size: 12px; }
+            QFrame#groupBody { background: %(surface-raised)s; border: 1px solid %(border)s; border-radius: 12px; }
+            QFrame#groupLine { background: %(control)s; border: 0; margin: 0 1px; }
+            QWidget#settingRow { background: transparent; }
+            QLabel#rowLabel { color: %(text)s; font-size: 14px; font-weight: 650; }
+            QLabel#rowHint { color: %(inactive)s; font-size: 12px; }
+            QLabel#folderPath { color: %(text)s; font-size: 12px; }
+            QLabel#pill { background: %(surface)s; border: 1px solid %(border)s; border-radius: 11px;
+                          padding: 3px 11px; font-size: 12px; }
+            QPushButton#primary { background: %(selected)s; border-color: %(accent)s; }
+            QPushButton#cardRemove { padding: 0; font-size: 18px; font-weight: 400; color: %(inactive)s; }
+            QPushButton#cardRemove:hover { color: %(text)s; }
             QScrollBar:vertical { background: %(surface)s; width: 10px; }
             QScrollBar::handle:vertical { background: %(scroll-thumb)s; border-radius: 5px; }
             QScrollBar:horizontal { background: %(surface)s; height: 10px; }
@@ -2687,6 +3168,7 @@ class Window(QMainWindow):
             QScrollBar::add-page, QScrollBar::sub-page { background: none; }
             QMenu { background: %(surface-raised)s; border: 1px solid %(border)s; }
             QMenu::item:selected { background: %(selected)s; }
+            QMenu::item:disabled { color: %(inactive)s; background: transparent; font-style: italic; }
         ''' % c)
         QApplication.instance().setStyleSheet(self.styleSheet())
         self.overview_board.setProperty('marker_color', colors['selected'])
@@ -2696,6 +3178,7 @@ class Window(QMainWindow):
                 item.resize_handle.update()
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
+        self.power_mark.set_state(*self.power_mark.state, colors)
         if self.refresh_tray_action:
             self.refresh_tray_action.setIcon(action_icon('refresh', colors['accent']))
         try:
@@ -3013,7 +3496,7 @@ class Window(QMainWindow):
             for path in sorted(directory.iterdir(), key=lambda entry: entry.name.casefold()):
                 if len(directories) + len(files) >= 300:
                     break
-                if path.is_symlink() or not self._file_name_ok(path.name):
+                if path.is_symlink() or not self._file_name_ok(path.name) or path.name == PARTIAL_DIR:
                     continue
                 if path.is_dir():
                     directories.append({'name': path.name})
@@ -3134,6 +3617,33 @@ class Window(QMainWindow):
         self.transfer_queue.show()
         return row
 
+    def _collision_choice(self, names, device):
+        """What to do with files whose names already exist: 'replace', 'keep' (both) or 'skip'."""
+        box = QMessageBox(self)
+        box.setWindowTitle('Files already exist')
+        shown = ', '.join(names[:5]) + (f' and {len(names) - 5} more' if len(names) > 5 else '')
+        box.setText(f'{len(names)} file(s) already exist on {device}: {shown}.')
+        replace = box.addButton('Replace', QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton('Keep Both', QMessageBox.ButtonRole.AcceptRole)
+        skip = box.addButton('Skip', QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        return 'replace' if clicked is replace else 'skip' if clicked is skip or clicked is None else 'keep'
+
+    def _plan_transfers(self, names, existing, device):
+        """[(name, destination name)] after asking about any names already taken; None if all skipped."""
+        clashes = [name for name in names if name in existing]
+        choice = self._collision_choice(clashes, device) if clashes else 'keep'
+        plan, taken = [], set(existing)
+        for name in names:
+            if name in existing and choice == 'skip':
+                continue
+            target = name if choice == 'replace' or name not in taken else free_name(name, taken)
+            taken.add(target)
+            plan.append((name, target))
+        return plan
+
     def _send_selected_to_frame(self):
         files = self._selected_files('pc')
         if not files:
@@ -3142,17 +3652,19 @@ class Window(QMainWindow):
             folder = self._frame_transfer_folder()
             root = self._file_directory('pc').resolve()
             remote = '/home/steamos/' + folder[2:] + ('/' + self.frame_relative if self.frame_relative else '')
-            existing = {item['name'] for item in (self.frame_listing or {}).get('files', [])}
+            sources = {}
             for file in files:
                 source = Path(file['path'])
                 if (source.is_symlink() or not source.is_file() or source.parent.resolve() != root or
                         not 0 <= source.stat().st_size <= MAX_TRANSFER_FILE):
                     raise ValueError('Selected PC file is unavailable')
-                name = source.name
-                target_name = name if name not in existing else source.stem + '_' + uuid.uuid4().hex[:8] + source.suffix
-                existing.add(target_name)
-                self._scp(str(source), self.frame_host + ':' + remote + '/' + target_name,
-                          name, 'Frame', self._transfer_row(name, 'Frame'))
+                sources[source.name] = source
+            listing = self.frame_listing or {}
+            existing = {item['name'] for item in listing.get('files', [])} | \
+                       {item['name'] for item in listing.get('directories', [])}
+            for name, target in self._plan_transfers(list(sources), existing, 'the Frame'):
+                self._queue_transfer({'label': name, 'side': 'Frame', 'local': str(sources[name]),
+                                      'remote': remote + '/' + target})
         except (OSError, ValueError) as exc:
             self.message.setText(str(exc)[:200])
 
@@ -3165,53 +3677,182 @@ class Window(QMainWindow):
             remote = '/home/steamos/' + folder[2:] + ('/' + self.frame_relative if self.frame_relative else '')
             target = self._file_directory('pc')
             target.mkdir(mode=0o700, parents=True, exist_ok=True)
+            paths = {}
             for file in files:
                 name = file['name']
                 if (not self._file_name_ok(name) or file.get('path') != remote + '/' + name or
                         not isinstance(file.get('size'), int) or not 0 <= file['size'] <= MAX_TRANSFER_FILE):
                     raise ValueError('Frame returned an invalid file path')
-                output = target / name
-                if output.exists():
-                    output = target / (Path(name).stem + '_' + uuid.uuid4().hex[:8] + Path(name).suffix)
-                self._scp(self.frame_host + ':' + file['path'], str(output), name, 'PC',
-                          self._transfer_row(name, 'PC'))
+                paths[name] = file['path']
+            existing = {entry.name for entry in target.iterdir()}
+            for name, output in self._plan_transfers(list(paths), existing, 'this PC'):
+                self._queue_transfer({'label': name, 'side': 'PC', 'local': str(target / output),
+                                      'remote': paths[name]})
         except (OSError, ValueError) as exc:
             self.message.setText(str(exc)[:200])
 
-    def _scp(self, source, destination, label, side, queue_item=None):
-        process = QProcess(self)
-        self.utility_processes.add(process)
-        process.setProgram('scp')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
-                              source, destination])
-        process.finished.connect(lambda code, _status: self._transfer_finished(process, code, label, side, queue_item))
-        process.errorOccurred.connect(lambda _error: self._transfer_finished(process, -1, label, side, queue_item)
-                                      if process.state() == QProcess.ProcessState.NotRunning else None)
-        process.start()
-        if queue_item:
-            queue_item.setText(2, 'Transferring')
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(10 * 60 * 1000)
-        self.message.setText('Transferring ' + label + ' to ' + side + '…')
+    # ---- Transfer queue: one file at a time, with progress, cancel/resume and a checksum check ----
 
-    def _transfer_finished(self, process, code, label, side, queue_item=None):
-        if process not in self.utility_processes:
+    def _queue_transfer(self, job):
+        job.update(state='queued', row=self._transfer_row(job['label'], job['side']))
+        job['row'].setData(0, Qt.ItemDataRole.UserRole, id(job))
+        self.transfer_jobs = getattr(self, 'transfer_jobs', [])
+        self.transfer_jobs.append(job)
+        self._update_transfer_buttons()
+        self._next_transfer()
+
+    def _transfer_status(self, job, text):
+        job['row'].setText(2, text)
+
+    def _next_transfer(self):
+        jobs = getattr(self, 'transfer_jobs', [])
+        if any(job['state'] in ('running', 'cancelling', 'verifying') for job in jobs):
             return
-        self.utility_processes.discard(process)
-        if code == 0:
-            self.message.setText('Sent ' + label + ' to ' + side + '.')
-            if queue_item:
-                queue_item.setText(2, 'Complete')
-            self._refresh_files('frame' if side == 'Frame' else 'pc')
-        else:
-            self.message.setText('Could not transfer ' + label + ': ' +
-                                 bytes(process.readAllStandardError()).decode('utf-8', errors='replace')[-250:])
-            if queue_item:
-                queue_item.setText(2, 'Failed')
+        job = next((job for job in jobs if job['state'] == 'queued'), None)
+        if job is None:
+            self._update_transfer_buttons()
+            return
+        remote = self.frame_host + ':' + job['remote']
+        source, destination = (job['local'], remote) if job['side'] == 'Frame' else (remote, job['local'])
+        limited = streaming_from_this_pc()
+        process = QProcess(self)
+        job.update(state='running', process=process, output=b'', error=b'')
+        process.setProgram('rsync')
+        process.setArguments(rsync_arguments(source, destination, STREAM_BWLIMIT if limited else None))
+        stall = QTimer(process)
+        stall.setSingleShot(True)
+        stall.timeout.connect(lambda: (job.update(stalled=True), process.terminate()))
+
+        def output():
+            job['output'] = (job['output'] + bytes(process.readAllStandardOutput()))[-4096:]
+            progress = transfer_progress(job['output'])
+            if progress:
+                self._transfer_status(job, f'{progress[0]}% · {progress[1]}' + (' (limited while streaming)'
+                                                                               if limited else ''))
+            stall.start(TRANSFER_STALL_MS)
+        process.readyReadStandardOutput.connect(output)
+        process.readyReadStandardError.connect(
+            lambda: job.update(error=(job['error'] + bytes(process.readAllStandardError()))[-2048:]))
+        process.finished.connect(lambda code, _status: self._transfer_done(job, code))
+        process.errorOccurred.connect(lambda _error: self._transfer_done(job, -1)
+                                      if process.state() == QProcess.ProcessState.NotRunning else None)
+        self._transfer_status(job, 'Starting' + (' (limited while streaming)' if limited else ''))
+        self.message.setText('Transferring ' + job['label'] + ' to ' + job['side'] + '…')
+        process.start()
+        stall.start(TRANSFER_STALL_MS)
+        self._update_transfer_buttons()
+
+    def _transfer_done(self, job, code):
+        process = job.pop('process', None)
+        if process is None:
+            return
         process.deleteLater()
+        if job['state'] == 'cancelling':
+            job['state'] = 'cancelled'
+            self._transfer_status(job, 'Cancelled: Resume continues it')
+        elif code == 0:
+            job['state'] = 'verifying'
+            self._transfer_status(job, 'Verifying checksum…')
+            self._verify_transfer(job)
+            return
+        else:
+            job['state'] = 'failed'
+            reason = 'stalled' if job.pop('stalled', False) else \
+                job['error'].decode('utf-8', errors='replace').strip().splitlines()[-1:] or ['failed']
+            reason = reason if isinstance(reason, str) else reason[0]
+            self._transfer_status(job, 'Failed (' + reason[:80] + '): Resume retries it')
+            self.message.setText('Could not transfer ' + job['label'] + ': ' + reason[:200])
+        self._update_transfer_buttons()
+        self._next_transfer()
+
+    def _verify_transfer(self, job):
+        """Both copies' SHA-256, compared; a copy that differs is removed (resume sends it again)."""
+        local = QProcess(self)
+        local.setProgram('sha256sum')
+        local.setArguments(['--', job['local']])
+
+        def local_done(code, _status):
+            digest = bytes(local.readAllStandardOutput()).split(b' ', 1)[0].decode('ascii', errors='replace')
+            local.deleteLater()
+            if code != 0 or len(digest) != 64:
+                return self._verified(job, None, 'the PC copy could not be read')
+            self._ssh('sha256sum -- ' + shlex.quote(job['remote']),
+                      lambda raw: self._verified(job, digest == raw.split(b' ', 1)[0].decode('ascii', errors='replace'),
+                                                 'the copies differ'),
+                      on_error=lambda exc: self._verified(job, None, 'the Frame copy could not be read'))
+        local.finished.connect(local_done)
+        local.start()
+
+    def _verified(self, job, same, problem):
+        if same:
+            job['state'] = 'complete'
+            self._transfer_status(job, 'Complete · checksum verified')
+            self.message.setText('Sent ' + job['label'] + ' to ' + job['side'] + ' (checksum verified).')
+            self._refresh_files('frame' if job['side'] == 'Frame' else 'pc')
+        else:
+            job['state'] = 'failed'
+            self._transfer_status(job, 'Failed: ' + problem + (': Resume sends it again' if same is False else ''))
+            self.message.setText('Could not verify ' + job['label'] + ': ' + problem + '.')
+            if same is False:
+                # The received copy is wrong: remove it so a resume sends it whole.
+                if job['side'] == 'PC':
+                    Path(job['local']).unlink(missing_ok=True)
+                else:
+                    self._ssh('rm -f -- ' + shlex.quote(job['remote']), lambda _raw: None)
+        self._update_transfer_buttons()
+        self._next_transfer()
+
+    def _selected_jobs(self):
+        ids = {item.data(0, Qt.ItemDataRole.UserRole) for item in self.transfer_queue.selectedItems()}
+        return [job for job in getattr(self, 'transfer_jobs', []) if id(job) in ids]
+
+    def cancel_transfers(self):
+        jobs = self._selected_jobs() or [job for job in getattr(self, 'transfer_jobs', [])
+                                         if job['state'] in ('running', 'queued')]
+        for job in jobs:
+            if job['state'] == 'queued':
+                job['state'] = 'cancelled'
+                self._transfer_status(job, 'Cancelled: Resume starts it')
+            elif job['state'] == 'running':
+                job['state'] = 'cancelling'
+                self._transfer_status(job, 'Cancelling…')
+                job['process'].terminate()  # rsync keeps what it has for a resume
+        self._update_transfer_buttons()
+
+    def resume_transfers(self):
+        jobs = self._selected_jobs() or getattr(self, 'transfer_jobs', [])
+        for job in jobs:
+            if job['state'] in ('cancelled', 'failed'):
+                job['state'] = 'queued'
+                self._transfer_status(job, 'Queued')
+        self._next_transfer()
+        self._update_transfer_buttons()
+
+    def clear_finished_transfers(self):
+        keep = []
+        for job in getattr(self, 'transfer_jobs', []):
+            if job['state'] in ('complete', 'cancelled', 'failed'):
+                index = self.transfer_queue.indexOfTopLevelItem(job['row'])
+                if index >= 0:
+                    self.transfer_queue.takeTopLevelItem(index)
+            else:
+                keep.append(job)
+        self.transfer_jobs = keep
+        if not keep:
+            self.transfer_queue.hide()
+        self._update_transfer_buttons()
+
+    def _update_transfer_buttons(self):
+        jobs = getattr(self, 'transfer_jobs', [])
+        buttons = getattr(self, 'transfer_buttons', None)
+        if not buttons:
+            return
+        cancel, resume, clear = buttons
+        cancel.setEnabled(any(job['state'] in ('running', 'queued') for job in jobs))
+        resume.setEnabled(any(job['state'] in ('cancelled', 'failed') for job in jobs))
+        clear.setEnabled(any(job['state'] in ('complete', 'cancelled', 'failed') for job in jobs))
+        for button in buttons:
+            button.setVisible(bool(jobs))
 
     def pull_diagnostics(self):
         self.message.setText('Collecting Frame diagnostic logs…')
@@ -3222,13 +3863,21 @@ class Window(QMainWindow):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             target = folder / ('FrameWork_Diagnostics_' + datetime.now().strftime('%Y%m%d_%H%M%S') + '.zip')
             with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:
+                timeline = []
                 for name in source.namelist():
-                    if name in ('manifest.json', 'framework.service.log', 'framey.service.log', 'steam-console-tail.log'):
+                    if name in ('manifest.json', 'framework.service.log', 'framey.service.log', 'steam-console-tail.log') \
+                            or INCIDENT_FILE.fullmatch(name):
                         out.writestr('Frame/' + name, source.read(name))
+                    if name == 'incidents/timeline.txt':
+                        timeline += source.read(name).decode('utf-8', errors='replace').splitlines()
                 for unit in ('framework-pc.service', 'framework-pc-gui.service'):
-                    result = subprocess.run(['journalctl', '--user', '-u', unit, '-n', '1200', '--no-pager'],
-                                            capture_output=True, timeout=10, check=False)
+                    result = subprocess.run(['journalctl', '--user', '-u', unit, '-n', '1200', '--no-pager',
+                                             '--output=short-iso'], capture_output=True, timeout=10, check=False)
                     out.writestr('PC/' + unit + '.log', result.stdout[-2 * 1024 * 1024:])
+                    timeline += pc_timeline(result.stdout.decode('utf-8', errors='replace'))
+                if any('  Frame  ' in line for line in timeline):
+                    # Frame incidents and the PC's service logs on one clock, for lining them up.
+                    out.writestr('timeline.txt', '\n'.join(sorted(line for line in timeline if line.strip())) + '\n')
             os.chmod(target, 0o600)
             self.message.setText('Diagnostic logs saved to ' + str(target))
         self._ssh(FRAME_UTILITY_COMMAND + 'diagnostics', done, timeout=60000)
@@ -3268,7 +3917,7 @@ class Window(QMainWindow):
             reply.deleteLater()
 
     def _service_error(self, reason):
-        self.service_label.setText('PC service: unavailable')
+        set_pill(self.service_label, 'bad', 'Unavailable')
         self.message.setText('PC service: ' + reason[:150])
         self.repair_button.setEnabled(False)
         if self.tray:
@@ -3286,22 +3935,30 @@ class Window(QMainWindow):
         if version_tuple(service_version):
             self.pc_version = min((SOURCE_VERSION, service_version), key=version_tuple)
             self._refresh_update_offer()
-        self.service_label.setText('PC service: connected · v' + str(data.get('version', '?')))
-        self.steam_label.setText('Steam: ' + ('running' if data.get('steam', {}).get('running') else 'not running'))
-        self.steamvr_label.setText('SteamVR: ' + ('running' if data.get('steamvr', {}).get('running') else 'not running'))
+        set_pill(self.service_label, 'good', 'Connected · v' + str(data.get('version', '?')))
+        steam, steamvr = data.get('steam', {}).get('running'), data.get('steamvr', {}).get('running')
+        set_pill(self.steam_label, 'good' if steam else 'off', 'Running' if steam else 'Not running')
+        set_pill(self.steamvr_label, 'good' if steamvr else 'off', 'Running' if steamvr else 'Not running')
         capture = data.get('capture', {})
         state = capture.get('state', 'unknown')
-        names = {'idle': 'Idle', 'starting': 'Connecting', 'streaming': 'Streaming', 'stuck': 'Needs recovery'}
+        # The words the Frame's Tweaks page uses for the same states.
+        names = {'idle': 'Ready', 'starting': 'Starting', 'streaming': 'Running', 'stuck': 'Stuck'}
         self.capture_label.setText(names.get(state, 'Unknown'))
         reason = str(capture.get('reason') or ('Desktop capture is stuck.' if state == 'stuck' else ''))
         self.capture_reason.setText(reason)
         self.capture_reason.setVisible(bool(reason))
-        self.hangs_label.setText('Detected failures: ' + str(capture.get('hangs_detected', 0)))
+        self.hangs_label.setText("Stuck captures in Steam's current log: " + str(capture.get('hangs_detected', 0)))
         repair = data.get('repair', {})
         repair_message = str(repair.get('message') or '')
         self.repair_label.setText(repair_message)
         self.repair_label.setVisible(bool(repair_message))
         self.repair_button.setEnabled(repair.get('state') != 'running')
+        auto = data.get('auto_repair') or {}
+        with QSignalBlocker(self.auto_repair_switch):
+            self.auto_repair_switch.setChecked(auto.get('enabled') is True)
+        last = auto_repair_summary(auto.get('history') or [])
+        self.auto_repair_label.setText(last)
+        self.auto_repair_label.setVisible(bool(last))
         label = 'Capture needs recovery' if state == 'stuck' else ('Desktop streaming' if state == 'streaming' else 'Ready')
         if self.tray:
             self.tray_status.setText('FrameWork PC: ' + label)
@@ -3350,16 +4007,21 @@ class Window(QMainWindow):
         percent = battery.get('percent') if isinstance(battery, dict) else None
         self.battery_bar.set_reading(percent if isinstance(percent, int) and not isinstance(percent, bool) else None,
                                      self.colors)
-        battery_color = self.colors['blue'] if percent is not None and percent <= 20 and not battery.get('charging') else self.colors['accent']
+        charging = isinstance(battery, dict) and battery.get('charging') is True
+        plugged = isinstance(battery, dict) and (battery.get('plugged') is True or charging)
+        self.power_mark.set_state(charging, plugged, self.colors)
+        battery_color = self.colors['blue'] if percent is not None and percent <= 20 and not charging else self.colors['accent']
         self.battery_label.setStyleSheet('color: ' + battery_color + ';')
         if percent is None:
             self.battery_label.setText('—')
             self.battery_label.setToolTip('Frame battery reading unavailable' if connected else 'Connect to see Frame battery')
         else:
             self.battery_label.setText(f'{percent}%')
-            self.battery_label.setToolTip('Frame battery: ' + str(battery.get('state', '')))
+            self.battery_label.setToolTip('Frame battery: ' + str(battery.get('state', '')) +
+                                          (' · plugged in' if plugged and not charging else ''))
         self.battery_bar.setToolTip(self.battery_label.toolTip())
-        self.frame_label.setText('Frame: ' + ('connected' if connected else 'unavailable') + ' · ' + self.frame_host)
+        set_pill(self.frame_label, 'good' if connected else 'bad', ('Connected' if connected else 'Unavailable') +
+                 ' · ' + self.frame_host)
         self._update_dashboard_widgets()
 
     def refresh_theme(self):
@@ -3400,6 +4062,7 @@ class Window(QMainWindow):
             raw = bytes(process.readAllStandardOutput())
             config, name, colors, battery, version = parse_frame_status(raw)
             self._frame_state_changed(frame_state_serial(raw))
+            first = self.frame_config is None
             self.frame_config = config
             self.frame_version = version
             self._refresh_update_offer()
@@ -3408,6 +4071,10 @@ class Window(QMainWindow):
             if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
                 self.frame_folder_edit.setText(self._frame_transfer_folder())
             self._sync_pc_folder(self.frame_config)
+            if first:
+                # The widgets' readings need the Frame's settings: fetch them as soon as they
+                # arrive, not at the next 15-second refresh.
+                self.refresh_dashboard_widgets()
         except (ValueError, KeyError, TypeError, RuntimeError) as exc:
             self.frame_version = None
             self._refresh_update_offer()
@@ -3425,6 +4092,8 @@ class Window(QMainWindow):
         serial (or the Frame answering again) refreshes it; going quiet marks it offline."""
         was_online = getattr(self, '_frame_online', None)
         self._frame_online = online
+        if online and getattr(self, '_pairing_checked', None) != self.frame_host:
+            self._refresh_pairing()
         if not self.frame_view or not self._frame_view_ready:
             self._frame_serial = serial if online else None
             return
@@ -3436,6 +4105,71 @@ class Window(QMainWindow):
         self._frame_serial = serial
         if (was_online is False or (serial is not None and previous is not None and serial != previous)) and self.frame_bridge:
             self.frame_bridge.refresh()
+
+    def renew_pairing(self):
+        """A new token and certificate: the PC companion restarts with them and the Frame receives the new
+        pairing over SSH. Anything holding the old token (a copied pairing file) stops working."""
+        if not self._ask('Pair Again', 'Make a new pairing token and certificate for ' + self.frame_host + '?\n\n'
+                         'The Frame must be reachable now. The old pairing stops working everywhere.'):
+            return
+        self.message.setText('Checking that the Frame is reachable…')
+
+        def reachable(_raw):
+            try:
+                STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+                temp = STATE_DIR / ('token.' + uuid.uuid4().hex + '.tmp')
+                temp.write_text(secrets.token_urlsafe(32) + '\n')
+                os.chmod(temp, 0o600)
+                os.replace(temp, TOKEN_FILE)
+                for name in ('tls.crt', 'tls.key'):
+                    (STATE_DIR / name).unlink(missing_ok=True)
+                subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'framework_pc.py'), '--pairing'],
+                               check=True, capture_output=True, timeout=60)
+                subprocess.run(['systemctl', '--user', 'restart', 'framework-pc.service'],
+                               check=False, capture_output=True, timeout=30)
+                data = (STATE_DIR / 'pairing.json').read_bytes()
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.message.setText('Could not make a new pairing: ' + str(exc)[:160])
+                return
+            self.pairing_label.setText(pairing_summary())
+            self._ssh('umask 077 && install -d -m 700 ~/.config/framework && '
+                      'cat > ~/.config/framework/pc_companion.json.new && '
+                      'mv ~/.config/framework/pc_companion.json.new ~/.config/framework/pc_companion.json',
+                      lambda _raw: (setattr(self, '_pairing_checked', self.frame_host),
+                                    self.message.setText('Paired again: the Frame has the new token and certificate.')),
+                      data, on_error=lambda exc: self.message.setText(
+                          'This PC has a new pairing, but the Frame could not receive it (' + str(exc)[:80] +
+                          '). Use Pair Again once the Frame is reachable.'))
+        self._ssh('true', reachable, on_error=lambda exc: self.message.setText(
+            'Nothing changed: the Frame is not reachable (' + str(exc)[:100] + ').'))
+
+    def _refresh_pairing(self):
+        """Brings the Frame's copy of this PC's pairing up to date (v1.0.22 added the certificate
+        fingerprint that encrypts the Frame's requests). Only a pairing that already holds this PC's
+        token is updated, so a Frame paired with another PC is left alone."""
+        self._pairing_checked = self.frame_host
+        try:
+            local = json.loads((STATE_DIR / 'pairing.json').read_text('utf-8'))
+        except (OSError, ValueError):
+            return
+        if not isinstance(local, dict) or not local.get('fingerprint') or not local.get('token'):
+            return
+
+        def check(raw):
+            try:
+                remote = json.loads(raw or b'{}')
+            except ValueError:
+                return
+            if not isinstance(remote, dict) or remote.get('token') != local['token'] or \
+                    remote.get('fingerprint') == local['fingerprint']:
+                return
+            data = (json.dumps({**remote, **local}) + '\n').encode()
+            self._ssh('umask 077 && cat > ~/.config/framework/pc_companion.json.new && '
+                      'mv ~/.config/framework/pc_companion.json.new ~/.config/framework/pc_companion.json',
+                      lambda _raw: self.message.setText('Frame pairing updated: its connection to this PC is now '
+                                                        'encrypted.'), data)
+        self._ssh('cat ~/.config/framework/pc_companion.json 2>/dev/null || true', check,
+                  on_error=lambda _exc: setattr(self, '_pairing_checked', None))
 
     def save_host(self):
         host = self.host_edit.text().strip()

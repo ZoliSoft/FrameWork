@@ -3,6 +3,83 @@
 November 12 review: deployed development source; hardware acceptance remains open.
 See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](STATE_REVIEW_2026-11-12.md).
 
+- **Encrypted PC companion connection:** the Frame's requests to the PC companion used plain
+  HTTP with the pairing token in clear text. The PC now makes its own TLS certificate, and the
+  pairing the Frame receives over SSH carries its SHA-256 fingerprint. The Frame connects only to
+  a PC presenting exactly that certificate, and sends the token only after it matched. From the
+  network the companion now answers only TLS; plain HTTP works only on the PC itself (the desktop
+  app). An older pairing is upgraded by the desktop app the next time it reaches the Frame.
+  Settings → Frame Connection → **Pair Again** makes a new token and certificate, so any old copy
+  stops working.
+- **File transfers you can follow, stop and trust:** transfers between the PC and the Frame now
+  use rsync over the same SSH connection, one file at a time, with a live percentage and speed.
+  **Cancel** keeps what arrived and **Resume** continues from there. Each file is checked by
+  SHA-256 on both sides after it lands, and a copy that differs is removed. When names already
+  exist you choose **Replace**, **Keep Both** ("name (2).ext") or **Skip**. While the Frame streams
+  from the PC, transfers are held to 20 MB/s so the stream keeps its bandwidth.
+- **Safer backup restore:** restoring a backup first saves both devices' current settings as a
+  "before-restore" backup, restores the Frame, and only then writes the PC's settings, all of
+  them or none. If the PC's settings can't be written, the Frame's are put back.
+- **Optional automatic repair of a stuck PC Desktop capture:** off by default (Dashboard → Desktop
+  Capture → Restart Automatically When Stuck). It restarts Steam and SteamVR only after the capture
+  has been stuck for 20 seconds, never while a game runs, at most three times a day and 30 minutes
+  apart. Three minutes later it records whether the restart fixed it.
+- **Incident Capture (Diagnostics):** off by default. While on, the readings Connection Health
+  already takes are kept for one minute. A serious stream, Wi-Fi or PC event saves that minute,
+  the next 30 seconds, nearby events, the PC's status and a short log tail, with addresses,
+  e-mails, tokens and home folders removed. At most 20 a day and one per 5 minutes, kept 7 days,
+  5 MB in all. View, export (to Logs) or delete them on the panel. The PC's **Get Logs** brings
+  them back with a timeline lining Frame incidents up with the PC's own logs.
+- **Performance profiles (Cooling → Performance):** Stock, Responsive (GPU floor 500 MHz),
+  Balanced Battery (GPU ≤ 770 MHz, CPU ≤ 2.5 GHz) and Battery Saver (GPU ≤ 629 MHz,
+  CPU ≤ 1.95 GHz). Every value comes from the Frame's own frequency tables and never exceeds
+  stock; governors and thermal limits are untouched. The root Cooling controller applies them and
+  writes the hardware's own limits back whenever it stops; sysfs resets at reboot anyway. Needs
+  the Cooling controller reinstalled. `tools/perf_suite.py` now records which profile was active.
+- **Controls (new module): the aux button, knocks and headset taps.** Off until turned on. It
+  replaces Frame Aux Shortcuts and KnockThru with one small helper (`native/framework_input`)
+  that SteamVR runs alongside FrameWork:
+  - **Aux button:** press once to five times, or hold, each with its own action: passthrough
+    on/off, passthrough style, passthrough while held, mic mute, VRChat mute (OSC), media keys,
+    screenshot (also into Steam), recenter, SteamVR dashboard, performance graph, Frame Perf
+    Overlay, brightness steps, frameeyeosc eye actions, the FrameWork panel, SteamVR's own aux
+    action, or your own commands. The button is taken from SteamVR only while the helper runs and
+    is given back on every exit (including crashes, and by `frameworkctl.py aux-restore`). With no
+    controllers on, it can stay SteamVR's head-pointer select.
+  - **Knocks:** controllers together, on a surface or on the headset, twice or three times, each
+    with its own action (passthrough by default). Calibrate each kind in the panel (record ten,
+    check it, saved automatically with Undo); a game can be set to ignore knocks. Each calibration
+    knock buzzes once if it counted and twice if not, and the panel says why: no pause before it,
+    the controller moving, too small a swing, too quick, the wrong kind, or too light (with its
+    strength against what is needed).
+  - **Passthrough switching is confirmed against SteamVR itself** (its events in a game, its
+    setting in SteamVR Home), one change at a time. Steam's Room View button, which toggles, is
+    pressed only when SteamVR's message cannot be sent; pressing it after a slow confirmation
+    had undone the switch (on, then straight off).
+  - **Headset taps:** twice or three times on the headset (off by default). A tap that was
+    really a knock is not counted twice.
+  - **Take over:** one button copies what Frame Aux Shortcuts and KnockThru are set to do,
+    including the knock calibration, then stops and unregisters them. Nothing is deleted; **Bring
+    back** restores them. Passthrough is switched through SteamVR's own message, confirmed, and
+    falls back to pressing Steam's Room View button.
+  - Buzz and sound confirm each action, and a failed one buzzes three times. Twenty seconds of
+    motion can be recorded to Logs for reports. Knock detection and its thresholds are ported
+    from KnockThru and tested against its Steam Frame recordings; see `THIRD_PARTY_NOTICES.md`.
+- **Text entry on the wrist panel:** text fields on the wrist's panel open SteamVR's keyboard,
+  as they do on the dashboard panel.
+- **Fewer start-up warnings:** the native panel asks Qt for software rendering outright, so
+  Qt's failed attempts at OpenGL contexts no longer log warnings at every start. `doctor` now
+  says whether the panel helper is running.
+- **Games keep their controllers while FrameWork is on screen:** SteamVR's laser takes the
+  controllers away from the game whenever a visible overlay asks for it. The wrist button (with
+  laser Button Input), the wrist panel, its handle and lock, the main panel and the Control Bar all
+  asked for it just by being shown, so seeing the wrist icon froze the game's input. Now they ask
+  only while a controller points at one of them. FrameWork casts a ray from each controller's tip
+  (the place SteamVR's laser starts from), with a narrow cone of rays around it so edges and small
+  buttons count. The laser stays on for a moment after you look away, and for as long as a press or
+  a laser carry lasts. Touch input never takes the laser. Pointing away gives the controllers
+  straight back to the game. A game's own in-game laser still can't click SteamVR overlays, so use
+  SteamVR's laser or touch.
 - **The PC's Desktop, Library and Settings tabs can be grouped again:** Steam's November 2026
   update replaced the connected PC's two bar tabs (Desktop and Steam) with three (Desktop,
   Library and Settings). FrameWork recognised only the old pair, so the PC tiles stopped matching
@@ -18,6 +95,108 @@ See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](
   another one, so it can never loop. The PC also reads its VR Link settings for status updates
   straight from SteamVR's settings files, without connecting at all. Changing a setting, the
   Devices tab, Tweaks and Customization all use the held connection.
+- **PC Dashboard, one pane of truth:** the Diagnostics widget shows Battery, CPU Load, GPU Load,
+  Memory Used, System Disk Free, User Disk Free, CPU Temp, GPU Temp and Fan Output, each with a
+  meter (from one Frame request that also serves Cooling). Cooling has a button for each saved
+  custom profile (such as Aggro) beside the built-in four. No widget sends you elsewhere: the
+  "Open <Module>" buttons are gone. Connections and Desktop Capture can be removed like any widget
+  and added back; widgets already on the Dashboard are greyed out in Add Widget.
+- **Apps folders:** any number can be open at once, and which are open is kept in the Frame's
+  settings (across restarts, and the same in the PC's Frame Controls).
+- **Dock on the navigation rail:** the dock-beside-window toggle moved from the Control Bar to the
+  rail, just above Settings. The Control Bar keeps its detach-from-panel button.
+- **Performance suite (`tools/perf_suite.py`):** on the Frame, records each process group's CPU
+  and GPU time, GPU load and clock, temperatures, fan, pressure, FrameWork's memory and SteamVR's
+  frame timings (`tools/perf_timing`, read-only) while it moves the panel through scenes, then
+  restores the panel and prints a summary with provisional budgets.
+- **Themes set the passthrough tint:** every theme now has a Passthrough colour (a hue, as
+  SteamVR's Room View takes it), shown as the set-apart fourth swatch on its card. Customization →
+  Room → **Match Tint to Theme** (which replaces Match Tint to Content) makes the theme in use set
+  the room's tint, following theme changes and theme edits; picking a colour by hand turns it off.
+  Built-in themes can now be edited as well as custom ones (Edit Theme opens the theme shown):
+  only the changed colours are kept, the card carries a pencil mark, and **Reset to Default**
+  (tap twice) brings back its own colours. Custom themes made before this take their accent's hue.
+- **Customization, Tweaks and Settings redesign:** the three pages share one layout. Each opens
+  with a tab bar (Customization: Theme, Room, Startup; Tweaks: Streaming, Eye Tracking, PC
+  Desktop; Settings: General, Panel, Wrist, System; the tab shown is remembered), then titled
+  groups of rows: a setting's name and a one-line hint on the left, its control on the right.
+  Choices are joined segmented controls, numbers are `− value +` steppers, sliders show their
+  value, colours are a swatch that opens the picker, and the long explanations are one-line
+  hints. Tweaks shows at its top whether streaming settings can change now, the PC companion's
+  state, and a stuck PC Desktop capture with a button to its tab. The Control Bar's switch, items
+  and sizes moved from General to Panel; Exit FrameWork and the version are under System. The
+  focus fix is called Capture Protection on both devices.
+- **PC app, one look with the Frame:** the header battery shows the Frame's plug with a bolt
+  while charging (a check mark when plugged in but not charging), drawn with the Frame's own
+  glyph. Settings and Utilities use the Frame's groups and rows (Settings in a centred column;
+  the derived content folders listed under each root); the tabs are styled like the Frame's tab
+  bar. Dashboard: Connections shows status pills; Desktop Capture and the Tweaks widget use the
+  Frame's words (Ready, Starting, Running, Stuck); widget readings load as soon as the Frame
+  answers instead of after 15 seconds; the widgets' remove button shows its ×.
+- **Wrist menu (D-027):** pressing the wrist button extends module buttons down the arm (Apps,
+  Cooling, Diagnostics and Settings by default; choose which and their order in Settings > Wrist
+  Button > Arm Buttons). Touching one raises its module (Settings too) in a panel standing on the
+  arm; touching it again, or the module's close button, lowers it back in. Panel Input chooses
+  how the panel is used: by touch (a tap clicks, moving the tip scrolls, and holding still for
+  half a second presses and drags), with SteamVR's laser (which points at the panel rather than
+  a game while it is up), or both (the default). The wrist and arm buttons play the panel's tap
+  sounds, and the panel's own sounds play on the wrist as well. The arm buttons follow the arm however the wrist button is turned
+  (Rail Direction turns their route); the panel stays upright on the side of the arm that is up
+  when it opens. Settings for the arm buttons' size and spacing, the panel's size, text size,
+  position, rotation and input, and the animation speed (or off). All motion is the helper moving and cropping surfaces, so the pages are not repainted
+  to animate. The panel's page is made on first use and let go after 5 unused minutes. Text
+  fields cannot be typed into on the wrist yet.
+- **Wrist Side and Reset Wrist Menu:** Settings > Wrist Button > Wrist Side switches the button
+  between the inner wrist and the back of the wrist (like a watch). Each side keeps its own
+  button, arm button and panel position, so switching back returns to where you left it. Reset
+  Wrist Menu (with a confirm) returns the sizes and the current side's position to their start;
+  the hand, side, arm modules, panel input and animation stay. The panel now opens on the side
+  of the arm that is up as you look at it (your head's up, not the room's), so it reads upright
+  with the wrist turned over. New installs start on the inner wrist.
+- **Button Input and moving the wrist menu by hand:** Settings > Wrist Button > Button Input
+  chooses touch, SteamVR's laser or both for the wrist and arm buttons (touch by default, as the
+  laser points at them whenever the button shows). Move by Hand: Unlocked, hold the tip on the
+  wrist button for half a second to pick it up with its arm buttons and panel, move it, and hold
+  still to put it down; hold an arm button to swing the row round the wrist button; a handle
+  under the open panel moves the panel (hold). Picking up by touch works whatever Button Input
+  is. With the laser, press, drag and let go of the trigger instead (the laser slipping off what
+  it carries doesn't drop it); a quick click still presses. Lock again in Settings. Moved places are saved as the same
+  settings the buttons in Settings change.
+- **Arranging the wrist menu, made visible:** with Lock Position off, the wrist button and arm
+  buttons wear a dashed ring, a card under the arm says what can be held and moved, and a Lock
+  button beside the wrist button locks everything again in one touch. The panel is moved by a
+  tab on its top edge with the panels' usual pill handle. Set Default Location remembers each
+  side's arrangement, and Return to Default Location brings it back after a stray move.
+- **Settings in categories:** Modules and Control Bar, Interface, Panel and Control Bar, Wrist
+  Menu, Wrist Menu Buttons and Panel, Apps, and Storage and Backup, each closed until opened
+  (and remembered). The wrist menu's position and turn steppers are gone (things are placed by
+  hand); its sizes use the usual S/M/L frames, its on/off settings are slider switches, and
+  Animation reads Off, Slow, Normal, Fast.
+- **Wrist menu ready from the start:** the wrist's panel no longer says "Connecting to
+  FrameWork" until the dashboard panel has been opened (its page is given the latest state as it
+  loads), and the wrist and arm buttons wear the theme's colours from the start (the theme is
+  applied while the panel is still closed).
+- **Arm buttons follow the viewing angle:** they show and hide with the wrist button (they
+  used a 25° wider angle); an open panel still stays up a little longer for reading.
+- **PC companion found again:** newer Steam clients stream on TCP 27037; the Frame now finds the
+  PC from a connection on 27036 or 27037.
+- **Dialogs stay on the panel:** confirmations such as Exit FrameWork are centred on the visible
+  panel, not the whole page behind it (which can be wider or taller with the Control Bar).
+
+- **Wrist button (first step, D-026):** FrameWork's icon, in the current theme, on the back of
+  the left controller (the right in Settings). It shows only while its face is turned toward
+  you, within a viewing angle set in Settings, and is pressed by touching it with the tip of
+  the other controller: no laser, so a running game keeps its input. Touches count only while
+  it shows, and only after the other controller has moved away since it appeared. A press opens
+  or closes FrameWork, as the taskbar's FrameWork button does, with or without the Steam
+  dashboard. Settings > Wrist Button: on/off, hand, size, viewing angle, touch distance (how
+  close the tip must come, 0.5–6 cm), its position on the controller (X across, Y height, Z
+  along the arm) and its rotation about each of those axes; on the right hand it is placed as
+  the mirror image. The tip is found from SteamVR's model of the pressing controller (its
+  "tip" part), falling back to the controller's front 15 cm. The journal logs each press and
+  each touch that came close without pressing, with the closest distance. It is drawn once per look; at rest it costs one pose read per frame. The helper
+  now needs Qt SVG (`Qt6Svg`), which SteamOS includes.
+
 - **Performance:** the headset panel copied and SHA-1-hashed its whole page 4 times a second
   at idle and 20 times a second during any laser movement or scrolling (12% of a core idle,
   over 60% in use, measured on the Frame). It now copies only when the page reports a change,

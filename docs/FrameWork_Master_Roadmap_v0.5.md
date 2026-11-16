@@ -1,6 +1,6 @@
 # FrameWork master roadmap v0.5
 
-**Updated:** 2026-11-12 (Pacific)
+**Updated:** 2026-11-15 (Pacific). Phase plan revised by the user on November 15 (D-028).
 
 **Reviewed baseline:** `dev` at `3c1eaff` (v1.0.22 development source), live Frame SSH diagnostics and installed configuration, local PC installation, and local test results. See the [state review and validation receipt](STATE_REVIEW_2026-11-12.md). The November 9 dossier decisions carried forward below come from the previous roadmap; the original dossier was not re-reviewed.
 
@@ -15,6 +15,47 @@
 FrameWork remains an unprivileged headset service with a native OpenVR panel, runtime Steam UI integration, built-in modules, and an optional PC companion. The built-in manifest allowlist and validated RPCs are real; the general worker supervisor, third-party permission sandbox, typed event bus, and module marketplace described in v0.4 are **not implemented**. The roadmap must not imply that manifest permission labels isolate code running under the same Unix user.
 
 **Immediate release gate (November 12):** v1.0.21 restored native-panel installation by default when build dependencies exist; v1.0.22 adds further docking, detached-bar and resize work. The old fallback-only description is superseded. The Frame has the native helper running and the inspected runtime sources match this checkout, but this review did not visually accept the panel. Graphics initialization warnings are present in this boot's journal. Recheck steady visibility, move/resize, docking, keyboard and input over other apps, then measure the cost of keeping the helper warm. The installed root Cooling wrapper also differs from the current source and lacks the newer conflict helper. Controller-attached Quick Controls follows these stabilization and acceptance gates.
+
+## Since the November 12 review
+
+- **SteamVR crash trigger fixed (November 13):** FrameWork opened and closed a SteamVR connection for each settings read (about every 15 s on the PC). Each disconnect made VR Link destroy its swap textures, and one was followed by a GPU fault that took SteamVR down mid-game. Each side now holds one connection per SteamVR session (`framework/vrsettings.py`), and the PC reads status from SteamVR's settings files. Committed `eb50c83`.
+- **PC Desktop, Library and Settings tabs (November 13):** Steam's update replaced the PC's two bar tabs with three; Dock/Folders recognises them. Committed `0b050ea`.
+- **Laser on demand (November 14, headset-confirmed by the user):** FrameWork surfaces ask for SteamVR's laser only while a controller points at one of them (`LaserGate` in `native/frame_overlay.cpp`), so showing the wrist button, wrist panel, main panel or Control Bar no longer takes a game's input. Touch never takes the laser. This meets the wrist gate "one laser and no lost game input while it is shown". **Uncommitted**, together with the wrist menu work (D-026, D-027).
+
+- **November 15, implementation pass (D-028), deployed to the Frame and PC, uncommitted:**
+  - **Phase 0:** PC backup restore saves both devices' settings first and restores the Frame
+    before the PC (all-or-none on the PC, with the Frame put back on failure). The native panel
+    asks Qt for software rendering outright, which ends the `QRhiGles2` warnings. Qt WebEngine's
+    GPU-vendor probe still logs two harmless Vulkan lines. `doctor` reports whether the helper
+    runs. **Open:** root Cooling install (needs the user's sudo), and the headset and
+    cold-boot checks.
+  - **Phase 1:** text entry on the wrist panel through SteamVR's keyboard. **Open:** a headset
+    check, and cost measured with the menu folded and open.
+  - **Phase 2:** TLS with a pinned certificate for Frame-to-PC requests (verified live: the right
+    pin works, a wrong pin never sends the token, plain HTTP from the network is refused). rsync
+    transfers with progress, cancel and resume, SHA-256 verification and collision choices
+    (verified live, 200 MB both ways, interrupted and resumed). Pair Again revokes the old
+    token. Opt-in automatic capture repair with game, cooldown and daily guards and a
+    post-check.
+  - **Phase 3:** opt-in incident capture with a one-minute ring buffer, 30 s follow-up,
+    redaction, limits, review, export and deletion, plus a PC/Frame timeline in Get Logs.
+  - **Phase 4:** stock-limit performance profiles applied by the root controller, and the
+    active profile recorded in `perf_suite.py`. **Open:** root install, then per-profile
+    standalone benchmarks and thermal soak.
+  - **Phase 5 exploration:** the user runs KnockThru 1.2.0 (MIT) and Frame Aux Shortcuts. The
+    headset's `gpio-keys` (KEY_MACRO1, readable by the `input` group) carries the aux button. No
+    IMU is exposed outside SteamVR's driver. SteamVR screenshots are under
+    `userdata/<id>/760/remote/250820/screenshots`.
+  - **Phase 5, items 1–2 built (November 15):** the Controls module (D-029). One native helper
+    reads the aux button (keymap handed over, never grabbed) and SteamVR poses for knocks and
+    headset taps; the service maps them to actions. Imports and retires Frame Aux Shortcuts and
+    KnockThru reversibly. Tests: 22 Python, one Node page test, and the C++ detector tests run
+    against KnockThru's recordings (`tools/fetch_knock_recordings.sh`). Installed and taken over
+    on the Frame on November 15 (the preflight first caught Steam's CEF debugger forwarded to
+    the LAN on 8081/8088; the user turned remote debugging off). Your mappings and the three knock
+    calibrations carried over; both apps are stopped, nothing deleted. Idle load: helper 0.23% of
+    one core and 17 MB, against 0.29% and 138 MB for the two apps. **Open:** acceptance in the
+    headset, then removing the two apps once the user accepts.
 
 ## What is enabled now
 
@@ -116,7 +157,9 @@ The [Frame Controls parity](FRAME_CONTROLS_PARITY_2026-11-12.md) items were addr
 
 ### 1. Controller laser research — first visual customization investigation
 
-**Priority:** high research. Determine which SteamVR component owns the system beam on the installed build, and whether a supported or safely reversible color control exists. Color comes first; thickness, glow and other effects follow only if the same route supports them. Test standalone and streamed PCVR separately. Games may draw their own rays.
+**Closed, not proceeding (D-028, November 15).** Kept below for the record.
+
+**Former priority:** high research. Determine which SteamVR component owns the system beam on the installed build, and whether a supported or safely reversible color control exists. Color comes first; thickness, glow and other effects follow only if the same route supports them. Test standalone and streamed PCVR separately. Games may draw their own rays.
 
 Valve's [controller-relative overlay transform](https://github.com/ValveSoftware/openvr/wiki/IVROverlay::SetOverlayTransformTrackedDeviceRelative) moves an **application-owned overlay** with a tracked device. It does not establish control over Valve's laser. The [OpenVR laser-hiding issue](https://github.com/ValveSoftware/openvr/issues/1236) is a feature request, not proof of a released API. The proof gate is one correctly aligned, interactive beam with no duplicate native beam, negligible measured frame cost, and clean removal. If the native beam cannot be recolored or cleanly replaced, report that result and keep the setting out of the shipping UI.
 
@@ -161,16 +204,26 @@ Runtime frequencies above stock are **research only**. The Linux [OPP library](h
 
 The dossier's proposed Bluetooth Devices hub is **already represented** by the Devices tab; improve its headset acceptance and error states rather than create another hub. Theme Studio remains the shared styling source for the proposed wrist UI. Startup video/splash work stays in Customization. The dossier's separate `framework.status` and `framework.quick` names are logical components within Diagnostics/Control Strip until a split demonstrably improves isolation or navigation.
 
+### 7. Feature updates: gestures and Frame integration (Phase 5, D-028)
+
+**Priority:** after Phases 0–4 and ahead of overclocking. Each item starts with an exploration of options and an implementation route, discussed with the user before building. They fold features seen in other applications into FrameWork, in its own UI:
+
+1. **Knock for passthrough:** knocking on the headset turns passthrough on (and off).
+2. **Aux shortcut button remapping:** remap actions onto the Frame's buttons.
+3. **Screenshot sync:** Frame screenshots copied to the Steam PC automatically.
+4. **Custom multi-monitor display while PC streaming:** several PC monitors shown and arranged in the Frame.
+
 ## Delivery order and gates
 
-| Order | Deliverable | Gate before the next commitment |
+| Phase | Deliverable | Gate before the next commitment |
 |---|---|---|
-| 0 | **Performance first (D-024):** cut idle CPU/GPU and interaction latency. Then complete current v1.0.22 stabilization: native panel/bar, root Cooling update, new controls, backups, cold boot/video/splash and update/recovery checks. | Observed headset results and disabled/enabled first-open, idle resource, frame-time and battery receipts; verify privileged files separately from user-service deployment. |
-| 1 | **Wrist-mounted FrameWork (D-025):** controller-relative overlay spike, then the button that expands to rail + Control Bar and opens modules, with placement, angle, size and theme settings. Native-laser research follows. | Interactive outside the dashboard with one laser; no gameplay/input regression; measured cost folded and open; smooth native motion. Pointer research may end with a documented blocker. |
-| 2 | Harden the existing PC GUI and SSH bridge, preserve manual Steam/SteamVR recovery, and replace remaining plain-HTTP Frame-to-PC transport. Harden the already implemented clipboard, file, logs and backup workflows. | Pairing/revocation/reconnect, update/restore rollback, transfer checksum/progress/cancel and host-versus-headset boundaries. Automatic repair follows a reliable known-failure detector and post-check. |
-| 3 | Optional bounded incident capture, reviewed/redacted export and PC/headset timeline, extending existing passive history and manual logs ZIP. | Measure current collector first; user controls, bounded storage/retention, source/time provenance, review/deletion and degraded-link backoff. |
-| 4 | Stock-limit standalone performance profiles and benchmark comparison. | Sustained frame-time benefit and full restore under thermal/fault tests. |
-| 5 | Written overdrive feasibility review; conditional prototype only after a separate decision. | Driver/firmware path and safety instrumentation proven on this Frame; otherwise close as unsupported. |
+| 0 | **Complete v1.0.22 stabilization:** performance receipts, native panel/bar acceptance, root Cooling update, new controls, backups (including the PC restore saving what it replaces), cold boot/video/splash, update/recovery checks; then release v1.0.22. | Observed headset results and disabled/enabled first-open, idle resource, frame-time and battery receipts; privileged files verified separately from the user service. |
+| 1 | **Finish the wrist menu (D-025–D-027):** measured cost folded and open, dashboard open and closed, standalone and PCVR, text entry on the wrist panel. Laser colour research is dropped (D-028). | No gameplay/input regression (met by laser on demand); measured cost; smooth native motion. |
+| 2 | **PC companion and secure bridge:** replace the plain-HTTP Frame-to-PC transport; transfer checksums, byte progress, cancel/resume, collision choices and partial-file handling; pairing, revocation and reconnect; backoff on a poor link. Preserve manual Steam/SteamVR recovery. | Pairing/revocation/reconnect, update/restore rollback, transfer integrity and host-versus-headset boundaries. Automatic repair needs a reliable failure detector and post-check. |
+| 3 | **Optional bounded incident capture** in Diagnostics, reviewed/redacted export and a PC/headset timeline, extending passive history and the logs ZIP. | Current collector measured first; user controls, bounded storage/retention, provenance, review/deletion and degraded-link backoff. |
+| 4 | **Standalone performance profiles:** stock baselines, then stock-limit profiles and benchmark comparison. | Sustained frame-time benefit and full restore under thermal and fault tests. |
+| 5 | **Feature updates (section 7):** knock passthrough, button remapping, screenshot sync, multi-monitor streaming. | Per item: an agreed route, no input or performance regression, clean removal. |
+| 6 | **Overclocking review:** investigate and evaluate a safe path forward; written feasibility report. Any prototype only after a separate decision. | Driver/firmware path and safety instrumentation proven on this Frame; otherwise close as unsupported. |
 
 Core work runs alongside these steps: retire hardcoded release-target assumptions, add bounded source-aware telemetry and action contracts as actual consumers appear, implement and test module fault isolation, and improve compatibility fingerprints, safe mode, rollback and schema migrations. Existing validation, atomic writes, legacy layout upgrades and installer rollback cover only parts of the original platform plan. The shared FrameWork navigation rail exists; a dedicated native Steam left-menu adapter remains unimplemented and deferred pending a reliable integration route. Do not claim a third-party SDK or marketplace until untrusted-code isolation and permission enforcement exist.
 
@@ -189,4 +242,8 @@ Workspace snapshots, advanced audio/presence profiles, general media management,
 - **D-022 (November 12 review):** v1.0.22 is deployed development code, not a hardware-accepted release. Native rendering is the preferred installed path again; warm-helper cost and the panel/bar regressions require new receipts. Keep privileged Cooling deployment status separate from matching user-service files.
 - **D-023 (November 12 review):** Clipboard, basic files, logs, settings backups, basic audio, Steam notifications and passthrough/Chaperone controls are implemented. Schedule their remaining validation and hardening explicitly; do not describe them as unstarted products or complete the broader incident-capture, secure-transport or advanced-audio plans by implication.
 - **D-025 (November 12, user direction):** After the performance pass, the next feature is a wrist-mounted FrameWork. A themed button on the controller expands to the rail and Control Bar, opens modules between them, and retracts into the button. It is usable without the Steam dashboard, animated, and adjustable (position, angle, size). It goes on either hand (switchable) and shows only while its face is turned toward the wearer, within a user-set viewing angle. The dashboard panel keeps working as it does today.
+- **D-026 (November 13, user direction):** The wrist button is pressed by touching it with the other controller's tip, not with the laser, so it never takes a running game's input; a touch counts only while the button is showing (its face toward the wearer within the viewing angle) and only after the other controller has been away from it since it appeared. It starts on the left hand. Spike 1 (in the helper): the button, its visibility, touch press opening and closing FrameWork, and Settings for on/off, hand, size, viewing angle, touch distance, and position and rotation on the controller's X/Y/Z axes (user request after the first headset test, where the button could not be rotated or moved sideways and a tap only lit it). The fold-out rail and Control Bar follow once the spike is accepted on the headset.
+- **D-027 (November 13, user direction):** Spike 1 accepted (touch press works; the user placed the button on the inner wrist). The wrist button now extends a subset of FrameWork as buttons down the arm (default Apps, Cooling, Diagnostics, Settings; which modules and their order are settings). A chosen module, Settings included, opens in a panel that extends upward from the arm and retracts into it when closed (a first build opened Settings in a floating window; after trying it the user moved Settings onto the arm panel). The buttons are pressed by touch with the other controller's tip. The panel is used by touch (tap, move to scroll, hold to drag), SteamVR's laser, or both, as the user chooses (Panel Input; touch alone was hard on dense pages such as Settings). The wrist button and arm buttons play the panel's own tap sounds. The rail's route follows the arm whatever way the button is turned (the controller's backward axis laid onto the button's face), with a user Rail Direction turn on top; the panel stands upright for reading on the side of the arm that is up when it opens. Settings: arm button size, spacing and direction; panel size, text size, position, rotation and input; animation speed or off. Motion is native (surface transforms and texture bounds), and the module panel is a second, lazily made copy of the panel page that is released after 5 unused minutes. Text entry on the wrist panel is not available yet. Follow-up (same day, user direction): a Wrist Side setting (Inner Wrist / Watch) with each side's placement remembered for switching back, a Reset Wrist Menu action, and the panel's up side chosen from the head's up rather than the room's (switching sides by hand-tuning six angles was too hard). Second follow-up (user direction): laser/touch/both for the wrist and arm buttons (Button Input, touch default), and a lock with direct manipulation when unlocked: the button (with rail and panel), the rail's direction, and the panel (by a handle under it) are picked up with the other controller (touch hold, or laser press) and carried rigidly; the result is written back into the existing placement settings. GPU load with the panel open is being measured before any change. Third follow-up (user direction): discoverability while unlocked (dashed rings, an on-arm hint card, a one-touch Lock button), the panel's move handle as a tab on its top edge, per-side Default Locations, and Settings regrouped into collapsible categories with the wrist position steppers removed; sizes use the standard S/M/L frames and on/off settings standard switches.
+- **D-029 (November 15, user direction):** FrameWork's own Controls takes over the aux button actions of Frame Aux Shortcuts and knock passthrough from KnockThru; both apps are retired once it is verified in the headset. All their optional extras stay (VRChat OSC mute, frameeyeosc actions, custom commands, media keys), starting from the user's current mappings. Next after acceptance: screenshot sync, then multi-monitor with virtual monitors.
+- **D-028 (November 15, user direction):** Phase 0 stabilization, the open Phase 1 wrist items, Phase 2 PC companion work, Phase 3 incident capture and Phase 4 performance profiles are all to be implemented. Controller laser colour research is not proceeding. New Phase 5, feature updates (knock-to-passthrough, Frame button remapping, screenshot sync to the PC, multi-monitor display while PC streaming), goes ahead of the overclocking work, which becomes Phase 6: an investigation and evaluation of a safe path forward.
 - **D-024 (November 12, user direction):** Performance and responsiveness come before further feature work. About 25% CPU/GPU at idle with the panel open, and slow module switching, dropdowns and collapse are P0. Parity and new features wait for measured improvement.

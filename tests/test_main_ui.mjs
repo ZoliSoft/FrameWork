@@ -64,6 +64,12 @@ class Element {
 function descendants(root) { return [root, ...root.children.flatMap(descendants)]; }
 function find(root, predicate) { return descendants(root).find(predicate); }
 const flush = () => new Promise(setImmediate);
+// Customization, Tweaks and Settings show one tab at a time: open the one named ('manage:wrist').
+function openTab(root, tab) {
+  const button = find(root, el => el.dataset?.fwTab === tab);
+  assert.ok(button, 'there is a ' + tab + ' tab');
+  if (button.attributes.get('aria-selected') !== 'true') button.fire('click');
+}
 
 test('global add, themed controls, long press edit, drag placement, and consolidation', async () => {
   const head = new Element('head'); const body = new Element('body');
@@ -78,8 +84,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const state = {
     config:{modules:{diagnostics:{enabled:true},tweaks:{enabled:true},devices:{enabled:true},customization:{enabled:true,theme:'classic'},cooling:{enabled:true,profile:'stock',custom_curve:[[40,30],[55,35],[70,58],[80,78],[90,98]]},dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],
       root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}},
-    themes:[{id:'classic',name:'Classic',colors:{}},
-      {id:'ember',name:'Ember',colors:{accent:'#ffae70',blue:'#f47b73',surface:'#251a1b'}}],
+    themes:[{id:'classic',name:'Classic',colors:{passthrough:'#0500ff'},builtin:true,defaults:{passthrough:'#0500ff'}},
+      {id:'ember',name:'Ember',colors:{accent:'#ffae70',blue:'#f47b73',surface:'#251a1b',passthrough:'#ff6f00'},builtin:true,
+       defaults:{accent:'#ffae70',blue:'#f47b73',surface:'#251a1b',passthrough:'#ff6f00'}}],
     candidates:[{key:'overlay:aux',label:'Aux Button',icon:'/overlays/thumbnail?key=aux'},
       {key:'overlay:perf',label:'Perf',icon:'/overlays/thumbnail?key=perf'},
       {key:'overlay:spare',label:'Spare',icon:''},
@@ -141,6 +148,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     else if (action === 'set_module_enabled') (state.config.modules[arg.module_id] ||= {enabled:true}).enabled = arg.enabled;
     else if (action === 'set_theme') state.config.modules.customization.theme = arg.theme;
     else if (action === 'set_system_theme') state.config.modules.customization.system_wide = arg.enabled;
+    else if (action === 'save_theme' && !arg.id?.startsWith('user_') && arg.id) {
+      const theme = state.themes.find(item => item.id === arg.id);
+      Object.assign(theme, {colors:{...theme.defaults, passthrough:arg.colors.passthrough, accent:arg.colors.accent}, edited:true});
+    } else if (action === 'reset_theme') {
+      const theme = state.themes.find(item => item.id === arg.id);
+      Object.assign(theme, {colors:{...theme.defaults}, edited:false});
+    } else if (action === 'set_theme_tint') state.config.modules.customization.passthrough_theme = arg.enabled;
     else if (action === 'save_theme') {
       const id = arg.id || 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
       state.config.modules.customization.profiles ||= [];
@@ -195,6 +209,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       action === 'cooling_status' ? {stock_control:true,framework_controller:false,
       fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} :
       action === 'tweaks_status' ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
+      action === 'appearance_status' ? {values:{passthrough_auto_tint:true,passthrough_hue:0.67,chaperone_style:0,
+        chaperone_red:0,chaperone_green:255,chaperone_blue:255,chaperone_opacity:153,chaperone_floor:false,
+        chaperone_distance:0.7,chaperone_height:2.4}} :
       ['splash_status','set_splash_folder','set_splash_image','restore_splash_image'].includes(action) ? (() => {
         state.splashCalls = [...(state.splashCalls || []), [action, arg]];
         if (action === 'set_splash_folder') state.splashFolder = arg.path;
@@ -374,26 +391,24 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(rail.children[6].className.includes('fw-rail-bottom'));
 
   rail.children[4].fire('click'); await flush(); await flush();
-  assert.ok(panel.textContent.includes('Startup Videos'));
-  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').parent,
+  // Customization shows one tab at a time (Theme, Room, Startup); the tab survives a re-render.
+  assert.deepEqual(descendants(panel).filter(el => el.dataset?.fwTab?.startsWith('customization:')).map(el => el.textContent),
+    ['Theme', 'Room', 'Startup']);
+  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').parent,
     find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').parent);
+  openTab(panel, 'customization:startup');
+  assert.ok(panel.textContent.includes('Startup Video') && panel.textContent.includes('Splash Screen'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme'), 'other tabs are not shown');
+  window.FrameWorkUI.receiveState(state); await flush();
   assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').parent,
     find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview video').parent);
-  // Every section is a card that collapses; the choice survives a re-render.
-  for (const title of ['Themes', 'Passthrough', 'Chaperone', 'Startup Videos', 'Splash Screen'])
-    assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Collapse ' + title).attributes.get('aria-expanded'), 'true');
-  find(panel, el => el.attributes.get('aria-label') === 'Collapse Themes').fire('click');
-  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes'), 'a collapsed card hides its body');
-  window.FrameWorkUI.receiveState(state); await flush();
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Expand Themes'));
-  find(panel, el => el.attributes.get('aria-label') === 'Expand Themes').fire('click');
   // Splash screen: a picker each for logo and background, then eye, floppy disk and trash.
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Customize Splash Images'));
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save splash screen').disabled, 'nothing to save until a picker changes');
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove custom splash images').disabled, 'nothing custom to remove');
   find(panel, el => el.attributes.get('aria-label') === 'Background image picker').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Moon').fire('click');
-  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Moon/);
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Moon/);
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview splash screen').fire('click');
   const stage = find(panel, el => el.attributes.get('aria-label') === 'Splash screen preview');
   assert.ok(stage, 'the preview opens in the section');
@@ -407,14 +422,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   await flush(); await flush(); await flush();
   assert.deepEqual(state.splashCalls.at(-1), ['set_splash_image',
     {slot:'background',path:'/home/steamos/Pictures/moon.png'}]);
-  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Moon/);
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Moon/);
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove custom splash images').fire('click');
   assert.notDeepEqual(state.splashCalls.at(-1), ['restore_splash_image', {slot:'background'}], 'the first tap only arms Remove');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove custom splash images').fire('click');
   await flush(); await flush(); await flush();
   assert.deepEqual(state.splashCalls.at(-1), ['restore_splash_image', {slot:'background'}]);
-  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Background: Stock/);
-  assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
+  assert.match(find(panel, el => el.attributes.get('aria-label') === 'Background image picker').textContent, /^Stock/);
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steam default', 'playing at startup');
   assert.ok(!panel.textContent.includes('Steamframe Startup'), 'movie list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   assert.ok(panel.textContent.includes('Steamframe Startup'));
@@ -436,7 +451,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(!find(panel, el => el.tag === 'video'));
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click'); await flush(); await flush();
   assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm');
-  assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'));
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steamframe Startup', 'playing at startup');
   // Custom videos are configured in a modal; importing previews without setting.
   assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'import-startup-movie'));
   find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').fire('click');
@@ -470,11 +485,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.movieCalls.at(-1), ['download_startup_movie', {id:'owned:26962494458'}]);
   assert.equal(find(panel, el => el.tag === 'video').src, '/communityitemscache/startupmovies/26962494458_abc.webm');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
-  assert.ok(panel.textContent.includes('Now playing at startup: Steamframe Startup'), 'preview kept the prior selection');
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steamframe Startup', 'preview kept the prior selection');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click');
   await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['select_startup_movie', {id:'owned:26962494458'}]);
-  assert.ok(panel.textContent.includes('Now playing at startup: Paddles'));
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Paddles', 'playing at startup');
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').disabled, 'already in use');
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Paddles · current'));
@@ -482,8 +497,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove download').fire('click');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove download').fire('click'); await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'owned:26962494458'}]);
-  assert.ok(panel.textContent.includes('Now playing at startup: Steam default'));
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steam default', 'playing at startup');
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Download and preview'), 'still owned, can download again');
+  openTab(panel, 'customization:theme');
   find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme').fire('click');
   assert.equal(panel.style['--fw-theme-accent'], '#ffae70');
   assert.ok(!panel.textContent.includes('Restore Classic'));
@@ -499,8 +515,43 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const wideOff = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
   wideOff.checked = false; wideOff.fire('change'); await flush(); await flush();
   assert.equal(state.config.modules.customization.system_wide, false);
-  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom Themes'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Edit Themes'));
+  // A built-in theme opens drafted (Ember is in use): its name is fixed and it cannot be deleted.
+  assert.equal(find(panel, el => el.dataset?.fwKeyboardField === 'theme-name').value, 'Ember');
+  assert.ok(find(panel, el => el.dataset?.fwKeyboardField === 'theme-name').disabled);
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Delete theme'));
+  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Reset to Default'), 'nothing to reset yet');
+  find(panel, el => el.attributes.get('aria-label') === 'Pick Passthrough color').fire('click');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Brightness'), 'the passthrough tint is a hue alone');
+  find(panel, el => el.attributes.get('aria-label') === 'Choose color #00ff00').fire('click');
+  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
+  assert.equal(state.themes.find(item => item.id === 'ember').colors.passthrough, '#00ff00');
+  // An edited built-in theme carries a mark, and Reset to Default (tapped twice) restores it.
+  const emberCard = find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme');
+  assert.ok(find(emberCard, el => el.attributes.get('aria-label') === 'Edited'), 'edited mark');
+  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Preview Classic theme'),
+    el => el.attributes.get('aria-label') === 'Edited'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Reset to Default').fire('click'); await flush();
+  find(panel, el => el.tag === 'button' && el.textContent === 'Confirm Reset').fire('click'); await flush(); await flush();
+  assert.equal(state.themes.find(item => item.id === 'ember').edited, false);
+  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme'),
+    el => el.attributes.get('aria-label') === 'Edited'));
+  // Room: Match Tint to Theme shows the theme's tint and leads to the theme's editor.
+  openTab(panel, 'customization:room'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('Match Tint to Theme') && !panel.textContent.includes('Match Tint to Content'));
+  const match = find(panel, el => el.attributes.get('aria-label') === 'Match passthrough tint to theme');
+  assert.equal(match.checked, false);
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Change Passthrough Color'), 'its own colour while off');
+  match.checked = true; match.fire('change'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.passthrough_theme, true);
+  assert.ok(panel.textContent.includes('Ember sets the tint'));
+  find(panel, el => el.attributes.get('aria-label') === "Edit the Ember theme's passthrough color").fire('click'); await flush();
+  assert.equal(find(panel, el => el.dataset?.fwKeyboardField === 'theme-name').value, 'Ember');
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Hue'), 'opens on the passthrough picker');
+  find(panel, el => el.attributes.get('aria-label') === 'Close Edit Themes').fire('click'); await flush();
+  openTab(panel, 'customization:theme');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'New theme').fire('click'); await flush();
   const themeName = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   themeName.value = 'Sunset'; themeName.fire('input');
@@ -531,13 +582,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(state.config.modules.customization.profiles[0].colors.accent, '#8e0b0b');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
+  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Sunset').at(-1).fire('click'); await flush();
   const rename = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   rename.value = 'Evening'; rename.fire('input');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.profiles[0].name, 'Evening');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Themes').fire('click'); await flush();
+  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Evening').at(-1).fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Delete theme').fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Delete theme').fire('click'); await flush(); await flush();
@@ -604,13 +655,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'foveated_angle', value:2}]);
   assert.ok(panel.textContent.includes('+2°'));
   assert.ok(panel.textContent.includes('Sharpening strength'), 'strength shows while sharpening is on');
+  openTab(panel, 'tweaks:eyes');
   find(panel, el => el.tag === 'button' && el.textContent === 'Left').fire('click');
   await flush(); await flush();
   assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'dominant_eye', value:0}]);
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Left').disabled, 'current choice is selected');
+  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Left').attributes.get('aria-pressed'), 'true', 'current choice is selected');
   const allSwitches = root => { const out = []; (function walk(el) {
     if (el.tag === 'input' && el.type === 'checkbox') out.push(el); (el.children || []).forEach(walk); })(root); return out; };
-  assert.ok(allSwitches(panel).length >= 5);
+  assert.ok(allSwitches(panel).length >= 4);
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
   const eyes = find(panel, el => el.attributes.get('aria-label') === 'Eye tracking');
@@ -621,19 +673,22 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
   find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
   assert.ok(panel.textContent.includes('Not streaming'));
+  openTab(panel, 'tweaks:streaming');
   const lockedMulti = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
   assert.equal(lockedMulti.checked, false, 'shows the configured value');
-  assert.ok(lockedMulti.disabled && lockedMulti.parent.className.includes('fw-locked'));
+  assert.ok(lockedMulti.disabled && lockedMulti.parent.parent.className.includes('fw-locked'));
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated sharpening').disabled);
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated area: More area').disabled);
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Solid').disabled);
+  openTab(panel, 'tweaks:eyes');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Eye tracking').disabled,
     "the Frame's own eye tracking stays editable");
   stream.active = true; stream.links = 2;
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
   assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Tweaks page only');
   find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
-  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'));
+  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'said at the top of every Tweaks tab');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Open PC Desktop').fire('click');
   assert.equal(repairs, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
   assert.equal(repairs, 0, 'first press only asks');
@@ -747,7 +802,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   await flush();
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
-  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:general');
   const smallIcons = find(panel, el => el.attributes.get('aria-label') === 'Small icons');
   assert.equal(smallIcons.textContent, 'S');
   smallIcons.fire('click'); await flush();
@@ -867,8 +922,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   diagnosticsTick(); await flush();
   assert.equal(find(panel, el => el.className === 'fw-content'), diagnosticsContent);
   assert.equal(diagnosticsContent.scrollTop, 220);
-  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click');
-  const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:panel');
   const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Control Bar module');
   stripToggle.checked = false; stripToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
@@ -877,6 +931,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   stripBack.checked = true; stripBack.fire('change'); await flush();
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
+  openTab(panel, 'manage:general');
+  const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   assert.ok(appsToggle);
   appsToggle.checked = false; appsToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Apps'));
@@ -982,12 +1038,17 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the active window').attributes.get('aria-pressed'), 'true');
+  // Docking is on the navigation rail, just above Settings, not on the Control Bar.
+  const rail = find(panel, el => el.tag === 'nav');
+  const railLabels = rail.children.map(el => el.attributes.get('aria-label'));
+  assert.deepEqual(railLabels.slice(-2), ['Detach from the active window', 'FrameWork settings']);
+  assert.ok(rail.children.at(-2).className.includes('fw-rail-bottom') && !rail.children.at(-1).className.includes('fw-rail-bottom'));
   byLabel('Cooling').fire('click'); await flush();
   assert.match(panel.textContent, /Cooling/);
   assert.match(panel.textContent, /Stock cooling is active/);
   assert.match(panel.textContent, /3,325 RPM/);
   assert.equal(byLabel('Cooling').attributes.get('aria-current'), 'page');
-  byLabel('FrameWork settings').fire('click');
+  byLabel('FrameWork settings').fire('click'); openTab(panel, 'manage:general');
   const moduleToggle = byLabel('Enable Cooling module');
   moduleToggle.checked = false; moduleToggle.fire('change'); await flush();
   assert.ok(!byLabel('Cooling'), 'disabled module leaves the rail');
@@ -1000,7 +1061,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   sounds.checked = false; sounds.fire('change'); await flush();
   const quiet = tones;
   byLabel('Apps').fire('click');
-  byLabel('FrameWork settings').fire('click');
+  byLabel('FrameWork settings').fire('click'); openTab(panel, 'manage:general');
   assert.equal(tones, quiet, 'tabs stay silent when sounds are off');
   const enableSounds = byLabel('Interface sounds');
   enableSounds.checked = true; enableSounds.fire('change'); await flush();
@@ -1020,16 +1081,21 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   byLabel('Small text').fire('click'); byLabel('Large text').fire('click');
   assert.deepEqual(zooms, [0.70,0.96]);
   assert.ok(!byLabel('Decrease text size') && !byLabel('Increase text size'), 'no step buttons');
-  const sections = descendants(panel).filter(el => el.className?.includes?.('fw-section') || el.attributes?.get('role') === 'group')
-    .map(el => el.attributes.get('aria-label') || el.textContent);
-  const interfaceAt = sections.indexOf('Interface');
-  assert.ok(interfaceAt >= 0);
-  for (const label of ['Icon Size', 'Text Size', 'Clock Size', 'Battery Size'])
-    assert.ok(sections.indexOf(label) > interfaceAt, label + ' is in the Interface section');
+  // Settings is in tabs: icon and text sizes under General's Interface, the bar's under Panel.
+  const interfaceGroup = find(panel, el => el.dataset?.fwGroup === 'Interface');
+  for (const label of ['Icon Size', 'Text Size'])
+    assert.ok(find(interfaceGroup, el => el.attributes.get('aria-label') === label), label + ' is in Interface');
+  openTab(panel, 'manage:panel');
+  const barGroup = find(panel, el => el.dataset?.fwGroup === 'Control Bar');
+  for (const label of ['Clock Size', 'Battery Size'])
+    assert.ok(find(barGroup, el => el.attributes.get('aria-label') === label), label + ' is with the Control Bar');
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
   assert.equal(resets, 1);
+  openTab(panel, 'manage:system');
   find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
   assert.ok(byLabel('Exit FrameWork?'));
+  // Over the panel body (what the headset shows), not the whole page.
+  assert.equal(byLabel('Exit FrameWork?').parentNode.parentNode.className, 'fw-body');
   find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click');
   assert.equal(exits, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
@@ -1055,6 +1121,11 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
     const req = JSON.parse(payload); actions.push(req.action);
     const folders = state.config.modules.dock_folders.folders;
     if (req.action === 'create_folder') folders.push({id:'new_folder',name:req.arg.name,members:[]});
+    if (req.action === 'set_folder_open') {
+      const dockConf = state.config.modules.dock_folders;
+      const others = (dockConf.open_folders || []).filter(id => id !== req.arg.folder_id);
+      dockConf.open_folders = req.arg.open ? [...others, req.arg.folder_id] : others;
+    }
     if (req.action === 'rename_folder') folders.find(f => f.id === req.arg.folder_id).name = req.arg.name;
     if (req.action === 'delete_folder') folders.splice(folders.findIndex(f => f.id === req.arg.folder_id), 1);
     if (req.action === 'reorder_folder') {
@@ -1084,6 +1155,16 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   find(panel, el => el.tag === 'button' && el.textContent === 'Create folder').fire('click');
   await flush();
   assert.deepEqual(state.config.modules.dock_folders.folders.map(f => f.name), ['Utilities','Games']);
+  // Folders open independently, and which are open is saved in the Frame's settings.
+  const folderBar = label => find(panel, el => el.className === 'fw-folder' && el.textContent.includes(label));
+  const openStates = () => descendants(panel).filter(el => el.className === 'fw-folder').map(el => el.attributes.get('aria-expanded'));
+  assert.deepEqual(state.config.modules.dock_folders.open_folders, ['new_folder'], 'a new folder opens');
+  folderBar('Utilities').fire('click'); await flush();
+  assert.deepEqual(openStates(), ['true', 'true'], 'two folders open at once');
+  assert.deepEqual(state.config.modules.dock_folders.open_folders, ['new_folder', 'utilities']);
+  folderBar('Utilities').fire('click'); await flush();
+  assert.deepEqual(openStates(), ['false', 'true']);
+  assert.equal(actions.filter(action => action === 'set_folder_open').length, 3);
   byLabel('FrameWork settings').fire('click');
   assert.ok(!find(panel, el => el.tag === 'input' && el.placeholder === 'New folder name'));
   byLabel('Apps').fire('click');
@@ -1171,11 +1252,13 @@ test('closed module, detachable Control Bar, streaming marks, and Root directory
     .filter(el => el.className === 'fw-stream-pip').length;
   assert.equal(pips(), 1, 'one glowing pip for one link');
   strip.stream_links = 2;
-  byLabel('FrameWork settings').fire('click'); await flush();
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
   assert.equal(pips(), 2, 'two glowing pips on Multi-Link');
   assert.match(panel.textContent, /Hide Migrated System Tools/);
   assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
-  assert.match(panel.textContent, /Directories/);
+  openTab(panel, 'manage:system');
+  assert.match(panel.textContent, /Storage/);
+  assert.match(panel.textContent, /Backup/);
   assert.ok(!panel.textContent.includes('Desktop Companion Transfers'));
   const root = byLabel('Root directory');
   assert.equal(root.value, '~/Media/FW');
@@ -1262,7 +1345,7 @@ test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   const layouts = [];
   const native = {attached:false, stripDetached:false, attach() {}, zoom() {}, reset() {}, strip() {},
     layout: (...values) => layouts.push(values)};
-  const window = {frameworkPanel:native, devicePixelRatio:1, addEventListener() {}, removeEventListener() {},
+  const window = {frameworkPanel:native, devicePixelRatio:1, handlers:{}, addEventListener(name, fn) { this.handlers[name] = fn; }, removeEventListener() {},
     frameworkCall(payload) {
       const req = JSON.parse(payload);
       calls.push([req.action, req.arg]);
@@ -1427,9 +1510,9 @@ test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   volumeButton().fire('click'); await flush();
 
   // Settings: a switch per Control Bar item beside the modules, and the two side choices.
-  byLabel('FrameWork settings').fire('click'); await flush();
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
-  assert.deepEqual(items, ['clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
+  assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
     'notifications', 'battery']);
   // Clock Size: three steps; the chosen one is pressed.
   const clockChoice = size => find(panel, el => el.tag === 'button' && el.dataset?.fwClockSize === size);
@@ -1447,9 +1530,9 @@ test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.equal(find(bar(), el => el.tag === 'span' && el.dataset?.fwBatterySize).dataset.fwBatterySize, 'medium');
   assert.equal(bar().fwVars['--fw-battery-scale'], String(34 / 28));
   assert.equal(batteryChoice('medium').attributes.get('aria-pressed'), 'true');
-  const columns = find(panel, el => el.className === 'fw-two-col');
-  assert.ok(find(columns.children[0], el => el.attributes.get('aria-label') === 'Enable Apps module'), 'modules on the left');
-  assert.ok(find(columns.children[1], el => el.dataset?.fwStripItem === 'audio'), 'Control Bar items on the right');
+  // The bar's items are listed in two columns of switches under the Control Bar.
+  const itemGroup = find(panel, el => el.dataset?.fwGroup === 'Control Bar Items');
+  assert.ok(find(itemGroup, el => el.className === 'fw-set-grid' && find(el, item => item.dataset?.fwStripItem === 'audio')));
   const audioSwitch = byLabel('Show Audio on the Control Bar');
   audioSwitch.checked = false; audioSwitch.fire('change'); await flush(); await flush();
   assert.deepEqual(state.config.modules.control_strip.items, {audio:false});
@@ -1460,6 +1543,7 @@ test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.ok(!find(bar(), el => el.className?.includes?.('fw-battery-meter')));
 
   assert.ok(!panel.className.includes('fw-nav-left'));
+  openTab(panel, 'manage:general');
   find(panel, el => el.dataset?.fwSide === 'nav_side:left').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_sides', {nav_side:'left'}]);
   assert.ok(panel.className.includes('fw-nav-left'), 'the navigation bar moves to the left');
@@ -1468,17 +1552,130 @@ test('Control Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   native.stripPlace = place => { calls.push(['stripPlace', place]); native.stripDetached = true; native.stripDock = place; };
   native.stripDock = -1;
   window.FrameWorkUI.receiveState(state); await flush();
+  openTab(panel, 'manage:panel');
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
   byLabel('Control Bar Gap: smaller').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {bar_gap:2.5}]);
   assert.ok(!find(panel, el => el.dataset?.fwBarPlace), 'no Control Bar position buttons');
-  assert.match(panel.textContent, /drop the panel beside the window/);
+  assert.match(panel.textContent, /dropping the panel beside the window/);
   // Control Bar width: as wide as the panel, or across the whole top of the window.
   assert.equal(byLabel('Control Bar as wide as the panel').attributes.get('aria-pressed'), 'true');
   byLabel('Control Bar across the top of the window').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 3]);
+  // The wrist button: on/off, hand, size, viewing angle, touch distance, place and turn.
+  native.wristSettings = {on:true, hand:'left', size:0.045, angle:45, along:0.1, lift:0.03};
+  native.wrist = change => calls.push(['wrist', change]);
+  window.FrameWorkUI.receiveState(state); await flush(); openTab(panel, 'manage:wrist');
+  const wristGroup = label => find(panel, el => el.attributes.get('role') === 'group' && el.attributes.get('aria-label') === label);
+  const pressed = group => find(group, el => el.tag === 'button' && el.attributes.get('aria-pressed') === 'true').textContent;
+  assert.equal(pressed(wristGroup('Hand')), 'Left');
+  // Sizes in the usual S/M/L frames; on/off settings are slider switches.
+  assert.equal(byLabel('Medium wrist button').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Medium wrist button').className, 'fw-icon-size');
+  byLabel('Large wrist button').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {size:0.06}]));
+  byLabel('Small arm buttons').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {railSize:0.025}]));
+  assert.equal(byLabel('Wrist Button').attributes.get('role'), 'switch');
+  find(wristGroup('Hand'), el => el.tag === 'button' && el.textContent === 'Right').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {hand:'right'}]));
+  byLabel('Viewing Angle: more').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {angle:50}]));
+  // Places are set by moving things by hand: no position or turn steppers.
+  for (const gone of ['Along the Arm (Z): less', 'Across (X): more', 'Spin (Z): less', 'Rail Direction: more',
+    'Lean (X): more', 'Out from the Arm (Z): more'])
+    assert.ok(!byLabel(gone), gone + ' is gone');
+  byLabel('Touch Distance: more').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {touch:0.02}]));
+  assert.match(panel.textContent, /How far its face can turn from you/);
+  // The arm's modules: Apps, Cooling, Diagnostics and Settings by default, in that order.
+  const armGroup = name => wristGroup('Arm: ' + name);
+  byLabel('Cooling: nearer the button').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {rail:['cooling', 'home', 'diagnostics', 'manage']}]));
+  const devices = byLabel('Show Devices on the arm');
+  assert.equal(devices.attributes.get('role'), 'switch');
+  devices.checked = true; devices.fire('change');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {rail:['home', 'cooling', 'diagnostics', 'manage', 'devices']}]));
+  byLabel('Width: more').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {panelWidth:0.23}]));
+  assert.equal(pressed(wristGroup('Panel Input')), 'Both', 'touch and laser by default');
+  find(wristGroup('Panel Input'), el => el.tag === 'button' && el.textContent === 'Laser').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {panelInput:'laser'}]));
+  assert.ok(!byLabel('Window Width: more'), 'Settings opens on the arm panel, not in a window');
+  find(wristGroup('Animation'), el => el.tag === 'button' && el.textContent === 'Off').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {anim:0}]));
+  // Button Input (touch by default) and moving by hand (locked by default).
+  assert.equal(pressed(wristGroup('Button Input')), 'Touch');
+  find(wristGroup('Button Input'), el => el.tag === 'button' && el.textContent === 'Both').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {buttonInput:'both'}]));
+  assert.equal(byLabel('Lock Position').checked, true);
+  assert.doesNotMatch(panel.textContent, /panel.s tab to move it/);
+  byLabel('Lock Position').checked = false; byLabel('Lock Position').fire('change');
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {locked:false}]));
+  native.wristSettings = {...native.wristSettings, locked:false};
+  window.handlers['fw-panel-state'](); await flush();
+  assert.equal(byLabel('Lock Position').checked, false);
+  // Animation: Off, Slow, Normal, Fast.
+  assert.deepEqual(descendants(wristGroup('Animation')).filter(el => el.tag === 'button').map(el => el.textContent),
+    ['Off', 'Slow', 'Normal', 'Fast']);
+  assert.match(panel.textContent, /panel.s tab to move it/);
+  // Wrist Side: switching to the watch side keeps the inner wrist's placement for coming back.
+  assert.equal(pressed(wristGroup('Wrist Side')), 'Inner Wrist');
+  native.wristSettings = {...native.wristSettings, side:-0.04, roll:70, panelY:0.03};
+  window.handlers['fw-panel-state'](); await flush();
+  find(wristGroup('Wrist Side'), el => el.tag === 'button' && el.textContent === 'Watch').fire('click');
+  let change = calls.at(-1)[1];
+  assert.equal(change.place, 'watch');
+  assert.equal(change.roll, -65, 'the watch side starts at its own place');
+  assert.equal(change.panelY, 0.01);
+  assert.equal(JSON.stringify(change.otherSide), JSON.stringify({side:-0.04, lift:0.03, along:0.1, tilt:0, roll:70,
+    spin:60, railTurn:0, panelX:0, panelY:0.03, panelZ:0, panelTilt:0, panelTurn:0, panelRoll:0}));
+  native.wristSettings = {...native.wristSettings, ...change, roll:-60};
+  window.handlers['fw-panel-state'](); await flush();
+  assert.equal(pressed(wristGroup('Wrist Side')), 'Watch');
+  find(wristGroup('Wrist Side'), el => el.tag === 'button' && el.textContent === 'Inner Wrist').fire('click');
+  change = calls.at(-1)[1];
+  assert.equal(change.place, 'inner');
+  assert.equal(change.roll, 70, 'back to the inner wrist as it was left');
+  assert.equal(change.panelY, 0.03);
+  assert.equal(change.otherSide.roll, -60, 'and the watch side is kept');
+  // Default Location: set from where things are now; returned to after a stray move.
+  const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
+  native.wristSettings = {...native.wristSettings, ...change};
+  window.handlers['fw-panel-state'](); await flush();
+  assert.ok(button('Return to Default Location').disabled, 'nothing to return to yet');
+  button('Set Default Location').fire('click');
+  change = calls.at(-1)[1];
+  assert.equal(change.homes.inner.roll, 70);
+  native.wristSettings = {...native.wristSettings, homes:change.homes};
+  window.handlers['fw-panel-state'](); await flush();
+  assert.ok(button('Set Default Location').disabled && button('Return to Default Location').disabled);
+  assert.match(panel.textContent, /Everything is at its Default Location/);
+  native.wristSettings = {...native.wristSettings, roll:10, panelY:0.2};
+  window.handlers['fw-panel-state'](); await flush();
+  button('Return to Default Location').fire('click');
+  change = calls.at(-1)[1];
+  assert.equal(change.roll, 70); assert.equal(change.panelY, 0.03);
+  // Reset Wrist Menu asks first, then restores this side's starting place and the sizes.
+  const sent = calls.length;
+  find(panel, el => el.tag === 'button' && el.textContent === 'Reset Wrist Menu').fire('click'); await flush();
+  assert.equal(calls.length, sent, 'nothing changes before confirming');
+  find(wristGroup('Reset Wrist Menu?'), el => el.tag === 'button' && el.textContent === 'Cancel').fire('click'); await flush();
+  assert.ok(!wristGroup('Reset Wrist Menu?'));
+  find(panel, el => el.tag === 'button' && el.textContent === 'Reset Wrist Menu').fire('click'); await flush();
+  find(wristGroup('Reset Wrist Menu?'), el => el.tag === 'button' && el.textContent === 'Reset').fire('click'); await flush();
+  change = calls.at(-1)[1];
+  assert.equal(change.roll, 65, 'the inner wrist resets to its own start');
+  assert.equal(change.size, 0.045);
+  assert.equal(change.panelY, 0.01);
+  for (const kept of ['hand', 'place', 'rail', 'panelInput', 'anim', 'on', 'otherSide', 'homes']) assert.ok(!(kept in change), kept + ' stays');
+  native.wristSettings = {...native.wristSettings, on:false};
+  window.handlers['fw-panel-state'](); await flush();
+  assert.ok(!wristGroup('Hand'), 'switched off, only the switch shows');
+  assert.ok(byLabel('Wrist Button'));
   window.FrameWorkUI.receiveState(state); await flush();
+  openTab(panel, 'manage:panel');
   assert.equal(byLabel('Control Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   byLabel('Control Bar as wide as the panel').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 1]);
@@ -1526,18 +1723,20 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
-  byLabel('FrameWork settings').fire('click'); await flush();
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
   // The headset's own settings, not a PC-only imitation.
   assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
   byLabel('Large text').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
   assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
+  openTab(panel, 'manage:panel');
   assert.equal(byLabel('Control Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Panel Gap: larger'));
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
   byLabel('Return the Control Bar to the panel').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Control Bar in the headset'), 'the bar button follows the headset');
+  openTab(panel, 'manage:system');
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork'), 'exit stays in the headset');
   // The Frame's time, in its own time zone.
   const clock = find(panel, el => el.className === 'fw-clock-time');
@@ -1552,4 +1751,137 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.match(panel.textContent, /The Frame is not answering/);
   window.FrameWorkUI.connection(true);
   assert.doesNotMatch(panel.textContent, /The Frame is not answering/);
+});
+
+test('the theme is applied before the panel is first opened (the wrist button takes its colours from it)', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const window = {frameworkCall() {}};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval:() => {}, setTimeout:() => 1,
+    clearTimeout:() => {}, Date, Math, Promise});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.receiveState({config:{modules:{customization:{enabled:true,theme:'ember'},
+    dock_folders:{enabled:true,hide_grouped_icons:false,ignored_apps:[],root_members:[],folders:[]}}},
+    themes:[{id:'ember',name:'Ember',colors:{accent:'#ffae70',blue:'#f47b73',surface:'#251a1b'}}],
+    candidates:[], recovered:false});
+  assert.notEqual(panel.style.display, 'flex', 'still closed');
+  assert.equal(panel.style['--fw-theme-accent'], '#ffae70');
+});
+
+test('Controls: takeover, action pickers, calibration and the module switch', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{controls:{enabled:true}, dock_folders:{enabled:false, hide_grouped_icons:false,
+    ignored_apps:[], root_members:[], folders:[]}, cooling:{enabled:false}, diagnostics:{enabled:false},
+    devices:{enabled:false}}}, themes:[], candidates:[], recovered:false};
+  const settings = {enabled:true,
+    aux:{enabled:true, long_press_ms:600, gap_ms:350, head_pointer_original:false, actions:{press_1:'mic_mute_toggle',
+      press_2:'none', press_3:'screenshot', press_4:'perf_overlay_toggle', press_5:'none', long_press:'recenter'}},
+    knocks:{enabled:true, kinds:{together:true, surface:true, headset:true}, actions:{double:'passthrough_toggle',
+      triple:'passthrough_style'}, blocked_apps:[], calibration:{headset:{peak:21.438, approach:0.158}}},
+    taps:{enabled:false, actions:{double:'none', triple:'none'}}, feedback:{haptics:true, sounds:true},
+    brightness_levels:[100, 60, 40], screenshots:{folder:'~/Pictures/FrameWork', to_steam:true},
+    osc:{host:'auto', port:9000, address:'/input/Voice'}, commands:[]};
+  const catalog = [['none', 'Nothing', 'General'], ['passthrough_toggle', 'Passthrough on/off', 'Passthrough'],
+    ['passthrough_style', 'Passthrough style', 'Passthrough'], ['passthrough_peek', 'Passthrough while held', 'Passthrough'],
+    ['mic_mute_toggle', 'Mute or unmute the microphone', 'Audio'], ['screenshot', 'Screenshot', 'SteamVR'],
+    ['recenter', 'Recenter the view', 'SteamVR'], ['perf_overlay_toggle', 'Frame Perf Overlay', 'SteamVR'],
+    ['original_aux', "SteamVR's own aux action", 'FrameWork']].map(([id, label, group]) =>
+    ({id, label, group, hold:id === 'passthrough_peek', aux:id === 'original_aux'}));
+  const live = {available:true, running:true, steamvr:true, aux:{available:true, problem:'', conflict:false, head_pointer:false},
+    scene:{key:'steam.app.620', name:'Portal 2'}, scene_blocked:false, events:[], calibration:null, recording:null, catalog};
+  let replaced = {aux_shortcuts:{running:true, enabled:true, installed:true, config:true},
+    knockthru:{running:true, installed:true, registered:true, config:true}};
+  const calls = [];
+  const status = extra => ({settings:JSON.parse(JSON.stringify(settings)), status:JSON.parse(JSON.stringify(live)),
+    replaced, ...extra});
+  const window = {frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    calls.push([req.action, req.arg]);
+    let value = state;
+    if (req.action === 'controls_status') value = status();
+    if (req.action === 'set_controls') {
+      for (const [path, v] of req.arg.changes) path.slice(0, -1).reduce((o, k) => o[k], settings)[path.at(-1)] = v;
+      value = status();
+    }
+    if (req.action === 'controls_takeover') {
+      replaced = {aux_shortcuts:{running:false, enabled:false, installed:true}, knockthru:{running:false, installed:true, registered:false}};
+      value = status({imported:['Frame Aux Shortcuts', 'KnockThru'], done:['Frame Aux Shortcuts stopped and disabled']});
+    }
+    if (req.action === 'controls_calibrate') {
+      live.calibration = {kind:req.arg.kind, state:'recording', count:3, wanted:10, ready_in:0, time_left:80, check:null,
+        last:{heard:'too light', kind:req.arg.kind, peak:21.4, need:30}, history:[]};
+      value = status();
+    }
+    if (req.action === 'controls_calibration_undo') { live.calibration = null; value = status(); }
+    if (req.action === 'controls_block_game') { live.scene_blocked = req.arg.blocked; value = status(); }
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval:() => {}, setTimeout:() => 1,
+    clearTimeout:() => {}, Date, Math, Promise, localStorage:{getItem:() => null, setItem() {}}});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
+  assert.ok(byLabel('Controls'), 'Controls is on the rail');
+  assert.match(panel.textContent, /Controls is on/);
+  // The other apps are still running: taking over needs a second tap.
+  assert.match(panel.textContent, /Frame Aux Shortcuts and KnockThru are still running/);
+  button('Take over').fire('click'); await flush();
+  assert.ok(!calls.some(call => call[0] === 'controls_takeover'), 'the first tap only arms it');
+  button('Tap again to take over').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_takeover'), ['controls_takeover', {confirm:true}]);
+  assert.match(panel.textContent, /Settings taken from Frame Aux Shortcuts and KnockThru/);
+  assert.doesNotMatch(panel.textContent, /still running/);
+  // The user's own mapping, and a new choice for two presses.
+  openTab(panel, 'controls:aux');
+  assert.match(byLabel('Press three times: choose what it does').textContent, /Screenshot/);
+  byLabel('Press twice: choose what it does').fire('click'); await flush();
+  assert.ok(!button('Passthrough while held'), 'holding actions are for the long press only');
+  assert.ok(button("SteamVR's own aux action"));
+  button('Passthrough on/off').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'set_controls'),
+    ['set_controls', {changes:[[['aux', 'actions', 'press_2'], 'passthrough_toggle']]}]);
+  byLabel('Hold: choose what it does').fire('click'); await flush();
+  assert.ok(button('Passthrough while held'));
+  byLabel('Hold time: more').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'set_controls')[1].changes, [[['aux', 'long_press_ms'], 700]]);
+  // Knocks: the imported calibration, the game in front, and a calibration in progress.
+  openTab(panel, 'controls:knocks');
+  assert.match(panel.textContent, /Calibrated to you \(strength 21\)/);
+  assert.ok(!byLabel("SteamVR's own aux action"), 'no aux-only action is offered for knocks');
+  byLabel('Knock twice: choose what it does').fire('click'); await flush();
+  assert.ok(!button("SteamVR's own aux action"));
+  byLabel('Knock twice: choose what it does').fire('click'); await flush();
+  const ignore = find(panel, el => el.tag === 'label' && /Ignore knocks in Portal 2/.test(el.textContent)).querySelector('input');
+  ignore.checked = true; ignore.fire('change'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_block_game'), ['controls_block_game', {blocked:true}]);
+  const calibrate = find(panel, el => el.tag === 'button' && el.textContent === 'Calibrate');
+  calibrate.fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_calibrate'), ['controls_calibrate', {kind:'together'}]);
+  assert.match(panel.textContent, /Calibrating: Controllers together/);
+  assert.match(panel.textContent, /Knock now: 3 of 10/);
+  assert.match(panel.textContent, /too light \(strength 21, 30 needed\)\. Knock a little harder/);
+  assert.ok(byLabel('3 of 10 knocks counted'));
+  assert.ok(byLabel('Last knock strength 21, 30 needed'));
+  // The check after ten knocks, then saved with Undo.
+  live.calibration = {...live.calibration, state:'checking', count:10, time_left:25,
+    check:{state:'wrong_count', heard_count:3, heard_kind:'together'}};
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  assert.match(panel.textContent, /Heard 3 knocks: knock exactly twice/);
+  live.calibration = {...live.calibration, state:'saved', check:{state:'passed', heard_count:2, heard_kind:'together'}};
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  assert.match(panel.textContent, /Saved\. Knocks controllers together now use your calibration/);
+  button('Undo').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_calibration_undo'), ['controls_calibration_undo', {}]);
+  // More: bring the other apps back, again behind a second tap.
+  openTab(panel, 'controls:more');
+  assert.ok(button('Bring back'));
+  // The module switch in Settings.
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
+  assert.ok(byLabel('Enable Controls module'));
 });

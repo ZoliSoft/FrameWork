@@ -104,6 +104,18 @@ async def preflight():
     print('Preflight passed; no files or services were changed.')
 
 
+def _running(binary):
+    """Whether a process is running `binary` (only this user's processes can be read)."""
+    target = str(binary.resolve())
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            if os.readlink(f'/proc/{pid}/exe') == target:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 async def diagnose():
     print('FrameWork v1.0.22 diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
@@ -115,9 +127,21 @@ async def diagnose():
           sum(len(f['members']) for f in folders))
     native = Path(__file__).resolve().parent / 'native' / 'frame_overlay'
     if native.is_file() and os.access(native, os.X_OK):
-        print('Native OpenVR panel renderer: installed (starts on first open)')
+        # The service keeps the helper running (closed) while SteamVR runs.
+        running = _running(native)
+        print('Native OpenVR panel renderer: installed,',
+              'running (kept warm while SteamVR runs)' if running else 'not running (starts with SteamVR)')
     else:
         print('Native OpenVR panel renderer: dashboard fallback active')
+    controls_helper = native.with_name('framework_input')
+    controls_conf = config.state['modules'].get('controls', {})
+    if not controls_helper.is_file():
+        print('Controls helper: not built (needs the native OpenVR build)')
+    elif not controls_conf.get('enabled'):
+        print('Controls (aux button, knocks, taps): off')
+    else:
+        print('Controls (aux button, knocks, taps): on,',
+              'running' if _running(controls_helper) else 'not running (starts with SteamVR)')
     found = target_pages(await pages(8080))
     for name, tab in found.items():
         expression = ("Boolean(window.FrameWorkUI && document.getElementById('framework-main'))"
@@ -279,7 +303,8 @@ async def snapshot(out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='FrameWork diagnostics and local desktop control')
-    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility'],
+    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility',
+                                            'aux-restore'],
                         nargs='?', default='doctor')
     parser.add_argument('--kind', choices=['list-files', 'diagnostics', 'clipboard-get', 'clipboard-set'])
     parser.add_argument('--output', default=str(Path.home() / 'Downloads/FrameWork_dashboard_snapshot.json'))
@@ -294,6 +319,12 @@ if __name__ == '__main__':
             desktop_utility(args.kind)
         elif args.command == 'fan-probe':
             fan_probe()
+        elif args.command == 'aux-restore':
+            # Gives the aux button back to SteamVR (Controls maps it away while it runs).
+            helper = Path(__file__).resolve().parent / 'native' / 'framework_input'
+            if not helper.is_file():
+                raise RuntimeError('The Controls helper is not installed')
+            sys.exit(subprocess.run([str(helper), '--restore-aux'], check=False).returncode)
         else:
             asyncio.run(snapshot(args.output) if args.command == 'snapshot' else
                         preflight() if args.command == 'preflight' else diagnose())

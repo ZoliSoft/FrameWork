@@ -17,6 +17,8 @@ PROFILES = {
 }
 DEFAULT_CUSTOM = [[40, 30], [55, 40], [70, 58], [80, 80], [90, 98]]
 PROFILE_NAMES = ('stock', *PROFILES, 'custom')
+# Standalone performance profiles (perf_profiles.PROFILES; applied by the root controller).
+PERFORMANCE_NAMES = ('stock', 'responsive', 'balanced_battery', 'battery_saver')
 
 
 def upgrade_legacy_curve(points):
@@ -81,6 +83,8 @@ def validate_cooling(value):
         raise ValueError('Invalid Cooling settings')
     if value.get('profile', 'stock') not in PROFILE_NAMES:
         raise ValueError('Invalid Cooling profile')
+    if value.get('performance', 'stock') not in PERFORMANCE_NAMES:
+        raise ValueError('Invalid performance profile')
     validate_curve(upgrade_legacy_curve(value.get('custom_curve', DEFAULT_CUSTOM)))
     saved = validate_saved_profiles(value.get('saved_profiles', []))
     active = value.get('active_profile', '')

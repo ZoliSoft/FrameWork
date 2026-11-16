@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the FrameWork PC companion as a systemd user service and pairs it with the Frame.
 #   bash pc/install-pc.sh [steamos@frame]
-# The optional SSH target receives only the pairing token; omit it to pair later by copying
+# The optional SSH target receives only the pairing (token and certificate fingerprint); omit it
+# to pair later by copying
 # ~/.config/framework-pc/pairing.json to the Frame's ~/.config/framework/pc_companion.json.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,17 +41,27 @@ python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest/cu
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi
-( umask 077; printf '{"token": "%s", "port": 47621}\n' "$(cat "$state/token")" > "$state/pairing.json" )
+# The pairing the Frame receives: the token, the port and this PC's TLS certificate fingerprint.
+python3 "$dest/framework_pc.py" --pairing
 systemctl --user daemon-reload
 systemctl --user enable framework-pc.service
 systemctl --user enable framework-pc-gui.service
 if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" != 1 ]]; then
   systemctl --user restart framework-pc.service
   # Ask any launcher-started GUI to quit before taking over its single-instance socket.
-  python3 -c 'import os; from PySide6.QtNetwork import QLocalSocket
-s=QLocalSocket(); s.connectToServer(f"framework-pc-gui-{os.getuid()}")
+  # Then wait until it has gone: a new window started while the old one is still closing hands
+  # over to it and exits, and the old one then quits too, leaving no window at all.
+  python3 -c 'import os, time; from PySide6.QtNetwork import QLocalSocket
+name = f"framework-pc-gui-{os.getuid()}"
+s = QLocalSocket(); s.connectToServer(name)
 if s.waitForConnected(250):
-    s.write(b"quit"); s.waitForBytesWritten(500)' || true
+    s.write(b"quit"); s.waitForBytesWritten(500)
+    for _ in range(50):
+        time.sleep(0.1)
+        probe = QLocalSocket(); probe.connectToServer(name)
+        if not probe.waitForConnected(100):
+            break
+        probe.abort()' || true
   systemctl --user stop framework-pc-gui.service
   systemctl --user start framework-pc-gui.service
   sleep 0.3

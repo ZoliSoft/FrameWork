@@ -1,0 +1,43 @@
+"""The native panel asks for SteamVR's laser only through its LaserGate.
+
+MakeOverlaysInteractiveIfVisible on a visible overlay takes the controllers away from the game, so
+FrameWork's surfaces set it only while the user aims at them (LaserGate), never just for being shown.
+"""
+import re
+import unittest
+from pathlib import Path
+
+SOURCE = (Path(__file__).resolve().parent.parent / 'native' / 'frame_overlay.cpp').read_text()
+
+
+def gate_body():
+    start = SOURCE.index('class LaserGate {')
+    end = SOURCE.index('\n};\n', start)
+    return SOURCE[start:end]
+
+
+class NativeLaserGateTest(unittest.TestCase):
+    def test_only_the_gate_sets_the_interactive_flag(self):
+        body = gate_body()
+        outside = SOURCE.replace(body, '')
+        self.assertNotRegex(outside, r'SetOverlayFlag\([^;]*MakeOverlaysInteractiveIfVisible')
+        self.assertRegex(body, r'SetOverlayFlag\([^;]*MakeOverlaysInteractiveIfVisible, true\)')
+        self.assertRegex(body, r'SetOverlayFlag\([^;]*MakeOverlaysInteractiveIfVisible, false\)')
+
+    def test_every_laser_surface_feeds_the_gate(self):
+        # The main panel, the Control Bar and the wrist's surfaces are offered to the gate each frame.
+        self.assertIn('surfaces.push_back({handle, "the panel"})', SOURCE)
+        self.assertIn('surfaces.push_back({stripHandle, "the Control Bar"})', SOURCE)
+        self.assertIn('wrist.laserSurfaces(surfaces);', SOURCE)
+        self.assertIn('laserGate.update(surfaces,', SOURCE)
+        # SteamVR's own laser events keep it on while it is in use.
+        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 3)
+
+    def test_gate_aims_from_the_controller_tip(self):
+        body = gate_body()
+        self.assertIn('GetComponentState(model, "tip"', body)
+        self.assertIn('ComputeOverlayIntersection', body)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,19 +1,23 @@
 """Client for the FrameWork PC companion (pc/framework_pc.py) running on the streaming PC.
 
-The PC is found from the Frame's open Steam streaming connection (TCP 27036), so no
-address needs configuring; pairing only stores the companion's token.
+The PC is found from the Frame's open Steam streaming connection (TCP 27036 or 27037), so no
+address needs configuring; pairing stores the companion's token and its certificate's SHA-256
+fingerprint. With a fingerprint, requests go over TLS to a PC presenting exactly that
+certificate, and the token is sent only after it matched; never in the clear. Pairings from
+before v1.0.22 have no fingerprint and use plain HTTP until the PC pairs the Frame again.
 """
+import hashlib
+import http.client
 import json
-import os
+import re
 import socket
-import urllib.error
-import urllib.request
+import ssl
 from pathlib import Path
 
 from .config import ROOT
 
 PAIRING = ROOT / 'pc_companion.json'
-STEAM_PORT = 27036
+STEAM_PORTS = (27036, 27037)  # Steam's streaming ports; newer clients connect on 27037
 TIMEOUT = 2.5
 
 
@@ -26,7 +30,32 @@ def load_pairing(path=PAIRING):
     if not isinstance(token, str) or not 20 <= len(token) <= 200 or not isinstance(port, int):
         return None
     hosts = [h for h in data.get('hosts', []) if isinstance(h, str) and len(h) <= 64][:4]
-    return {'token': token, 'port': port, 'hosts': hosts}
+    pin = data.get('fingerprint')
+    if pin is not None and not (isinstance(pin, str) and re.fullmatch(r'[0-9a-f]{64}', pin)):
+        return None
+    return {'token': token, 'port': port, 'hosts': hosts, 'fingerprint': pin}
+
+
+class PinMismatch(OSError):
+    """The PC presented a certificate other than the paired one."""
+
+
+def _connect(host, pairing):
+    """An HTTP connection to the companion: TLS pinned to the paired certificate when there is one."""
+    if not pairing.get('fingerprint'):
+        return http.client.HTTPConnection(host, pairing['port'], timeout=TIMEOUT)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # The certificate is self-signed; it is checked by its pinned fingerprint instead of a CA.
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    connection = http.client.HTTPSConnection(host, pairing['port'], timeout=TIMEOUT, context=context)
+    connection.connect()
+    der = connection.sock.getpeercert(binary_form=True)
+    if not der or hashlib.sha256(der).hexdigest() != pairing['fingerprint']:
+        connection.close()
+        raise PinMismatch('the PC presented a different certificate than the one paired')
+    return connection
 
 
 def _ipv4(hex_addr):
@@ -45,7 +74,7 @@ def streaming_peers(tcp_table='/proc/net/tcp'):
         if len(fields) < 4 or fields[3] != '01':  # 01 = ESTABLISHED
             continue
         address, port = fields[2].split(':')
-        if int(port, 16) == STEAM_PORT:
+        if int(port, 16) in STEAM_PORTS:
             ip = _ipv4(address)
             if ip not in peers:
                 peers.append(ip)
@@ -75,23 +104,33 @@ class Companion:
             raise LookupError('PC companion is not paired')
         last = 'No streaming PC is connected'
         for host in self._candidates(pairing):
-            url = 'http://%s:%d%s' % (host, pairing['port'], path)
             data = json.dumps(body or {}).encode() if method == 'POST' else None
-            request = urllib.request.Request(url, data=data, method=method, headers={
-                'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/json'})
+            headers = {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/json'}
+            connection = None
             try:
-                with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
-                    self.host = host
-                    return json.loads(reply.read(65536))
-            except urllib.error.HTTPError as exc:
+                connection = _connect(host, pairing)
+                connection.request(method, path, body=data, headers=headers)
+                reply = connection.getresponse()
+                raw = reply.read(65536)
+                status = reply.status
+            except (OSError, http.client.HTTPException) as exc:
+                last = str(exc) or type(exc).__name__
+                continue
+            finally:
+                if connection is not None:
+                    connection.close()
+            if status >= 400:
                 try:
-                    message = json.loads(exc.read(4096)).get('error')
-                except (ValueError, OSError, AttributeError):
+                    message = json.loads(raw).get('error')
+                except (ValueError, AttributeError):
                     message = None
-                finally:
-                    exc.close()
-                raise ValueError(message or 'PC companion refused the request (%d)' % exc.code)
-            except (OSError, ValueError) as exc:
+                raise ValueError(message or 'PC companion refused the request (%d)' % status)
+            try:
+                value = json.loads(raw)
+            except ValueError as exc:
                 last = str(exc)
+                continue
+            self.host = host
+            return value
         self.host = None
         raise ConnectionError('PC companion unreachable: ' + last[:160])

@@ -35,7 +35,7 @@ fi
 # Frame has what it needs. FRAMEWORK_NATIVE_OVERLAY=skip keeps the Steam dashboard fallback.
 if [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]]; then
   if [[ -r "$OPENVR_HEADERS/openvr.h" && -r /usr/lib/libopenvr_api.so ]] &&
-     pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
+     pkg-config --exists Qt6WebEngineWidgets Qt6Gui Qt6Svg vulkan; then
     FRAMEWORK_NATIVE_OVERLAY=build
   else
     FRAMEWORK_NATIVE_OVERLAY=skip
@@ -44,7 +44,7 @@ if [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]]; then
 fi
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   if [[ ! -r "$OPENVR_HEADERS/openvr.h" ]] || [[ ! -r /usr/lib/libopenvr_api.so ]] ||
-     ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui vulkan; then
+     ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui Qt6Svg vulkan; then
     echo 'ERROR: Native OpenVR, Vulkan, or Qt WebEngine build dependencies are missing.' >&2
     exit 1
   fi
@@ -117,17 +117,31 @@ mkdir -p "$STAGE/modules/devices"
 cp "$SOURCE_DIR/modules/devices/manifest.json" "$STAGE/modules/devices/"
 mkdir -p "$STAGE/modules/control_strip"
 cp "$SOURCE_DIR/modules/control_strip/manifest.json" "$STAGE/modules/control_strip/"
+mkdir -p "$STAGE/modules/controls"
+cp "$SOURCE_DIR/modules/controls/manifest.json" "$STAGE/modules/controls/"
 mkdir -p "$STAGE/modules/customization"
 cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
+   "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" \
    "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/bar.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 mkdir -p "$STAGE/tools"
-cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" "$STAGE/tools/"
+cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
+   "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
-  read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets vulkan)"
+  read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets Qt6Svg vulkan)"
   g++ -std=c++17 -O2 -fPIC -no-pie -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
+fi
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
+  # Controls: the aux button, knocks and headset taps (no Qt).
+  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/framework_input.cpp" \
+    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/native/framework_input"
+fi
+if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
+  # The performance suite's read-only SteamVR frame-timing probe.
+  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/tools/perf_timing.cpp" \
+    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/tools/perf_timing"
 fi
 read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
 g++ -std=c++17 -O2 -fPIC -no-pie "$STAGE/native/framework_clipboard.cpp" \
@@ -148,6 +162,8 @@ Description=FrameWork user service (Steam Frame dashboard customization)
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 "$ROOT/current/frameworkd.py"
+# Controls: if the service ends in a way its helper could not see, the aux button goes back to SteamVR.
+ExecStopPost=-"$ROOT/current/native/framework_input" --restore-aux
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONDONTWRITEBYTECODE=1

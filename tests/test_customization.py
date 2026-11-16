@@ -10,7 +10,8 @@ from framework.config import Store, default, validate
 from framework.customization import (import_movie, importable_movies, movie_catalog, movie_name,
                                      movie_source_dir, save_movie_folder,
                                      remove_movie, theme_catalog, save_theme, delete_theme,
-                                     theme_colors, CLASSIC_COLORS, THEMES, _probe)
+                                     theme_colors, CLASSIC_COLORS, THEMES, _probe, reset_theme,
+                                     passthrough_hue)
 
 
 class CustomizationTest(unittest.TestCase):
@@ -56,6 +57,53 @@ class CustomizationTest(unittest.TestCase):
         config['modules']['customization']['movie_folder'] = '~/Videos/../outside'
         with self.assertRaises(ValueError):
             validate(config)
+
+    def test_built_in_themes_can_be_edited_marked_and_reset(self):
+        config = default()
+        customization = config['modules']['customization']
+        ember = next(item for item in theme_catalog(customization) if item['id'] == 'ember')
+        self.assertFalse(ember['edited'])
+        self.assertEqual(ember['colors']['passthrough'], THEMES['ember']['colors']['passthrough'])
+        # The editor sends every colour; only the changed ones are kept, and the name stays.
+        full = {**CLASSIC_COLORS, **THEMES['ember']['colors'], 'passthrough': '#00FF00'}
+        self.assertEqual(save_theme(customization, 'Renamed', full, 'ember'), 'ember')
+        self.assertEqual(customization['overrides'], {'ember': {'passthrough': '#00ff00'}})
+        validate(config)
+        customization['theme'] = 'ember'
+        ember = next(item for item in theme_catalog(customization) if item['id'] == 'ember')
+        self.assertEqual((ember['name'], ember['edited']), ('Ember', True))
+        self.assertEqual(ember['defaults']['passthrough'], THEMES['ember']['colors']['passthrough'])
+        self.assertEqual(theme_colors(customization)['accent'], THEMES['ember']['colors']['accent'])
+        self.assertAlmostEqual(passthrough_hue(theme_colors(customization)), 1 / 3, places=2)
+        # Saving the theme's own colours again is the same as a reset.
+        save_theme(customization, 'Ember', {**CLASSIC_COLORS, **THEMES['ember']['colors']}, 'ember')
+        self.assertNotIn('ember', customization['overrides'])
+        save_theme(customization, 'Ember', {'accent': '#123456'}, 'ember')
+        reset_theme(customization, 'ember')
+        self.assertFalse(next(item for item in theme_catalog(customization) if item['id'] == 'ember')['edited'])
+        with self.assertRaises(ValueError):
+            reset_theme(customization, 'user_' + '0' * 32)
+        with self.assertRaises(ValueError):
+            save_theme(customization, 'Ember', {'accent': 'red'}, 'ember')
+        customization['overrides'] = {'nope': {'accent': '#ffffff'}}
+        with self.assertRaises(ValueError):
+            validate(config)
+        customization['overrides'] = {}
+        customization['passthrough_theme'] = 'yes'
+        with self.assertRaises(ValueError):
+            validate(config)
+
+    def test_theme_passthrough_hue(self):
+        self.assertAlmostEqual(passthrough_hue(THEMES['classic']['colors']), 0.67, places=2)
+        self.assertAlmostEqual(passthrough_hue({}), 0.67, places=2)
+        # A custom theme from before themes had a tint takes its accent's hue; grey has none.
+        self.assertAlmostEqual(passthrough_hue({'accent': '#ff0000'}), 0.0)
+        self.assertAlmostEqual(passthrough_hue({'accent': '#808080'}), 0.67, places=2)
+        customization = {'profiles': [{'id': 'user_' + 'a' * 32, 'name': 'Old', 'colors': {'accent': '#00ff00'}}]}
+        old = next(item for item in theme_catalog(customization) if not item['builtin'])
+        self.assertAlmostEqual(passthrough_hue({'passthrough': old['colors']['passthrough']}), 1 / 3, places=2)
+        for theme in THEMES.values():
+            self.assertRegex(theme['colors']['passthrough'], r'^#[0-9a-f]{6}$')
 
     def test_multiple_custom_themes_can_be_saved_edited_and_deleted(self):
         config = default()

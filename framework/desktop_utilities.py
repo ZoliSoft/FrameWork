@@ -97,6 +97,10 @@ def delete_entries(root, relative, names):
             target.unlink()
 
 
+# Where an interrupted transfer (rsync --partial-dir) waits beside its destination.
+PARTIAL_DIR = '.framework-partial'
+
+
 def list_files(folder, relative=''):
     root = transfer_folder(folder, create=True)
     target = browser_directory(root, relative)
@@ -106,6 +110,8 @@ def list_files(folder, relative=''):
         if len(files) + len(directories) >= 300:
             break
         if path.is_symlink() or any(ord(char) < 32 or ord(char) == 127 for char in path.name):
+            continue
+        if path.name == PARTIAL_DIR:  # interrupted transfers waiting for a resume
             continue
         if path.is_dir():
             directories.append({'name': path.name})
@@ -138,6 +144,13 @@ def diagnostic_archive():
         for unit in ('framework.service', 'framey.service'):
             archive.writestr(unit + '.log', _command_text(
                 ['journalctl', '--user', '-u', unit, '-n', '1200', '--no-pager', '--output=short-iso']))
+        try:  # incident captures (Diagnostics), already redacted; only on the Frame
+            from .incidents import Recorder
+            incidents = zipfile.ZipFile(io.BytesIO(Recorder(Path.home() / '.config/framework/incidents').archive()))
+            for name in incidents.namelist():
+                archive.writestr(name, incidents.read(name))
+        except (ImportError, OSError, ValueError, zipfile.BadZipFile):
+            pass
         steam = Path.home() / '.local/share/Steam/logs/console-linux.txt'
         if steam.is_file() and not steam.is_symlink():
             with steam.open('rb') as stream:

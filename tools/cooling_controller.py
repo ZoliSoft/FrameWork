@@ -1,5 +1,8 @@
 #!/usr/bin/python3
-"""Root-owned fan controller wrapper. Exactly one of stock or custom writes PWM."""
+"""Root-owned fan controller wrapper. Exactly one of stock or custom writes PWM.
+
+It also applies the standalone performance profile (perf_profiles.py): stock-limit CPU/GPU clock
+ranges, written back to the hardware's own limits whenever it stops or the profile is Stock."""
 import json
 import os
 import pwd
@@ -12,6 +15,10 @@ from pathlib import Path
 
 from cooling import MAX_PWM, curve_for, target_pwm
 from conflicts import scan as scan_conflicts
+try:
+    import perf_profiles
+except ImportError:  # installed before performance profiles existed
+    perf_profiles = None
 
 STOCK = '/usr/share/deckard-fan-control/fancontrol.py'
 STATUS = Path('/run/framework-cooling/status.json')
@@ -35,7 +42,7 @@ def stop(*_):
     STOP = True
 
 
-def read_profile(config_path, user_id):
+def read_state(config_path, user_id):
     """Read only a regular, private file from the installing user; never execute it."""
     fd = os.open(config_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
@@ -45,9 +52,21 @@ def read_profile(config_path, user_id):
         if info.st_size > 65536:
             raise ValueError('Profile file too large')
         with os.fdopen(fd, 'r', encoding='utf-8', closefd=False) as source:
-            state = json.load(source)
+            return json.load(source)
     finally:
         os.close(fd)
+
+
+def read_performance(config_path, user_id):
+    """The performance profile chosen in Cooling ('stock' when Cooling is off or it is unset)."""
+    cooling = read_state(config_path, user_id)['modules'].get('cooling', {'enabled': True})
+    if not cooling.get('enabled', True) or perf_profiles is None:
+        return 'stock'
+    return perf_profiles.validate(cooling.get('performance', 'stock'))
+
+
+def read_profile(config_path, user_id):
+    state = read_state(config_path, user_id)
     cooling = state['modules'].get('cooling', {'enabled': True})
     if not cooling['enabled']:
         return 'stock', None
@@ -95,9 +114,27 @@ def write_pwm(fan, target):
         raise RuntimeError(f'PWM readback {observed} differs from target {target}')
 
 
+PERFORMANCE = {'profile': 'stock', 'detail': ''}
+
+
+def set_performance(name):
+    """Applies a performance profile once it differs from the one applied; never raises."""
+    if perf_profiles is None or name == PERFORMANCE['profile'] and not PERFORMANCE['detail']:
+        return
+    try:
+        perf_profiles.apply(name)
+        PERFORMANCE.update(profile=name, detail='')
+    except (OSError, ValueError, IndexError) as error:
+        detail = f'{name} not applied: {error}'[:160]
+        if detail != PERFORMANCE['detail']:
+            print('Performance profile not applied:', error, flush=True)
+        PERFORMANCE.update(detail=detail)
+
+
 def report(mode, profile, detail=''):
     STATUS.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    state = {'mode': mode, 'profile': profile, 'detail': detail, 'updated_at': time.time()}
+    state = {'mode': mode, 'profile': profile, 'detail': detail, 'updated_at': time.time(),
+             'performance': dict(PERFORMANCE, available=perf_profiles is not None)}
     temporary = STATUS.with_suffix('.tmp')
     temporary.write_text(json.dumps(state), encoding='utf-8')
     os.chmod(temporary, 0o644)
@@ -133,6 +170,8 @@ def run(config_path, user_id):
     conflict_checked_at = 0
     fan_safe = False
     conflict_detail = ''
+    # Whatever an earlier run left behind, the first pass writes the chosen profile's limits.
+    PERFORMANCE['profile'] = None
     try:
         child = launch_stock()
         report('stock', 'stock')
@@ -152,6 +191,10 @@ def run(config_path, user_id):
             if not fan_safe:
                 profile, curve = 'stock', None
                 detail = 'Fan-control conflict: ' + conflict_detail
+            try:
+                set_performance(read_performance(config_path, user_id))
+            except (OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+                set_performance('stock')
             if profile == 'stock' or time.monotonic() < retry_custom_at:
                 if mode != 'stock':
                     try:
@@ -202,6 +245,9 @@ def run(config_path, user_id):
                     report('stock', profile, str(error)[:120])
             time.sleep(1)
     finally:
+        if PERFORMANCE['profile'] != 'stock' or PERFORMANCE['detail']:
+            PERFORMANCE['profile'] = None  # force the write: the hardware's own limits back
+            set_performance('stock')
         if child is not None:
             end_stock(child)
         elif mode == 'custom':

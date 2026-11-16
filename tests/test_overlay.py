@@ -171,3 +171,40 @@ class PlacementTests(unittest.TestCase):
         self.assertNotIn('width', valid_placement({**base, 'strip': {**strip, 'width': 0}})['strip'], '0: the panel width')
         for bad in ({'width': 0.1}, {'width': 3}, {'width': float('nan')}, {'lastDock': 5}, {'placed': 1}, {'extra': 1}):
             self.assertIsNone(valid_placement({**base, 'strip': {**strip, **bad}}), bad)
+        # Dragged out to a docked window's end, the bar keeps the window's whole width.
+        self.assertEqual(valid_placement({**base, 'strip': {**strip, 'width': 8.0}})['strip']['width'], 8.0)
+
+    def test_wrist_button_settings(self):
+        from framework.overlay import valid_placement
+        base = {'width': 0.5, 'right': 0, 'up': 0, 'ahead': 1}
+        wrist = {'on': True, 'hand': 'left', 'size': 0.045, 'angle': 45, 'along': 0.1, 'lift': 0.03}
+        self.assertEqual(valid_placement({**base, 'wrist': wrist})['wrist'], {**wrist, 'angle': 45.0})
+        self.assertEqual(valid_placement({**base, 'wrist': {}})['wrist'], {})
+        menu = {'rail': ['cooling', 'manage'], 'railTurn': -90, 'panelWidth': 0.3, 'panelZoom': 1.2, 'anim': 0,
+                'panelInput': 'laser'}
+        self.assertEqual(valid_placement({**base, 'wrist': menu})['wrist'],
+                         {**menu, 'railTurn': -90.0, 'anim': 0.0})
+        # A placement saved with the retired Settings window keeps the rest.
+        self.assertEqual(valid_placement({**base, 'wrist': {'floatWidth': 0.5, 'size': 0.04}})['wrist'], {'size': 0.04})
+        # How the wrist and arm buttons are pressed, and whether things can be picked up and moved.
+        self.assertEqual(valid_placement({**base, 'wrist': {'buttonInput': 'both', 'locked': False}})['wrist'],
+                         {'buttonInput': 'both', 'locked': False})
+        # Each side's Default Location.
+        homes = {'homes': {'inner': {'side': -0.04, 'roll': 60}, 'watch': {'spin': -30}}}
+        self.assertEqual(valid_placement({**base, 'wrist': homes})['wrist'],
+                         {'homes': {'inner': {'side': -0.04, 'roll': 60.0}, 'watch': {'spin': -30.0}}})
+        # The side of the wrist, and the other side's own placement kept for switching back.
+        sides = {'place': 'watch', 'otherSide': {'side': -0.035, 'roll': 65, 'panelY': 0.02}}
+        self.assertEqual(valid_placement({**base, 'wrist': sides})['wrist'],
+                         {'place': 'watch', 'otherSide': {'side': -0.035, 'roll': 65.0, 'panelY': 0.02}})
+        turned = {'side': -0.02, 'tilt': -30, 'roll': 170, 'spin': -180, 'touch': 0.03}
+        self.assertEqual(valid_placement({**base, 'wrist': turned})['wrist'],
+                         {'side': -0.02, 'tilt': -30.0, 'roll': 170.0, 'spin': -180.0, 'touch': 0.03})
+        for bad in ({'hand': 'middle'}, {'on': 1}, {'size': 0.5}, {'angle': 90}, {'along': float('inf')}, {'extra': 1},
+                    {'side': 0.2}, {'tilt': 95}, {'spin': 181}, {'touch': 0.001}, {'touch': 0.1},
+                    {'rail': []}, {'rail': ['home', 'home']}, {'rail': ['games']}, {'rail': 'home'},
+                    {'panelWidth': 0.9}, {'anim': -1}, {'panelInput': 'gaze'}, {'place': 'ankle'},
+                    {'otherSide': {'size': 0.04}}, {'otherSide': {'roll': 200}}, {'otherSide': []},
+                    {'buttonInput': 'gaze'}, {'locked': 'no'}, {'homes': {'ankle': {}}}, {'homes': {'inner': {'size': 1}}},
+                    {'homes': []}):
+            self.assertIsNone(valid_placement({**base, 'wrist': {**wrist, **bad}}), bad)

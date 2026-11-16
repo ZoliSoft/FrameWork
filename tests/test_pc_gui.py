@@ -15,7 +15,8 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status, frame_state_serial,
-                           parse_frame_theme, read_settings, themed_svg, vr_link_state)  # noqa: E402
+                           parse_frame_theme, read_settings, themed_svg, vr_link_state, controls_widget,
+                           DASHBOARD_MODULES)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
@@ -29,6 +30,14 @@ class PcGuiTests(unittest.TestCase):
         board.show()
         app.processEvents()
         return board, cards
+
+    def test_controls_widget_says_what_controls_is_doing(self):
+        self.assertIn('controls', DASHBOARD_MODULES)
+        self.assertEqual(controls_widget({}), ('Checking', ''))
+        self.assertEqual(controls_widget({'available': False})[0], 'Not installed')
+        self.assertEqual(controls_widget({'available': True, 'running': False}),
+                         ('Waiting for SteamVR', 'Controls starts with SteamVR on the Frame.'))
+        self.assertEqual(controls_widget({'available': True, 'running': True}), ('Running', ''))
 
     def test_grid_settles_pushed_cards_and_fills_gaps(self):
         placed = settle_grid({'a': [0, 0, 6, 4], 'b': [6, 0, 6, 4], 'c': [0, 9, 12, 3]})
@@ -305,7 +314,13 @@ class PcGuiTests(unittest.TestCase):
             path.write_text(json.dumps({'dashboard_widgets': ['cooling', 'cooling', 'invalid'],
                                         'pc_content_folders': {'logs': '/tmp/my-logs'},
                                         'frame_content_folders': {'boot_videos': '~/Videos/Custom'}}))
-            self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'])
+            # Before layout version 2, Connections and Desktop Capture were fixed cards: they join the list.
+            self.assertEqual(read_settings(path)['dashboard_widgets'], ['connections', 'desktop_capture', 'cooling'])
+            path.write_text(json.dumps({'dashboard_widgets': ['cooling'], 'dashboard_version': 2}))
+            self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
+            path.write_text(json.dumps({'dashboard_widgets': ['cooling', 'cooling', 'invalid'],
+                                        'pc_content_folders': {'logs': '/tmp/my-logs'},
+                                        'frame_content_folders': {'boot_videos': '~/Videos/Custom'}}))
             self.assertEqual(read_settings(path)['pc_content_folders']['logs'], str(Path.home() / 'Documents/FrameWork/Logs'))
             self.assertEqual(read_settings(path)['frame_content_folders']['boot_videos'], '~/Documents/FrameWork/Boot_Videos')
             path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
@@ -337,3 +352,259 @@ class PcGuiTests(unittest.TestCase):
         self.assertNotIn('#30b9ff', svg)
         with self.assertRaises(ValueError):
             themed_svg(template, {**colors, 'blue': 'red'})
+
+
+class BackupRestoreTests(unittest.TestCase):
+    """Restoring a backup saves both devices' current settings first, restores the Frame, then the PC."""
+
+    def _window(self, root, frame_now, frame_restore_fails=False, answers=(True,)):
+        from framework_gui import Window as W
+        rpc = []
+        answers = list(answers)
+
+        def frame_rpc(action, arg, callback=None, on_error=None):
+            rpc.append((action, arg))
+            if action == 'backup_export':
+                callback(frame_now) if frame_now is not None else on_error(RuntimeError('unreachable'))
+            elif action == 'backup_restore':
+                if frame_restore_fails and arg['bundle'] != frame_now:
+                    on_error(RuntimeError('rejected'))
+                else:
+                    callback({'config': arg['bundle']['layout']})
+        message = SimpleNamespace(text='')
+        message.setText = lambda text: setattr(message, 'text', text)
+        fake = SimpleNamespace(pc_content_root=root, message=message, _frame_rpc=frame_rpc,
+                               _save_settings=lambda: None, _theme_from_state=lambda value: None,
+                               _ask=lambda title, text: answers.pop(0), frame_config=None)
+        fake._restore_from = lambda chosen: W._restore_from(fake, chosen)
+        return fake, rpc
+
+    def _backup(self, root, state, frame, pc):
+        from framework_gui import write_backup
+        for name, value in pc.items():
+            (state / name).write_text(json.dumps(value))
+        path = write_backup(Path(root) / 'Backups', frame)
+        for name in pc:
+            (state / name).unlink()
+        return path
+
+    def test_restore_saves_current_settings_first_then_restores_both(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root) / 'state'
+            state.mkdir()
+            with patch('framework_gui.STATE_DIR', state):
+                chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
+                (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
+                fake, rpc = self._window(root, {'layout': {'current': 1}})
+                fake._restore_from(chosen)
+                self.assertEqual([a for a, _ in rpc], ['backup_export', 'backup_restore'])
+                self.assertEqual(json.loads((state / 'gui.json').read_text()), {'theme': 'old'})
+                self.assertEqual(fake.frame_config, {'old': 1})
+                before = [p for p in (Path(root) / 'Backups').iterdir() if 'before-restore' in p.name]
+                self.assertEqual(len(before), 1)
+                from framework_gui import read_backup
+                frame, pc = read_backup(before[0])
+                self.assertEqual(frame, {'layout': {'current': 1}})
+                self.assertEqual(pc, {'gui.json': {'theme': 'current'}})
+                self.assertIn('Frame settings restored', fake.message.text)
+
+    def test_pc_write_failure_puts_the_frame_back(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root) / 'state'
+            state.mkdir()
+            with patch('framework_gui.STATE_DIR', state):
+                chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
+                (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
+                fake, rpc = self._window(root, {'layout': {'current': 1}})
+                with patch('framework_gui.replace_pc_files', side_effect=OSError('disk full')):
+                    fake._restore_from(chosen)
+                self.assertEqual([a for a, _ in rpc], ['backup_export', 'backup_restore', 'backup_restore'])
+                self.assertEqual(rpc[2][1]['bundle'], {'layout': {'current': 1}})
+                self.assertEqual(fake.frame_config, {'current': 1})
+                self.assertIn('put back', fake.message.text)
+                self.assertEqual(json.loads((state / 'gui.json').read_text()), {'theme': 'current'})
+
+    def test_frame_failure_leaves_pc_unchanged_unless_asked(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root) / 'state'
+            state.mkdir()
+            with patch('framework_gui.STATE_DIR', state):
+                chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
+                (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
+                fake, _rpc = self._window(root, {'layout': {'current': 1}}, frame_restore_fails=True,
+                                          answers=(True, False))
+                fake._restore_from(chosen)
+                self.assertIn('Nothing was restored', fake.message.text)
+                self.assertEqual(json.loads((state / 'gui.json').read_text()), {'theme': 'current'})
+                fake, _rpc = self._window(root, {'layout': {'current': 1}}, frame_restore_fails=True,
+                                          answers=(True, True))
+                fake._restore_from(chosen)
+                self.assertIn('the Frame settings were not', fake.message.text)
+                self.assertEqual(json.loads((state / 'gui.json').read_text()), {'theme': 'old'})
+
+    def test_replace_pc_files_is_all_or_none(self):
+        from framework_gui import replace_pc_files
+        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+            (Path(root) / 'gui.json').write_text('{"a": 1}')
+            real = os.replace
+            calls = []
+
+            def failing(src, dst):
+                calls.append(dst)
+                if len(calls) == 2:
+                    raise OSError('fail')
+                real(src, dst)
+            with patch('framework_gui.os.replace', side_effect=failing), self.assertRaises(OSError):
+                replace_pc_files({'gui.json': {'a': 2}, 'steam_args.json': {'b': 1}})
+            self.assertEqual(json.loads((Path(root) / 'gui.json').read_text()), {'a': 1})
+            self.assertFalse((Path(root) / "steam_args.json").exists())
+            self.assertEqual(sorted(p.name for p in Path(root).iterdir()), ["gui.json"])
+
+    def test_read_backup_rejects_other_zips(self):
+        import zipfile
+        from framework_gui import read_backup
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'x.zip'
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr('manifest.json', '{"kind": "other"}')
+            with self.assertRaises(ValueError):
+                read_backup(path)
+            path.write_bytes(b'not a zip')
+            with self.assertRaises(ValueError):
+                read_backup(path)
+
+
+class PairingRefreshTests(unittest.TestCase):
+    def _run(self, local, remote):
+        from framework_gui import Window as W
+        calls = []
+        message = SimpleNamespace(text='')
+        message.setText = lambda text: setattr(message, 'text', text)
+        fake = SimpleNamespace(frame_host='steamos@frame', message=message)
+        fake._ssh = lambda command, callback, data=b'', on_error=None, **_: calls.append((command, data)) or \
+            callback(json.dumps(remote).encode() if 'cat ~' in command else b'')
+        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+            (Path(root) / 'pairing.json').write_text(json.dumps(local))
+            W._refresh_pairing(fake)
+        return calls, fake
+
+    def test_old_pairing_with_this_token_gets_the_fingerprint(self):
+        local = {'token': 't' * 30, 'port': 47621, 'fingerprint': 'a' * 64}
+        calls, fake = self._run(local, {'token': 't' * 30, 'port': 47621, 'hosts': ['10.0.0.2']})
+        self.assertEqual(len(calls), 2)
+        written = json.loads(calls[1][1])
+        self.assertEqual(written, {**local, 'hosts': ['10.0.0.2']})
+        self.assertEqual(fake._pairing_checked, 'steamos@frame')
+        self.assertIn('encrypted', fake.message.text)
+
+    def test_other_pc_or_current_pairing_is_left_alone(self):
+        local = {'token': 't' * 30, 'port': 47621, 'fingerprint': 'a' * 64}
+        for remote in ({'token': 'x' * 30, 'port': 47621}, local, {}):
+            with self.subTest(remote=remote):
+                calls, _fake = self._run(local, remote)
+                self.assertEqual(len(calls), 1)
+
+
+class TransferTests(unittest.TestCase):
+    def test_free_name_counts_up(self):
+        from framework_gui import free_name
+        self.assertEqual(free_name('a.png', set()), 'a.png')
+        self.assertEqual(free_name('a.png', {'a.png'}), 'a (2).png')
+        self.assertEqual(free_name('a.png', {'a.png', 'a (2).png'}), 'a (3).png')
+
+    def test_progress_from_either_rsync_format(self):
+        from framework_gui import transfer_progress
+        self.assertEqual(transfer_progress(b'  43,253,760B  14%   42.0MB/s    0:00:06\r  86,000,000B  29%   41.9MB/s'),
+                         (29, '41.9MB/s'))
+        self.assertEqual(transfer_progress(b'    1,048,576  50%    1.00MB/s    0:00:01'), (50, '1.00MB/s'))
+        self.assertIsNone(transfer_progress(b'sending incremental file list'))
+
+    def test_rsync_keeps_partials_and_limits_only_when_asked(self):
+        from framework_gui import PARTIAL_DIR, rsync_arguments
+        plain = rsync_arguments('/a b', 'steamos@frame:/x y')
+        self.assertIn('--partial-dir=' + PARTIAL_DIR, plain)
+        self.assertIn('-s', plain)
+        self.assertEqual(plain[-3:], ['--', '/a b', 'steamos@frame:/x y'])
+        self.assertFalse(any(arg.startswith('--bwlimit') for arg in plain))
+        self.assertIn('--bwlimit=20m', rsync_arguments('a', 'b', '20m'))
+
+    def test_streaming_is_seen_on_steam_ports(self):
+        from framework_gui import streaming_from_this_pc
+        with tempfile.TemporaryDirectory() as root:
+            table = Path(root) / 'tcp'
+            header = '  sl  local_address rem_address   st\n'
+            table.write_text(header + '   0: 360AA8C0:699D 3B0AA8C0:C350 01 0\n')  # local port 27037
+            self.assertTrue(streaming_from_this_pc((str(table),)))
+            table.write_text(header + '   0: 360AA8C0:699D 3B0AA8C0:C350 0A 0\n')  # listening only
+            self.assertFalse(streaming_from_this_pc((str(table),)))
+
+    def test_collision_choices(self):
+        from framework_gui import Window as W
+        for choice, expected in (('keep', [('a.png', 'a (2).png'), ('b.png', 'b.png')]),
+                                 ('replace', [('a.png', 'a.png'), ('b.png', 'b.png')]),
+                                 ('skip', [('b.png', 'b.png')])):
+            with self.subTest(choice=choice):
+                asked = []
+                fake = SimpleNamespace(_collision_choice=lambda names, device: asked.append(names) or choice)
+                self.assertEqual(W._plan_transfers(fake, ['a.png', 'b.png'], {'a.png'}, 'the Frame'), expected)
+                self.assertEqual(asked, [['a.png']])
+        fake = SimpleNamespace(_collision_choice=lambda *_: self.fail('asked without a clash'))
+        self.assertEqual(W._plan_transfers(fake, ['c.png'], {'a.png'}, 'the Frame'), [('c.png', 'c.png')])
+
+
+class RenewPairingTests(unittest.TestCase):
+    def _fake(self, reachable=True):
+        from framework_gui import Window as W
+        calls = []
+        message = SimpleNamespace(text='')
+        message.setText = lambda text: setattr(message, 'text', text)
+        label = SimpleNamespace(text='')
+        label.setText = lambda text: setattr(label, 'text', text)
+
+        def ssh(command, callback, data=b'', on_error=None, **_):
+            calls.append((command, data))
+            if reachable:
+                callback(b'')
+            else:
+                on_error(RuntimeError('timed out'))
+        fake = SimpleNamespace(frame_host='steamos@frame', message=message, pairing_label=label, _ssh=ssh,
+                               _ask=lambda *_: True)
+        return W, fake, calls
+
+    def test_new_token_and_certificate_reach_the_frame(self):
+        W, fake, calls = self._fake()
+        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)), \
+                patch('framework_gui.TOKEN_FILE', Path(root) / 'token'):
+            (Path(root) / 'token').write_text('old-token\n')
+            (Path(root) / 'tls.crt').write_text('old')
+            (Path(root) / 'tls.key').write_text('old')
+            ran = []
+
+            def run(args, **_):
+                ran.append(args)
+                if '--pairing' in args:
+                    token = (Path(root) / 'token').read_text().strip()
+                    (Path(root) / 'pairing.json').write_text(json.dumps({'token': token, 'port': 47621,
+                                                                         'fingerprint': 'b' * 64}))
+                return SimpleNamespace(returncode=0)
+            with patch('framework_gui.subprocess.run', side_effect=run):
+                W.renew_pairing(fake)
+            token = (Path(root) / 'token').read_text().strip()
+            self.assertNotEqual(token, 'old-token')
+            self.assertFalse((Path(root) / 'tls.crt').exists())
+            self.assertEqual(ran[1], ['systemctl', '--user', 'restart', 'framework-pc.service'])
+            self.assertEqual(calls[0][0], 'true')
+            self.assertEqual(json.loads(calls[1][1])['token'], token)
+            self.assertIn('Paired again', fake.message.text)
+            self.assertIn('Encrypted', fake.pairing_label.text)
+
+    def test_unreachable_frame_changes_nothing(self):
+        W, fake, calls = self._fake(reachable=False)
+        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)), \
+                patch('framework_gui.TOKEN_FILE', Path(root) / 'token'):
+            (Path(root) / 'token').write_text('old-token\n')
+            with patch('framework_gui.subprocess.run') as run:
+                W.renew_pairing(fake)
+            run.assert_not_called()
+            self.assertEqual((Path(root) / 'token').read_text(), 'old-token\n')
+            self.assertIn('Nothing changed', fake.message.text)

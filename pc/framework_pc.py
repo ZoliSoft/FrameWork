@@ -10,15 +10,22 @@ Frame, can keep the SteamVR Status window from taking focus (the most common tri
 keeps Steam's saved screen-share choice valid so KDE does not ask again on every start,
 and restarts Steam only when FrameWork asks with an explicit confirmation.
 
-Standard library only. Listens on TCP 47621; every request needs the paired token.
+Standard library only. Listens on TCP 47621; every request needs the paired token. From the
+network the port speaks only TLS, with this PC's own certificate, which the Frame pins by the
+fingerprint it received at pairing (over SSH). Plain HTTP is answered only on this PC itself
+(the desktop GUI).
 """
 import configparser
+import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
 import secrets
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -33,6 +40,9 @@ HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
 STATE_DIR = CONFIG / 'framework-pc'
 TOKEN_FILE = STATE_DIR / 'token'
+TLS_CERT = STATE_DIR / 'tls.crt'
+TLS_KEY = STATE_DIR / 'tls.key'
+PAIRING_FILE = STATE_DIR / 'pairing.json'
 STEAM_ROOT = Path(os.environ.get('FRAMEWORK_PC_STEAM', str(HOME / '.local/share/Steam')))
 LOG = STEAM_ROOT / 'logs/console-linux.txt'
 RULES = CONFIG / 'kwinrulesrc'
@@ -522,12 +532,157 @@ def load_token():
     return TOKEN_FILE.read_text().strip()
 
 
+def ensure_tls(cert=None, key=None, run=subprocess.run):
+    """This PC's own certificate (made once with openssl); False if there is none."""
+    cert, key = Path(cert or TLS_CERT), Path(key or TLS_KEY)
+    if cert.is_file() and key.is_file():
+        return True
+    cert.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp_cert, temp_key = cert.with_name(cert.name + '.tmp'), key.with_name(key.name + '.tmp')
+    old = os.umask(0o077)
+    try:
+        run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+             '-keyout', str(temp_key), '-out', str(temp_cert), '-days', '3650', '-subj', '/CN=FrameWork PC'],
+            check=True, capture_output=True, timeout=30)
+        os.chmod(temp_key, 0o600)
+        os.replace(temp_key, key)
+        os.replace(temp_cert, cert)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        for temp in (temp_cert, temp_key):
+            temp.unlink(missing_ok=True)
+        return False
+    finally:
+        os.umask(old)
+
+
+def fingerprint(cert=None):
+    """SHA-256 of the certificate (DER), as the Frame pins it; None without one."""
+    try:
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(cert or TLS_CERT).read_text())).hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+def tls_context(cert=None, key=None):
+    if not ensure_tls(cert, key):
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(cert or TLS_CERT), str(key or TLS_KEY))
+    return context
+
+
+def write_pairing(token, path=None, cert=None):
+    """What the Frame needs (sent to it over SSH): the token, the port and the certificate's fingerprint."""
+    path = Path(path or PAIRING_FILE)
+    pairing = {'token': token, 'port': PORT}
+    pin = fingerprint(cert)
+    if pin:
+        pairing['fingerprint'] = pin
+    temp = path.with_suffix('.tmp')
+    old = os.umask(0o077)
+    try:
+        temp.write_text(json.dumps(pairing) + '\n')
+        os.replace(temp, path)
+    finally:
+        os.umask(old)
+    return pairing
+
+
+def is_loopback(address):
+    try:
+        return ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        return False
+
+
+AUTO_REPAIR_FILE = STATE_DIR / 'auto_repair.json'
+AUTO_STUCK_FOR = 20.0       # seconds a capture stays stuck before an automatic restart
+AUTO_COOLDOWN = 30 * 60.0   # between automatic restarts
+AUTO_PER_DAY = 3
+AUTO_CHECK_AFTER = 180.0    # when a restart is judged: did it clear the stuck capture?
+AUTO_HISTORY = 20
+
+
+class AutoRepair:
+    """Opt-in: restarts Steam when desktop capture is stuck, but never while a game runs, at most
+    AUTO_PER_DAY times a day and AUTO_COOLDOWN apart, then checks that it helped. Every decision
+    is kept in a short history the user can read."""
+
+    def __init__(self, path=None, games=None):
+        self.path = Path(path or AUTO_REPAIR_FILE)
+        self.games = games or running_games
+        self.enabled, self.history = False, []
+        try:
+            saved = json.loads(self.path.read_text())
+            self.enabled = saved.get('enabled') is True
+            self.history = [h for h in saved.get('history', []) if isinstance(h, dict)][-AUTO_HISTORY:]
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.noted = None  # the stuck episode (its time) already skipped or acted on
+
+    def save(self):
+        temp = self.path.with_name(self.path.name + '.tmp')
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            temp.write_text(json.dumps({'enabled': self.enabled, 'history': self.history[-AUTO_HISTORY:]}))
+            os.replace(temp, self.path)
+        except OSError:
+            pass
+
+    def public(self):
+        return {'enabled': self.enabled, 'history': self.history[-AUTO_HISTORY:]}
+
+    def set_enabled(self, enabled):
+        if not isinstance(enabled, bool):
+            raise ValueError('enabled must be true or false')
+        self.enabled = enabled
+        self.save()
+
+    def _record(self, now, action, detail, result=None):
+        self.history.append({'at': now, 'action': action, 'detail': detail, 'result': result})
+        self.history = self.history[-AUTO_HISTORY:]
+        self.save()
+
+    def step(self, monitor, repairer, steam_running, now):
+        for entry in self.history:  # judge a restart once Steam has had time to come back
+            if entry.get('result') == 'pending' and now - entry['at'] >= AUTO_CHECK_AFTER:
+                fixed = monitor.state != 'stuck' and repairer.state != 'failed' and steam_running()
+                entry['result'] = 'fixed' if fixed else 'not fixed'
+                self.save()
+        if not self.enabled or monitor.state != 'stuck' or repairer.state == 'restarting':
+            return None
+        episode = monitor.last_hang
+        if episode == self.noted or (monitor.since is not None and now - monitor.since < AUTO_STUCK_FOR):
+            return None
+        restarts = [h['at'] for h in self.history if h.get('action') == 'restart' and now - h['at'] < 86400]
+        if restarts and now - max(restarts) < AUTO_COOLDOWN:
+            return None  # checked again once the cooldown is over
+        self.noted = episode
+        games = self.games()
+        if games:
+            self._record(now, 'skipped', 'a game is running (' + str(games[0].get('name', 'game'))[:40] + ')')
+            return 'skipped'
+        if len(restarts) >= AUTO_PER_DAY:
+            self._record(now, 'skipped', f'already restarted {AUTO_PER_DAY} times today')
+            return 'skipped'
+        try:
+            repairer.start()
+        except ValueError as exc:
+            self._record(now, 'skipped', str(exc))
+            return 'skipped'
+        self._record(now, 'restart', monitor.reason or 'desktop capture stuck', 'pending')
+        return 'restart'
+
+
 class Service:
     def __init__(self, token, log=LOG, rules=RULES):
         self.token = token
         self.monitor = CaptureMonitor()
         self.follower = LogFollower(log, self.monitor)
         self.repairer = Repairer()
+        self.auto = AutoRepair()
         self.rules = rules
         self.steam, self.run = STEAM_ROOT, subprocess.run
         self.share_stamps, self.share_remembered = None, False
@@ -541,7 +696,8 @@ class Service:
         with LOCK:
             capture = self.monitor.public()
             repair = {'state': self.repairer.state, 'message': self.repairer.message}
-        return {'version': VERSION, 'capture': capture, 'repair': repair,
+            auto = self.auto.public()
+        return {'version': VERSION, 'capture': capture, 'repair': repair, 'auto_repair': auto,
                 'prevention': {'installed': rule_installed(self.rules)},
                 'share_prompt': {'remembered': self.share_remembered},
                 'vr': self.vr_settings(),
@@ -630,6 +786,10 @@ class Service:
             return self.set_vr_setting('multilink', enabled)
         if method == 'POST' and path == '/vr-setting':
             return self.set_vr_setting(body.get('name'), body.get('value'))
+        if method == 'POST' and path == '/auto-repair':
+            with LOCK:
+                self.auto.set_enabled(body.get('enabled'))
+            return self.status()
         if method == 'POST' and path == '/repair':
             if body.get('confirm') is not True:
                 raise ValueError('Restarting Steam needs confirmation')
@@ -654,16 +814,56 @@ class Service:
             self.check_share_grants()
             self.follower.poll()
             with LOCK:
-                self.monitor.check(time.time())
+                now = time.time()
+                self.monitor.check(now)
+            # Outside the lock: a restart takes it itself (Repairer.start).
+            self.auto.step(self.monitor, self.repairer, lambda: bool(steam_pids()), now)
             stop.wait(0.5)
 
 
-def make_handler(service):
+def make_handler(service, tls=None):
+    """With `tls`, the network gets TLS only; plain HTTP is answered only from this PC."""
     class Handler(BaseHTTPRequestHandler):
         server_version = 'FrameWorkPC/' + VERSION
+        timeout = 15
+        refused = None
 
         def log_message(self, *args):
             pass
+
+        def setup(self):
+            if tls is not None:
+                self.request.settimeout(self.timeout)
+                try:
+                    first = self.request.recv(1, socket.MSG_PEEK)
+                except OSError:
+                    first = b''
+                if first == b'\x16':  # a TLS handshake
+                    try:
+                        self.request = tls.wrap_socket(self.request, server_side=True)
+                    except (OSError, ssl.SSLError):
+                        self.refused = 'handshake'
+                elif not is_loopback(self.client_address[0]):
+                    self.refused = 'plain'
+            super().setup()
+
+        def handle(self):
+            if self.refused == 'handshake':
+                self.close_connection = True
+                return
+            try:
+                super().handle()
+            except OSError:  # the client went away (a Frame that rejected the certificate closes at once)
+                self.close_connection = True
+
+        def finish(self):
+            try:
+                super().finish()
+            except OSError:
+                pass
+            # The server closes the socket it accepted; a TLS wrapper around it is closed here.
+            if isinstance(self.request, ssl.SSLSocket):
+                self.request.close()
 
         def _reply(self, code, payload):
             data = json.dumps(payload).encode()
@@ -674,6 +874,10 @@ def make_handler(service):
             self.wfile.write(data)
 
         def _serve(self, method):
+            if self.refused == 'plain':
+                # An older pairing without the certificate: the Frame must be paired again.
+                return self._reply(426, {'error': 'The PC companion needs an encrypted connection: pair the '
+                                                  'Frame again from FrameWork PC'})
             supplied = self.headers.get('Authorization', '').removeprefix('Bearer ').strip()
             if not hmac.compare_digest(supplied.encode(), service.token.encode()):
                 return self._reply(401, {'error': 'Not paired'})
@@ -704,10 +908,17 @@ def make_handler(service):
 
 
 def main():
-    service = Service(load_token())
+    token = load_token()
+    tls = tls_context()
+    write_pairing(token)
+    if '--pairing' in sys.argv[1:]:
+        return
+    if tls is None:
+        print('FrameWork PC: openssl is unavailable, so the companion speaks plain HTTP', file=sys.stderr)
+    service = Service(token)
     stop = threading.Event()
     threading.Thread(target=service.loop, args=(stop,), daemon=True).start()
-    server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(service))
+    server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(service, tls))
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     try:
         server.serve_forever()

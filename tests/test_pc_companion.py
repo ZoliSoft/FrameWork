@@ -244,6 +244,129 @@ class ApiTests(unittest.TestCase):
             self.client.call('GET', '/status')
 
 
+class EncryptedTransportTests(unittest.TestCase):
+    """From the network the companion speaks TLS with a pinned certificate; the token never goes in the clear."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.cert, self.key = self.tmp / 'tls.crt', self.tmp / 'tls.key'
+        context = pc.tls_context(self.cert, self.key)
+        if context is None:
+            self.skipTest('openssl is not available')
+        (self.tmp / 'log.txt').write_text('')
+        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
+        self.seen = []
+        handle = self.service.handle
+        self.service.handle = lambda *args: (self.seen.append(args[1]), handle(*args))[1]
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), pc.make_handler(self.service, context))
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+        self.pairing = self.tmp / 'pc_companion.json'
+
+    def _client(self, **extra):
+        self.pairing.write_text(json.dumps({'token': 'secret-token-0123456789abcdef', 'port': self.port,
+                                            'hosts': ['127.0.0.1'], **extra}))
+        return Companion(self.pairing, self.tmp / 'no-tcp-table')
+
+    def test_pinned_certificate_round_trip(self):
+        pairing = pc.write_pairing('secret-token-0123456789abcdef', self.tmp / 'pairing.json', self.cert)
+        self.assertRegex(pairing['fingerprint'], r'^[0-9a-f]{64}$')
+        self.assertEqual(oct((self.tmp / 'pairing.json').stat().st_mode & 0o777), '0o600')
+        self.assertEqual(oct(self.key.stat().st_mode & 0o777), '0o600')
+        status = self._client(fingerprint=pairing['fingerprint']).call('GET', '/status')
+        self.assertIn('capture', status)
+        self.assertEqual(self.seen, ['/status'])
+
+    def test_wrong_certificate_never_receives_the_token(self):
+        with self.assertRaisesRegex(ConnectionError, 'different certificate'):
+            self._client(fingerprint='0' * 64).call('GET', '/status')
+        self.assertEqual(self.seen, [])
+
+    def test_plain_http_from_the_network_is_refused(self):
+        with patch.object(pc, 'is_loopback', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'encrypted connection'):
+                self._client().call('GET', '/status')
+        self.assertEqual(self.seen, [])
+
+    def test_plain_http_on_this_pc_still_works_for_the_gui(self):
+        self.assertIn('capture', self._client().call('GET', '/status'))
+
+    def test_malformed_fingerprint_is_not_a_pairing(self):
+        client = self._client(fingerprint='not-hex')
+        self.assertFalse(client.paired())
+        with self.assertRaises(LookupError):
+            client.call('GET', '/status')
+
+
+class AutoRepairTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'auto_repair.json'
+        self.games = []
+        self.auto = pc.AutoRepair(self.path, games=lambda: self.games)
+        self.monitor = pc.CaptureMonitor()
+        self.starts = []
+        self.repairer = SimpleNamespace(state='idle', start=lambda: self.starts.append(1))
+
+    def stuck(self, at):
+        self.monitor._stuck(at, 'Steam could not start a new capture thread')
+
+    def step(self, now, steam=True):
+        return self.auto.step(self.monitor, self.repairer, lambda: steam, now)
+
+    def test_off_by_default_and_persisted(self):
+        self.stuck(1000)
+        self.assertIsNone(self.step(1100))
+        self.auto.set_enabled(True)
+        self.assertTrue(pc.AutoRepair(self.path).enabled)
+        with self.assertRaises(ValueError):
+            self.auto.set_enabled('yes')
+
+    def test_waits_then_restarts_once_per_episode_and_judges_the_result(self):
+        self.auto.set_enabled(True)
+        self.stuck(1000)
+        self.assertIsNone(self.step(1010), 'not stuck long enough yet')
+        self.assertEqual(self.step(1025), 'restart')
+        self.assertIsNone(self.step(1026), 'one restart per stuck episode')
+        self.assertEqual(self.auto.history[-1]['result'], 'pending')
+        self.monitor.reset()  # Steam came back: the capture is no longer stuck
+        self.step(1025 + pc.AUTO_CHECK_AFTER)
+        self.assertEqual(self.auto.history[-1]['result'], 'fixed')
+        self.assertEqual(len(self.starts), 1)
+
+    def test_never_while_a_game_runs(self):
+        self.auto.set_enabled(True)
+        self.games = [{'name': 'Half-Life: Alyx', 'app_id': 546560, 'scope': 'x'}]
+        self.stuck(1000)
+        self.assertEqual(self.step(1030), 'skipped')
+        self.assertIn('game is running', self.auto.history[-1]['detail'])
+        self.assertEqual(self.starts, [])
+
+    def test_cooldown_and_daily_limit(self):
+        self.auto.set_enabled(True)
+        now = 10_000.0
+        for _ in range(pc.AUTO_PER_DAY):
+            self.stuck(now)
+            self.assertEqual(self.step(now + 30), 'restart')
+            self.stuck(now + 60)
+            self.assertIsNone(self.step(now + 90), 'cooldown')
+            now += pc.AUTO_COOLDOWN + 100
+        self.stuck(now)
+        self.assertEqual(self.step(now + 30), 'skipped')
+        self.assertIn('times today', self.auto.history[-1]['detail'])
+        self.assertEqual(len(self.starts), pc.AUTO_PER_DAY)
+
+    def test_unfixed_restart_is_recorded(self):
+        self.auto.set_enabled(True)
+        self.stuck(1000)
+        self.step(1030)
+        self.step(1030 + pc.AUTO_CHECK_AFTER)  # still stuck
+        self.assertEqual(self.auto.history[-1]['result'], 'not fixed')
+
+
 class FakeSystem:
     """A fake /proc whose processes die when signalled, plus a clock that sleep advances."""
 
@@ -434,8 +557,12 @@ class ClientTests(unittest.TestCase):
             # 10.35.78.1:39387 -> 10.35.78.21:27036 established; and an unrelated listen socket.
             table.write_text('  sl  local_address rem_address   st\n'
                              '   0: 014E230A:99DB 154E230A:699C 01 0\n'
-                             '   1: 00000000:0016 00000000:0000 0A 0\n')
-            self.assertEqual(streaming_peers(table), ['10.35.78.21'])
+                             '   1: 00000000:0016 00000000:0000 0A 0\n'
+                             # 10.100.10.148:55255 -> 10.100.10.54:27037 (newer Steam clients).
+                             '   2: 940A640A:D7D7 360A640A:699D 01 0\n'
+                             # A closed 27037 connection is ignored.
+                             '   3: 940A640A:D7D8 370A640A:699D 06 0\n')
+            self.assertEqual(streaming_peers(table), ['10.35.78.21', '10.100.10.54'])
 
 
 class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):

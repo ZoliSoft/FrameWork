@@ -1,0 +1,12 @@
+{
+  "id": "controls",
+  "name": "Controls",
+  "icon": "dpad",
+  "version": "1.0.22",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "permissions": ["framework.controls.aux_button", "framework.controls.gestures"],
+  "privileged": false,
+  "notes": "Off until turned on. Maps the aux button away from SteamVR only while FrameWork runs (restored on every exit and by frameworkctl aux-restore); reads SteamVR poses for knocks and headset taps on the Frame."
+}

@@ -5,8 +5,9 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from . import controls
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
-from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, DEFAULT_MOVIE_FOLDER
+from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
 from .desktop_utilities import (DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, DEFAULT_PC_TRANSFER_FOLDER,
                                 transfer_folder, validate_pc_folder)
@@ -29,7 +30,8 @@ def default():
         'movie_folder': DEFAULT_MOVIE_FOLDER, 'splash_folder': DEFAULT_SPLASH_FOLDER,
         'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'logs_folder': DEFAULT_CONTENT_ROOT + '/Logs',
         'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
-        'control_strip': {'enabled': True, 'collapsed': False, 'hide_tray': True}, 'cooling': {'enabled': True, 'profile': 'stock',
+        'control_strip': {'enabled': True, 'collapsed': False, 'hide_tray': True},
+        'controls': controls.default(), 'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True, 'icon_size': 'medium',
         'ignored_apps': [],
@@ -65,8 +67,11 @@ def validate(data):
     cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.
     validate_cooling(cooling)
     diagnostics = mods.get('diagnostics', {'enabled': True})
-    if not isinstance(diagnostics, dict) or not isinstance(diagnostics.get('enabled'), bool):
+    if (not isinstance(diagnostics, dict) or not isinstance(diagnostics.get('enabled'), bool) or
+            not isinstance(diagnostics.get('incident_capture', False), bool)):
         raise ValueError('Invalid Diagnostics module toggle')
+    # Controls: older layouts predate it, and a saved setting gains keys added since.
+    controls.validate(controls.merged(mods.get('controls', controls.default())))
     tweaks = mods.get('tweaks', {'enabled': True})  # Older layouts predate Tweaks.
     if not isinstance(tweaks, dict) or not isinstance(tweaks.get('enabled'), bool):
         raise ValueError('Invalid Tweaks module toggle')
@@ -74,9 +79,10 @@ def validate(data):
     if not isinstance(devices, dict) or not isinstance(devices.get('enabled'), bool):
         raise ValueError('Invalid Devices module toggle')
     customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
-    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
+    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'overrides', 'passthrough_theme', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
             not isinstance(customization.get('enabled'), bool) or
             not isinstance(customization.get('system_wide', False), bool) or
+            not isinstance(customization.get('passthrough_theme', False), bool) or
             not isinstance(customization.get('theme', 'classic'), str)):
         raise ValueError('Invalid Customization settings')
     movie_folder = customization.get('movie_folder', DEFAULT_MOVIE_FOLDER)
@@ -97,6 +103,7 @@ def validate(data):
         raise ValueError('Invalid theme profiles')
     for profile in profiles:
         validate_theme_profile(profile)
+    validate_overrides(customization.get('overrides', {}))
     if (len({profile['id'] for profile in profiles}) != len(profiles) or
             len({profile['name'].casefold() for profile in profiles}) != len(profiles) or
             {profile['name'].casefold() for profile in profiles} &
@@ -122,6 +129,10 @@ def validate(data):
     folders = dock.get('folders')
     if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
         raise ValueError('Invalid number of folders')
+    open_folders = dock.get('open_folders', [])
+    if (not isinstance(open_folders, list) or len(open_folders) > MAX_FOLDERS or
+            any(not isinstance(item, str) or len(item) > 64 for item in open_folders)):
+        raise ValueError('Invalid open folders')
     root_members = dock.get('root_members', [])
     if not isinstance(root_members, list) or len(root_members) > MAX_MEMBERS:
         raise ValueError('Invalid panel members')
@@ -186,6 +197,7 @@ class Store:
                 value['modules']['customization'].setdefault('transfer_folder', DEFAULT_TRANSFER_FOLDER)
                 value['modules']['customization'].setdefault('logs_folder', DEFAULT_CONTENT_ROOT + '/Logs')
                 value['modules']['customization'].setdefault('pc_transfer_folder', DEFAULT_PC_TRANSFER_FOLDER)
+                value['modules']['controls'] = controls.merged(value['modules'].get('controls'))
                 value['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                 value['modules']['control_strip'].setdefault('collapsed', False)
                 value['modules']['control_strip'].setdefault('hide_tray', True)

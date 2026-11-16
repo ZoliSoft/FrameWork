@@ -78,6 +78,11 @@
        the panel's own grip, at its top, moves the panel. */
     #framework-main.fw-bar-elsewhere .fw-strip{display:none!important}
     body.fw-bar-view #fw-grip,body.fw-bar-view #fw-strip-resize{display:none!important}
+    /* The wrist's module panel: one module, without the rail, the Control Bar or the grips. */
+    body.fw-wrist-view #framework-main .fw-rail,body.fw-wrist-view #framework-main .fw-strip,
+    body.fw-wrist-view #fw-grip,body.fw-wrist-view #fw-grip-panel,body.fw-wrist-view #fw-resize,
+    body.fw-wrist-view #fw-strip-resize{display:none!important}
+    body.fw-wrist-view #framework-main .fw-content{padding-top:14px!important}
     #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
     #fw-grip-panel.fw-on-rail:hover::before,#fw-grip-panel.fw-on-rail.fw-active::before{width:36px}
   </style>
@@ -99,6 +104,26 @@
       // whole width (3); -1 frees it.
       stripPlace: place => console.log('FW_PANEL:' + JSON.stringify({action:'stripPlace', place})),
       stripDock: -1,
+      // The wrist button's settings (WristSettings in the helper): what the helper has, and a
+      // change to some of them.
+      wristSettings: null,
+      wrist: change => console.log('FW_PANEL:' + JSON.stringify({...change, action:'wrist'})),
+      // This copy of the page is the wrist's module panel (helper: `?view=wrist`); closing its
+      // module retracts the panel into the arm.
+      wristView: /(^|[?&])view=wrist(&|$)/.test(window.location?.search || ''),
+      wristClose: () => console.log('FW_PANEL:{"action":"wristClose"}'),
+      // A finger dragged across the wrist's panel: what is under it (x, y in CSS pixels) scrolls
+      // with it, by (dx, dy).
+      touchScroll(x, y, dx, dy) {
+        const scrolls = el => {
+          const style = getComputedStyle(el);
+          return (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) ||
+            (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1);
+        };
+        let el = document.elementFromPoint(x, y);
+        while (el && el !== document.body && !scrolls(el)) el = el.parentElement;
+        (el && el !== document.body ? el : document.scrollingElement)?.scrollBy(-dx, -dy);
+      },
       // The detached bar has a width of its own, set by dragging its right end.
       stripSized: false,
       // Page layout facts the helper cannot see: a mostly empty page, and the bar/panel split.
@@ -137,6 +162,7 @@
         this.stripSized = !!(state && state.stripSized);
         this.zoomLevel = state && typeof state.zoom === 'number' ? state.zoom : 0;
         this.barView = !!(state && state.barView);
+        this.wristSettings = state && state.wrist && typeof state.wrist === 'object' ? state.wrist : null;
         document.body.classList.toggle('fw-bar-view', this.barView);
         const fraction = state && typeof state.panelFraction === 'number' && state.panelFraction > 0.05 &&
           state.panelFraction <= 1 ? state.panelFraction : 1;
@@ -250,6 +276,7 @@
     })();
     (() => {
       document.addEventListener('DOMContentLoaded', () => {
+        document.body.classList.toggle('fw-wrist-view', window.frameworkPanel.wristView);
         // Held marks light up until the trigger is released anywhere.
         const handle = (id, title, mode) => {
           const mark = document.createElement('div'); mark.id = id; mark.title = title;

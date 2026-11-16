@@ -46,6 +46,9 @@ class Health:
         self.streaming = None
         self.wifi = None         # {'connected', 'ap', 'band', 'weak'}
         self.pc = None           # {'stuck', 'steam', 'repair'}
+        # Incident capture (optional): told of each reading, listener('sample', source, data), and
+        # each event, listener('event', event).
+        self.listener = None
         self.load()
 
     # ---- storage -------------------------------------------------------------------------
@@ -95,6 +98,14 @@ class Health:
         cutoff = at - RETENTION
         self.events = [e for e in self.events if e['at'] >= cutoff][-MAX_EVENTS:]
         self.dirty = True
+        self._tell('event', self.events[-1])
+
+    def _tell(self, *args):
+        if self.listener:
+            try:
+                self.listener(*args)
+            except Exception:  # incident capture must never break Connection Health
+                pass
 
     def observe_links(self, links, at=None):
         """Steam's per-link stream status: [{'name','connected','quality','packet_loss_percent','ping_ms'}]."""
@@ -141,6 +152,10 @@ class Health:
             if not connected:
                 state['loss'] = state['ping'] = False
             self.links[name] = state
+        self._tell('sample', 'stream', [
+            {'name': link.get('name', '')[:40], 'connected': link.get('connected') is True, 'quality': link.get('quality'),
+             'loss': link.get('packet_loss_percent'), 'ping': link.get('ping_ms')}
+            for link in links if isinstance(link, dict) and isinstance(link.get('name'), str)])
         streaming = bool(active)
         if self.streaming is not None and streaming != self.streaming:
             if streaming:
@@ -180,6 +195,8 @@ class Health:
         if not connected:
             now['weak'] = False
         self.wifi = now
+        self._tell('sample', 'wifi', {'connected': connected, 'ap': now['ap'], 'band': now['band'],
+                                      'signal': signal if isinstance(signal, (int, float)) else None})
 
     def observe_pc(self, status, at=None):
         """The PC companion's /status."""
@@ -203,6 +220,7 @@ class Health:
                          'FrameWork is restarting Steam on the PC' if now['repair'] == 'restarting'
                          else 'Restarting Steam on the PC failed', at)
         self.pc = now
+        self._tell('sample', 'pc', dict(now))
 
     # ---- reporting -----------------------------------------------------------------------
     def summary(self, now=None):

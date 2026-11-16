@@ -120,6 +120,58 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
             {'key':'label:knockthrough','label':'Knockthrough'},
             {'key':'label:aux','label':'Auxiliary Button'}]}})
 
+    def fake_steamvr(self):
+        """SteamVR's settings as a dict, behind the real allowlist."""
+        from framework import vrsettings
+        stored = {}
+        def call(requests):
+            out = []
+            for section, key, _kind, value in requests:
+                if value is not None:
+                    stored[(section, key)] = value
+                out.append({'value': stored.get((section, key))})
+            return out
+        self.app.appearance = vrsettings.Catalog(vrsettings.APPEARANCE_SETTINGS, call=call)
+        stored[('steamvr', 'contentAwareRoomviewMonochromeTint')] = True
+        return stored
+
+    async def test_match_tint_to_theme_follows_the_theme_until_a_tint_is_picked(self):
+        from framework.customization import THEMES, CLASSIC_COLORS, passthrough_hue
+        stored = self.fake_steamvr()
+        auto, hue = ('steamvr', 'contentAwareRoomviewMonochromeTint'), ('camera', 'monochromeTintHue')
+        conf = lambda: self.app.store.state['modules']['customization']
+        await self.app.rpc('main', {'action': 'set_theme_tint', 'arg': {'enabled': True}})
+        self.assertTrue(conf()['passthrough_theme'])
+        values = self.app.appearance.read()
+        self.assertEqual((stored[auto], values['passthrough_hue']), (False, passthrough_hue(THEMES['classic']['colors'])))
+        await self.app.rpc('main', {'action': 'set_theme', 'arg': {'theme': 'ember'}})
+        self.assertEqual(stored[hue], passthrough_hue(THEMES['ember']['colors']))
+        # Editing the theme's tint moves the room with it; a reset brings back the theme's own.
+        colors = {**CLASSIC_COLORS, **THEMES['ember']['colors'], 'passthrough': '#00ff00'}
+        state = await self.app.rpc('main', {'action': 'save_theme', 'arg': {'id': 'ember', 'name': 'Ember', 'colors': colors}})
+        self.assertTrue(next(item for item in state['themes'] if item['id'] == 'ember')['edited'])
+        self.assertEqual(stored[hue], 0.333)
+        await self.app.rpc('main', {'action': 'reset_theme', 'arg': {'id': 'ember'}})
+        self.assertEqual(stored[hue], passthrough_hue(THEMES['ember']['colors']))
+        # SteamVR changed elsewhere (or was closed during a change): reading catches up.
+        stored[hue] = 0.1
+        reply = await self.app.rpc('main', {'action': 'appearance_status', 'arg': {}})
+        self.assertEqual(reply['values']['passthrough_hue'], passthrough_hue(THEMES['ember']['colors']))
+        # Picking a tint by hand turns matching off; theme changes then leave the room alone.
+        await self.app.rpc('main', {'action': 'set_appearance', 'arg': {'changes': {'passthrough_hue': 0.5}}})
+        self.assertFalse(conf()['passthrough_theme'])
+        await self.app.rpc('main', {'action': 'set_theme', 'arg': {'theme': 'mint'}})
+        self.assertEqual(stored[hue], 0.5)
+
+    async def test_match_tint_to_theme_needs_steamvr(self):
+        def closed(_requests):
+            raise RuntimeError('SteamVR is not running')
+        from framework import vrsettings
+        self.app.appearance = vrsettings.Catalog(vrsettings.APPEARANCE_SETTINGS, call=closed)
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_theme_tint', 'arg': {'enabled': True}})
+        self.assertFalse(self.app.store.state['modules']['customization'].get('passthrough_theme', False))
+
     async def test_exit_requires_main_panel_and_stops_service(self):
         with self.assertRaises(PermissionError):
             await self.app.rpc('bar', {'action':'exit_framework','arg':{}})
@@ -178,6 +230,29 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
             # The settings that were replaced are kept as a backup too.
             self.assertGreaterEqual((await app.rpc('main', {'action': 'backup_status', 'arg': {}}))['count'], 1)
 
+    async def test_incident_capture_is_off_until_turned_on_and_saved(self):
+        home = Path(self.tmp.name)
+        app = FrameWork(Store(home / 'cfg' / 'layout.json'))
+        app.incidents.logs = lambda: []
+        self.assertFalse(app.incidents.enabled)
+        with self.assertRaises(ValueError):
+            await app.rpc('main', {'action': 'set_incident_capture', 'arg': {'enabled': 'yes'}})
+        status = await app.rpc('main', {'action': 'set_incident_capture', 'arg': {'enabled': True}})
+        self.assertTrue(status['enabled'])
+        self.assertTrue(app.store.state['modules']['diagnostics']['incident_capture'])
+        self.assertTrue(FrameWork(Store(home / 'cfg' / 'layout.json')).incidents.enabled, 'kept across restarts')
+        app.health.add('wifi', 'bad', 'Wi-Fi disconnected')
+        app.incidents.tick(app.incidents.clock() + 60)
+        listed = (await app.rpc('main', {'action': 'incidents_status', 'arg': {}}))['incidents']
+        self.assertEqual([item['trigger'] for item in listed], ['Wi-Fi disconnected'])
+        with patch('pathlib.Path.home', return_value=home):
+            exported = await app.rpc('main', {'action': 'incident_export', 'arg': {}})
+        self.assertTrue(exported['exported'].endswith('.zip'))
+        with self.assertRaises(ValueError):
+            await app.rpc('main', {'action': 'incident_delete', 'arg': {'all': True}})
+        await app.rpc('main', {'action': 'incident_delete', 'arg': {'all': True, 'confirm': True}})
+        self.assertEqual((await app.rpc('main', {'action': 'incidents_status', 'arg': {}}))['incidents'], [])
+
     async def test_content_folders_are_created_and_mapped_together(self):
         with patch('pathlib.Path.home', return_value=Path(self.tmp.name)):
             result = await self.app.rpc('main', {'action': 'set_content_folders', 'arg': {
@@ -234,6 +309,18 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.app.overlay, 'native_available', return_value=False), self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'reset'}})
 
+    async def test_wrist_button_settings_from_the_pc(self):
+        with patch.object(self.app.overlay, 'native_available', return_value=True):
+            state = self.app.state()
+            self.assertEqual(state['panel_state']['wrist']['hand'], 'left', 'the left hand by default')
+            state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'wrist', 'hand': 'right', 'angle': 30}})
+            self.assertEqual((state['panel_state']['wrist']['hand'], state['panel_state']['wrist']['angle']), ('right', 30.0))
+            self.assertEqual(self.app.overlay.load_placement()['wrist'], {'hand': 'right', 'angle': 30.0})
+            for bad in ({'action': 'wrist'}, {'action': 'wrist', 'hand': 'both'}, {'action': 'wrist', 'angle': 5},
+                        {'action': 'wrist', 'on': 'no'}, {'action': 'wrist', 'colour': 'red'}):
+                with self.assertRaises(ValueError):
+                    await self.app.rpc('main', {'action': 'panel_action', 'arg': bad})
+
     async def test_running_helper_applies_pc_panel_settings_and_reports_back(self):
         overlay = self.app.overlay
         overlay.process = type('Process', (), {'returncode': None})()
@@ -272,6 +359,61 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {'cooling': {'rpm_estimate': 3200}})
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['secret']}})
+
+    async def test_dashboard_controls_reading(self):
+        self.app.controls.events.appendleft({'at': 1.0, 'text': 'Surface knock twice: Passthrough on/off',
+                                             'ok': True, 'detail': 'on'})
+        result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['controls']}})
+        reading = result['controls']
+        self.assertFalse(reading['running'])
+        self.assertTrue(reading['aux'])
+        self.assertEqual(reading['last'], {'text': 'Surface knock twice: Passthrough on/off', 'ok': True, 'at': 1.0})
+        self.assertNotIn('detail', reading['last'], 'only what the widget shows leaves the Frame')
+
+    async def test_dashboard_diagnostics_has_every_reading(self):
+        sample = {'system': {'battery': {'percent': 80}, 'cpu_percent': 12.5, 'gpu': {'percent': 30},
+                             'memory': {'used_mib': 1024, 'total_mib': 4096},
+                             'storage': {'free_gib': 100.0, 'total_gib': 200.0},
+                             'system_storage': {'free_gib': 5.0, 'total_gib': 10.0}}}
+        cooling = {'temperatures_c': {'cpu0_thermal': 50.0, 'cpu7_middle_thermal': 55.5, 'gpuss_0_thermal': 44.0,
+                                      'gpuss_4_thermal': None}, 'pwm': 49, 'pwm_max': 98}
+        with patch('framework.server.diagnostic_collect', return_value=(sample, None)), \
+                patch.object(self.app, 'cooling_status', new_callable=AsyncMock, return_value=cooling) as read:
+            result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['cooling', 'diagnostics']}})
+        self.assertEqual(read.await_count, 1, 'one fan reading serves both widgets')
+        self.assertEqual(result['diagnostics'], {
+            'battery': {'percent': 80}, 'cpu_percent': 12.5, 'gpu_percent': 30,
+            'memory': {'used_mib': 1024, 'total_mib': 4096}, 'storage': {'free_gib': 100.0, 'total_gib': 200.0},
+            'system_storage': {'free_gib': 5.0, 'total_gib': 10.0},
+            'cpu_temp_c': 55.5, 'gpu_temp_c': 44.0, 'fan_percent': 50})
+
+    async def test_panel_scene_checks_its_request(self):
+        with patch.object(self.app.overlay, 'scene', new_callable=AsyncMock, return_value={'open': True}) as scene, \
+                patch.object(self.app, 'refresh_active_frame', new_callable=AsyncMock):
+            self.assertEqual(await self.app.rpc('main', {'action': 'panel_scene',
+                                                         'arg': {'open': True, 'page': 'diagnostics'}}), {'open': True})
+            scene.assert_awaited_once_with(True, 'diagnostics')
+            await self.app.rpc('main', {'action': 'panel_scene', 'arg': {}})
+            scene.assert_awaited_with(None, None)
+            for bad in ({'page': 'javascript:alert(1)'}, {'open': 'yes'}):
+                with self.assertRaises(ValueError):
+                    await self.app.rpc('main', {'action': 'panel_scene', 'arg': bad})
+
+    async def test_several_folders_stay_open(self):
+        await self.app.rpc('main', {'action': 'create_folder', 'arg': {'name': 'Games'}})
+        games = self.app.store.state['modules']['dock_folders']['folders'][-1]['id']
+        for folder_id in ('utilities', games):
+            await self.app.rpc('main', {'action': 'set_folder_open', 'arg': {'folder_id': folder_id, 'open': True}})
+        dock = lambda: self.app.store.state['modules']['dock_folders']
+        self.assertEqual(dock()['open_folders'], ['utilities', games])
+        await self.app.rpc('main', {'action': 'set_folder_open', 'arg': {'folder_id': 'utilities', 'open': False}})
+        self.assertEqual(dock()['open_folders'], [games])
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_folder_open', 'arg': {'folder_id': 'nope', 'open': True}})
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'set_folder_open', 'arg': {'folder_id': games, 'open': 'yes'}})
+        await self.app.rpc('main', {'action': 'delete_folder', 'arg': {'folder_id': games}})
+        self.assertEqual(dock()['open_folders'], [])
 
     async def test_cooling_status_and_optional_module_toggle(self):
         reading = {'stock_service':'active','stock_control':True,'rpm_estimate':3300}

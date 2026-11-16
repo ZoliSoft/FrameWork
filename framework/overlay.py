@@ -47,12 +47,103 @@ def steamvr_running(proc_root=Path('/proc')):
 # mirrors Placement::load in frame_overlay.cpp.
 PLACEMENT_LIMITS = {'width': (0.22, 1.40), 'right': (-2.0, 2.0), 'up': (-2.0, 2.0), 'ahead': (0.3, 3.0)}
 PLACEMENT_OPTIONAL = {'height': (0.20, 1.40), 'zoom': (0.6, 2.0), 'ratio': (0.25, 2.5)}
+# A docked Control Bar saved with this width keeps the window's whole width (the helper's kBarFull).
+BAR_FULL_WIDTH = 8.0
+# The helper's wrist button defaults (WristSettings).
+# Placed on the inner wrist (the settings' "Inner Wrist" starting place).
+DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'angle': 45.0, 'side': -0.035,
+                 'lift': 0.055, 'along': 0.19, 'tilt': 0.0, 'roll': 65.0, 'spin': 60.0, 'touch': 0.015,
+                 'rail': ['home', 'cooling', 'diagnostics', 'manage'], 'railSize': 0.03, 'railStep': 0.04,
+                 'railTurn': 0.0, 'panelWidth': 0.22, 'panelHeight': 0.16, 'panelZoom': 1.0, 'panelX': 0.0,
+                 'panelY': 0.01, 'panelZ': 0.0, 'panelTilt': 0.0, 'panelTurn': 0.0, 'panelRoll': 0.0,
+                 'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0}
+# The wrist button: on, hand, size (m), viewing angle (degrees from facing the head), its place
+# on the controller (m: across it, up from it, back along it towards the wrist), its turn
+# (degrees about each of those lines) and how near (m) the other controller's tip presses it.
+# Pressed, it extends the `rail` modules' buttons down the arm (size, spacing, direction); a
+# module (Settings too) opens in a panel rising from the arm (size, text size, place and turn),
+# used by touch, SteamVR's laser or both (`panelInput`). `anim`: how long each motion takes (ms;
+# 0 for none).
+WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.10, 0.10), 'lift': (-0.05, 0.10),
+                'along': (-0.10, 0.25), 'tilt': (-90.0, 90.0), 'roll': (-180.0, 180.0), 'spin': (-180.0, 180.0),
+                'touch': (0.005, 0.06), 'railSize': (0.02, 0.06), 'railStep': (0.025, 0.10),
+                'railTurn': (-180.0, 180.0), 'panelWidth': (0.10, 0.50), 'panelHeight': (0.08, 0.40),
+                'panelZoom': (0.5, 2.0), 'panelX': (-0.30, 0.30), 'panelY': (-0.20, 0.30), 'panelZ': (-0.10, 0.20),
+                'panelTilt': (-90.0, 90.0), 'panelTurn': (-90.0, 90.0), 'panelRoll': (-180.0, 180.0),
+                'anim': (0.0, 800.0)}
+# Modules the arm can hold (the helper's kRailPages), at most once each.
+WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'tweaks', 'manage')
+WRIST_INPUTS = ('touch', 'laser', 'both')
+# Which side of the wrist the button is on: the inner wrist, or the back like a watch. The other
+# side's own placement (these keys) is kept as `otherSide` for switching back.
+WRIST_PLACES = ('inner', 'watch')
+WRIST_PLACE_KEYS = ('side', 'lift', 'along', 'tilt', 'roll', 'spin', 'railTurn', 'panelX', 'panelY', 'panelZ',
+                    'panelTilt', 'panelTurn', 'panelRoll')
+# Settings of the floating Settings window (November 13, replaced by the arm panel): accepted in
+# saved placements and dropped.
+WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
+
+
+def valid_wrist(value):
+    if not isinstance(value, dict) or \
+            set(value) - {'on', 'hand', 'rail', 'panelInput', 'buttonInput', 'locked', 'place', 'otherSide',
+                          'homes', *WRIST_LIMITS, *WRIST_RETIRED}:
+        return None
+    result = {}
+    for key in ('on', 'locked'):
+        if key in value:
+            if not isinstance(value[key], bool):
+                return None
+            result[key] = value[key]
+    if 'hand' in value:
+        if value['hand'] not in ('left', 'right'):
+            return None
+        result['hand'] = value['hand']
+    if 'place' in value:
+        if value['place'] not in WRIST_PLACES:
+            return None
+        result['place'] = value['place']
+    def place(other):
+        if not isinstance(other, dict) or set(other) - set(WRIST_PLACE_KEYS):
+            return None
+        return valid_wrist(other)
+    if 'otherSide' in value:
+        result['otherSide'] = place(value['otherSide'])
+        if result['otherSide'] is None:
+            return None
+    # Each side's Default Location, as the user set it.
+    if 'homes' in value:
+        homes = value['homes']
+        if not isinstance(homes, dict) or set(homes) - set(WRIST_PLACES):
+            return None
+        result['homes'] = {side: place(spot) for side, spot in homes.items()}
+        if None in result['homes'].values():
+            return None
+    for key in ('panelInput', 'buttonInput'):
+        if key in value:
+            if value[key] not in WRIST_INPUTS:
+                return None
+            result[key] = value[key]
+    if 'rail' in value:
+        rail = value['rail']
+        if not isinstance(rail, list) or not 1 <= len(rail) <= len(WRIST_PAGES) or \
+                any(page not in WRIST_PAGES for page in rail) or len(set(rail)) != len(rail):
+            return None
+        result['rail'] = list(rail)
+    for key, (low, high) in WRIST_LIMITS.items():
+        if key not in value:
+            continue
+        number = value[key]
+        if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+            return None
+        result[key] = round(float(number), 4)
+    return result
 
 
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'wrist'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -83,7 +174,8 @@ def valid_placement(value):
             return None
         width = strip.get('width', 0)
         if type(width) not in (int, float) or not math.isfinite(width) or \
-                not (width == 0 or PLACEMENT_LIMITS['width'][0] <= width <= PLACEMENT_LIMITS['width'][1]):
+                not (width == 0 or width == BAR_FULL_WIDTH or
+                     PLACEMENT_LIMITS['width'][0] <= width <= PLACEMENT_LIMITS['width'][1]):
             return None
         saved = {'detached': strip['detached'], 'dock': strip.get('dock', -1)}
         if width:
@@ -98,6 +190,11 @@ def valid_placement(value):
                 return None
             saved[key] = round(float(number), 4)
         result['strip'] = saved
+    if 'wrist' in value:
+        wrist = valid_wrist(value['wrist'])
+        if wrist is None:
+            return None
+        result['wrist'] = wrist
     return result
 
 
@@ -171,7 +268,9 @@ class OverlayWorker:
                 return True
             if not BINARY.is_file() or not HTML.is_file():
                 return False
-            env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+            # Software rendering, chosen outright: offscreen, Qt's GPU backends (OpenGL, then
+            # Vulkan) can only fail, and each failed attempt logged warnings at every start.
+            env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
             # Software rendering. Composited scrolling keeps a scroll from repainting the whole
             # scroller, and instant wheel scrolling avoids animating frames the panel copies at
             # most 20 times a second anyway. The panel's page and a window-wide Control Bar's own
@@ -347,7 +446,8 @@ class OverlayWorker:
         strip = placement.get('strip') or {}
         return {'available': self.native_available(), 'attached': bool(placement.get('attached')),
                 'stripDetached': bool(strip.get('detached')), 'stripDock': strip.get('dock', -1),
-                'stripSized': bool(strip.get('width')), 'zoom': placement.get('zoom', DEFAULT_PLACEMENT['zoom'])}
+                'stripSized': bool(strip.get('width')), 'zoom': placement.get('zoom', DEFAULT_PLACEMENT['zoom']),
+                'wrist': {**DEFAULT_WRIST, **(placement.get('wrist') or {})}}
 
     async def panel_action(self, arg):
         """Applies one validated panel Settings action from the PC companion."""
@@ -369,6 +469,11 @@ class OverlayWorker:
             request = {'action': 'stripPlace', 'place': place}
         elif action == 'reset':
             request = {'action': 'reset'}
+        elif action == 'wrist':
+            change = valid_wrist({key: value for key, value in arg.items() if key != 'action'})
+            if not change:
+                raise ValueError('Choose a wrist button setting')
+            request = {'action': 'wrist', **change}
         else:
             raise ValueError('Unknown panel action')
         if self.process and self.process.returncode is None and self.ready and self.ready.done():
@@ -388,6 +493,9 @@ class OverlayWorker:
             placement = dict(DEFAULT_PLACEMENT)
         elif action == 'zoomTo':
             placement['zoom'] = request['value']
+        elif action == 'wrist':
+            placement['wrist'] = {**(placement.get('wrist') or {}),
+                                  **{key: value for key, value in request.items() if key != 'action'}}
         else:
             strip = dict(placement.get('strip') or DEFAULT_STRIP)
             if action == 'strip':
@@ -431,6 +539,15 @@ class OverlayWorker:
             return self.open
         finally:
             self.toggle_reply = None
+
+    async def scene(self, opened=None, page=None):
+        """For the performance suite: show a page and open or close the panel, then report
+        whether it is open. With neither, only reports (so the suite can restore it after)."""
+        if opened is not None and opened != self.open:
+            await self.toggle()  # the first open also starts the helper
+        if page is not None and self.process and self.process.returncode is None:
+            await self.send({'type': 'page', 'page': page})
+        return {'open': self.open, 'running': bool(self.process and self.process.returncode is None)}
 
     async def _stop_process(self):
         process = self.process
