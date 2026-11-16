@@ -36,8 +36,8 @@ See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](
   they go, then the panel slides up out of them; closing, the panel slides back down (down first
   when switching modules), and retracting takes the panel down, then the arm back in. **Mirror in the Headset** (on by default) opens the
   same in the headset and lets the preview follow the headset. **Buzz** finds the controller it is
-  on, and all of its settings follow. On the PC, the Panel's Settings no longer repeats the Bracer
-  tab.
+  on, and all of its settings follow. The same settings stay in the Panel's Settings → Bracer, in
+  the headset and in the PC app's Panel view, and on the Bracer's own Settings page.
 - **Encrypted PC companion connection:** the Frame's requests to the PC companion used plain
   HTTP with the pairing token in clear text. The PC now makes its own TLS certificate, and the
   pairing the Frame receives over SSH carries its SHA-256 fingerprint. The Frame connects only to

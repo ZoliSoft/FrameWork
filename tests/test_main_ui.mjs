@@ -1811,9 +1811,9 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   // The arm, in the preview (the Panel's own rail is still in the page, hidden).
   const stage = () => find(panel, el => el.className.split(' ').includes('fw-bracer-stage'));
   const arm = label => find(stage(), el => el.attributes.get('aria-label') === label);
-  // On the PC the Bracer has its own view, so the panel's Settings has no Bracer tab.
+  // The Panel's Settings has its Bracer tab on the PC too, as in the headset.
   byLabel('FrameWork settings').fire('click'); await flush();
-  assert.ok(!find(panel, el => el.dataset?.fwTab === 'manage:wrist'));
+  assert.ok(find(panel, el => el.dataset?.fwTab === 'manage:wrist'));
   window.FrameWorkUI.setView('bracer'); await flush(); await flush();
   assert.match(panel.className, /fw-bracer-view/);
   assert.match(panel.textContent, /On your left wrist/);

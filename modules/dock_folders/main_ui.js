@@ -4031,7 +4031,8 @@
     const panelHost = panelControls();
     const wristHost = panelHost?.wristSettings && typeof panelHost.wrist === 'function';
     const tab = subnav('manage', 'Settings sections', [['general', 'General'], ['panel', 'Panel'],
-      ...(wristHost && (!window.FrameWorkDesktop || wristView) ? [['wrist', 'Bracer']] : []), ['system', 'System']]);
+      // The Bracer's settings are here everywhere, as in the headset (the PC's Bracer view has them too).
+      ...(wristHost ? [['wrist', 'Bracer']] : []), ['system', 'System']]);
     if (tab === 'general') {
       group('Modules', () => switchGrid([
         ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
