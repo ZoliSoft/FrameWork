@@ -98,7 +98,8 @@ class ImportTest(unittest.TestCase):
         conf, found = controls.import_existing(controls.default(), self.aux, self.knock)
         self.assertEqual(found, ['Frame Aux Shortcuts', 'KnockThru'])
         self.assertEqual(conf['aux']['actions'], {'press_1': 'mic_mute_toggle', 'press_2': 'none', 'press_3': 'screenshot',
-                                                  'press_4': 'perf_overlay_toggle', 'press_5': 'none', 'long_press': 'recenter'})
+                                                  'press_4': 'perf_graph_toggle', 'press_5': 'none', 'long_press': 'recenter'},
+                         "Frame Perf Overlay's toggle becomes SteamVR's own performance graph")
         self.assertEqual(conf['knocks']['actions'], {'double': 'passthrough_toggle', 'triple': 'passthrough_style'})
         self.assertTrue(conf['knocks']['enabled'])
         self.assertFalse(conf['taps']['enabled'])
@@ -136,18 +137,17 @@ class ImportTest(unittest.TestCase):
 
 
 class ReplacedAppsTest(unittest.TestCase):
-    def test_bring_back_finds_knockthru_after_its_manifest_is_gone(self):
+    def test_takeover_unregisters_knockthru_and_keeps_its_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             app = home / 'Apps' / 'kt'
             app.mkdir(parents=True)
             log = home / 'ctl.log'
             (app / 'knockthru').write_text('#!/bin/sh\n')
-            # Like knockthru-ctl: --uninstall removes the SteamVR manifest, --install writes it.
+            # Like knockthru-ctl: --uninstall removes the SteamVR manifest.
             (app / 'knockthru-ctl').write_text(
                 f'#!/bin/sh\necho "$1" >> {log}\n'
-                f'[ "$1" = --uninstall ] && rm -f {home}/kt/app.vrmanifest\n'
-                f'[ "$1" = --install ] && echo restored > {home}/kt/app.vrmanifest\nexit 0\n')
+                f'[ "$1" = --uninstall ] && rm -f {home}/kt/app.vrmanifest\nexit 0\n')
             for name in ('knockthru', 'knockthru-ctl'):
                 (app / name).chmod(0o755)
             (home / 'kt').mkdir()
@@ -155,15 +155,27 @@ class ReplacedAppsTest(unittest.TestCase):
                 {'applications': [{'binary_path_linux_arm': str(app / 'knockthru')}]}))
             with mock.patch.object(controls, 'HOME', home), \
                     mock.patch.object(controls, 'KNOCK_CONFIG', home / 'kt'), \
-                    mock.patch.object(controls, 'REPLACED_RECORD', home / 'fw' / 'replaced_apps.json'), \
                     mock.patch.object(controls, '_systemctl', return_value=(1, 'not-found')), \
                     mock.patch.object(controls, 'pids', return_value=[]):
                 done = controls.stop_replaced_apps()
                 self.assertIn('KnockThru stopped and unregistered from SteamVR', done)
-                self.assertFalse((home / 'kt' / 'app.vrmanifest').exists())
-                self.assertTrue(controls.replaced_apps()['knockthru']['installed'])
-                self.assertIn('KnockThru registered with SteamVR again', controls.restore_replaced_apps())
-            self.assertEqual(log.read_text().split(), ['--uninstall', '--install'])
+                self.assertFalse(controls.replaced_apps()['knockthru']['registered'])
+            self.assertTrue((app / 'knockthru').is_file(), 'nothing is deleted')
+            self.assertEqual(log.read_text().split(), ['--uninstall'])
+
+
+class RetiredActionsTest(unittest.TestCase):
+    def test_saved_settings_lose_actions_for_other_apps(self):
+        conf = controls.merged({'aux': {'actions': {'press_4': 'perf_overlay_toggle', 'press_5': 'eye_fit'}},
+                                'knocks': {'actions': {'triple': 'eye_recenter'}},
+                                'taps': {'actions': {'double': 'eye_relearn'}}})
+        self.assertEqual(conf['aux']['actions']['press_4'], 'perf_graph_toggle')
+        self.assertEqual(conf['aux']['actions']['press_5'], 'none')
+        self.assertEqual(conf['knocks']['actions']['triple'], 'none')
+        self.assertEqual(conf['taps']['actions']['double'], 'none')
+        for action in controls.RETIRED:
+            self.assertNotIn(action, controls.ACTIONS)
+        self.assertNotIn('perf_overlay_toggle', controls.default()['aux']['actions'].values())
 
 
 class HelpersTest(unittest.TestCase):
@@ -237,12 +249,12 @@ class WorkerTest(unittest.TestCase):
         worker.feedback = mock.AsyncMock()
 
         async def run(action, conf=None, held=False):
-            raise ValueError('Frame Perf Overlay is not running')
+            raise ValueError('The microphone is not available')
 
         worker.run = run
         asyncio.run(worker.handle({'type': 'aux', 'press': 4}))
         self.assertFalse(worker.events[0]['ok'])
-        self.assertEqual(worker.events[0]['detail'], 'Frame Perf Overlay is not running')
+        self.assertEqual(worker.events[0]['detail'], 'The microphone is not available')
         worker.feedback.assert_awaited_with(False, 'aux', 'both', 0)
 
     def room(self, worker, initial=False, follows=True, sendable=True):
@@ -285,7 +297,7 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(room['pressed'], 0)
 
     def test_the_control_bars_stale_copy_is_not_trusted(self):
-        # The Control Bar still showed passthrough off; SteamVR had it on.
+        # The Command Bar still showed passthrough off; SteamVR had it on.
         worker, app = self.worker()
         app.tray['room_view'] = {'present': True, 'active': False}
         room = self.room(worker, initial=True)

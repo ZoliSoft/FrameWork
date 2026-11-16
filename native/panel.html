@@ -34,7 +34,7 @@
       background:linear-gradient(135deg,transparent 0 50%,var(--fw-accent) 50% 58%,transparent 58% 70%,var(--fw-accent) 70% 78%,transparent 78%);
       filter:drop-shadow(0 0 5px var(--fw-accent))}
     body.fw-attached #fw-resize{cursor:ew-resize}
-    /* Detached Control Bar: the top grip moves the bar; the panel gets its own grip below it. */
+    /* Detached Command Bar: the top grip moves the bar; the panel gets its own grip below it. */
     #fw-grip-panel{position:fixed;left:50%;transform:translateX(-50%);width:132px;height:24px;z-index:100001;
       display:none;place-items:center;touch-action:none;user-select:none;cursor:grab}
     #fw-grip-panel::before{content:'';width:48px;height:6px;border-radius:99px;background:var(--fw-inactive);
@@ -43,7 +43,7 @@
     body.fw-strip-loose #fw-grip-panel{display:grid}
     #framework-main.fw-with-strip.fw-strip-detached .fw-content{padding-top:40px!important}
     #framework-main.fw-with-strip.fw-strip-detached .fw-rail{padding-top:40px!important}
-    /* Control Bar across the window: the page is as wide as the bar, and the panel shows only
+    /* Command Bar across the window: the page is as wide as the bar, and the panel shows only
        its own part of the page, from the left (--fw-panel-frac of the page's width). */
     #framework-main .fw-body{margin-right:calc((1 - var(--fw-panel-frac, 1)) * 100%)!important}
     #fw-grip-panel{left:calc(var(--fw-panel-frac, 1) * 50%)}
@@ -78,7 +78,7 @@
        the panel's own grip, at its top, moves the panel. */
     #framework-main.fw-bar-elsewhere .fw-strip{display:none!important}
     body.fw-bar-view #fw-grip,body.fw-bar-view #fw-strip-resize{display:none!important}
-    /* The wrist's module panel: one module, without the rail, the Control Bar or the grips. */
+    /* The wrist's module panel: one module, without the rail, the Command Bar or the grips. */
     body.fw-wrist-view #framework-main .fw-rail,body.fw-wrist-view #framework-main .fw-strip,
     body.fw-wrist-view #fw-grip,body.fw-wrist-view #fw-grip-panel,body.fw-wrist-view #fw-resize,
     body.fw-wrist-view #fw-strip-resize{display:none!important}
@@ -98,13 +98,13 @@
       zoomTo: value => console.log('FW_PANEL:' + JSON.stringify({action:'zoomTo', value})),
       zoomLevel: 0,
       attach: on => console.log('FW_PANEL:' + JSON.stringify({action:'attach', on:!!on})),
-      // Detaches the Control Bar into its own movable surface, or returns it to the panel.
+      // Detaches the Command Bar into its own movable surface, or returns it to the panel.
       strip: on => console.log('FW_PANEL:' + JSON.stringify({action:'strip', on:!!on})),
       // Docks the bar above the window's left end (0), middle (1), right end (2) or across its
       // whole width (3); -1 frees it.
       stripPlace: place => console.log('FW_PANEL:' + JSON.stringify({action:'stripPlace', place})),
       stripDock: -1,
-      // The wrist button's settings (WristSettings in the helper): what the helper has, and a
+      // The Bracer button's settings (WristSettings in the helper): what the helper has, and a
       // change to some of them.
       wristSettings: null,
       wrist: change => console.log('FW_PANEL:' + JSON.stringify({...change, action:'wrist'})),
@@ -112,7 +112,7 @@
       // module retracts the panel into the arm.
       wristView: /(^|[?&])view=wrist(&|$)/.test(window.location?.search || ''),
       wristClose: () => console.log('FW_PANEL:{"action":"wristClose"}'),
-      // A finger dragged across the wrist's panel: what is under it (x, y in CSS pixels) scrolls
+      // A finger dragged across the Bracer panel: what is under it (x, y in CSS pixels) scrolls
       // with it, by (dx, dy).
       touchScroll(x, y, dx, dy) {
         const scrolls = el => {
@@ -132,7 +132,7 @@
         if (mark) mark.style.top = (body / (window.devicePixelRatio || 1)) + 'px';
         // A closed module leaves only the navigation rail (`rail`, in CSS pixels): the panel's
         // move grip sits on top of the rail and the resize corner, over empty space, is hidden.
-        // With the Control Bar on the panel, the top grip stays on the bar.
+        // With the Command Bar on the panel, the top grip stays on the bar.
         const collapsed = !!(sparse && rail);
         document.body.classList.toggle('fw-collapsed', collapsed);
         const onBar = !!document.getElementById('framework-main')?.classList.contains('fw-with-strip');
@@ -150,7 +150,7 @@
       },
       attached: false,
       stripDetached: false,
-      // The Control Bar across the window is drawn by its own page (bar.html): this page tells
+      // The Command Bar across the window is drawn by its own page (bar.html): this page tells
       // the helper when its hidden bar changes, and the helper fetches a copy for that page.
       barView: false,
       barChanged: () => console.log('FW_PANEL:{"action":"bar"}'),
@@ -258,6 +258,10 @@
         }));
       };
       window.frameworkPanel.dirty = report;
+      // Moving on purpose for `ms` (a module sliding out of the rail): copied faster meanwhile.
+      window.frameworkPanel.motion = ms => {
+        console.log('FW_PANEL:' + JSON.stringify({action:'motion', ms:Math.max(0, Math.min(1000, Math.round(ms) || 0))}));
+      };
       document.addEventListener('DOMContentLoaded', () => {
         new MutationObserver(report).observe(document.documentElement,
           {subtree:true, childList:true, attributes:true, characterData:true});
@@ -291,7 +295,7 @@
         const marks = [handle('fw-grip', 'Hold and point to move', () => window.frameworkPanel.stripDetached ? 'strip' : 'move'),
                        handle('fw-grip-panel', 'Hold and point to move the panel', 'move'),
                        handle('fw-resize', 'Hold and move to resize the panel', 'resize'),
-                       handle('fw-strip-resize', 'Hold and move to change the Control Bar\u2019s width', 'stripResize')];
+                       handle('fw-strip-resize', 'Hold and move to change the Command Bar\u2019s width', 'stripResize')];
         const release = () => marks.forEach(m => m.classList.remove('fw-active'));
         document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release);
       });

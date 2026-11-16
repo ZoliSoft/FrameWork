@@ -113,6 +113,7 @@ class FrameWork:
         self._conflicts_at = 0
         self._conflict_lock = asyncio.Lock()
         self.active_window_keys = []
+        self.panel_covered = False  # hidden while one of the streaming PC's tabs is selected
         self.stop = asyncio.Event()
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
@@ -343,7 +344,7 @@ class FrameWork:
         return strip.get('enabled', True) and strip.get('hide_tray', True)
 
     def strip_items(self):
-        """Which Control Bar items are switched on (all, unless switched off in Settings)."""
+        """Which Command Bar items are switched on (all, unless switched off in Settings)."""
         chosen = self.store.state['modules'].get('control_strip', {}).get('items', {})
         return {name: chosen.get(name, True) for name in STRIP_ITEMS}
 
@@ -381,16 +382,6 @@ class FrameWork:
             LOG.info('Controls took over (imported: %s; %s)', ', '.join(found) or 'nothing', '; '.join(done) or 'no apps stopped')
             self.controls.retry_at = 0
             return await self.controls_status({'imported': found, 'done': done})
-        if action == 'controls_restore_apps':
-            if arg.get('confirm') is not True:
-                raise ValueError('Bringing back the other apps needs confirmation')
-            conf = self.controls_conf()
-            conf['enabled'] = False
-            store(conf)
-            await self.controls.stop_helper()
-            done = await asyncio.to_thread(controls_settings.restore_replaced_apps)
-            LOG.info('Controls handed back: %s', '; '.join(done) or 'nothing to restore')
-            return await self.controls_status({'done': done})
         if action == 'set_controls':
             conf = controls_settings.apply_changes(self.controls_conf(), arg.get('changes'))
             store(conf)
@@ -723,7 +714,7 @@ class FrameWork:
                     'battery': {key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
         if action == 'panel_action' and which == 'main':
             # The PC companion's equivalents of the headset panel's own Settings: text size,
-            # Control Bar detach/return and width, and Reset Panel. Validated here and again by
+            # Command Bar detach/return and width, and Reset Panel. Validated here and again by
             # the helper; applied to the saved placement when the helper is not running.
             if not self.overlay.native_available():
                 raise ValueError('The Frame panel settings are unavailable without the native panel')
@@ -1081,7 +1072,7 @@ class FrameWork:
                     label = item.get('label') if isinstance(item.get('label'), str) else ''
                     tray[name] = {'present': item.get('present') is True, 'active': item.get('active') is True,
                                   'label': label[:80], 'icon': clean_icon(item.get('icon'))}
-            # Steam's clock format, so the Control Bar's clock reads the same.
+            # Steam's clock format, so the Command Bar's clock reads the same.
             clock = arg.get('clock') if isinstance(arg, dict) else None
             hour24 = clock.get('hour24') if isinstance(clock, dict) and isinstance(clock.get('hour24'), bool) else None
             if tray != self.tray or hour24 != self.clock_hour24:
@@ -1143,7 +1134,7 @@ class FrameWork:
             await self.publish()
             return self.state()
         if action in ('set_clock_size', 'set_battery_size') and which == 'main':
-            # The Control Bar's clock and battery tabs: Small, Medium or Large.
+            # The Command Bar's clock and battery tabs: Small, Medium or Large.
             size, key = arg.get('size'), action[4:]
             if not isinstance(size, str) or size not in CLOCK_SIZES:
                 raise ValueError('Invalid clock size' if key == 'clock_size' else 'Invalid battery size')
@@ -1154,7 +1145,7 @@ class FrameWork:
         if action == 'set_strip_item' and which == 'main':
             item, shown = arg.get('item'), arg.get('enabled')
             if item not in STRIP_ITEMS or not isinstance(item, str) or not isinstance(shown, bool):
-                raise ValueError('Invalid Control Bar item')
+                raise ValueError('Invalid Command Bar item')
             def set_item(conf):
                 strip = conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                 strip.setdefault('items', {})[item] = shown
@@ -1622,6 +1613,11 @@ class FrameWork:
                              next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
                     next(m for m in items if m['key'] == key)['label'] = name.strip()
                 self.store.mutate(rename)
+            elif action == 'set_hide_over_pc_tabs':
+                enabled = arg.get('enabled')
+                if not isinstance(enabled, bool):
+                    raise ValueError('Invalid toggle')
+                self.store.mutate(lambda c: c['modules']['dock_folders'].update(hide_over_pc_tabs=enabled))
             elif action == 'set_consolidation':
                 enabled = arg.get('enabled')
                 if not isinstance(enabled, bool):
@@ -1755,7 +1751,7 @@ class FrameWork:
                 self.store.mutate(lambda c: c['modules']['dock_folders'].update(sides))
             elif action == 'set_panel_gaps':
                 # Centimetres between the active window and the docked panel, and between it
-                # and a Control Bar docked above it.
+                # and a Command Bar docked above it.
                 gaps = {key: arg[key] for key in ('dock_gap', 'bar_gap') if key in arg}
                 if not gaps or any(type(value) not in (int, float) or not 0 <= value <= 15 for value in gaps.values()):
                     raise ValueError('Choose a gap from 0 to 15 cm')
@@ -1910,13 +1906,21 @@ class FrameWork:
 
     async def refresh_active_frame(self):
         try:
-            keys = await asyncio.wait_for(read_active_frame(), 2.5)
+            view = await asyncio.wait_for(read_active_frame(), 2.5)
         except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
             LOG.debug('Steam active frame unavailable: %s', exc)
-            keys = []
+            view = {'keys': [], 'pc_tab': False}
+        keys = view['keys']
         if keys != self.active_window_keys:
             self.active_window_keys = keys
             await self.overlay.send({'type': 'target', 'keys': keys})
+        # The streaming PC's tabs (Desktop, Library, Settings): docking does not attach properly to
+        # them, so the Panel and Command Bar step out of their way.
+        covered = view['pc_tab'] and self.store.state['modules']['dock_folders'].get('hide_over_pc_tabs', True)
+        if covered != self.panel_covered:
+            self.panel_covered = covered
+            LOG.info('Panel %s the PC tabs', 'hidden over' if covered else 'shown again after')
+            await self.overlay.send({'type': 'covered', 'on': covered})
 
     async def watch_active_frame(self):
         while not self.stop.is_set():
@@ -1963,7 +1967,7 @@ class FrameWork:
 
 
 def frame_time_zone(localtime=Path('/etc/localtime')):
-    """The Frame's IANA time zone (for the PC's copy of the Control Bar clock), or ''."""
+    """The Frame's IANA time zone (for the PC's copy of the Command Bar clock), or ''."""
     try:
         target = str(localtime.resolve())
     except (OSError, RuntimeError):

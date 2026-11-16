@@ -11,7 +11,6 @@ import copy
 import json
 import os
 import re
-import shutil
 import signal
 import socket
 import struct
@@ -45,14 +44,13 @@ ACTIONS = {
     'recenter': ('Recenter the view', 'SteamVR'),
     'dashboard_open': ('Open the SteamVR dashboard', 'SteamVR'),
     'perf_graph_toggle': ("SteamVR's performance graph", 'SteamVR'),
-    'perf_overlay_toggle': ('Frame Perf Overlay (show/hide)', 'SteamVR'),
     'brightness_cycle': ('Brightness steps', 'Display'),
-    'eye_recenter': ('Recenter eyes (frameeyeosc)', 'Eye tracking'),
-    'eye_fit': ('Eye fit (frameeyeosc)', 'Eye tracking'),
-    'eye_relearn': ('Relearn eyes (frameeyeosc)', 'Eye tracking'),
     'framework_panel': ('Open or close the FrameWork panel', 'FrameWork'),
     'original_aux': ("SteamVR's own aux action", 'FrameWork'),
 }
+# Actions that drove other people's apps (Frame Perf Overlay, frameeyeosc), retired: FrameWork
+# builds what they did in itself. Saved settings that used them get the nearest of its own.
+RETIRED = {'perf_overlay_toggle': 'perf_graph_toggle', 'eye_recenter': 'none', 'eye_fit': 'none', 'eye_relearn': 'none'}
 HOLD_ONLY = {'passthrough_peek'}  # needs the button held: the long press only
 AUX_ONLY = {'original_aux'}
 COMMAND_ID = re.compile(r'^[a-z0-9_-]{1,32}$')
@@ -63,7 +61,7 @@ def default():
         'enabled': False,
         'aux': {'enabled': True, 'long_press_ms': 600, 'gap_ms': 350, 'head_pointer_original': False,
                 'actions': {'press_1': 'mic_mute_toggle', 'press_2': 'none', 'press_3': 'screenshot',
-                            'press_4': 'perf_overlay_toggle', 'press_5': 'none', 'long_press': 'recenter'}},
+                            'press_4': 'perf_graph_toggle', 'press_5': 'none', 'long_press': 'recenter'}},
         'knocks': {'enabled': True, 'kinds': {kind: True for kind in KINDS},
                    'actions': {'double': 'passthrough_toggle', 'triple': 'passthrough_style'},
                    'blocked_apps': [], 'calibration': {}},
@@ -87,6 +85,12 @@ def merged(conf):
             out[key] = inner
         else:
             out[key] = value
+    for section in ('aux', 'knocks', 'taps'):
+        actions = out.get(section, {}).get('actions') if isinstance(out.get(section), dict) else None
+        if isinstance(actions, dict):
+            for slot, action in list(actions.items()):
+                if isinstance(action, str) and action in RETIRED:
+                    actions[slot] = RETIRED[action]
     return out
 
 
@@ -275,15 +279,12 @@ def helper_config(conf):
 
 AUX_APP_CONFIG = CONFIG_HOME / 'frame-aux-shortcuts' / 'config.json'
 KNOCK_CONFIG = CONFIG_HOME / 'knockthru'
-# Where KnockThru was when Controls took over: its --uninstall removes the SteamVR manifest that
-# otherwise says where it is, and Bring back needs it.
-REPLACED_RECORD = CONFIG_HOME / 'framework' / 'replaced_apps.json'
 AUX_TYPES = {'none': 'none', 'mic_mute_toggle': 'mic_mute_toggle', 'brightness_cycle': 'brightness_cycle',
              'room_view_toggle': 'passthrough_toggle', 'screenshot': 'screenshot',
-             'perf_overlay_toggle': 'perf_overlay_toggle', 'dashboard_open': 'dashboard_open',
+             'perf_overlay_toggle': 'perf_graph_toggle', 'dashboard_open': 'dashboard_open',
              'recenter': 'recenter', 'original_aux': 'original_aux', 'media_play_pause': 'media_play_pause',
-             'media_next': 'media_next', 'media_previous': 'media_previous', 'eye_recenter': 'eye_recenter',
-             'eye_fit': 'eye_fit', 'eye_relearn': 'eye_relearn'}
+             'media_next': 'media_next', 'media_previous': 'media_previous', 'eye_recenter': 'none',
+             'eye_fit': 'none', 'eye_relearn': 'none'}
 KNOCK_ACTIONS = {'passthrough': 'passthrough_toggle', 'style': 'passthrough_style', 'perf_graph': 'perf_graph_toggle',
                  'none': 'none'}
 
@@ -429,8 +430,7 @@ def replaced_apps():
                           'enabled': any(v == 'enabled' for v in aux_state.values()),
                           'installed': any(v != 'not-found' for v in aux_state.values()),
                           'config': AUX_APP_CONFIG.is_file()},
-        'knockthru': {'running': process_running('knockthru'), 'installed': knockthru_location() is not None,
-                      'registered': (KNOCK_CONFIG / 'app.vrmanifest').is_file(),
+        'knockthru': {'running': process_running('knockthru'), 'registered': (KNOCK_CONFIG / 'app.vrmanifest').is_file(),
                       'config': (KNOCK_CONFIG / 'calibration.json').is_file() or (KNOCK_CONFIG / 'config.json').is_file()},
     }
 
@@ -447,11 +447,6 @@ def stop_replaced_apps():
     control = knock.with_name('knockthru-ctl') if knock else None
     if control and control.is_file():
         try:
-            REPLACED_RECORD.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            REPLACED_RECORD.write_text(json.dumps({'knockthru': str(knock)}) + '\n', 'utf-8')
-        except OSError:
-            pass
-        try:
             subprocess.run([str(control), '--uninstall'], capture_output=True, timeout=30, check=False)
             done.append('KnockThru stopped and unregistered from SteamVR')
         except (OSError, subprocess.TimeoutExpired):
@@ -462,37 +457,6 @@ def stop_replaced_apps():
         except OSError:
             pass
     return done
-
-
-def restore_replaced_apps():
-    """Puts Frame Aux Shortcuts and KnockThru back as they were before FrameWork took over."""
-    done = []
-    if replaced_apps()['aux_shortcuts']['installed'] and _systemctl('enable', '--now', *AUX_SERVICES)[0] == 0:
-        done.append('Frame Aux Shortcuts enabled and started')
-    knock = knockthru_location()
-    control = knock.with_name('knockthru-ctl') if knock else None
-    if control and control.is_file():
-        try:
-            subprocess.run([str(control), '--install'], capture_output=True, timeout=30, check=False)
-            done.append('KnockThru registered with SteamVR again')
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return done
-
-
-def knockthru_location():
-    """KnockThru's program: registered with SteamVR, as recorded at takeover, or in Downloads."""
-    recorded = (_read_json(REPLACED_RECORD) or {}).get('knockthru')
-    if isinstance(recorded, str) and recorded.startswith(str(HOME) + '/') and Path(recorded).is_file():
-        return Path(recorded)
-    return knockthru_binary() or _knockthru_from_downloads()
-
-
-def _knockthru_from_downloads():
-    for folder in sorted((HOME / 'Downloads').glob('knockthru-*'), reverse=True) + [HOME / 'KnockThru']:
-        if (folder / 'knockthru').is_file():
-            return folder / 'knockthru'
-    return None
 
 
 # ---- actions that run in the service ---------------------------------------------------------------
@@ -506,15 +470,6 @@ def next_brightness(levels, gain):
     """The step after the one nearest `gain`."""
     nearest = min(range(len(levels)), key=lambda i: (abs(brightness_gain(levels[i]) - gain), i))
     return levels[(nearest + 1) % len(levels)]
-
-
-def perf_overlay_toggle():
-    """Frame Perf Overlay shows or hides on SIGUSR1."""
-    found = pids('frame-perf-overlay')
-    if not found:
-        raise ValueError('Frame Perf Overlay is not running')
-    os.kill(found[0], signal.SIGUSR1)
-    return 'switched'
 
 
 def _busctl(*args, timeout=3):
@@ -546,17 +501,6 @@ def media(action):
     _busctl('call', player, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', method)
     _last_player['name'] = player
     return player.rsplit('.', 1)[-1]
-
-
-def eye_action(action):
-    tool = shutil.which('frameeyeosc-panel') or str(HOME / '.local/bin/frameeyeosc-panel')
-    if not Path(tool).is_file():
-        raise ValueError("frameeyeosc isn't installed")
-    verb = {'eye_recenter': 'recenter', 'eye_fit': 'fit', 'eye_relearn': 'relearn'}[action]
-    result = subprocess.run([tool, '--action', verb], capture_output=True, text=True, timeout=5, check=False)
-    if result.returncode:
-        raise ValueError((result.stderr.strip().splitlines() or ['frameeyeosc did not answer'])[0][:120])
-    return verb
 
 
 def osc_message(address, value):

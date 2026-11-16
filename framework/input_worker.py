@@ -308,8 +308,6 @@ class InputWorker:
             shown = not bool(value.get('value'))
             await self._set('perfcheck', 'perfGraphInHMD', 'bool', shown)
             return 'shown' if shown else 'hidden'
-        if action == 'perf_overlay_toggle':
-            return await asyncio.to_thread(controls.perf_overlay_toggle)
         if action == 'brightness_cycle':
             value = (await asyncio.to_thread(vrsettings.call, [['steamvr', 'analogGain', 'float', None]]))[0]
             if 'error' in value:
@@ -337,8 +335,6 @@ class InputWorker:
             return await self.helper('original_aux')
         if action in ('media_play_pause', 'media_next', 'media_previous'):
             return await asyncio.to_thread(controls.media, action)
-        if action in ('eye_recenter', 'eye_fit', 'eye_relearn'):
-            return await asyncio.to_thread(controls.eye_action, action)
         if action == 'vrchat_mute':
             osc = conf['osc']
             host = osc['host'] if osc['host'] != 'auto' else self.pc_host()
@@ -385,7 +381,7 @@ class InputWorker:
     async def room_view_now(self):
         """Whether passthrough (Room View) is on. In a game SteamVR reports each change as an
         event; in SteamVR Home it sends none, and its setting follows a change within 50 ms
-        (measured on the Frame). The Control Bar's copy of Steam's button can lag, so it is not used."""
+        (measured on the Frame). The Command Bar's copy of Steam's button can lag, so it is not used."""
         if self.scene['key'] and self.room_view is not None:
             return self.room_view
         reply = (await asyncio.to_thread(vrsettings.call, [['camera', 'enableConstructRoomView', 'bool', None]]))[0]

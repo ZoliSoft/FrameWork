@@ -201,7 +201,7 @@
   const TRAY = {room_view: t => t === 'Toggle Room View', playspace: t => t === 'Playspace Menu',
                 streaming: t => t === 'Streaming Status' || t === 'VR Streaming Ready' ||
                   t === 'No Streaming Hosts' || /^Streaming (from|to) /.test(t)};
-  // `trayItems`: which items the Control Bar shows; only those are hidden from Steam's bar.
+  // `trayItems`: which items the Command Bar shows; only those are hidden from Steam's bar.
   let trayHide = false, lastTray = '', trayItems = {};
   function trayProps(node) {
     try {
@@ -238,7 +238,7 @@
   }
   function reportTray(found, icons = systemIcons()) {
     const report = {};
-    // Steam's clock format, so the Control Bar's clock reads the same (12 or 24 hours).
+    // Steam's clock format, so the Command Bar's clock reads the same (12 or 24 hours).
     if (icons.clock) report.clock = {hour24:!/[ap]\.?\s*m\.?/i.test(icons.clock.text)};
     for (const name of Object.keys(TRAY)) {
       const item = found[name];
@@ -258,7 +258,7 @@
   }
   // Steam's clock and the status icons under it (battery, Wi-Fi, volume, and the notification
   // bell it shows while notifications are unviewed), all inside its Quick Access button, which
-  // the Control Bar replaces. Icons are found by what Steam says they open, or for volume by its
+  // the Command Bar replaces. Icons are found by what Steam says they open, or for volume by its
   // speaker drawing; the clock by its time. `menu` (not enumerable) is the button itself.
   const CLOCK_TEXT = /^\d{1,2}[:.]\d{2}(\s*[ap]\.?\s*m\.?)?$/i;
   function quickAccessButton() {
@@ -311,7 +311,7 @@
       if (active && trayItems[name] !== false) hideTarget(item.node);
       else showTarget(item.node);
     }
-    // With the clock and every icon in it carried by the Control Bar, Steam's Quick Access
+    // With the clock and every icon in it carried by the Command Bar, Steam's Quick Access
     // button is an empty space on the taskbar, so it is hidden too. Switching any of them off
     // the bar, or turning hiding off, brings it back.
     if (icons.menu) {

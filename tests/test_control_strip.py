@@ -89,7 +89,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('audio', status, 'a switched-off item is not read at all')
         self.assertIn('"audio": false', self.app.bar_state_js(), "Steam's own icon stays when the item is off")
         for bad in ({'item': 'launcher', 'enabled': False}, {'item': 'audio', 'enabled': 'no'}):
-            with self.assertRaisesRegex(ValueError, 'Invalid Control Bar item'):
+            with self.assertRaisesRegex(ValueError, 'Invalid Command Bar item'):
                 await self.app.rpc('main', {'action': 'set_strip_item', 'arg': bad})
 
     async def test_stop_streaming_needs_confirmation_and_presses_steams_button(self):

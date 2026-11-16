@@ -17,8 +17,8 @@ CONFIG = ROOT / 'layout.json'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
 MAX_FOLDERS = 16
 MAX_MEMBERS = 64
-# Control Bar items that can be switched off one by one; a missing entry means shown.
-# The Control Bar clock's size in Settings.
+# Command Bar items that can be switched off one by one; a missing entry means shown.
+# The Command Bar clock's size in Settings.
 CLOCK_SIZES = ('small', 'medium', 'large')
 STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
                'notifications', 'battery')
@@ -62,6 +62,7 @@ def validate(data):
     if (not isinstance(dock.get('enabled'), bool) or
         not isinstance(dock.get('hide_grouped_icons'), bool) or
         not isinstance(dock.get('sound_enabled', True), bool) or
+        not isinstance(dock.get('hide_over_pc_tabs', True), bool) or
         dock.get('icon_size', 'medium') not in ('small', 'medium', 'large')):
         raise ValueError('Invalid module toggles')
     cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.

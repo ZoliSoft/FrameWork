@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   if (window.FrameWorkUI?.dispose) window.FrameWorkUI.dispose();
+  // Where this script was loaded from: the PC's Bracer preview runs a second copy of it.
+  const SELF_SRC = document.currentScript?.src || '';
   const PANEL = '@panel';
   const css = `
   #framework-main{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-accent-soft:var(--fw-theme-accent-soft,#7050b8);
@@ -73,9 +75,40 @@
   #framework-main .fw-stream-multi{--fw-pip:var(--fw-accent)}
   #framework-main button.fw-strip-btn.fw-stream-single:disabled,
   #framework-main button.fw-strip-btn.fw-stream-multi:disabled{opacity:1}
-  /* A closed module leaves only the Control Bar and the navigation rail. */
+  /* A closed module leaves only the Command Bar and the navigation rail. */
   #framework-main .fw-body.fw-module-closed{align-self:flex-end;background:transparent}
+  /* A module opening slides out of the rail, and closing slides back into it (slidePanel). */
+  #framework-main .fw-body.fw-sliding{clip-path:inset(0 0 0 var(--fw-reveal,0px) round 18px)}
+  #framework-main.fw-nav-left .fw-body.fw-sliding{clip-path:inset(0 var(--fw-reveal,0px) 0 0 round 18px)}
+  #framework-main .fw-body.fw-sliding .fw-content{transform:translateX(var(--fw-slide,0px))}
+  #framework-main .fw-body.fw-sliding .fw-rail{position:relative;z-index:1}
   #framework-main .fw-body.fw-module-closed .fw-rail{border-left:0}
+  #framework-main.fw-bracer-view .fw-rail{display:none}
+  #framework-main .fw-bracer-stage{position:relative;margin:4px auto 0;overflow:hidden}
+  #framework-main .fw-bracer-stage>*{position:absolute;box-sizing:border-box}
+  #framework-main .fw-bracer-window{overflow:hidden;border-radius:12px}
+  #framework-main .fw-bracer-window.fw-bracer-empty{outline:1px dashed var(--fw-border)}
+  #framework-main .fw-bracer-screen{position:absolute;inset:0;overflow:hidden;border-radius:12px;
+    background:var(--fw-surface);box-shadow:inset 0 0 0 1px var(--fw-border);transform:translateY(100%);
+    transition:transform var(--fw-bracer-anim,220ms) cubic-bezier(.45,0,.55,1)}
+  #framework-main .fw-bracer-screen.fw-up{transform:none}
+  /* The arm's buttons come out from under the FrameWork button, all together, growing as they go. */
+  #framework-main .fw-bracer-stage .fw-bracer-button{z-index:2}
+  #framework-main .fw-bracer-stage .fw-bracer-arm{z-index:1;transform:translateX(var(--fw-retract,0px)) scale(.4);
+    transition:transform var(--fw-bracer-anim,220ms) cubic-bezier(.45,0,.55,1)}
+  #framework-main .fw-bracer-stage.fw-arm-out .fw-bracer-arm{transform:none}
+  #framework-main .fw-bracer-stage:not(.fw-arm-out) .fw-bracer-arm{pointer-events:none}
+  @media (prefers-reduced-motion:reduce){#framework-main .fw-bracer-screen,#framework-main .fw-bracer-stage .fw-bracer-arm{transition:none}}
+  #framework-main .fw-bracer-frame{border:0;transform-origin:0 0;background:transparent;display:block}
+  #framework-main .fw-bracer-stage button{min-width:0;min-height:0;padding:0;border:0;background:transparent;cursor:pointer}
+  #framework-main .fw-bracer-stage button .fw-symbol{width:100%;height:100%}
+  #framework-main .fw-bracer-stage button:disabled{opacity:.4;cursor:default}
+  #framework-main .fw-bracer-stage button.fw-active .fw-symbol{filter:drop-shadow(0 0 4px var(--fw-accent))}
+  #framework-main .fw-bracer-hand{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    color:var(--fw-inactive);font-size:11px;text-align:center}
+  #framework-main .fw-bracer-hand .fw-symbol{width:60%;height:auto}
+  #framework-main .fw-bracer-hint{display:flex;align-items:center;justify-content:center;color:var(--fw-inactive);
+    font-size:12px;text-align:center}
   #framework-main .fw-home-divider + .fw-section.fw-section-break{border-top:0;padding-top:0;margin-top:0}
   #framework-main button.fw-strip-btn.fw-armed{background:var(--fw-danger);outline:2px solid #ff8f8a}
   #framework-main button.fw-strip-btn:disabled{opacity:.4}
@@ -327,10 +360,11 @@
   #framework-main .fw-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
   #framework-main .fw-form label{display:flex;flex-direction:column;gap:5px}
   #framework-main .fw-theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:9px}
-  #framework-main button.fw-theme-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left}
+  #framework-main button.fw-theme-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;min-width:0}
   #framework-main button.fw-theme-card[aria-pressed="true"]{outline:2px solid var(--fw-focus)}
-  #framework-main .fw-theme-swatches{display:flex;gap:5px}
+  #framework-main .fw-theme-swatches{display:flex;gap:5px;max-width:100%;min-width:0;padding-right:3px;box-sizing:border-box}
   #framework-main .fw-theme-swatch{width:23px;height:23px;border-radius:50%;border:1px solid var(--fw-border)}
+  #framework-main .fw-theme-swatches .fw-theme-swatch{flex:0 1 23px;min-width:12px;height:auto;aspect-ratio:1}
   #framework-main .fw-theme-dialog{width:min(100%,470px);max-height:calc(100% - 20px);overflow:auto}
   #framework-main .fw-movie-dialog{width:min(100%,470px);max-height:calc(100% - 20px);overflow:auto}
   #framework-main .fw-movie-dialog .fw-movie-item{margin:6px 0}
@@ -412,11 +446,11 @@
   #framework-main button.fw-symbol-button:disabled{opacity:.35}
   #framework-main .fw-power-mark{width:22px;height:22px;flex:0 0 22px;display:inline-block;vertical-align:middle}
   #framework-main .fw-battery-chip{display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
-  /* Volume row inside the Control Bar. */
+  /* Volume row inside the Command Bar. */
   #framework-main .fw-strip-row{flex:1 0 100%;display:flex;align-items:center;gap:8px;padding:2px 4px 0}
   #framework-main .fw-strip-row input[type=range]{flex:1;min-width:0;min-height:34px;padding:0;accent-color:var(--fw-accent)}
   #framework-main .fw-strip-row .fw-volume-value{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
-  /* Streaming card inside the Control Bar: a card per link, then the general state. */
+  /* Streaming card inside the Command Bar: a card per link, then the general state. */
   #framework-main .fw-stream-panel{flex:1 0 100%;display:grid;gap:5px;padding:2px 2px 0}
   #framework-main .fw-stream-link{border:1px solid var(--fw-border);border-radius:9px;background:var(--fw-surface-raised);overflow:hidden}
   #framework-main button.fw-stream-head{display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:4px 10px;
@@ -561,7 +595,7 @@
   #framework-main .fw-swatch-button .fw-hue-sample{width:28px;height:28px}
   #framework-main .fw-group .fw-pick{margin:0;padding:10px 12px}
   #framework-main .fw-group .fw-pick-head{display:none}
-  #framework-main .fw-group .fw-theme-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:7px}
+  #framework-main .fw-group .fw-theme-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:7px}
   #framework-main .fw-group button.fw-theme-card{min-height:70px;padding:8px 10px;gap:7px}
   #framework-main .fw-group button.fw-theme-card[aria-pressed="true"]{outline:0;border-color:var(--fw-accent);
     background:var(--fw-selected);box-shadow:0 0 0 2px var(--fw-accent-soft)}
@@ -593,10 +627,12 @@
   // Whether the panel is collapsed to its navigation rail. Kept when the panel is hidden and shown
   // again (and across restarts), so it reopens the way it was left.
   // The wrist's module panel (the helper's second copy of this page, `?view=wrist`) shows one
-  // module at a time, without the rail or the Control Bar; closing the module retracts it.
+  // module at a time, without the rail or the Command Bar; closing the module retracts it.
   const wristView = !!window.frameworkPanel?.wristView;
   try { if (!wristView) moduleClosed = localStorage.getItem('framework-module-closed') === '1'; } catch (_) {}
   function setModuleClosed(closed) {
+    // Opened again while it was sliding shut: it stays open.
+    if (!closed && panelSlide && !panelSlide.opening) stopSlide();
     moduleClosed = closed;
     if (wristView) { if (closed) window.frameworkPanel.wristClose?.(); return; }
     try { localStorage.setItem('framework-module-closed', closed ? '1' : '0'); } catch (_) {}
@@ -604,13 +640,76 @@
   // A second tap on the open module's tab collapses the panel to the rail.
   function collapseIfOpen(current) {
     if (!current || moduleClosed) return false;
-    leavePage(); setModuleClosed(true); error = ''; render();
+    leavePage(); error = '';
+    slidePanel(false, () => { setModuleClosed(true); render(); });
     return true;
+  }
+  // ---- The panel sliding out of its rail (a module opening) and back into it (closing) ----
+  // The body is kept across renders, so the slide is on it: its clip follows the moving edge and
+  // its content moves with it (registered properties, so they animate smoothly). While it moves,
+  // the page counts as mostly empty for the headset, which copies frames faster meanwhile.
+  const SLIDE_MS = 240;
+  let panelSlide = null, renderedClosed = null;
+  try {
+    for (const name of ['--fw-slide', '--fw-reveal'])
+      window.CSS?.registerProperty?.({name, syntax:'<length>', inherits:true, initialValue:'0px'});
+  } catch (_) {}  // already registered by an earlier copy of this script
+  function canSlide(body) {
+    if (wristView || !visible || !body?.isConnected || typeof body.animate !== 'function') return false;
+    if (!window.CSS?.supports?.('clip-path', 'inset(0 0 0 1px round 18px)')) return false;
+    return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  }
+  function stopSlide() {
+    const slide = panelSlide;
+    if (!slide) return;
+    panelSlide = null;
+    slide.animation.cancel();
+    slide.body.classList.remove('fw-sliding');
+    reportLayout(slide.body, looseStripNow, true);
+  }
+  function slidePanel(opening, done = null) {
+    const body = bodyElement;
+    stopSlide();
+    if (!canSlide(body)) { done?.(); return; }
+    const width = body.getBoundingClientRect().width, rail = railElement?.getBoundingClientRect().width || 56;
+    const distance = Math.max(0, Math.round(width - rail));
+    if (!distance) { done?.(); return; }
+    const away = panel.classList.contains('fw-nav-left') ? -distance : distance;
+    const hidden = {'--fw-slide':away + 'px', '--fw-reveal':distance + 'px'}, shown = {'--fw-slide':'0px', '--fw-reveal':'0px'};
+    body.classList.add('fw-sliding');
+    const animation = body.animate(opening ? [hidden, shown] : [shown, hidden],
+      {duration:SLIDE_MS, easing:'cubic-bezier(.45,0,.55,1)', fill:'forwards'});
+    const slide = panelSlide = {animation, body, opening};
+    window.frameworkPanel?.motion?.(SLIDE_MS);
+    reportLayout(body, looseStripNow, true);
+    animation.onfinish = () => {
+      if (panelSlide !== slide) return;
+      if (done) done();
+      stopSlide();
+    };
   }
   let addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false;
+  // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
+  // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
+  let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
+  // The Bracer preview: what is open on it (`bracerModule`, its arm out: `bracerOpen`), whether it
+  // follows and drives the headset (`bracerMirror`), the headset's state last seen, and the parts
+  // kept across renders: its content box, the preview's section and its live panel (an iframe,
+  // reloaded if it is ever moved, so it never is).
+  let bracerModule = '', bracerOpen = true, bracerMirror = true, bracerLiveKey = '';
+  let bracerContent = null, bracerStage = null, bracerWindow = null, bracerFrame = null;
+  // The preview's panel slides up out of the arm like the headset's: `bracerScreen` moves inside
+  // its slot (`bracerWindow`); `bracerShown`: the module on it now, which may lag `bracerModule`
+  // while it goes down for a change.
+  let bracerScreen = null, bracerShown = '', bracerSlide = 0, bracerAnim = 220, bracerTarget = null, bracerDownAt = 0;
+  // The preview's arm: its buttons (kept across renders so they can move), whether they are drawn,
+  // whether they are out (or on their way), and when that last changed.
+  let bracerArm = new Map(), bracerArmShown = false, bracerArmOut = false, bracerArmAt = 0, bracerDrawnAt = 0;
+  // Retract After, in the preview: counting from the last press while the arm is out with no module.
+  let bracerIdle = 0, bracerIdleFor = 0, bracerRetractAfter = 0;
   let backupStatus = null, backupConfirm = false, backupNote = '', backupBusy = false;
   async function backupAction(name, arg = {}) {
     backupBusy = true; backupConfirm = false; render();
@@ -704,7 +803,7 @@
   function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
   function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
   // The headset draws this page in software: anything rebuilt is laid out and repainted again
-  // even when it looks the same, and a window-wide Control Bar is wide. A fresh build of the
+  // even when it looks the same, and a window-wide Command Bar is wide. A fresh build of the
   // bar or the rail is compared with what is showing; elements that match stay in place and
   // take the fresh build's click actions, so only what changed is drawn again. Subtrees with
   // form fields or media are always replaced (their state is not in the markup).
@@ -1595,7 +1694,7 @@
     wrap.appendChild(general);
     return wrap;
   }
-  // Control Bar items can be switched off one by one in Settings.
+  // Command Bar items can be switched off one by one in Settings.
   function stripItem(name) { return snapshot?.config?.modules?.control_strip?.items?.[name] !== false; }
   // Wi-Fi arcs lit by signal strength: 0 (dot only) to 3 (all arcs); null lights everything.
   function wifiLevel(dbm) { return dbm == null ? null : dbm >= -55 ? 3 : dbm >= -67 ? 2 : dbm >= -78 ? 1 : 0; }
@@ -1788,7 +1887,7 @@
     const status = stripStatus || {};
     const strip = node('div', null, 'fw-strip');
     strip.dataset.fwComponent = 'framework.control_strip';
-    strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Control Bar');
+    strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Command Bar');
     // The clock's tab on the bar's top-left corner, mirroring the battery's on the right.
     clockElement = null;
     if (stripItem('clock')) {
@@ -1859,9 +1958,9 @@
     const barHost = panelControls();
     if (barHost?.strip) {
       const loose = !!barHost.stripDetached;
-      strip.appendChild(stripButton('popout', loose ? 'Return the Control Bar to the panel' : barHost.remote ?
-        'Detach the Control Bar in the headset' :
-        'Detach the Control Bar: move it by its grip, or drop it above the docked window to dock it there',
+      strip.appendChild(stripButton('popout', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
+        'Detach the Command Bar in the headset' :
+        'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         loose, () => barHost.strip(!loose)));
     }
     if (stripItem('notifications') && status.notifications) strip.appendChild(notesButton(status));
@@ -1922,6 +2021,7 @@
     const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
     if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
     if (page === 'cooling' && !coolingEnabled()) page = firstPage();
     if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
@@ -1943,7 +2043,7 @@
       if (page === 'controls' && !controlsStatus) refreshControls();
       if (page === 'customization' && !customizationStatus) refreshCustomization();
     } else {
-      // Hidden, the theme's colours are still kept current: the wrist button and the arm's
+      // Hidden, the theme's colours are still kept current: the Bracer button and the arm's
       // buttons take theirs from this page.
       applyTheme();
     }
@@ -2935,7 +3035,7 @@
     if (others.length) group('Replace the other apps', () => {
       setting(`${others.join(' and ')} ${others.length > 1 ? 'are' : 'is'} still running`, null,
         'Take over copies what they are set to do into Controls, then stops them and keeps them from starting. ' +
-        'Nothing is deleted, and Bring back (under More) undoes it.');
+        'Nothing is deleted.');
       const armed = controlsConfirm === 'takeover';
       actions(action(armed ? 'Tap again to take over' : 'Take over', async () => {
         if (!armed) { controlsConfirm = 'takeover'; render(); setTimeout(() => { controlsConfirm = ''; render(); }, 5000); return; }
@@ -3126,15 +3226,6 @@
         rec?.state === 'saved' ? `Saved to ${rec.path.split('/').pop()} in Logs` : rec?.state === 'failed' ? 'The recording failed.' :
           'If knocks are missed or heard when they should not be, record yourself knocking for a report.');
     });
-    if ((auxApp.installed && !auxApp.enabled) || (knockApp.installed && !knockApp.registered)) group('The apps Controls replaced', () => {
-      const armed = controlsConfirm === 'restore';
-      setting('Bring back Frame Aux Shortcuts and KnockThru', action(armed ? 'Tap again to bring back' : 'Bring back', async () => {
-        if (!armed) { controlsConfirm = 'restore'; render(); setTimeout(() => { controlsConfirm = ''; render(); }, 5000); return; }
-        controlsConfirm = '';
-        const result = await controlsRequest('controls_restore_apps', {confirm:true});
-        if (result) { controlsNotice = result.done.join('. ') || 'Nothing to bring back.'; render(); }
-      }, armed ? 'fw-danger' : ''), 'Turns Controls off and starts them again as they were.');
-    });
   }
   function renderTweaks() {
     const status = tweaksStatus;
@@ -3313,7 +3404,7 @@
     for (const device of status.paired) content.appendChild(deviceRow(device));
   }
   // Dialogs cover the panel body, not the whole page: on the headset the page can be wider or
-  // taller than the part of it the panel shows (a Control Bar across the window, or its rows above).
+  // taller than the part of it the panel shows (a Command Bar across the window, or its rows above).
   function showDialog(backdrop) {
     const body = /\bfw-body\b/.test(content?.parentNode?.className || '') ? content.parentNode : panel;
     body.appendChild(backdrop);
@@ -3924,7 +4015,7 @@
     }
     return wrap;
   }
-  // A list of on/off settings in two columns (modules, Control Bar items).
+  // A list of on/off settings in two columns (modules, Command Bar items).
   function switchGrid(items) {
     const grid = node('div', null, 'fw-set-grid'), outer = content;
     content = grid;
@@ -3932,15 +4023,15 @@
     finally { content = outer; }
     return content.appendChild(grid);
   }
-  // Settings: General (modules and how the panel looks), Panel (the Control Bar and docking),
-  // Wrist (the wrist menu) and System (storage, backup, version).
+  // Settings: General (modules and how the panel looks), Panel (the Command Bar and docking),
+  // Wrist (the Bracer) and System (storage, backup, version).
   function renderSettings() {
     if (snapshot.recovered) content.appendChild(node('p',
       'Configuration recovery: check saved content before changing settings.', 'fw-error'));
     const panelHost = panelControls();
     const wristHost = panelHost?.wristSettings && typeof panelHost.wrist === 'function';
     const tab = subnav('manage', 'Settings sections', [['general', 'General'], ['panel', 'Panel'],
-      ...(wristHost ? [['wrist', 'Wrist']] : []), ['system', 'System']]);
+      ...(wristHost && (!window.FrameWorkDesktop || wristView) ? [['wrist', 'Bracer']] : []), ['system', 'System']]);
     if (tab === 'general') {
       group('Modules', () => switchGrid([
         ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
@@ -3966,13 +4057,17 @@
             else if (level > 0) native.zoom?.(TEXT_SIZES[size] / level);
           }, 'fwTextSize'), '', {group:'Text Size'});
         }
-        // Which side of the panel its navigation bar is on. (Where the panel and the Control Bar
+        // Which side of the panel its navigation bar is on. (Where the panel and the Command Bar
         // dock is chosen by dropping them beside or above the window.)
         const side = dock().nav_side === 'left' ? 'left' : 'right';
         const sides = segmented('NavBar Side', [['left', 'Left'], ['right', 'Right']], side,
           next => request('set_panel_sides', {nav_side:next}));
         for (const button of sides.children) button.dataset.fwSide = 'nav_side:' + (button.textContent === 'Left' ? 'left' : 'right');
         setting('NavBar Side', sides, 'The side of the panel its module icons are on.');
+        switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
+          enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
+            hint:'While streaming, the Panel and Command Bar step aside on the PC’s Desktop, Library and Settings ' +
+              'tabs, where docking can’t attach. The FrameWork button brings them back.'});
       });
       group('Apps', () => {
         switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
@@ -3994,9 +4089,9 @@
         }
       });
     } else if (tab === 'panel') {
-      group('Control Bar', () => {
-        switchSetting('Control Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
-          {aria:'Enable Control Bar module', hint:'Status and quick controls above the panel.'});
+      group('Command Bar', () => {
+        switchSetting('Command Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
+          {aria:'Enable Command Bar module', hint:'Status and quick controls above the panel.'});
         if (!stripEnabled()) return;
         switchSetting('Hide Migrated System Tools', snapshot.config.modules.control_strip?.hide_tray !== false,
           enabled => request('set_strip_hide_tray', {enabled}), {hint:"Hides Steam's own taskbar icons for the items the bar shows."});
@@ -4005,37 +4100,37 @@
         setting('Battery Size', sizeControl('battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize'),
           '', {group:'Battery Size'});
       });
-      if (stripEnabled()) group('Control Bar Items', () => {
+      if (stripEnabled()) group('Command Bar Items', () => {
         switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
           ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
           ['streaming', 'PC Streaming'], ['notifications', 'Notifications'], ['battery', 'Battery']]
           .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-            {aria:`Show ${label} on the Control Bar`, data:{fwStripItem:id}}]));
+            {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
       });
       if (panelHost) {
         const native = panelHost;
         group('Docking', () => {
-          // Space between the active window and the docked panel, and a Control Bar docked above it.
-          for (const [key, label] of [['dock_gap', 'Panel Gap'], ['bar_gap', 'Control Bar Gap']]) {
+          // Space between the active window and the docked panel, and a Command Bar docked above it.
+          for (const [key, label] of [['dock_gap', 'Panel Gap'], ['bar_gap', 'Command Bar Gap']]) {
             const value = typeof dock()[key] === 'number' ? dock()[key] : 3;
             const set = next => request('set_panel_gaps', {[key]:Math.round(Math.max(0, Math.min(15, next)) * 10) / 10});
             setting(label, stepControl(label, value.toFixed(1) + ' cm', () => set(value - 0.5), () => set(value + 0.5),
               {lessLabel:'smaller', moreLabel:'larger', canLess:value > 0, canMore:value < 15}));
           }
-          // A Control Bar docked above the window can span the window's whole width (room for more controls).
+          // A Command Bar docked above the window can span the window's whole width (room for more controls).
           const across = native.stripDock === 3;
           // A width dragged at the bar's right end is neither: Panel brings back the panel's width.
           const width = across ? 'window' : !native.stripSized ? 'panel' : '';
-          setting('Control Bar Width', segmented('Control Bar Width', [
-            ['panel', 'Panel', 'Control Bar as wide as the panel'],
-            ['window', 'Window', 'Control Bar across the top of the window']], width,
+          setting('Command Bar Width', segmented('Command Bar Width', [
+            ['panel', 'Panel', 'Command Bar as wide as the panel'],
+            ['window', 'Window', 'Command Bar across the top of the window']], width,
             next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
-          // The Control Bar's own button returns it too; this one is here in case the bar is out of reach.
+          // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
           actions(action('Reset Panel', () => native.reset()),
-            native.stripDetached && native.strip ? action('Return Control Bar', () => native.strip(false)) : null);
-          block(node('p', native.remote ? 'These change the panel and Control Bar in the headset; dock them there by ' +
+            native.stripDetached && native.strip ? action('Return Command Bar', () => native.strip(false)) : null);
+          block(node('p', native.remote ? 'These change the panel and Command Bar in the headset; dock them there by ' +
             'dropping them beside or above the window.' :
-            "Dock by dropping the panel beside the window's left or right edge, and the Control Bar just above its " +
+            "Dock by dropping the panel beside the window's left or right edge, and the Command Bar just above its " +
             'left end, middle or right end. A detached bar can be resized by holding and moving its right end.', 'fw-muted'));
         });
       }
@@ -4083,7 +4178,7 @@
       showDialog(append(backdrop, confirm));
     }
   }
-  // The wrist menu: FrameWork's button on one controller, pressed by touching it with the other
+  // The Bracer: FrameWork's button on one controller, pressed by touching it with the other
   // controller (or its laser) while its face is turned toward you. Where things are is set by
   // moving them by hand (Lock Position off), so only sizes and behaviour are set here.
   function wristSettings(native) {
@@ -4126,8 +4221,8 @@
       setting(label, sizeControl(noun, names[index], size => native.wrist({[key]:values[names.indexOf(size)]}), 'fwWristSize'),
         '', {group:label});
     };
-    group('Wrist Button', () => {
-      switchSetting('Wrist Button', wrist.on !== false, on => native.wrist({on}),
+    group('Bracer Button', () => {
+      switchSetting('Bracer Button', wrist.on !== false, on => native.wrist({on}),
         {hint:'FrameWork on your wrist: turn it toward you and touch it.'});
       if (wrist.on === false) return;
       choice('Hand', [['left', 'Left'], ['right', 'Right']], wrist.hand === 'right' ? 'right' : 'left', hand => native.wrist({hand}),
@@ -4141,7 +4236,7 @@
       });
       choice('Button Input', inputs, ['laser', 'both'].includes(wrist.buttonInput) ? wrist.buttonInput : 'touch',
         buttonInput => native.wrist({buttonInput}), 'Touch with your other controller’s tip, the laser, or both.');
-      metreSizes('Button Size', 'wrist button', [0.035, 0.045, 0.06], wrist.size, 'size');
+      metreSizes('Button Size', 'Bracer button', [0.035, 0.045, 0.06], wrist.size, 'size');
       stepper('Viewing Angle', 'angle', 5, 15, 80, degrees, 'How far its face can turn from you and still show.');
       stepper('Touch Distance', 'touch', 0.005, 0.005, 0.06, cm);
       const speeds = [[0, 'Off'], [380, 'Slow'], [220, 'Normal'], [120, 'Fast']];
@@ -4165,7 +4260,7 @@
         node('span', null, 'fw-spacer'),
         // Back to FrameWork's starting sizes and this side's starting place; the hand, side, arm
         // modules, inputs, animation and Default Locations stay.
-        wristResetConfirm ? null : action('Reset Wrist Menu', () => { wristResetConfirm = true; render(); }));
+        wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); }));
       if (wristResetConfirm) {
         const row = setting('Back to FrameWork’s starting sizes and position?', [
           action('Cancel', () => { wristResetConfirm = false; render(); }),
@@ -4174,13 +4269,12 @@
             native.wrist({...sizeStart, ...placeStart[place], ...menuStart});
             render();
           }, 'fw-danger')]);
-        row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Reset Wrist Menu?');
+        row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Reset Bracer?');
       }
     });
     group('Arm Buttons', () => {
       // The modules on the arm: on or off, and their order (↑ moves one nearer the button).
-      const names = {home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls',
-        customization:'Customization', tweaks:'Tweaks', manage:'Settings'};
+      const names = BRACER_NAMES;
       const rail = Array.isArray(wrist.rail) ? wrist.rail.filter(page => names[page]) : ['home', 'cooling', 'diagnostics', 'manage'];
       for (const page of [...rail, ...Object.keys(names).filter(page => !rail.includes(page))]) {
         const index = rail.indexOf(page), on = index >= 0;
@@ -4197,6 +4291,12 @@
       }
       metreSizes('Arm Button Size', 'arm buttons', [0.025, 0.03, 0.04], wrist.railSize, 'railSize');
       stepper('Spacing', 'railStep', 0.005, 0.025, 0.10, cm);
+      // The arm stays out until the FrameWork button is pressed again, unless chosen here.
+      switchSetting('Retract When Out of View', wrist.retractAway === true, retractAway => native.wrist({retractAway}),
+        {hint:'Back into the FrameWork button once you turn your wrist away, open module and all.'});
+      const delays = [[0, 'Never'], [10, '10 s'], [30, '30 s'], [60, '1 min'], [300, '5 min']];
+      choice('Retract After', delays, nearest(delays, wrist.retractAfter, 0), retractAfter => native.wrist({retractAfter}),
+        'With no module open and nothing touched for this long.');
     });
     group('Module Panel', () => {
       choice('Panel Input', inputs, ['touch', 'laser'].includes(wrist.panelInput) ? wrist.panelInput : 'both',
@@ -4205,6 +4305,328 @@
       stepper('Height', 'panelHeight', 0.01, 0.08, 0.40, cm);
       stepper('Text Size', 'panelZoom', 0.1, 0.5, 2.0, value => Math.round(value * 100) + '%');
     });
+  }
+  const BRACER_NAMES = {home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls',
+    customization:'Customization', tweaks:'Tweaks', manage:'Settings'};
+  // The PC app's two views of the Frame: the panel, or the Bracer on its own.
+  function setView(view) {
+    if (!window.FrameWorkDesktop || !['panel', 'bracer'].includes(view)) return;
+    if (view === 'bracer') {
+      if (page === 'bracer') return;
+      panelPage = page; leavePage(); page = 'bracer'; setModuleClosed(false); error = ''; wristResetConfirm = false;
+      visible = true; render(); refreshBracer();
+    } else if (page === 'bracer') {
+      page = 'home';
+      if (['home','cooling','diagnostics','devices','controls','customization','tweaks','manage'].includes(panelPage)) openPage(panelPage);
+      else render();
+    }
+  }
+  // The preview is drawn to fit the page's width.
+  let bracerResize = 0;
+  window.addEventListener?.('resize', () => {
+    clearTimeout(bracerResize);
+    bracerResize = setTimeout(() => { if (!stopped && page === 'bracer' && visible) render(); }, 150);
+  });
+  // While the Bracer view is up, its live state (shown, open, tracked) is asked for every few seconds.
+  function syncBracerPoll() {
+    const want = page === 'bracer' && visible;
+    if (want && !bracerPoll) bracerPoll = setInterval(refreshBracer, 3000);
+    else if (!want && bracerPoll) { clearInterval(bracerPoll); bracerPoll = 0; }
+  }
+  async function refreshBracer() {
+    if (page !== 'bracer' || !visible) return;
+    try { bracerChild()?.FrameWorkUI.heartbeat(); } catch (_) {}
+    const resp = await call('get_state');
+    if (resp.ok && page === 'bracer') receiveState(resp.value);
+  }
+  async function bracerTest(name, arg) {
+    bracerBusy = name; render();
+    await request('panel_action', {action:'wristTest', ...arg});
+    bracerBusy = ''; render(); refreshBracer();
+  }
+  function bracerLive() { return snapshot?.panel_state?.bracer || null; }
+  function bracerChild() { return bracerFrame?.contentWindow?.FrameWorkUI ? bracerFrame.contentWindow : null; }
+  // As the headset's Bracer does: the arm's buttons come out first and the panel rises from them
+  // once its page is drawn; a change of module takes the panel down first; retracting takes the
+  // panel down, then the arm back in. One step at a time toward what is wanted (renders come often).
+  function bracerSync() {
+    if (!bracerScreen) return;
+    const key = (bracerOpen ? 'open:' : 'retracted:') + bracerModule;
+    if (bracerTarget === key) return;  // already on its way there
+    clearTimeout(bracerSlide); bracerTarget = key;
+    bracerStep();
+  }
+  function bracerArmClass() { bracerStage?.children[1]?.classList.toggle('fw-arm-out', bracerArmOut); }
+  function bracerStep() {
+    bracerSlide = 0;
+    if (!bracerScreen) { bracerTarget = null; return; }
+    const now = Date.now(), want = bracerModule, open = bracerOpen;
+    const later = ms => { bracerSlide = setTimeout(bracerStep, Math.max(0, ms)); };
+    const left = since => bracerAnim - (now - since);
+    const up = bracerScreen.classList.contains('fw-up');
+    // The panel goes down for another module, or to retract.
+    if (up && (want !== bracerShown || !open)) {
+      bracerScreen.classList.remove('fw-up'); bracerDownAt = now; later(bracerAnim); return;
+    }
+    if (!up && left(bracerDownAt) > 0) { later(left(bracerDownAt)); return; }
+    // Down: the page changes.
+    if (!up && want !== bracerShown) {
+      bracerShown = want; bracerDrawnAt = now;
+      try { bracerChild()?.FrameWorkUI.wristShow(want); } catch (_) {}
+    }
+    if (!open) {
+      // Retracting: the arm goes back in, then its buttons go.
+      if (bracerArmOut) { bracerArmOut = false; bracerArmAt = now; bracerArmClass(); later(bracerAnim); return; }
+      if (left(bracerArmAt) > 0) { later(left(bracerArmAt)); return; }
+      bracerTarget = null;
+      if (bracerArmShown) { bracerArmShown = false; render(); }
+      return;
+    }
+    // Extending: the buttons are drawn under the FrameWork button, then come out.
+    if (!bracerArmShown) { bracerArmShown = true; render(); later(30); return; }
+    if (!bracerArmOut) { bracerArmOut = true; bracerArmAt = now; bracerArmClass(); later(bracerAnim); return; }
+    if (left(bracerArmAt) > 0) { later(left(bracerArmAt)); return; }
+    // Out: the panel rises with its page, a frame or two after it was drawn.
+    if (want && !up) {
+      if (now - bracerDrawnAt < 60) { later(60 - (now - bracerDrawnAt)); return; }
+      bracerScreen.classList.add('fw-up');
+    }
+    bracerTarget = null;
+    bracerIdleSync();
+  }
+  // Retract After: out with no module open, the arm goes back in once that long has passed without
+  // a press (the headset's own Bracer does the same by itself, so this is not sent to it).
+  function bracerIdleSync() {
+    const counting = bracerOpen && !bracerModule && bracerRetractAfter > 0;
+    if (!counting) { clearTimeout(bracerIdle); bracerIdle = 0; return; }
+    if (bracerIdle && bracerIdleFor === bracerRetractAfter) return;  // already counting (renders come often)
+    clearTimeout(bracerIdle); bracerIdleFor = bracerRetractAfter;
+    bracerIdle = setTimeout(() => {
+      bracerIdle = 0;
+      if (!bracerOpen || bracerModule || page !== 'bracer') return;
+      bracerOpen = false; bracerSync(); render();
+    }, bracerRetractAfter * 1000);
+  }
+  // Something pressed on the preview, as if on the Bracer: shown in the preview, and in the
+  // headset too while it is mirrored.
+  function bracerPress(next) {
+    clearTimeout(bracerIdle); bracerIdle = 0;
+    if ('open' in next) { bracerOpen = next.open; if (!next.open) bracerModule = ''; }
+    if ('page' in next) { bracerModule = next.page; if (next.page) bracerOpen = true; }
+    bracerSync();
+    const live = bracerLive();
+    if (bracerMirror && live?.on) {
+      call('panel_action', {action:'wristTest', ...next}).then(resp => {
+        if (!resp.ok) setError(resp.error || 'The Bracer did not answer');
+        else refreshBracer();
+      });
+    }
+    render();
+  }
+  // The preview's panel is a second copy of this page, as the headset's Bracer panel is: one
+  // module, no rail or Command Bar, at the Bracer panel's size and text size. Its requests go
+  // through this page.
+  function bracerHost(child) {
+    const remote = () => panelControls() || {};
+    return {
+      wristView:true,
+      get attached() { return remote().attached; }, get stripDetached() { return remote().stripDetached; },
+      get stripDock() { return remote().stripDock; }, get stripSized() { return remote().stripSized; },
+      get zoomLevel() { return remote().zoomLevel; }, get wristSettings() { return remote().wristSettings; },
+      wrist:change => remote().wrist?.(change), attach:on => remote().attach?.(on), zoomTo:value => remote().zoomTo?.(value),
+      strip:on => remote().strip?.(on), stripPlace:place => remote().stripPlace?.(place), reset:() => remote().reset?.(),
+      wristClose:() => { if (bracerModule) bracerPress({page:''}); }};
+  }
+  function relay(payload, child) {
+    let req;
+    try { req = JSON.parse(payload); } catch (_) { return; }
+    const reply = value => { try { child.FrameWorkUI?.receive(req.id, value); } catch (_) {} };
+    // Opening and closing the menu is the Panel's own business (as in the headset).
+    if (req.action === 'menu_state') { reply({ok:true, value:null}); return; }
+    call(req.action, req.arg || {}).then(reply);
+  }
+  function makeBracerFrame() {
+    const frame = node('iframe', null, 'fw-bracer-frame');
+    frame.setAttribute('title', 'Bracer panel');
+    frame.addEventListener('load', () => {
+      const child = frame.contentWindow, doc = frame.contentDocument;
+      if (!child || !doc || !SELF_SRC) return;
+      child.FrameWorkDesktop = true;
+      child.frameworkPanel = bracerHost(child);
+      child.frameworkCall = payload => relay(payload, child);
+      for (const name of ['frameworkPreview', 'frameworkSplashPreview', 'frameworkSplashImport'])
+        if (typeof window[name] === 'function') child[name] = window[name];
+      const script = doc.createElement('script');
+      script.src = SELF_SRC;
+      script.onload = () => { clearTimeout(bracerSlide); bracerShown = ''; bracerTarget = null; bracerSync(); };
+      doc.head.appendChild(script);
+    });
+    frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>' +
+      'html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}' +
+      '#framework-main{top:0!important;right:0!important;width:100%!important;height:100%!important;' +
+      'max-height:100%!important;transform:none!important;border-radius:18px!important;border:0!important;' +
+      'box-shadow:none!important;background:transparent!important}' +
+      '#framework-main .fw-body{border-radius:18px!important;border:0!important;box-shadow:none!important}' +
+      '#framework-main .fw-rail,#framework-main .fw-strip{display:none!important}' +
+      '#framework-main .fw-content{padding-top:14px!important}' +
+      '</style></head><body class="fw-wrist-view"></body></html>';
+    return frame;
+  }
+  // The FrameWork button's puzzle piece (as on Steam's bar and the Bracer).
+  function puzzleGlyph() {
+    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol', 'aria-hidden':'true'});
+    append(svg, svgNode('path', {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z', fill:'var(--fw-surface)', stroke:'var(--fw-accent)', 'stroke-width':'3'}),
+      svgNode('path', {d:'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 ' +
+        '32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z', fill:'var(--fw-accent)', 'stroke-linejoin':'round'}));
+    return svg;
+  }
+  // The preview: the Bracer as you see it with your wrist turned toward you, to scale. The arm's
+  // buttons run from the FrameWork button away from the hand (to the left on the left hand, to
+  // the right on the right), and the panel stands on them showing the open module, live.
+  function renderBracerStage(wrist) {
+    if (!bracerStage) {
+      bracerStage = append(node('section', null, 'fw-group fw-bracer-box'),
+        append(node('div', null, 'fw-group-title'), node('span', 'Preview')), node('div', null, 'fw-bracer-stage'));
+      bracerStage.dataset.fwGroup = 'Preview';
+    }
+    const stage = bracerStage.children[1];
+    if (!bracerWindow) {
+      bracerFrame = makeBracerFrame();
+      bracerScreen = append(node('div', null, 'fw-bracer-screen'), bracerFrame);
+      bracerWindow = append(node('div', null, 'fw-bracer-window'), bracerScreen);
+      clearTimeout(bracerSlide); bracerShown = ''; bracerTarget = null;
+      // A new preview starts as the Bracer is: extended or not, without moving.
+      bracerArm = new Map(); bracerArmShown = bracerArmOut = bracerOpen; bracerArmAt = 0;
+      stage.appendChild(bracerWindow);
+    }
+    stage.classList.toggle('fw-arm-out', bracerArmOut);
+    const keptArm = new Set(bracerArm.values());
+    for (const child of Array.from(stage.children)) if (child !== bracerWindow && !keptArm.has(child)) child.remove();
+    for (const child of Array.from(bracerStage.children).slice(2)) child.remove();
+    const mm = (key, fallback) => typeof wrist[key] === 'number' ? wrist[key] * 1000 : fallback;
+    const size = mm('size', 45), railSize = mm('railSize', 30), railStep = mm('railStep', 40);
+    const panelW = mm('panelWidth', 220), panelH = mm('panelHeight', 160);
+    const zoom = typeof wrist.panelZoom === 'number' ? wrist.panelZoom : 1;
+    const rail = (Array.isArray(wrist.rail) ? wrist.rail : ['home', 'cooling', 'diagnostics', 'manage'])
+      .filter(target => WRIST_GLYPHS[target]);
+    const right = wrist.hand === 'right';
+    // Along the arm (mm from the FrameWork button's centre), as the helper lays it out.
+    const spacing = Math.max(railStep, railSize * 1.05), first = size / 2 + spacing - railSize / 2;
+    const slots = rail.map((_, i) => first + spacing * i);
+    const mid = slots.length ? (slots[0] + slots[slots.length - 1]) / 2 : size / 2 + 20;
+    const away = right ? 1 : -1;  // the direction away from the hand, on screen
+    const handW = 64;
+    const footX = away * (mid + mm('panelX', 0)), footY = railSize / 2 + mm('panelY', 10);
+    const xs = [-size / 2 - 8 - handW, size / 2 + 8 + handW, ...slots.map(slot => away * (slot + railSize / 2)),
+      footX - panelW / 2, footX + panelW / 2];
+    const left = Math.min(...xs) - 6, span = Math.max(...xs) + 6 - left;
+    const top = footY + panelH + 6, height = top + Math.max(size, railSize) / 2 + 6;
+    const room = Math.max(320, (content?.clientWidth || 760) - 48);
+    const k = Math.min(3, room / span);  // pixels per millimetre
+    const px = value => Math.round(value * k) + 'px';
+    stage.style.width = px(span); stage.style.height = px(height);
+    const place = (el, cx, cy, w, h) => {
+      el.style.left = px(cx - w / 2 - left); el.style.top = px(top - cy - h / 2);
+      el.style.width = px(w); el.style.height = px(h);
+      // Moving a node would cancel its slide: kept ones stay where they are.
+      if (el.parentNode !== stage) stage.appendChild(el);
+      return el;
+    };
+    // The hand, beyond the FrameWork button.
+    const hand = append(node('div', null, 'fw-bracer-hand'), glyph('vr_controller'), node('span', right ? 'Right hand' : 'Left hand'));
+    place(hand, -away * (size / 2 + 8 + handW / 2), 0, handW, Math.max(size, railSize));
+    // The FrameWork button: extends the arm, or retracts everything back in.
+    const button = action(null, () => bracerPress({open:!bracerOpen}), 'fw-bracer-button' + (bracerOpen ? ' fw-active' : ''));
+    button.appendChild(puzzleGlyph());
+    button.setAttribute('aria-label', bracerOpen ? 'FrameWork button: retract the Bracer' : 'FrameWork button: open the Bracer');
+    button.setAttribute('aria-expanded', String(bracerOpen));
+    place(button, 0, 0, size, size);
+    // The arm's buttons, out while it is open; each shows its module on the panel (again: closes it).
+    // Retracted, each sits under the FrameWork button (--fw-retract), small.
+    for (const [target, item] of bracerArm)
+      if (!bracerArmShown || !rail.includes(target)) { item.remove(); bracerArm.delete(target); }
+    if (bracerArmShown) rail.forEach((target, i) => {
+      let item = bracerArm.get(target);
+      if (!item) {
+        item = iconAction(WRIST_GLYPHS[target], BRACER_NAMES[target] || target,
+          () => bracerPress({page:bracerModule === target ? '' : target}), 'fw-bracer-arm');
+        bracerArm.set(target, item);
+      }
+      const className = 'fw-bracer-arm' + (bracerModule === target ? ' fw-active' : '');
+      if (item.className !== className) item.className = className;
+      item.disabled = WRIST_ENABLED[target]?.() === false;
+      item.setAttribute('aria-pressed', String(bracerModule === target));
+      item.style.setProperty('--fw-retract', px(-away * slots[i]));
+      place(item, away * slots[i], 0, railSize, railSize);
+    });
+    // The panel: the Bracer's page at its real size and text size, scaled to the preview.
+    const cssW = panelW / 1000 * 3125 / zoom, cssH = panelH / 1000 * 3125 / zoom;
+    const scale = panelW * k / cssW;
+    bracerWindow.style.left = px(footX - panelW / 2 - left); bracerWindow.style.top = px(top - footY - panelH);
+    bracerWindow.style.width = px(panelW); bracerWindow.style.height = px(panelH);
+    bracerWindow.classList.toggle('fw-bracer-empty', !bracerModule);
+    // The Bracer's own Animation setting: Off, Slow, Normal or Fast.
+    bracerAnim = typeof wrist.anim === 'number' ? Math.max(0, Math.min(1000, wrist.anim)) : 220;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) bracerAnim = 0;
+    bracerRetractAfter = typeof wrist.retractAfter === 'number' ? Math.max(0, Math.min(600, wrist.retractAfter)) : 0;
+    stage.style.setProperty('--fw-bracer-anim', bracerAnim + 'ms');
+    bracerSync();
+    bracerFrame.style.width = Math.round(cssW) + 'px'; bracerFrame.style.height = Math.round(cssH) + 'px';
+    bracerFrame.style.transform = `scale(${scale.toFixed(4)})`;
+    if (!bracerModule) {
+      const hint = node('span', bracerOpen ? 'Choose an arm button to open its module here.' :
+        'Press the FrameWork button to open the Bracer.', 'fw-bracer-hint');
+      place(hint, footX, footY + panelH / 2, panelW, 24 / k);
+    }
+    bracerStage.appendChild(node('p', `To scale, as you see it with your ${right ? 'right' : 'left'} wrist turned toward you. ` +
+      'Press its buttons as you would in the headset.', 'fw-muted'));
+  }
+  // The PC app's Bracer view: how it is now, the live preview, and its settings (the same as
+  // Settings → Bracer in the headset).
+  function dropBracerStage() {
+    bracerStage?.remove(); bracerStage = null; bracerWindow = null; bracerFrame = null; bracerScreen = null;
+    bracerArm = new Map();
+  }
+  function renderBracer() {
+    const host = panelControls();
+    if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
+    if (!host?.wristSettings || typeof host.wrist !== 'function') {
+      statusBanner('off', 'The Bracer needs the native panel', 'Install FrameWork 1.0.22 or newer on the Frame, with its native panel.');
+      return;
+    }
+    const wrist = host.wristSettings, live = bracerLive();
+    const hand = wrist.hand === 'right' ? 'right' : 'left';
+    // Mirrored, the preview follows what the Bracer in the headset does.
+    const liveKey = live ? `${live.open}|${live.module}` : '';
+    if (bracerMirror && live && liveKey !== bracerLiveKey) {
+      bracerOpen = live.open || !!live.module;
+      if ((live.module || '') !== bracerModule) {
+        bracerModule = live.module || '';
+        bracerSync();
+      }
+    }
+    bracerLiveKey = liveKey;
+    if (wrist.on === false) statusBanner('off', 'The Bracer is off', 'Turn on Bracer Button below.');
+    else if (!live) statusBanner('off', 'SteamVR is not running on the Frame', 'The preview and settings work now; the headset follows once SteamVR runs.');
+    else if (!live.tracked) statusBanner('warn', `The ${hand} controller is not tracked`, 'Turn it on, or bring it into view.');
+    else statusBanner('good', live.shown ? 'Showing on your wrist now' : `On your ${hand} wrist`,
+      live.module ? `${BRACER_NAMES[live.module] || live.module} is open` + (live.panel ? ' on its panel.' : '; turn your wrist toward you to see it.') :
+        live.open ? 'Its arm buttons are out.' : 'Turn your wrist toward you to see it.');
+    if (wrist.on !== false) {
+      // The preview stays where it is in the page (see bracerContent): what came before it goes above it.
+      if (!bracerStage || bracerStage.parentNode !== content) { renderBracerStage(wrist); content.appendChild(bracerStage); }
+      else {
+        for (const child of Array.from(content.children)) if (child !== bracerStage) content.insertBefore(child, bracerStage);
+        renderBracerStage(wrist);
+      }
+      group('In the Headset', () => {
+        switchSetting('Mirror in the Headset', bracerMirror, on => { bracerMirror = on; bracerLiveKey = ''; render(); },
+          {hint:'Presses on the preview open the Bracer in the headset too, and the preview follows it.'});
+        setting('Find It', action(bracerBusy === 'buzz' ? 'Buzzing…' : 'Buzz', () => bracerTest('buzz', {buzz:true}),
+          '', !live?.tracked || !!bracerBusy), `Buzzes the ${hand} controller, the one the Bracer is on.`);
+      });
+    }
+    wristSettings(host);
   }
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
@@ -4218,11 +4640,13 @@
     if (!visible) return;
     const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
     const pickerScroll = pickerListElement?.scrollTop || 0;
-    const withStrip = stripEnabled() && !!snapshot;
+    syncBracerPoll();
+    const withStrip = stripEnabled() && !!snapshot && page !== 'bracer';
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
-      (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '');
+      (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '') +
+      (page === 'bracer' ? ' fw-bracer-view' : '');
     if (panel.className !== panelClass) panel.className = panelClass;
     // The bar and the body stay in place across renders (only what changed in them is redrawn);
     // dialogs and the rest go.
@@ -4231,16 +4655,28 @@
     for (const child of Array.from(panel.children)) if (child !== keptStrip && child !== keptBody) child.remove();
     stripElement = !withStrip ? null : keptStrip ? patchStrip(keptStrip, renderStrip()) : renderStrip();
     const body = keptBody || node('div', null, 'fw-body');
-    const bodyClass = 'fw-body' + (moduleClosed ? ' fw-module-closed' : '');
+    const bodyClass = 'fw-body' + (moduleClosed ? ' fw-module-closed' : '') + (panelSlide?.body === body ? ' fw-sliding' : '');
     if (body.className !== bodyClass) body.className = bodyClass;
     if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
     if (!keptBody) panel.appendChild(body);
     coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
     const keptRail = railElement?.parentNode === body ? railElement : null;
-    for (const child of Array.from(body.children)) if (child !== keptRail) child.remove();
-    content = node('div', null, 'fw-content');
+    // The Bracer view keeps its content box and the preview in it (see bracerStage).
+    const keptContent = page === 'bracer' && bracerContent?.parentNode === body ? bracerContent : null;
+    if (page !== 'bracer' || (bracerContent && !keptContent)) {
+      bracerContent = null; bracerStage = null; bracerWindow = null; bracerFrame = null; bracerScreen = null;
+      bracerArm = new Map();
+    }
+    for (const child of Array.from(body.children)) if (child !== keptRail && child !== keptContent) child.remove();
+    if (keptContent) {
+      content = keptContent;
+      for (const child of Array.from(content.children)) if (child !== bracerStage) child.remove();
+    } else {
+      content = node('div', null, 'fw-content');
+      if (keptRail) body.insertBefore(content, keptRail); else body.appendChild(content);
+    }
+    if (page === 'bracer') bracerContent = content;
     renderedPage = page;
-    if (keptRail) body.insertBefore(content, keptRail); else body.appendChild(content);
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
     const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
@@ -4279,7 +4715,7 @@
       leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
     tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
-    // Dock beside the active window: a toggle above Settings (it was on the Control Bar).
+    // Dock beside the active window: a toggle above Settings (it was on the Command Bar).
     const native = window.frameworkPanel;
     const canDock = !!native || !!snapshot?.panel_attachment;
     const dockAvailable = !!native || !!snapshot?.panel_attachment?.available;
@@ -4305,6 +4741,10 @@
     bodyElement = body; railElement = keptRail || rail; looseStripNow = looseStrip;
     watchBar();
     reportLayout(body, looseStrip);
+    // Opened from the rail alone: the module slides out of it.
+    const opened = renderedClosed === true && !moduleClosed;
+    renderedClosed = moduleClosed;
+    if (opened) slidePanel(true);
     if (moduleClosed) {
       body.classList.add('fw-module-closed');
       content.style.display = 'none';
@@ -4313,7 +4753,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'controls' ? 'Controls' : page === 'customization' ? 'Customization' :
+      page === 'controls' ? 'Controls' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracer' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -4329,10 +4769,11 @@
     lock.setAttribute('aria-pressed', String(!layoutUnlocked));
     const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
-      leavePage(); setModuleClosed(true); render();
+      leavePage();
+      slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(appPage ? [lock, add] : []), close);
+      ...(appPage ? [lock, add] : []), ...(page === 'bracer' ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
@@ -4347,6 +4788,7 @@
     else if (page === 'devices') renderDevices();
     else if (page === 'controls') renderControls();
     else if (page === 'customization') renderCustomization();
+    else if (page === 'bracer') renderBracer();
     else if (page === 'add') renderAdd();
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
@@ -4410,7 +4852,7 @@
     if (visible) render();
   }
   // The native panel draws one page onto its OpenVR surfaces. It needs to know when most of
-  // the page is deliberately empty, and where a detached Control Bar ends and the panel begins.
+  // the page is deliberately empty, and where a detached Command Bar ends and the panel begins.
   let reportedLayout = '', bodyElement = null, railElement = null, looseStripNow = false;
   function reportLayout(body, looseStrip, force = false) {
     const native = window.frameworkPanel;
@@ -4422,9 +4864,9 @@
     // A closed module leaves only the navigation rail: the panel's move grip goes to its top.
     const box = moduleClosed && railElement?.isConnected ? railElement.getBoundingClientRect() : null;
     const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left)} : null;
-    const next = JSON.stringify({sparse:moduleClosed, ...split, rail});
+    const next = JSON.stringify({sparse:moduleClosed || !!panelSlide, ...split, rail});
     if (next === reportedLayout && !force) return;
-    reportedLayout = next; native.layout(moduleClosed, split.strip, split.body, rail);
+    reportedLayout = next; native.layout(moduleClosed || !!panelSlide, split.strip, split.body, rail);
   }
   // The native panel resized or zoomed the page: the split moved in page pixels. It waits for
   // this report before showing the next frame, so it is always sent, once the page has laid out.
@@ -4434,7 +4876,7 @@
   }
   window.addEventListener?.('resize', relayout);
   window.addEventListener?.('fw-panel-state', onPanelState);
-  // A Control Bar across the window is drawn by a small page of its own (native/bar.html), so this
+  // A Command Bar across the window is drawn by a small page of its own (native/bar.html), so this
   // page stays the panel's width: the headset draws pages in software, at a cost that grows with
   // their size. This page keeps the bar (hidden) with its state and actions, tells the helper
   // when it changes, hands it a copy (barPayload) and acts on taps passed back (barEvent).
@@ -4533,11 +4975,11 @@
       return {page:target, enabled:WRIST_ENABLED[target](), svg};
     }));
   }
-  const api = {receive,receiveState,toggleMenu,openPage,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
+  const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
     wristRail,
     // The wrist's native buttons play the panel's own tap sounds.
     cue:kind => playSound(['tab', 'close', 'tap'].includes(kind) ? kind : 'tap'),
-    // The wrist's panel shows `target` (or hides, with no target), without telling the service
+    // The Bracer panel shows `target` (or hides, with no target), without telling the service
     // the menu opened: the dashboard panel's state is its own.
     wristShow:target => { if (!target) { if (visible) hide(); return; } visible = true; openPage(target); },
     close:() => { if (visible) hide(); },

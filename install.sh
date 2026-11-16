@@ -31,7 +31,7 @@ if ! pkg-config --exists Qt6Gui; then
   echo 'ERROR: Qt GUI build dependencies are missing.' >&2
   exit 1
 fi
-# The native OpenVR panel (move, resize, Dock, detachable Control Bar) is built whenever this
+# The native OpenVR panel (move, resize, Dock, detachable Command Bar) is built whenever this
 # Frame has what it needs. FRAMEWORK_NATIVE_OVERLAY=skip keeps the Steam dashboard fallback.
 if [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]]; then
   if [[ -r "$OPENVR_HEADERS/openvr.h" && -r /usr/lib/libopenvr_api.so ]] &&

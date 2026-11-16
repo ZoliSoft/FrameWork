@@ -106,6 +106,41 @@ class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
             (Path(tmp) / 'native_panel.json').write_text('{broken')
             self.assertIsNone(worker.load_placement())
 
+    async def test_bracer_tests_reach_the_helper_and_its_state_comes_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            class App:
+                store = Store(Path(tmp) / 'layout.json')
+                sessions = {}
+
+            worker = OverlayWorker(App())
+            # SteamVR closed: nothing to test on.
+            with self.assertRaisesRegex(ValueError, 'while SteamVR runs'):
+                await worker.panel_action({'action': 'wristTest', 'page': 'cooling'})
+            for bad in ({'page': 'nowhere'}, {'page': 'cooling', 'buzz': 'yes'}, {}, {'open': 1}):
+                with self.assertRaisesRegex(ValueError, 'Choose a module'):
+                    await worker.panel_action({'action': 'wristTest', **bad})
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+                worker.placement_waiters[-1].set_result(True)
+                return True
+            worker.process = type('Process', (), {'returncode': None})()
+            worker.ready = asyncio.get_running_loop().create_future()
+            worker.ready.set_result(True)
+            worker.send = send
+            await worker.panel_action({'action': 'wristTest', 'buzz': True})
+            await worker.panel_action({'action': 'wristTest', 'page': 'cooling'})
+            await worker.panel_action({'action': 'wristTest', 'open': False})
+            self.assertEqual([m['panel'] for m in sent], [{'action': 'wristTest', 'buzz': True},
+                                                         {'action': 'wristTest', 'buzz': False, 'page': 'cooling'},
+                                                         {'action': 'wristTest', 'buzz': False, 'open': False}])
+            self.assertIsNone(worker.panel_summary({})['bracer'])
+            worker.bracer = {'on': True, 'tracked': True, 'shown': True, 'open': True, 'module': 'cooling'}
+            self.assertEqual(worker.panel_summary({})['bracer']['module'], 'cooling')
+            worker.process = None
+            self.assertIsNone(worker.panel_summary({})['bracer'], 'no helper, no live state')
+
     async def test_press_during_native_start_does_not_open_dashboard_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))
@@ -189,6 +224,11 @@ class PlacementTests(unittest.TestCase):
         # How the wrist and arm buttons are pressed, and whether things can be picked up and moved.
         self.assertEqual(valid_placement({**base, 'wrist': {'buttonInput': 'both', 'locked': False}})['wrist'],
                          {'buttonInput': 'both', 'locked': False})
+        # Retracting by itself: out of view, or after a time with nothing open.
+        self.assertEqual(valid_placement({**base, 'wrist': {'retractAway': True, 'retractAfter': 30}})['wrist'],
+                         {'retractAway': True, 'retractAfter': 30.0})
+        for bad in ({'retractAway': 1}, {'retractAfter': -1}, {'retractAfter': 601}, {'retractAfter': 'never'}):
+            self.assertIsNone(valid_placement({**base, 'wrist': bad}), bad)
         # Each side's Default Location.
         homes = {'homes': {'inner': {'side': -0.04, 'roll': 60}, 'watch': {'spin': -30}}}
         self.assertEqual(valid_placement({**base, 'wrist': homes})['wrist'],

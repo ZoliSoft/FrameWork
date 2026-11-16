@@ -104,7 +104,7 @@ when an older build has a partial receipt.
 - [ ] Disable consolidation; all original entries return immediately.
 - [ ] Previously assigned Headset Battery appears unavailable; remove it from the saved
       folder. Battery is not an app candidate; its native system control may be hidden
-      only while the enabled Control Bar supplies it and migrated-tool hiding is on.
+      only while the enabled Command Bar supplies it and migrated-tool hiding is on.
 - [ ] Disconnect the main panel or stop FrameWork; originals return.
 - [ ] Close/quit a grouped utility; folder updates status, app lifecycle unaffected.
 
@@ -127,13 +127,21 @@ when an older build has a partial receipt.
 - [ ] Dock on each side of a tilted/curved Steam window; move and resize Steam, switch
       to PC Desktop and taskbar-only streaming, and summon the taskbar repeatedly.
       Alignment, gap and pointer hit mapping stay correct without accumulated drift.
-- [ ] Detach the Control Bar, move it, change its width with the end handle, return it,
+- [ ] Detach the Command Bar, move it, change its width with the end handle, return it,
       and detach again. Pose/width/dock persist across panel close and service restart.
-      Return Control Bar recovers it; each window-top dock position and full width work.
+      Return Command Bar recovers it; each window-top dock position and full width work.
 - [ ] Resize panel and bar independently, narrow and wide; edges follow the controller
       smoothly, curvature remains consistent and every control remains clickable.
 - [ ] Tapping the open module tab collapses to the rail; hide/show and restart preserve
       the collapsed choice. Grip and resize controls occupy the visible surface.
+- [ ] Opening a module from the rail slides the Panel out of it, and ✕ or its tab again slides it
+      back in, smoothly in the headset (no flash of an empty or half-drawn panel) and in the PC app.
+- [ ] Customization's theme cards keep all four colour dots inside at every Panel width (narrow
+      to wide, headset and PC app).
+- [ ] Bracer: closing a module (arm button again, ✕, or from the PC preview) leaves the arm out;
+      only the FrameWork button retracts it. With Retract When Out of View on, turning the wrist
+      away for about 1.5 s retracts everything; with Retract After set, the arm retracts after
+      that long with no module open, and not while a module is open or a button is touched.
 - [ ] Icon, Text, Clock and Battery S/M/L choices persist. Clock follows Steam's format;
       battery percentage, charging and plugged-in marks match the actual power state.
 - [ ] Audio and microphone sliders change the corresponding default PipeWire device
@@ -144,7 +152,7 @@ when an older build has a partial receipt.
 - [ ] Streaming card shows correct single-/multi-link quality/loss/ping and themed pips.
       Start targets the selected reachable host; Stop requires confirmation and ends
       the stream. Missing/offline hosts do not appear available.
-- [ ] Toggle every Control Bar item and migrated-tool hiding; all matching native controls
+- [ ] Toggle every Command Bar item and migrated-tool hiding; all matching native controls
       restore when coverage is removed, the UI disconnects or FrameWork stops.
 - [ ] Passthrough tint/content matching and each Chaperone appearance control visibly
       affect SteamVR, read back correctly and restore previous values. Verify text,
@@ -214,7 +222,7 @@ when an older build has a partial receipt.
 4. Drag, long press, and keyboard input need a headset controller test. Local DOM
    and synthetic native-input tests do not prove Steam's actual pointer behavior.
 5. App consolidation covers matched running-app controls. Migrated system-tool hiding
-   is a separate Control Bar option and needs its own coverage/restoration checks.
+   is a separate Command Bar option and needs its own coverage/restoration checks.
 6. Normal SteamOS updates typically retain user home data, but this is not a substitute
    for testing upgrades and exports. Factory resets are not covered.
 7. App consolidation defaults off, while migrated system-tool hiding defaults on.

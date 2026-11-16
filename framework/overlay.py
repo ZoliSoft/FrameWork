@@ -47,30 +47,32 @@ def steamvr_running(proc_root=Path('/proc')):
 # mirrors Placement::load in frame_overlay.cpp.
 PLACEMENT_LIMITS = {'width': (0.22, 1.40), 'right': (-2.0, 2.0), 'up': (-2.0, 2.0), 'ahead': (0.3, 3.0)}
 PLACEMENT_OPTIONAL = {'height': (0.20, 1.40), 'zoom': (0.6, 2.0), 'ratio': (0.25, 2.5)}
-# A docked Control Bar saved with this width keeps the window's whole width (the helper's kBarFull).
+# A docked Command Bar saved with this width keeps the window's whole width (the helper's kBarFull).
 BAR_FULL_WIDTH = 8.0
-# The helper's wrist button defaults (WristSettings).
+# The helper's Bracer button defaults (WristSettings).
 # Placed on the inner wrist (the settings' "Inner Wrist" starting place).
 DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'angle': 45.0, 'side': -0.035,
                  'lift': 0.055, 'along': 0.19, 'tilt': 0.0, 'roll': 65.0, 'spin': 60.0, 'touch': 0.015,
                  'rail': ['home', 'cooling', 'diagnostics', 'manage'], 'railSize': 0.03, 'railStep': 0.04,
                  'railTurn': 0.0, 'panelWidth': 0.22, 'panelHeight': 0.16, 'panelZoom': 1.0, 'panelX': 0.0,
                  'panelY': 0.01, 'panelZ': 0.0, 'panelTilt': 0.0, 'panelTurn': 0.0, 'panelRoll': 0.0,
-                 'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0}
-# The wrist button: on, hand, size (m), viewing angle (degrees from facing the head), its place
+                 'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0,
+                 'retractAway': False, 'retractAfter': 0.0}
+# The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
 # on the controller (m: across it, up from it, back along it towards the wrist), its turn
 # (degrees about each of those lines) and how near (m) the other controller's tip presses it.
 # Pressed, it extends the `rail` modules' buttons down the arm (size, spacing, direction); a
 # module (Settings too) opens in a panel rising from the arm (size, text size, place and turn),
 # used by touch, SteamVR's laser or both (`panelInput`). `anim`: how long each motion takes (ms;
-# 0 for none).
+# 0 for none). The arm retracts when its button is pressed, and by itself if chosen: out of view
+# (`retractAway`) or after `retractAfter` seconds with nothing open (0: never).
 WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.10, 0.10), 'lift': (-0.05, 0.10),
                 'along': (-0.10, 0.25), 'tilt': (-90.0, 90.0), 'roll': (-180.0, 180.0), 'spin': (-180.0, 180.0),
                 'touch': (0.005, 0.06), 'railSize': (0.02, 0.06), 'railStep': (0.025, 0.10),
                 'railTurn': (-180.0, 180.0), 'panelWidth': (0.10, 0.50), 'panelHeight': (0.08, 0.40),
                 'panelZoom': (0.5, 2.0), 'panelX': (-0.30, 0.30), 'panelY': (-0.20, 0.30), 'panelZ': (-0.10, 0.20),
                 'panelTilt': (-90.0, 90.0), 'panelTurn': (-90.0, 90.0), 'panelRoll': (-180.0, 180.0),
-                'anim': (0.0, 800.0)}
+                'anim': (0.0, 800.0), 'retractAfter': (0.0, 600.0)}
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'tweaks', 'manage')
 WRIST_INPUTS = ('touch', 'laser', 'both')
@@ -86,11 +88,11 @@ WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
 
 def valid_wrist(value):
     if not isinstance(value, dict) or \
-            set(value) - {'on', 'hand', 'rail', 'panelInput', 'buttonInput', 'locked', 'place', 'otherSide',
+            set(value) - {'on', 'hand', 'rail', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
                           'homes', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked'):
+    for key in ('on', 'locked', 'retractAway'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
@@ -162,7 +164,7 @@ def valid_placement(value):
             return None
         result['side'] = value['side']
     if 'strip' in value:
-        # A detached Control Bar: its own gaze-relative position.
+        # A detached Command Bar: its own gaze-relative position.
         strip = value['strip']
         # `dock`: -1 free, or docked above the window's left end (0), middle (1), right end (2) or across it (3).
         # `width`: the bar's own width (0: the panel's); `lastDock` and `placed`: where it goes
@@ -211,6 +213,7 @@ class OverlayWorker:
         self.lock = asyncio.Lock()
         self.icons = {}
         self.placement_waiters = []
+        self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
 
     async def keep_warm(self, stop):
         """Keeps the helper running, closed, so every press of the FrameWork button opens the
@@ -273,7 +276,7 @@ class OverlayWorker:
             env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
             # Software rendering. Composited scrolling keeps a scroll from repainting the whole
             # scroller, and instant wheel scrolling avoids animating frames the panel copies at
-            # most 20 times a second anyway. The panel's page and a window-wide Control Bar's own
+            # most 20 times a second anyway. The panel's page and a window-wide Command Bar's own
             # page share one renderer process.
             env['QTWEBENGINE_CHROMIUM_FLAGS'] = ('--disable-gpu --enable-prefer-compositing-to-lcd-text '
                                                  '--disable-smooth-scrolling --process-per-site')
@@ -294,6 +297,12 @@ class OverlayWorker:
                 if placement:
                     await self.send({'type': 'placement', 'placement': placement})
                 await self.send_state(self.app.state())
+                # A helper started again (SteamVR restarted) learns the window and tab already known.
+                keys = getattr(self.app, 'active_window_keys', None)
+                if keys:
+                    await self.send({'type': 'target', 'keys': keys})
+                if getattr(self.app, 'panel_covered', False) is True:
+                    await self.send({'type': 'covered', 'on': True})
                 return True
             except (TimeoutError, OSError, RuntimeError) as exc:
                 LOG.warning('Native overlay not ready: %s', exc)
@@ -335,10 +344,16 @@ class OverlayWorker:
                         if not waiter.done():
                             waiter.set_result(True)
                     self.placement_waiters.clear()
-                    # Docking, the Control Bar or the text size changed in the headset: other
+                    # Docking, the Command Bar or the text size changed in the headset: other
                     # views (the PC companion) see it with the next state.
                     if self.panel_summary(self.load_placement() or {}) != before:
                         asyncio.create_task(self.app.publish())
+                elif kind == 'bracer':
+                    state = message.get('state')
+                    if isinstance(state, dict):
+                        module = state.get('module')
+                        self.bracer = {**{key: state.get(key) is True for key in ('on', 'tracked', 'shown', 'open', 'panel')},
+                                       'module': module if module in WRIST_PAGES else ''}
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
@@ -442,12 +457,13 @@ class OverlayWorker:
         return result
 
     def panel_summary(self, placement):
-        """The panel facts other views show in Settings: docking, Control Bar and text size."""
+        """The panel facts other views show in Settings: docking, Command Bar and text size."""
         strip = placement.get('strip') or {}
         return {'available': self.native_available(), 'attached': bool(placement.get('attached')),
                 'stripDetached': bool(strip.get('detached')), 'stripDock': strip.get('dock', -1),
                 'stripSized': bool(strip.get('width')), 'zoom': placement.get('zoom', DEFAULT_PLACEMENT['zoom']),
-                'wrist': {**DEFAULT_WRIST, **(placement.get('wrist') or {})}}
+                'wrist': {**DEFAULT_WRIST, **(placement.get('wrist') or {})},
+                'bracer': self.bracer if self.process and self.process.returncode is None else None}
 
     async def panel_action(self, arg):
         """Applies one validated panel Settings action from the PC companion."""
@@ -460,20 +476,32 @@ class OverlayWorker:
             request = {'action': 'zoomTo', 'value': round(float(value), 3)}
         elif action == 'strip':
             if not isinstance(arg.get('on'), bool):
-                raise ValueError('Choose whether to detach the Control Bar')
+                raise ValueError('Choose whether to detach the Command Bar')
             request = {'action': 'strip', 'on': arg['on']}
         elif action == 'stripPlace':
             place = arg.get('place')
             if type(place) is not int or not -1 <= place <= 3:
-                raise ValueError('Choose where the Control Bar goes')
+                raise ValueError('Choose where the Command Bar goes')
             request = {'action': 'stripPlace', 'place': place}
         elif action == 'reset':
             request = {'action': 'reset'}
         elif action == 'wrist':
             change = valid_wrist({key: value for key, value in arg.items() if key != 'action'})
             if not change:
-                raise ValueError('Choose a wrist button setting')
+                raise ValueError('Choose a Bracer button setting')
             request = {'action': 'wrist', **change}
+        elif action == 'wristTest':
+            # The PC's Bracer preview, mirrored in the headset: extends or retracts the arm (`open`),
+            # shows a module on its panel (`page`, none: closes the module) and buzzes its hand (`buzz`).
+            buzz = arg.get('buzz', False)
+            if ('page' in arg and arg['page'] not in ('', *WRIST_PAGES)) or not isinstance(buzz, bool) or \
+                    ('open' in arg and not isinstance(arg['open'], bool)) or \
+                    not ('page' in arg or 'open' in arg or buzz):
+                raise ValueError('Choose a module to show on the Bracer')
+            if not (self.process and self.process.returncode is None and self.ready and self.ready.done()):
+                raise ValueError('The Bracer can be tested while SteamVR runs on the Frame')
+            request = {'action': 'wristTest', 'buzz': buzz,
+                       **{key: arg[key] for key in ('open', 'page') if key in arg}}
         else:
             raise ValueError('Unknown panel action')
         if self.process and self.process.returncode is None and self.ready and self.ready.done():

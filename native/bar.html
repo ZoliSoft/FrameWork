@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <!-- A Control Bar docked across the window, drawn on its own: a copy of the panel page's bar,
+  <!-- A Command Bar docked across the window, drawn on its own: a copy of the panel page's bar,
        as wide as the window and as tall as the bar. The headset draws pages in software and
        each frame costs in proportion to the page's size, so the panel's page stays the panel's
        width. The panel page keeps the bar's state and actions; this page only shows it and
@@ -153,7 +153,7 @@
           return mark;
         };
         const marks = [handle('fw-grip', 'Hold and point to move', 'strip'),
-                       handle('fw-strip-resize', 'Hold and move to change the Control Bar\u2019s width', 'stripResize')];
+                       handle('fw-strip-resize', 'Hold and move to change the Command Bar\u2019s width', 'stripResize')];
         const letGo = () => marks.forEach(mark => mark.classList.remove('fw-active'));
         document.addEventListener('pointerup', letGo); document.addEventListener('pointercancel', letGo);
       });

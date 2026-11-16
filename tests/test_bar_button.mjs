@@ -108,7 +108,7 @@ test('tray buttons are found by tooltip, hidden only with the menu mounted, and 
   assert.equal(launch.clicked, 0);
 });
 
-test("Steam's clock, battery, Wi-Fi, volume and notification icons hide only for items the Control Bar shows", () => {
+test("Steam's clock, battery, Wi-Fi, volume and notification icons hide only for items the Command Bar shows", () => {
   const start = source.indexOf('  const TRAY = {');
   const end = source.indexOf('  function restoreAll()', start);
   const element = (extra = {}) => {
@@ -154,7 +154,7 @@ test("Steam's clock, battery, Wi-Fi, volume and notification icons hide only for
   assert.equal(menu.shown(), true, 'an icon FrameWork does not carry keeps it');
   svgs = [battery.svg, wifi.svg, volume.svg, bell.svg];
   api.hideTray({});
-  assert.equal(menu.shown(), false, 'with everything in the Control Bar, the empty Quick Access area is hidden');
+  assert.equal(menu.shown(), false, 'with everything in the Command Bar, the empty Quick Access area is hidden');
   api.set(true, {...all, clock:false});
   api.hideTray({});
   assert.deepEqual([menu.shown(), time.shown()], [true, true], "with the Clock off the bar, Steam's clock and its area return");

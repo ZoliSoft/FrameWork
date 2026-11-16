@@ -3,6 +3,41 @@
 November 12 review: deployed development source; hardware acceptance remains open.
 See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](STATE_REVIEW_2026-11-12.md).
 
+- **Names: FrameWork Panel, FrameWork Bracer and FrameWork Command Bar.** The wrist menu is now
+  the Bracer and the Control Bar the Command Bar everywhere they are named (settings, SteamVR's
+  overlay names, logs). Saved settings are unchanged.
+- **The Bracer's arm stays out:** closing a module (its arm button again, its ✕, or from the PC)
+  closes only the module; the arm's buttons stay out until the FrameWork button is pressed again.
+  Closing a module from the PC's preview used to retract the whole arm in the headset. Settings →
+  Bracer → Arm Buttons can retract it by itself instead: **Retract When Out of View** (once the
+  wrist has been turned away for 1.5 s, open module and all) and **Retract After** (10 s to
+  5 min with no module open and nothing touched or held). Both are off by default.
+- **The Panel slides from its rail:** opening a module from the collapsed Panel slides it out of
+  the navigation rail, and closing it (✕, or its rail tab again) slides it back in. In the
+  headset, frames are copied at about 60 fps while it moves. It follows the system's reduced-motion
+  setting, and the PC app shows the same.
+- **Theme cards:** at some Panel widths the theme cards in Customization were narrower than their
+  four colour dots, which spilled out of the cards' right side. The cards are now never narrower
+  than their dots, and the dots shrink rather than overflow.
+- **Out of the way of the PC's tabs:** while one of the streaming PC's tabs (Desktop, Library or
+  Settings) is selected in the SteamVR Dashboard, the Panel and the Command Bar step aside (a free
+  Command Bar too): docking does not attach properly to those tabs. They come back on any other tab,
+  and the FrameWork button shows them anyway. Settings → Panel → **Hide Over PC Tabs** turns it off.
+  The tab is read from Steam's own tab list (the PC's tabs are told apart from the Frame's own tabs
+  as the bar does).
+- **The Bracer on the PC:** Frame Controls in the PC app has two parts, **Panel** (as before) and
+  **Bracer**. The Bracer view shows whether it is showing, open, and on a tracked controller now,
+  and a live **preview** drawn to scale, laid out as you see it on your wrist: the arm's buttons
+  run from the FrameWork button away from the hand (left of it on the left hand, right of it on
+  the right). Its buttons work as in the headset: the FrameWork button extends and retracts the
+  arm, an arm button opens its module on the panel above, and that panel is the Bracer's real page,
+  at its size and text size, usable from the PC. It moves as the headset's does, at the Bracer's
+  Animation speed: the arm's buttons come out from under the FrameWork button together, growing as
+  they go, then the panel slides up out of them; closing, the panel slides back down (down first
+  when switching modules), and retracting takes the panel down, then the arm back in. **Mirror in the Headset** (on by default) opens the
+  same in the headset and lets the preview follow the headset. **Buzz** finds the controller it is
+  on, and all of its settings follow. On the PC, the Panel's Settings no longer repeats the Bracer
+  tab.
 - **Encrypted PC companion connection:** the Frame's requests to the PC companion used plain
   HTTP with the pairing token in clear text. The PC now makes its own TLS certificate, and the
   pairing the Frame receives over SSH carries its SHA-256 fingerprint. The Frame connects only to
@@ -41,9 +76,10 @@ See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](
   that SteamVR runs alongside FrameWork:
   - **Aux button:** press once to five times, or hold, each with its own action: passthrough
     on/off, passthrough style, passthrough while held, mic mute, VRChat mute (OSC), media keys,
-    screenshot (also into Steam), recenter, SteamVR dashboard, performance graph, Frame Perf
-    Overlay, brightness steps, frameeyeosc eye actions, the FrameWork panel, SteamVR's own aux
-    action, or your own commands. The button is taken from SteamVR only while the helper runs and
+    screenshot (also into Steam), recenter, SteamVR dashboard, SteamVR's performance graph,
+    brightness steps, the FrameWork Panel, SteamVR's own aux action, or your own commands. There
+    are no actions that drive other apps (Frame Perf Overlay, frameeyeosc): what they did comes to
+    FrameWork itself, and a saved Frame Perf Overlay press becomes the performance graph. The button is taken from SteamVR only while the helper runs and
     is given back on every exit (including crashes, and by `frameworkctl.py aux-restore`). With no
     controllers on, it can stay SteamVR's head-pointer select.
   - **Knocks:** controllers together, on a surface or on the headset, twice or three times, each
@@ -59,8 +95,7 @@ See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](
   - **Headset taps:** twice or three times on the headset (off by default). A tap that was
     really a knock is not counted twice.
   - **Take over:** one button copies what Frame Aux Shortcuts and KnockThru are set to do,
-    including the knock calibration, then stops and unregisters them. Nothing is deleted; **Bring
-    back** restores them. Passthrough is switched through SteamVR's own message, confirmed, and
+    including the knock calibration, then stops and unregisters them. Nothing is deleted. Passthrough is switched through SteamVR's own message, confirmed, and
     falls back to pressing Steam's Room View button.
   - Buzz and sound confirm each action, and a failed one buzzes three times. Twenty seconds of
     motion can be recorded to Logs for reports. Knock detection and its thresholds are ported

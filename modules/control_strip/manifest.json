@@ -1,6 +1,6 @@
 {
   "id": "control_strip",
-  "name": "Control Bar",
+  "name": "Command Bar",
   "icon": "sliders",
   "version": "1.0.22",
   "api_version": 1,

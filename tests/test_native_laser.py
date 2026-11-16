@@ -25,9 +25,9 @@ class NativeLaserGateTest(unittest.TestCase):
         self.assertRegex(body, r'SetOverlayFlag\([^;]*MakeOverlaysInteractiveIfVisible, false\)')
 
     def test_every_laser_surface_feeds_the_gate(self):
-        # The main panel, the Control Bar and the wrist's surfaces are offered to the gate each frame.
+        # The main panel, the Command Bar and the wrist's surfaces are offered to the gate each frame.
         self.assertIn('surfaces.push_back({handle, "the panel"})', SOURCE)
-        self.assertIn('surfaces.push_back({stripHandle, "the Control Bar"})', SOURCE)
+        self.assertIn('surfaces.push_back({stripHandle, "the Command Bar"})', SOURCE)
         self.assertIn('wrist.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('laserGate.update(surfaces,', SOURCE)
         # SteamVR's own laser events keep it on while it is in use.
@@ -37,6 +37,27 @@ class NativeLaserGateTest(unittest.TestCase):
         body = gate_body()
         self.assertIn('GetComponentState(model, "tip"', body)
         self.assertIn('ComputeOverlayIntersection', body)
+
+
+
+class BracerRetractTests(unittest.TestCase):
+    def test_closing_a_module_leaves_the_arm_out(self):
+        # Only the Bracer button retracts the arm, unless the wearer chose otherwise.
+        start = SOURCE.index('void test(const QJsonObject &request)')
+        body = SOURCE[start:SOURCE.index('\n  }\n', start)]
+        self.assertIn('if (page.isEmpty()) wanted.clear();', body)
+        self.assertNotIn('expanded = false; wanted.clear(); }', body)
+        self.assertIn('void closeModule() { wanted.clear(); }', SOURCE)
+
+    def test_retracting_by_itself_is_opt_in(self):
+        self.assertIn('bool retractAway = false;', SOURCE)
+        self.assertIn('float retractAfter = 0.0f;', SOURCE)
+        self.assertIn('{"retractAfter", &WristSettings::retractAfter, 0, 600}', SOURCE)
+        self.assertIn('settings.retractAway && sinceViewed.elapsed() > 1500', SOURCE)
+        self.assertIn('settings.retractAfter > 0 && sinceActive.elapsed()', SOURCE)
+        # The timer waits while a module is open or something is held or touched.
+        self.assertIn("grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear) sinceActive.restart();",
+                      SOURCE)
 
 
 if __name__ == '__main__':

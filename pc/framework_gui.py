@@ -29,7 +29,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
                                QMainWindow, QMenu, QMessageBox,
-                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabWidget,
+                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabBar, QTabWidget,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 HERE = Path(__file__).resolve().parent
@@ -2301,6 +2301,7 @@ class Window(QMainWindow):
             self.tabs.setCurrentIndex(1 if page == 'utilities' else 3)
             return
         self._pending_frame_page = page
+        self.frame_switch.setCurrentIndex(0)
         self.tabs.setCurrentIndex(2)
         self.open_frame_controls()
         if self._frame_view_ready:
@@ -2436,6 +2437,20 @@ class Window(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         self.frame_view = None
         self.frame_bridge = None
+        # The Frame's two parts set up from here: the FrameWork Panel and the FrameWork Bracer.
+        switch_row = QHBoxLayout()
+        switch_row.setContentsMargins(4, 0, 4, 6)
+        self.frame_switch = QTabBar(objectName='frameSwitch')
+        self.frame_switch.setDrawBase(False)
+        self.frame_switch.setExpanding(False)
+        self.frame_switch.addTab('Panel')
+        self.frame_switch.addTab('Bracer')
+        self.frame_switch.setTabToolTip(0, 'The FrameWork Panel and its modules')
+        self.frame_switch.setTabToolTip(1, 'The FrameWork Bracer: its look, a preview, and tests in the headset')
+        self.frame_switch.currentChanged.connect(self._frame_view_switched)
+        switch_row.addWidget(self.frame_switch)
+        switch_row.addStretch(1)
+        layout.addLayout(switch_row)
         self.frame_surface = QWidget(objectName='frameSurface')
         self.frame_surface.setMinimumHeight(360)
         surface_layout = QVBoxLayout(self.frame_surface)
@@ -2444,6 +2459,15 @@ class Window(QMainWindow):
         surface_layout.addWidget(self.frame_placeholder, 1)
         layout.addWidget(self.frame_surface, 1)
         return page
+
+    def _frame_view_name(self):
+        return 'bracer' if self.frame_switch.currentIndex() == 1 else 'panel'
+
+    def _frame_view_switched(self, _index):
+        if self.frame_view and self._frame_view_ready:
+            self.frame_view.page().runJavaScript(
+                'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')')
+        QTimer.singleShot(0, self._position_frame_view)
 
     def eventFilter(self, watched, event):
         if watched is self.tabs and event.type() == QEvent.Type.Resize and self.frame_view:
@@ -2504,6 +2528,9 @@ class Window(QMainWindow):
         self._frame_view_ready = ok
         if ok:
             self.frame_placeholder.hide()
+            if self._frame_view_name() == 'bracer':
+                QTimer.singleShot(500, lambda: view.page().runJavaScript(
+                    "window.FrameWorkUI?.setView?.('bracer')") if view is self.frame_view else None)
             if self._pending_frame_page:
                 page = self._pending_frame_page
                 self._pending_frame_page = None

@@ -16,7 +16,7 @@ worked. Later builds made the panel movable and resizable
 SteamOS system keyboard for text. See docs/RELEASE_NOTES.md for each build.
 The native panel in v1.0.17 showed a visibility regression on the headset. Since v1.0.21,
 the installer builds and prefers the native panel when dependencies exist; the Steam
-dashboard fallback remains available. The native panel and detachable Control Bar have
+dashboard fallback remains available. The native panel and detachable Command Bar have
 further docking and resize changes in v1.0.22 that still need headset acceptance.
 It cannot guarantee SteamOS update compatibility,
 reliable taskbar selectors,

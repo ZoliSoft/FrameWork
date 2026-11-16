@@ -10,7 +10,7 @@ from framework.config import Store
 from framework.diagnostics import collect
 from framework.server import FrameWork
 from framework.stream_indicator import parse_links, parse_store
-from framework.steam_frame import valid_keys
+from framework.steam_frame import active_view, pc_tab_selected, valid_keys
 
 
 class CollectorTests(unittest.TestCase):
@@ -149,11 +149,35 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
             async def send(message):
                 sent.append(message)
             app.overlay.send = send
-            with patch('framework.server.read_active_frame', return_value=['valve.steam.desktop']):
+            with patch('framework.server.read_active_frame',
+                       return_value={'keys': ['valve.steam.desktop'], 'pc_tab': False}):
                 await app.refresh_active_frame()
                 await app.refresh_active_frame()
             self.assertEqual(app.state()['active_window_keys'], ['valve.steam.desktop'])
             self.assertEqual(sent, [{'type': 'target', 'keys': ['valve.steam.desktop']}])
+
+    async def test_panel_steps_aside_over_the_pc_tabs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            sent = []
+            async def send(message):
+                sent.append(message)
+            app.overlay.send = send
+            desktop = {'keys': [], 'pc_tab': True}
+            with patch('framework.server.read_active_frame', return_value=desktop):
+                await app.refresh_active_frame()
+                await app.refresh_active_frame()
+            self.assertEqual(sent, [{'type': 'covered', 'on': True}], 'said once')
+            with patch('framework.server.read_active_frame', return_value={'keys': ['valve.steam.gamepadui.main'],
+                                                                           'pc_tab': False}):
+                await app.refresh_active_frame()
+            self.assertEqual(sent[-1], {'type': 'covered', 'on': False})
+            # Switched off in Settings: the panel stays over the PC's tabs.
+            await app.rpc('main', {'action': 'set_hide_over_pc_tabs', 'arg': {'enabled': False}})
+            sent.clear()
+            with patch('framework.server.read_active_frame', return_value=desktop):
+                await app.refresh_active_frame()
+            self.assertNotIn({'type': 'covered', 'on': True}, sent)
 
     async def test_recent_stream_sample_survives_closing_steam_details(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -199,6 +223,41 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
             await app.rpc('main', {'action': 'set_module_enabled',
                                    'arg': {'module_id': 'dock_folders', 'enabled': True}})
             self.assertTrue(Store(app.store.path).state['modules']['dock_folders']['enabled'])
+
+
+class PcTabTests(unittest.TestCase):
+    # As read on the Frame: its own Steam tab, an overlay's tab, and a streaming PC's three tabs.
+    TABS = [{'name': 'Steam', 'overlay': '', 'tabId': 1071600003, 'frameId': 1071600001},
+            {'name': 'Frame Perf', 'overlay': 'sasaken.frame-perf-overlay.settings', 'tabId': 1071600006,
+             'frameId': 1071600004},
+            {'name': 'Desktop', 'overlay': '', 'tabId': 1071600010, 'frameId': 1071600020},
+            {'name': 'Library', 'overlay': '', 'tabId': 1071600011, 'frameId': 1071600021},
+            {'name': 'Settings', 'overlay': '', 'tabId': 1071600012, 'frameId': 1071600022}]
+
+    def test_the_streaming_pcs_tabs_count(self):
+        for tab in (1071600010, 1071600011, 1071600012):
+            self.assertTrue(pc_tab_selected(tab, self.TABS), 'Desktop, Library and Settings')
+        self.assertFalse(pc_tab_selected(1071600003, self.TABS), "the Frame's own Steam")
+        self.assertFalse(pc_tab_selected(1071600006, self.TABS), "an overlay's tab")
+        self.assertFalse(pc_tab_selected(None, self.TABS))
+        # Steam builds before November 2026: the PC's Desktop and Steam tabs.
+        older = [self.TABS[0], {'name': 'Desktop', 'overlay': '', 'tabId': 20, 'frameId': 40},
+                 {'name': 'Steam', 'overlay': '', 'tabId': 21, 'frameId': 41}]
+        self.assertTrue(pc_tab_selected(21, older))
+        self.assertFalse(pc_tab_selected(1071600003, older))
+
+    def test_a_lone_desktop_tab_is_not_the_pcs(self):
+        alone = [self.TABS[0], {'name': 'Desktop', 'overlay': '', 'tabId': 50, 'frameId': 90}]
+        self.assertFalse(pc_tab_selected(50, alone))
+        overlay = [dict(self.TABS[2], overlay='some.app'), self.TABS[3]]
+        self.assertFalse(pc_tab_selected(1071600010, overlay))
+
+    def test_older_and_odd_answers(self):
+        self.assertEqual(active_view(['valve.steam.desktop']), {'keys': ['valve.steam.desktop'], 'pc_tab': False})
+        self.assertEqual(active_view(None), {'keys': [], 'pc_tab': False})
+        self.assertEqual(active_view({'keys': ['a b'], 'selected': 'x', 'tabs': 'no'}), {'keys': [], 'pc_tab': False})
+        self.assertEqual(active_view({'keys': ['k'], 'selected': 1071600011, 'tabs': self.TABS}),
+                         {'keys': ['k'], 'pc_tab': True})
 
 
 if __name__ == '__main__':
