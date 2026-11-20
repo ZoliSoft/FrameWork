@@ -5,7 +5,8 @@ root=Path(__file__).resolve().parents[1]
 workspace=tempfile.TemporaryDirectory(prefix='framework-bracer-native-');dest=Path(workspace.name)
 headers=Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS','/tmp/framework-openvr-sdk'))
 lib=Path(os.environ.get('FRAMEWORK_OPENVR_LIB',str(Path.home()/'.local/share/Steam/steamapps/common/SteamVR/bin/linux64')))
-source=(root/'native/frame_overlay.cpp').read_text();a=source.index('class WristMenu {');b=source.index('\n};',a)+4
+import sys;sys.path.insert(0,str(root/'tests'));from native_source import overlay_source
+source=overlay_source();a=source.index('class WristMenu {');b=source.index('\n};',a)+4
 source=source[:a]+source[a:b].replace(' private:',' public:')+source[b:]
 (dest/'overlay_fixture.cpp').write_text(source)
 header=(headers/'openvr.h').read_text();a=header.index('class IVROverlay\n');b=header.index('\n};',a)

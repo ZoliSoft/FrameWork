@@ -57,6 +57,14 @@ class PCInstallTests(unittest.TestCase):
                                      'runpy.run_path(sys.argv[1], run_name="staged")', str(staged)],
                                     env=env, cwd=base, text=True, capture_output=True, timeout=30)
             self.assertEqual(loaded.returncode, 0, loaded.stderr)
+            # The same for the GUI and its pc_gui package.
+            gui = base / 'data/framework-pc/framework_gui.py'
+            for part in (ROOT / 'pc/pc_gui').glob('*.py'):
+                self.assertEqual((base / 'data/framework-pc/pc_gui' / part.name).read_bytes(), part.read_bytes())
+            loaded = subprocess.run(['python3', '-I', '-c', 'import runpy, sys; '
+                                     'runpy.run_path(sys.argv[1], run_name="staged")', str(gui)],
+                                    env=env, cwd=base, text=True, capture_output=True, timeout=30)
+            self.assertEqual(loaded.returncode, 0, loaded.stderr)
 
 
 if __name__ == '__main__':

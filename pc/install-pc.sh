@@ -39,6 +39,10 @@ python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
   exit 1
 }
 install -m 644 "$here/framework_gui.py" "$dest/framework_gui.py"
+# The app's parts (pc_gui/); framework_gui.py puts its own folder on the import path.
+install -d "$dest/pc_gui"
+for part in "$dest"/pc_gui/*.py; do [[ -e "$here/pc_gui/${part##*/}" ]] || rm -f -- "$part"; done
+install -m 644 "$here"/pc_gui/*.py "$dest/pc_gui/"
 install -m 644 "$here/frame_panel.html" "$dest/frame_panel.html"
 install -m 644 "$here/../modules/dock_folders/main_ui.js" "$dest/main_ui.js"
 install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
@@ -51,7 +55,7 @@ install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
 install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

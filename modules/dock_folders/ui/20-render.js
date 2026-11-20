@@ -1,0 +1,218 @@
+  function render() {
+    if (renderHeld && visible) { renderPending = true; return; }
+    applyTheme();
+    applyIconSize();
+    if (previewVideo && (!visible || page !== 'customization' || previewVideo.id !== moviePreviewId)) {
+      previewVideo.video.pause?.(); previewVideo.video.removeAttribute?.('src'); previewVideo.video.load?.();
+      previewVideo = null;
+    }
+    panel.style.display = visible ? 'flex' : 'none';
+    if (!visible) return;
+    const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
+    const pickerScroll = pickerListElement?.scrollTop || 0;
+    syncBracerPoll();
+    const withStrip = !desktopControls && stripEnabled() && !!snapshot && page !== 'bracer';
+    const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
+    const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
+      (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
+      (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '') +
+      (page === 'bracer' ? ' fw-bracer-view' : '');
+    if (panel.className !== panelClass) panel.className = panelClass;
+    // The bar and the body stay in place across renders (only what changed in them is redrawn);
+    // dialogs and the rest go.
+    const keptStrip = withStrip && stripElement?.parentNode === panel ? stripElement : null;
+    const keptBody = bodyElement?.parentNode === panel ? bodyElement : null;
+    for (const child of Array.from(panel.children)) if (child !== keptStrip && child !== keptBody) child.remove();
+    stripElement = !withStrip ? null : keptStrip ? patchStrip(keptStrip, renderStrip()) : renderStrip();
+    const body = keptBody || node('div', null, 'fw-body');
+    const bodyClass = 'fw-body' + (moduleClosed ? ' fw-module-closed' : '') + (panelSlide?.body === body ? ' fw-sliding' : '');
+    if (body.className !== bodyClass) body.className = bodyClass;
+    if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
+    if (!keptBody) panel.appendChild(body);
+    coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
+    const keptRail = railElement?.parentNode === body ? railElement : null;
+    // The Bracer view keeps its content box and the preview in it (see bracerStage).
+    const keptContent = page === 'bracer' && bracerContent?.parentNode === body ? bracerContent : null;
+    if (page !== 'bracer' || (bracerContent && !keptContent)) {
+      bracerContent = null; bracerStage = null; bracerWindow = null; bracerFrame = null; bracerScreen = null;
+      bracerArm = new Map();
+    }
+    for (const child of Array.from(body.children)) if (child !== keptRail && child !== keptContent) child.remove();
+    if (keptContent) {
+      content = keptContent;
+      for (const child of Array.from(content.children)) if (child !== bracerStage) child.remove();
+    } else {
+      content = node('div', null, 'fw-content');
+      if (keptRail) body.insertBefore(content, keptRail); else body.appendChild(content);
+    }
+    if (page === 'bracer') bracerContent = content;
+    renderedPage = page;
+    const rail = node('nav', null, 'fw-rail');
+    rail.setAttribute('aria-label', 'FrameWork sections');
+    const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
+      if (collapseIfOpen(['home','add','edit','folder_edit'].includes(page))) return;
+      leavePage(); page = 'home'; setModuleClosed(false); error = ''; appPickerOpen = false; locationOpen = false; render();
+    }, 'fw-rail-tab' + (['home','add','edit','folder_edit'].includes(page) ? ' fw-active' : ''), 'tab') : null;
+    appsTab?.setAttribute('aria-current', ['home','add','edit','folder_edit'].includes(page) ? 'page' : 'false');
+    const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
+      if (collapseIfOpen(page === 'cooling')) return;
+      leavePage(); page = 'cooling'; setModuleClosed(false); error = ''; render(); refreshCooling();
+    }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
+    coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
+    const diagnosticsTab = diagnosticsEnabled() ? iconAction('heartbeat', 'Diagnostics', () => {
+      if (collapseIfOpen(page === 'diagnostics')) return;
+      leavePage(); page = 'diagnostics'; setModuleClosed(false); error = ''; render(); refreshDiagnostics();
+    }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
+    diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
+    const devicesTab = devicesEnabled() ? iconAction('bluetooth', 'Devices', () => {
+      if (collapseIfOpen(page === 'devices')) return;
+      leavePage(); page = 'devices'; setModuleClosed(false); error = ''; render(); refreshDevices();
+    }, 'fw-rail-tab' + (page === 'devices' ? ' fw-active' : ''), 'tab') : null;
+    devicesTab?.setAttribute('aria-current', page === 'devices' ? 'page' : 'false');
+    const controlsTab = controlsEnabled() ? iconAction('dpad', 'Controls', () => {
+      if (collapseIfOpen(page === 'controls')) return;
+      leavePage(); page = 'controls'; setModuleClosed(false); error = ''; render(); refreshControls();
+    }, 'fw-rail-tab' + (page === 'controls' ? ' fw-active' : ''), 'tab') : null;
+    controlsTab?.setAttribute('aria-current', page === 'controls' ? 'page' : 'false');
+    const screensTab=screensEnabled()?iconAction('monitor','Monitors',()=>{
+      if(collapseIfOpen(page==='screens'))return;
+      openPage('screens');
+    },'fw-rail-tab'+(page==='screens'?' fw-active':''),'tab'):null;
+    screensTab?.setAttribute('aria-current',page==='screens'?'page':'false');
+    const customizationTab = customizationEnabled() ? iconAction('palette', 'Customization', () => {
+      if (collapseIfOpen(page === 'customization')) return;
+      leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
+    }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
+    customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
+    const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
+      if (collapseIfOpen(page === 'tweaks')) return;
+      if (pcStuck()) showTab('tweaks', 'desktop');
+      leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
+    }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
+    tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
+    // Dock beside the active window: a toggle above Settings (it was on the Command Bar).
+    const native = window.frameworkPanel;
+    const canDock = !!native || !!snapshot?.panel_attachment;
+    const dockAvailable = !!native || !!snapshot?.panel_attachment?.available;
+    const attached = native ? !!native.attached : !!snapshot?.panel_attachment?.attached;
+    const dockTab = canDock ? iconAction('attach', !dockAvailable ?
+      'Dock is unavailable while the dashboard fallback is in use' : attached ?
+      'Detach from the active window' : 'Dock beside the active window', async () => {
+        if (native) native.attach(!attached);
+        else await request('set_panel_attachment', {attached:!attached});
+      }, 'fw-rail-tab fw-rail-dock fw-rail-bottom' + (attached ? ' fw-on' : '')) : null;
+    if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
+    const settingsTab = iconAction('gear', 'FrameWork settings', () => {
+      if (collapseIfOpen(page === 'manage')) return;
+      leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
+    }, 'fw-rail-tab' + (dockTab ? '' : ' fw-rail-bottom') + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
+    const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
+      controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
+    for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
+    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),...(dockTab?[dockTab]:[]),settingsTab);
+    if (keptRail) morphChildren(keptRail, Array.from(rail.children)); else body.appendChild(rail);
+    bodyElement = body; railElement = keptRail || rail; looseStripNow = looseStrip;
+    watchBar();
+    reportLayout(body, looseStrip);
+    // Opened from the rail alone: the module slides out of it.
+    const opened = renderedClosed === true && !moduleClosed;
+    renderedClosed = moduleClosed;
+    if (opened) slidePanel(true);
+    if (moduleClosed) {
+      body.classList.add('fw-module-closed');
+      content.style.display = 'none';
+      return;
+    }
+    const header = node('div', null, 'fw-head');
+    const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
+      page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracer' :
+      page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
+        page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
+    diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
+    if (diagnosticsTimeElement) header.classList.add('fw-diagnostics-head');
+    const appPage = ['home','add','edit','folder_edit'].includes(page);
+    const back = appPage && page !== 'home' ? iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab') : null;
+    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
+      layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
+        layoutUnlocked = !layoutUnlocked; selected = null; render();
+      });
+    lock.classList.add('fw-state');
+    if (!layoutUnlocked) lock.classList.add('fw-on');
+    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
+    const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
+    const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
+      leavePage();
+      slidePanel(false, () => { setModuleClosed(true); render(); });
+    }, '', 'close');
+    append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
+      ...(page!=='bracer'&&!desktopControls?[lock]:[]),...(appPage?[add]:[]), ...(page === 'bracer' || desktopControls ? [] : [close]));
+    content.appendChild(header);
+    updateDiagnosticsTime();
+    content.appendChild(node('div', null, 'fw-home-divider'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings, and ' +
+      'changes cannot be sent until it answers again.', 'fw-error fw-offline'));
+    if (error) content.appendChild(node('p', error, 'fw-error'));
+    if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
+    if (page === 'manage') renderSettings();
+    else if (page === 'cooling') renderCooling();
+    else if (page === 'diagnostics') renderDiagnostics();
+    else if (page === 'tweaks') renderTweaks();
+    else if (page === 'devices') renderDevices();
+    else if (page === 'controls') renderControls();
+    else if (page === 'accessibility') renderAccessibility();
+    else if (page === 'screens') renderScreens();
+    else if (page === 'customization') renderCustomization();
+    else if (page === 'bracer') renderBracer();
+    else if (page === 'add') renderAdd();
+    else if (page === 'edit') renderEdit();
+    else if (page === 'folder_edit') renderFolderEdit();
+    else renderHome();
+    if (page === 'customization' && themeModalOpen) renderThemeModal();
+    if (page === 'customization' && movieModalOpen) renderMovieModal();
+    if (page === 'customization' && moviePreviewId) {
+      const movie = customizationStatus?.movies?.find(item => item.id === moviePreviewId);
+      if (movie) renderMoviePreview(movie);
+    }
+    if (removeFolderId) {
+      const folder = folders().find(f => f.id === removeFolderId);
+      if (folder) {
+        const backdrop = node('div', null, 'fw-confirm-backdrop');
+        const confirm = node('div', null, 'fw-confirm');
+        confirm.setAttribute('role', 'alertdialog');
+        confirm.setAttribute('aria-label', 'Remove folder ' + folder.name + '?');
+        append(confirm, node('p', 'Remove ' + folder.name + ' and its ' + folder.members.length +
+          ' app' + (folder.members.length === 1 ? '' : 's') + ' from FrameWork? Original icons will be restored.'),
+          line(action('Cancel', () => { removeFolderId = ''; render(); }),
+            action('Remove Folder', async () => {
+              const id = removeFolderId;
+              const result = await request('delete_folder', {folder_id:id});
+              if (result) { removeFolderId = ''; folderEditId = ''; page = 'home'; render(); }
+            }, 'fw-danger')));
+        showDialog(append(backdrop, confirm));
+      }
+    }
+    content.scrollTop = scroll;
+    if (pickerListElement) pickerListElement.scrollTop = pickerScroll;
+  }
+  function dispose() {
+    if (stopped) return;
+    clearTimeout(screensRemoveTimer);
+    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    onPointerCancel(); markDrop(null);
+    callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
+    document.removeEventListener?.('visibilitychange', onVisibilityChange);
+    document.removeEventListener?.('pointermove', onPointerMove);
+    document.removeEventListener?.('pointerup', onPointerUp);
+    document.removeEventListener?.('pointercancel', onPointerCancel);
+    window.removeEventListener?.('fw-panel-state', onPanelState);
+    window.removeEventListener?.('resize', relayout);
+    barObserver?.disconnect();
+    if (panel.isConnected) panel.remove(); if (style.isConnected) style.remove();
+    if (window.FrameWorkUI === api) delete window.FrameWorkUI;
+  }
+  document.addEventListener?.('visibilitychange', onVisibilityChange);
+  document.addEventListener?.('pointermove', onPointerMove);
+  document.addEventListener?.('pointerup', onPointerUp);
+  document.addEventListener?.('pointercancel', onPointerCancel);

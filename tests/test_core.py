@@ -199,20 +199,20 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_desktop_status_has_live_battery_and_transfer_listing(self):
         battery = {'percent': 37, 'state': 'On battery', 'charging': False, 'plugged': False}
-        with patch('framework.server.frame_battery', return_value=battery):
+        with patch('framework.rpc.desktop.frame_battery', return_value=battery):
             status = await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}})
         self.assertEqual(status['battery'], battery)
         self.assertEqual(status['config'], self.app.store.snapshot())
-        with patch('framework.server.list_transfer_files', return_value={'files': [], 'directories': []}) as listing:
+        with patch('framework.rpc.desktop.list_transfer_files', return_value={'files': [], 'directories': []}) as listing:
             await self.app.rpc('main', {'action': 'list_transfer_files', 'arg': {'relative': 'subfolder'}})
         listing.assert_called_once_with(self.app.store.state['modules']['customization']['transfer_folder'], 'subfolder')
-        with patch('framework.server.transfer_folder', return_value=Path(self.tmp.name)):
-            with patch('framework.server.create_directory') as create:
-                with patch('framework.server.list_transfer_files', return_value={'relative': '', 'files': []}):
+        with patch('framework.rpc.desktop.transfer_folder', return_value=Path(self.tmp.name)):
+            with patch('framework.rpc.desktop.create_directory') as create:
+                with patch('framework.rpc.desktop.list_transfer_files', return_value={'relative': '', 'files': []}):
                     await self.app.rpc('main', {'action': 'create_transfer_directory', 'arg': {'name': 'new'}})
             create.assert_called_once_with(Path(self.tmp.name), '', 'new')
-            with patch('framework.server.delete_entries') as delete:
-                with patch('framework.server.list_transfer_files', return_value={'relative': '', 'files': []}):
+            with patch('framework.rpc.desktop.delete_entries') as delete:
+                with patch('framework.rpc.desktop.list_transfer_files', return_value={'relative': '', 'files': []}):
                     await self.app.rpc('main', {'action': 'delete_transfer_entries', 'arg': {'names': ['old.zip']}})
             delete.assert_called_once_with(Path(self.tmp.name), '', ['old.zip'])
 
@@ -357,7 +357,7 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         overlay.process = None
 
     async def test_state_serial_tells_the_pc_its_copy_is_old(self):
-        with patch('framework.server.frame_battery', return_value={'percent': 50, 'state': '', 'charging': False, 'plugged': False}):
+        with patch('framework.rpc.desktop.frame_battery', return_value={'percent': 50, 'state': '', 'charging': False, 'plugged': False}):
             first = (await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}}))['state_serial']
             await self.app.publish()
             second = (await self.app.rpc('main', {'action': 'desktop_status', 'arg': {}}))['state_serial']
@@ -397,7 +397,7 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
                              'system_storage': {'free_gib': 5.0, 'total_gib': 10.0}}}
         cooling = {'temperatures_c': {'cpu0_thermal': 50.0, 'cpu7_middle_thermal': 55.5, 'gpuss_0_thermal': 44.0,
                                       'gpuss_4_thermal': None}, 'pwm': 49, 'pwm_max': 98}
-        with patch('framework.server.diagnostic_collect', return_value=(sample, None)), \
+        with patch('framework.rpc.desktop.diagnostic_collect', return_value=(sample, None)), \
                 patch.object(self.app, 'cooling_status', new_callable=AsyncMock, return_value=cooling) as read:
             result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['cooling', 'diagnostics']}})
         self.assertEqual(read.await_count, 1, 'one fan reading serves both widgets')

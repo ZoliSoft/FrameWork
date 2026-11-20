@@ -1,0 +1,406 @@
+"""Paths, settings and pure helpers shared by the PC app."""
+import json
+import os
+import re
+import shlex
+import uuid
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from customization import CLASSIC_COLORS, THEMES, theme_colors
+from desktop_utilities import DEFAULT_CONTENT_ROOT, content_folders
+from frame_install import version_tuple
+
+
+HERE = Path(__file__).resolve().parent.parent  # the folder holding framework_gui.py
+
+
+STATE_DIR = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework-pc'
+
+
+TOKEN_FILE = STATE_DIR / 'token'
+
+
+GUI_FILE = STATE_DIR / 'gui.json'
+
+
+ICON = HERE / 'framework.svg' if (HERE / 'framework.svg').exists() else HERE.parent / 'native/framework.svg'
+
+
+ICON_TEMPLATE = HERE / 'framework-template.svg' if (HERE / 'framework-template.svg').exists() else HERE.parent / 'native/framework.svg'
+
+
+HOST = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$')
+
+
+DEFAULT_HOST = 'steamos@frame'
+
+
+FRAME_RPC_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/current/frameworkctl.py rpc'
+
+
+FRAME_UTILITY_COMMAND = '/usr/bin/python3 /home/steamos/.local/share/framework/current/frameworkctl.py utility --kind '
+
+
+MAX_TRANSFER_FILE = 2 * 1024 * 1024 * 1024
+
+
+PORT = 47621
+
+
+INSTALL_BUNDLE = HERE / 'frame-install.tar.gz'
+
+
+def ssh_shared_options():
+    """Reuse one SSH connection to the Frame for every request.
+
+    The app asks the Frame for its state every few seconds. A new connection each time meant
+    a multicast name lookup (LLMNR/mDNS) on every network link, including the Steam Frame
+    Wireless Adapter's, and a full key exchange on the headset. A shared connection sends
+    neither: requests travel as channels of one idle TCP connection.
+    """
+    cache = Path.home() / '.cache/framework-pc'
+    try:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(cache, 0o700)
+    except OSError:
+        return []
+    return ['-o', 'ControlMaster=auto', '-o', 'ControlPath=' + str(cache / 'ssh-%C'),
+            '-o', 'ControlPersist=900', '-o', 'ServerAliveInterval=30']
+
+
+SSH_SHARED = ssh_shared_options()
+
+
+# Seconds between Frame state checks while the window is hidden in the tray.
+BACKGROUND_POLL_SECONDS = 30
+
+
+# This app's settings files that a backup holds (never the pairing token).
+PC_BACKUP_FILES = ('gui.json', 'steam_args.json')
+
+
+SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
+
+
+# Labelled readings per widget: (key, caption, has a meter).
+DASHBOARD_READINGS = {
+    'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
+    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest', True), ('fan', 'Fan', True)),
+    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
+                    ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
+                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
+                    ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
+    'devices': (('connected', 'Connected devices', False),),
+    'controls': (('aux', 'Aux button', False), ('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
+    'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
+    'clipboard': (('preview', 'PC clipboard', False),),
+    'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
+    'frame_connection': (('host', 'Address', False), ('battery', 'Battery', True)),
+}
+
+
+# Connections and Desktop Capture were fixed cards before dashboard layout version 2; they are
+# widgets like the rest now, on the Dashboard by default and removable.
+DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
+
+
+DASHBOARD_VERSION = 2
+
+
+DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'tweaks'),
+                     'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
+                     'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
+                     'controls': ('Controls', 'controls'),
+                     'customization': ('Customization', 'customization'), 'tweaks': ('Tweaks', 'tweaks'),
+                     'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
+                     'compatibility': ('Compatibility', 'settings'),
+                     'frame_connection': ('Frame Connection', 'settings')}
+
+
+def read_settings(path=GUI_FILE):
+    try:
+        data = json.loads(Path(path).read_text('utf-8'))
+    except (OSError, ValueError):
+        data = {}
+    host = data.get('frame_host', DEFAULT_HOST) if isinstance(data, dict) else DEFAULT_HOST
+    default_root = str(Path.home() / DEFAULT_CONTENT_ROOT[2:])
+    pc_root = data.get('pc_content_root', default_root) if isinstance(data, dict) else default_root
+    pc_root = pc_root if isinstance(pc_root, str) and Path(pc_root).is_absolute() and len(pc_root) <= 480 else default_root
+    frame_root = data.get('frame_content_root', DEFAULT_CONTENT_ROOT) if isinstance(data, dict) else DEFAULT_CONTENT_ROOT
+    frame_root = frame_root if (isinstance(frame_root, str) and frame_root.startswith('~/') and len(frame_root) <= 480 and
+                                all(part not in ('', '.', '..') for part in frame_root[2:].split('/'))) else DEFAULT_CONTENT_ROOT
+    folder = data.get('pc_folder', str(Path(pc_root) / 'Transfer')) if isinstance(data, dict) else ''
+    folder = folder if isinstance(folder, str) and Path(folder).is_absolute() and len(folder) <= 512 else str(Path(pc_root) / 'Transfer')
+    order = data.get('card_order', {}) if isinstance(data, dict) else {}
+    order = order if isinstance(order, dict) else {}
+    sizes = data.get('card_sizes', {}) if isinstance(data, dict) else {}
+    sizes = sizes if isinstance(sizes, dict) else {}
+    rows = data.get('card_rows', {}) if isinstance(data, dict) else {}
+    rows = {section: value for section, value in rows.items()
+            if section in ('overview', 'utilities', 'settings') and isinstance(value, list)} if isinstance(rows, dict) else {}
+    grid = data.get('card_grid', {}) if isinstance(data, dict) else {}
+    grid = {section: {name: rect for name, rect in cards.items() if isinstance(name, str)}
+            for section, cards in grid.items()
+            if section in ('overview', 'utilities', 'settings') and isinstance(cards, dict)} if isinstance(grid, dict) else {}
+    collapsed = data.get('collapsed_cards', {}) if isinstance(data, dict) else {}
+    collapsed = {section: values for section, values in collapsed.items()
+                 if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}
+    dashboard_widgets = data.get('dashboard_widgets', []) if isinstance(data, dict) else []
+    dashboard_widgets = [name for name in dashboard_widgets if isinstance(name, str) and name in DASHBOARD_MODULES] if isinstance(dashboard_widgets, list) else []
+    if not isinstance(data, dict) or data.get('dashboard_version', 1) < DASHBOARD_VERSION:
+        dashboard_widgets = [*DASHBOARD_DEFAULTS, *dashboard_widgets]
+    dashboard_widgets = list(dict.fromkeys(dashboard_widgets))
+    pc_folders = content_folders(pc_root)
+    frame_folders = content_folders(frame_root)
+    folder = pc_folders['transfer']
+    dismissed = data.get('dismissed_update', {}) if isinstance(data, dict) else {}
+    if isinstance(dismissed, str):
+        dismissed = {'frame': dismissed, 'pc': dismissed}
+    if not isinstance(dismissed, dict):
+        dismissed = {}
+    dismissed = {name: dismissed.get(name, '') if isinstance(dismissed.get(name), str) else ''
+                 for name in ('frame', 'pc')}
+    return {'frame_host': host if isinstance(host, str) and HOST.fullmatch(host) else DEFAULT_HOST,
+            'pc_folder': folder, 'pc_content_root': pc_root, 'frame_content_root': frame_root,
+            'pc_content_folders': pc_folders, 'frame_content_folders': frame_folders,
+            'card_order': order, 'card_sizes': sizes, 'card_rows': rows, 'card_grid': grid,
+            'collapsed_cards': collapsed,
+            'dashboard_widgets': dashboard_widgets,
+            'dismissed_update': dismissed}
+
+
+# Transfers: rsync over the shared SSH connection. An interrupted file waits in this hidden folder
+# beside its destination, so a resume sends only what is missing.
+PARTIAL_DIR = '.framework-partial'
+
+
+# While the Frame streams from this PC, transfers are held to this rate so the stream keeps its bandwidth.
+STREAM_BWLIMIT = '20m'
+
+
+TRANSFER_STALL_MS = 120 * 1000
+
+
+TRANSFER_PROGRESS = re.compile(rb'([\d,]+)B?\s+(\d+)%\s+(\S+/s)')
+
+
+def streaming_from_this_pc(tables=('/proc/net/tcp', '/proc/net/tcp6')):
+    """Whether Steam is streaming from this PC (an established connection on its streaming ports)."""
+    for table in tables:
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            if len(fields) > 3 and fields[3] == '01' and int(fields[1].rsplit(':', 1)[1], 16) in (27036, 27037):
+                return True
+    return False
+
+
+def rsync_arguments(source, destination, limit=None):
+    ssh = shlex.join(['ssh', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                      '-o', 'ConnectTimeout=5'])
+    arguments = ['-s', '--partial-dir=' + PARTIAL_DIR, '--info=progress2', '-e', ssh]
+    if limit:
+        arguments.append('--bwlimit=' + limit)
+    return [*arguments, '--', source, destination]
+
+
+def transfer_progress(raw):
+    """(percent, rate) from the last progress line in rsync output, or None."""
+    found = TRANSFER_PROGRESS.findall(raw.replace(b'\r', b'\n'))
+    if not found:
+        return None
+    _bytes, percent, rate = found[-1]
+    return int(percent), rate.decode('ascii', errors='replace')
+
+
+def free_name(name, taken):
+    """`name`, or "stem (2).ext" and so on when it is taken."""
+    if name not in taken:
+        return name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    for number in range(2, 1000):
+        candidate = f'{stem} ({number}){suffix}'
+        if candidate not in taken:
+            return candidate
+    return stem + '_' + uuid.uuid4().hex[:8] + suffix
+
+
+def auto_repair_summary(history):
+    """The latest automatic-repair decision, in words."""
+    entry = history[-1] if history and isinstance(history[-1], dict) else None
+    if not entry or not isinstance(entry.get('at'), (int, float)):
+        return ''
+    when = datetime.fromtimestamp(entry['at']).strftime('%b %d %H:%M')
+    if entry.get('action') == 'restart':
+        result = {'pending': 'checking whether it helped', 'fixed': 'it fixed the capture',
+                  'not fixed': 'the capture was still stuck'}.get(entry.get('result'), '')
+        return f'Last automatic restart {when}: {result}.'
+    return f'Automatic restart skipped {when}: {entry.get("detail", "")}.'
+
+
+INCIDENT_FILE = re.compile(r'incidents/(incident-\d{8}-\d{6}-[0-9a-f]{8}\.json|timeline\.txt)')
+
+
+PC_LOG_LINE = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\S*\s+\S+\s+(.*)$')
+
+
+def pc_timeline(text):
+    """journalctl --output=short-iso lines as '<time>  PC  <message>', to sort beside Frame incidents."""
+    out = []
+    for line in text.splitlines():
+        match = PC_LOG_LINE.match(line)
+        if match:
+            out.append(f'{match.group(1)}.0  PC  {match.group(2)[:300]}')
+    return out
+
+
+def pairing_summary(path=None):
+    """One line on how the Frame reaches this PC's companion."""
+    try:
+        pairing = json.loads(Path(path or STATE_DIR / 'pairing.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return 'Not paired yet: install FrameWork on the Frame from here to pair it.'
+    pin = pairing.get('fingerprint') if isinstance(pairing, dict) else None
+    if not pin:
+        return 'Paired without encryption (an older pairing). Pair Again to encrypt the connection.'
+    return (f'Encrypted (TLS); the Frame trusts only this PC\'s certificate {pin[:8]}…{pin[-8:]}. '
+            'Pair Again replaces the token and certificate, so any old copy stops working.')
+
+
+def write_backup(folder, frame_bundle, label=''):
+    """A backup zip of the Frame's settings (when given) and this app's settings; its path."""
+    folder = Path(folder)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+    target = folder / f'FrameWork-backup-{stamp}{label}.zip'
+    for number in range(2, 100):
+        if not target.exists():
+            break
+        target = folder / f'FrameWork-backup-{stamp}{label}-{number}.zip'
+    temp = target.with_suffix('.zip.tmp')
+    with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('manifest.json', json.dumps({
+            'kind': 'framework-backup', 'schema': 1, 'created': datetime.now().isoformat(timespec='seconds'),
+            'frame': frame_bundle is not None}))
+        if frame_bundle is not None:
+            archive.writestr('frame.json', json.dumps(frame_bundle))
+        for name in PC_BACKUP_FILES:
+            path = STATE_DIR / name
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 512 * 1024:
+                archive.write(path, 'pc/' + name)
+    os.chmod(temp, 0o600)
+    os.replace(temp, target)
+    return target
+
+
+def read_backup(path):
+    """(Frame bundle or None, {PC file name: value}) from a backup zip; ValueError if it is not one."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            if 'manifest.json' not in names or sum(item.file_size for item in archive.infolist()) > 8 * 1024 * 1024:
+                raise ValueError('This is not a FrameWork backup')
+            manifest = json.loads(archive.read('manifest.json'))
+            if not isinstance(manifest, dict) or manifest.get('kind') != 'framework-backup':
+                raise ValueError('This is not a FrameWork backup')
+            frame_bundle = json.loads(archive.read('frame.json')) if 'frame.json' in names else None
+            if frame_bundle is not None and not isinstance(frame_bundle, dict):
+                raise ValueError('The backup holds invalid Frame settings')
+            pc_files = {}
+            for name in PC_BACKUP_FILES:
+                if 'pc/' + name in names:
+                    value = json.loads(archive.read('pc/' + name))
+                    if not isinstance(value, (dict, list)):
+                        raise ValueError('The backup holds an invalid ' + name)
+                    pc_files[name] = value
+    except (KeyError, zipfile.BadZipFile, UnicodeError) as exc:
+        raise ValueError('This is not a FrameWork backup') from exc
+    return frame_bundle, pc_files
+
+
+def replace_pc_files(pc_files):
+    """Writes the restored PC settings files, all or none: on a failure the earlier files go back."""
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    earlier = {}
+    for name in pc_files:
+        path = STATE_DIR / name
+        earlier[name] = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    written = []
+    temp = None
+    try:
+        for name, value in pc_files.items():
+            temp = STATE_DIR / (name + '.' + uuid.uuid4().hex + '.tmp')
+            temp.write_text(json.dumps(value) + '\n', encoding='utf-8')
+            os.chmod(temp, 0o600)
+            os.replace(temp, STATE_DIR / name)
+            written.append(name)
+    except OSError:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+        for name in written:
+            path = STATE_DIR / name
+            try:
+                if earlier[name] is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(earlier[name])
+            except OSError:
+                pass
+        raise
+
+
+def parse_frame_theme(raw):
+    """Accept only a bounded, valid palette from FrameWork's saved Frame configuration."""
+    if len(raw) > 128 * 1024:
+        raise ValueError('Frame configuration is too large')
+    config = json.loads(raw)
+    conf = config['modules']['customization']
+    theme_id = conf['theme']
+    if theme_id in THEMES:
+        name = THEMES[theme_id]['name']
+    else:
+        profile = next((item for item in conf.get('profiles', []) if item.get('id') == theme_id), None)
+        if not profile or not isinstance(profile.get('name'), str):
+            raise ValueError('Unknown Frame theme')
+        name = profile['name'][:40]
+    colors = {**CLASSIC_COLORS, **theme_colors(conf)}
+    if not all(isinstance(v, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', v) for v in colors.values()):
+        raise ValueError('Invalid Frame theme colors')
+    return name, colors
+
+
+def parse_frame_status(raw):
+    """Validate the live desktop status reply before showing theme and battery."""
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError('Frame response is too large')
+    reply = json.loads(raw)
+    if not isinstance(reply, dict) or reply.get('ok') is not True:
+        raise ValueError(str(reply.get('error', 'Invalid Frame response'))[:150]
+                         if isinstance(reply, dict) else 'Invalid Frame response')
+    value = reply.get('value')
+    if not isinstance(value, dict) or not isinstance(value.get('config'), dict):
+        raise ValueError('Frame status has no configuration')
+    name, colors = parse_frame_theme(json.dumps(value['config']).encode())
+    battery = value.get('battery')
+    if not isinstance(battery, dict):
+        raise ValueError('Frame status has no battery reading')
+    percent = battery.get('percent')
+    if percent is not None and (isinstance(percent, bool) or not isinstance(percent, int) or not 0 <= percent <= 100):
+        raise ValueError('Invalid Frame battery reading')
+    if not isinstance(battery.get('charging'), bool) or not isinstance(battery.get('plugged'), bool):
+        raise ValueError('Invalid Frame power state')
+    version = value.get('version')
+    return value['config'], name, colors, battery, version if version_tuple(version) else None
+
+
+def frame_state_serial(raw):
+    """The Frame's state-change counter from a desktop status reply (newer services), or None."""
+    try:
+        serial = json.loads(raw).get('value', {}).get('state_serial')
+    except (ValueError, AttributeError):
+        return None
+    return serial if isinstance(serial, int) and not isinstance(serial, bool) else None

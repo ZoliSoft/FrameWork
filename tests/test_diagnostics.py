@@ -186,7 +186,7 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
             link = {'name': 'Wi-Fi Connection', 'quality': 'Excellent connection',
                     'packet_loss_percent': 0.0, 'ping_ms': 11.0}
             with patch('framework.server.read_indicator', side_effect=[[link], []]), \
-                    patch('framework.server.diagnostic_collect', return_value=(sample, None)), \
+                    patch('framework.rpc.system.diagnostic_collect', return_value=(sample, None)), \
                     patch.object(FrameWork, 'cooling_status', return_value={}):
                 await app.sample_stream_indicator()  # The Steam popup is open before Diagnostics.
                 result = await app.rpc('main', {'action': 'diagnostics_status'})
@@ -203,7 +203,7 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
                       'connection': {'interface': 'wlan0'}}
             cooling = {'rpm_estimate': 4200, 'pwm': 40, 'pwm_max': 98, 'fan_alarm': 0,
                        'hottest': {'sensor': 'cpu', 'celsius': 50.5}}
-            with patch('framework.server.diagnostic_collect', return_value=(sample, (10, 5))), \
+            with patch('framework.rpc.system.diagnostic_collect', return_value=(sample, (10, 5))), \
                     patch.object(FrameWork, 'cooling_status', return_value=cooling), \
                     patch('framework.server.read_indicator', return_value=[]):
                 result = await app.rpc('main', {'action': 'diagnostics_status'})

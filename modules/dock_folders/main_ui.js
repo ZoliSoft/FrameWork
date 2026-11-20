@@ -1,3 +1,5 @@
+// Built by tools/build_main_ui.py from modules/dock_folders/ui/ — edit those files, not this one.
+  // ── ui/00-start.js ──
 /* FrameWork panel in Steam's main overlay. All nodes are owned by this module. */
 (() => {
   'use strict';
@@ -5,6 +7,7 @@
   // Where this script was loaded from: the PC's Bracer preview runs a second copy of it.
   const SELF_SRC = document.currentScript?.src || '';
   const PANEL = '@panel';
+  // ── ui/01-styles.js ──
   const css = `
   #framework-main{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-accent-soft:var(--fw-theme-accent-soft,#7050b8);
     --fw-tile-min:87px;--fw-tile-height:86px;--fw-grid-gap:4px;--fw-icon-shell:48px;
@@ -638,6 +641,7 @@
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
   #framework-main .fw-about .fw-set-text{gap:0}
   `;
+  // ── ui/02-state.js ──
   const style = document.createElement('style');
   style.dataset.framework = '1'; style.textContent = css;
   (document.head || document.documentElement).appendChild(style);
@@ -827,6 +831,7 @@
     if (visible && page === 'controls' && (controlsStatus?.status?.calibration || ++controlsTicks % 3 === 0)) refreshControls();
   }, 400);
   const stripPoll = setInterval(() => { if (visible) { tickClock(); refreshStrip(); } }, 5000);
+  // ── ui/03-widgets.js ──
   function node(tag, text, cls) {
     const el = document.createElement(tag);
     if (text !== undefined && text !== null) el.textContent = String(text);
@@ -1248,6 +1253,7 @@
     if (button) banner.appendChild(button);
     return content.appendChild(banner);
   }
+  // ── ui/04-requests.js ──
   function field(placeholder, value = '', keyboardId = '') {
     const input = node('input'); input.type = 'text'; input.maxLength = 100;
     input.placeholder = placeholder; input.value = value;
@@ -1343,6 +1349,7 @@
       h<240?[0,x,chroma]:h<300?[x,0,chroma]:[chroma,0,x];
     return '#'+[r,g,b].map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
   }
+  // ── ui/05-appearance.js ──
   // Room View tint and Chaperone boundary: SteamVR's own settings, read from the running SteamVR.
   let appearance = null, appearanceLoading = false;
   async function refreshAppearance() {
@@ -1489,6 +1496,7 @@
       switchSetting('Floor Bounds Always On', v.chaperone_floor, on => setAppearance({chaperone_floor:on}));
     });
   }
+  // ── ui/06-refresh.js ──
   async function refreshCustomization() {
     if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
     refreshAppearance(); refreshSplash();
@@ -1596,6 +1604,7 @@
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
   }
+  // ── ui/07-command-bar.js ──
   function chip(kind, label, click, pressed, busyName, title) {
     const btn = action(null, click, 'fw-chip', stripBusy === busyName || pressed === null);
     if (kind) btn.appendChild(glyph(kind));
@@ -2044,6 +2053,7 @@
       strip.appendChild(streamPanel(status));
     return strip;
   }
+  // ── ui/08-navigation.js ──
   async function refreshDevices() {
     if (devicesLoading || !visible || page !== 'devices' || !devicesEnabled()) return;
     devicesLoading = true;
@@ -2162,6 +2172,7 @@
   function onVisibilityChange() {
     if (!window.frameworkPanel && document.visibilityState === 'hidden' && visible) hide();
   }
+  // ── ui/09-apps.js ──
   // In-page choice buttons instead of <select>: native select popups are separate
   // windows that the OpenVR panel cannot display or click.
   function choices(label, items, value, onChange) {
@@ -2626,6 +2637,7 @@
       trashButton('Remove folder ' + folder.name, () => askRemoveFolder(folder.id)))));
     content.appendChild(form);
   }
+  // ── ui/10-cooling.js ──
   function coolingLive(status) {
     const live = status.framework_controller && status.controller_mode === 'custom';
     const stock = (status.stock_control || (status.framework_controller && status.controller_mode === 'stock'));
@@ -2793,6 +2805,7 @@
     });
     content.appendChild(node('p', 'Available output: 31–100%. At 80 °C the minimum is 80%; at 90 °C it is 100%. Charging keeps at least 41%.', 'fw-muted'));
   }
+  // ── ui/11-diagnostics.js ──
   function diagnosticCards(status) {
     if (!status) return [node('p', 'Reading system and connection state…', 'fw-muted')];
     if (status.error) return [node('p', status.error, 'fw-error')];
@@ -2989,6 +3002,7 @@
       {lessLabel:less, moreLabel:more, canLess:value > min, canMore:value < max, disabled:!values || locked}), help,
       {locked, why:!values || locked ? reason : ''});
   }
+  // ── ui/12-monitors.js ──
   // What the PC Desktop capture is doing, in a few words.
   function pcDesktopState(status) {
     if (status.paired === false) return {kind:'off', text:'PC companion not installed'};
@@ -3217,6 +3231,7 @@
       if(live.selection_pending)block(node('p','The new selection opens next time SteamVR starts.','fw-muted'));
     });
   }
+  // ── ui/13-controls-tweaks.js ──
   async function refreshControls() {
     if (controlsLoading || !visible || !['controls','tweaks'].includes(page)) return;
     controlsLoading = true;
@@ -3535,6 +3550,7 @@
     group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
       'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
   }
+  // ── ui/14-devices.js ──
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',
     keyboard:'Keyboard', other:'Device', vr_headset:'VR headset', vr_controller:'VR controller',
@@ -3644,6 +3660,7 @@
     if (!status.paired.length) content.appendChild(node('p', 'No paired devices yet. Tap search to find one.', 'fw-muted'));
     for (const device of status.paired) content.appendChild(deviceRow(device));
   }
+  // ── ui/15-customization.js ──
   // Dialogs cover the panel body, not the whole page: on the headset the page can be wider or
   // taller than the part of it the panel shows (a Command Bar across the window, or its rows above).
   function showDialog(backdrop) {
@@ -4256,6 +4273,7 @@
     }
     return wrap;
   }
+  // ── ui/16-settings.js ──
   // A list of on/off settings in two columns (modules, Command Bar items).
   function switchGrid(items) {
     const grid = node('div', null, 'fw-set-grid'), outer = content;
@@ -4472,6 +4490,7 @@
       showDialog(append(backdrop, confirm));
     }
   }
+  // ── ui/17-bracer-geometry.js ──
   // The Bracer: FrameWork's button on one controller, pressed by touching it with the other
   // controller (or its laser) while its face is turned toward you. Where things are is set by
   // moving them by hand (Lock Position off), so only sizes and behaviour are set here.
@@ -4628,6 +4647,7 @@
     art.style.transform=`rotate(${-((wrist.buttonRotation||0)+(wrist.buttonRotations?.[key]||0))}deg)`;
     return art;
   }
+  // ── ui/18-bracer-editor.js ──
   // The layout: the Bracer unrolled, one row per rail named for where it faces, Top first. Its
   // columns run along the arm as you see it held in front of you: on the left arm the wrist end
   // is on the right, on the right arm on the left. Choose a button, then an empty slot to move it
@@ -5148,6 +5168,7 @@
       if(next<0||next>=order.length)return;[order[at],order[next]]=[order[next],order[at]];request('set_module_order',{order});
     });
   }
+  // ── ui/19-bracer-view.js ──
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
   function setView(view) {
     if (!window.FrameWorkDesktop || !['panel', 'bracer'].includes(view)) return;
@@ -5372,6 +5393,7 @@
     }
     if (!desktopPreview) wristSettings(host);
   }
+  // ── ui/20-render.js ──
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     applyTheme();
@@ -5590,6 +5612,7 @@
   document.addEventListener?.('pointermove', onPointerMove);
   document.addEventListener?.('pointerup', onPointerUp);
   document.addEventListener?.('pointercancel', onPointerCancel);
+  // ── ui/21-host.js ──
   // The native panel reports attach/detach; refresh the settings toggle if it is showing.
   // Only what the page draws differently: the panel's and bar's fractions of the page are CSS
   // variables (set by the native page), so a bar being resized does not rebuild the page.

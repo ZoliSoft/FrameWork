@@ -1,0 +1,712 @@
+"""The PC app's own widgets and small UI helpers, drawn in the Frame's theme."""
+import re
+from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+                               QSizePolicy, QVBoxLayout, QWidget)
+from customization import CLASSIC_COLORS
+
+
+def themed_svg(template, colors):
+    """Recolor the FrameWork mark with the same validated palette as the UI."""
+    for key in ('blue', 'accent', 'surface-raised', 'text'):
+        if not isinstance(colors.get(key), str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', colors[key]):
+            raise ValueError('Invalid icon palette')
+    replacements = {'#30b9ff': colors['blue'], '#9d66ff': colors['accent'],
+                    '#17283b': colors['surface-raised'], '#dfcaff': colors['text']}
+    svg = template
+    for old, new in replacements.items():
+        if old not in svg:
+            raise ValueError('Unexpected icon template')
+        svg = svg.replace(old, new)
+    return svg
+
+
+def render_icon(svg):
+    renderer = QSvgRenderer(QByteArray(svg.encode('utf-8')))
+    if not renderer.isValid():
+        raise ValueError('Could not render FrameWork icon')
+    icon = QIcon()
+    for size in (16, 22, 32, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
+ACTION_PATHS = {
+    'refresh': '<path d="M26 14a11 11 0 1 0 1 8"/><path d="M26 5v9h-9"/>',
+    'up': '<path d="M16 25V7M8 15l8-8 8 8"/>',
+    'folder_add': '<path d="M3 10V7a2 2 0 0 1 2-2h7l3 4h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+                  '<path d="M16 14v9m-4.5-4.5h9"/>',
+    'trash': '<path d="M7 9h18M11 9V6h10v3m-12 0 1 17h12l1-17M14 14v8m4-8v8"/>',
+    'search': '<circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/>',
+}
+
+
+def action_icon(name, color):
+    if name not in ACTION_PATHS or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+        raise ValueError('Invalid action icon')
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" '
+           f'stroke="{color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'
+           + ACTION_PATHS[name] + '</svg>')
+    renderer = QSvgRenderer(QByteArray(svg.encode('utf-8')))
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    renderer.render(painter)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def controls_widget(data):
+    """(headline, note) for the Controls widget from the Frame's dashboard reading."""
+    if not data:
+        return 'Checking', ''
+    if not data.get('available'):
+        return 'Not installed', 'Update FrameWork on the Frame to add Controls.'
+    if not data.get('running'):
+        return 'Waiting for SteamVR', 'Controls starts with SteamVR on the Frame.'
+    return 'Running', ''
+
+
+def battery_fill_levels(percent):
+    return tuple(max(0.0, min(1.0, ((percent or 0) - index * 25) / 25)) for index in range(4))
+
+
+class SegmentedBattery(QWidget):
+    """Four slanted 25% sections, with partial fill for the exact charge level."""
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(58, 16)
+        self.percent = None
+        self.colors = dict(CLASSIC_COLORS)
+
+    def set_reading(self, percent, colors):
+        self.percent = percent
+        self.colors = colors
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = self.colors['blue'] if self.percent is not None and self.percent <= 20 else self.colors['accent']
+        levels = battery_fill_levels(self.percent)
+        for index in range(4):
+            x = index * 14
+            shape = QPainterPath()
+            shape.moveTo(QPointF(x + 4, 1))
+            shape.lineTo(QPointF(x + 13, 1))
+            shape.lineTo(QPointF(x + 9, 15))
+            shape.lineTo(QPointF(x, 15))
+            shape.closeSubpath()
+            painter.fillPath(shape, QColor(self.colors['control']))
+            amount = levels[index]
+            if amount:
+                painter.save()
+                painter.setClipPath(shape)
+                painter.fillRect(QRectF(x, 0, 14 * amount, 16), QColor(color))
+                painter.restore()
+            painter.setPen(QPen(QColor(self.colors['border']), 1))
+            painter.drawPath(shape)
+        painter.end()
+
+
+class ThemedSwitch(QCheckBox):
+    """Keyboard-accessible on/off slider matching the Frame controls."""
+    def __init__(self, label):
+        super().__init__(label)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(32)
+
+    def sizeHint(self):
+        return QSize(64 + self.fontMetrics().horizontalAdvance(self.text()) + 8, 32)
+
+    def paintEvent(self, _event):
+        colors = getattr(self.window(), 'colors', CLASSIC_COLORS)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        track = QColor(colors['accent'] if self.isChecked() else colors['inactive'])
+        if not self.isEnabled():
+            track.setAlphaF(.55)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(QRectF(0, 1, 52, 30), 15, 15)
+        painter.setBrush(QColor('#ffffff'))
+        painter.drawEllipse(QRectF(25 if self.isChecked() else 3, 4, 24, 24))
+        if self.hasFocus():
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(colors['focus']), 2))
+            painter.drawRoundedRect(QRectF(1, 2, 50, 28), 14, 14)
+        painter.setPen(QColor(colors['text'] if self.isEnabled() else colors['inactive']))
+        painter.drawText(QRectF(64, 0, max(0, self.width() - 64), 32),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        painter.end()
+
+
+class ResizeGrip(QWidget):
+    """The two diagonal corner strokes used by the Frame panel."""
+    def __init__(self):
+        super().__init__(objectName='resizeGrip')
+        self.setFixedSize(27, 27)
+        self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        self.setToolTip('Drag to resize this card')
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.active = False
+
+    def paintEvent(self, _event):
+        colors = getattr(self.window(), 'colors', CLASSIC_COLORS)
+        color = QColor(colors['accent'] if self.underMouse() or self.active else colors['inactive'])
+        color.setAlphaF(1.0 if self.underMouse() or self.active else .55)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(color, 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(5, 22, 22, 5)
+        painter.drawLine(14, 22, 22, 14)
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+
+GRID_COLUMNS, GRID_ROW, GRID_GAP = 12, 40, 16
+
+
+GRID_PITCH = GRID_ROW + GRID_GAP
+
+
+GRID_MIN_WIDTH, GRID_MIN_HEIGHT, GRID_COLLAPSED = 3, 3, 2
+
+
+def grid_overlap(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def settle_grid(rects, moved=None):
+    """Resolve a card grid: cards under `moved` step down, then every card rises into free space."""
+    rects = {key: list(value) for key, value in rects.items()}
+    if moved in rects:
+        stack, guard = [moved], 0
+        while stack and guard < 2000:
+            current = stack.pop()
+            for key in sorted(rects, key=lambda name: (rects[name][1], rects[name][0])):
+                guard += 1
+                if key not in (current, moved) and grid_overlap(rects[key], rects[current]):
+                    rects[key][1] = rects[current][1] + rects[current][3]
+                    stack.append(key)
+    placed = []
+    for key in sorted(rects, key=lambda name: (rects[name][1], name != moved, rects[name][0])):
+        rect = rects[key]
+        while rect[1] > 0 and not any(grid_overlap([rect[0], rect[1] - 1, rect[2], rect[3]], other) for other in placed):
+            rect[1] -= 1
+        while any(grid_overlap(rect, other) for other in placed):
+            rect[1] += 1
+        placed.append(rect)
+    return rects
+
+
+class MovableCard(QFrame):
+    def __init__(self, title, subtitle=''):
+        super().__init__(objectName='card')
+        self.title = title
+        self.card_id = re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')
+        self.overview_board = None
+        self.dragging = False
+        self.press_offset = None
+        self.resize_origin = None
+        self.collapse_changed = None
+        self.collapsed = False
+        self.default_units = None
+        self._finished = False
+        column = QVBoxLayout(self)
+        column.setContentsMargins(20, 20, 20, 18)
+        column.setSpacing(11)
+        # The move grip sits on the card's top edge, like the Frame panel's.
+        self.handle = QLabel(self, objectName='cardGrip')
+        self.handle.setFixedSize(90, 16)
+        self.handle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        grip_row = QHBoxLayout(self.handle)
+        grip_row.setContentsMargins(0, 0, 0, 0)
+        self.grip_mark = QFrame(objectName='gripMark')
+        self.grip_mark.setFixedSize(48, 6)
+        self.grip_mark.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        grip_row.addWidget(self.grip_mark, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.handle.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.handle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.handle.setToolTip('Drag to move this card. The outlined box shows where it will land.')
+        self.handle.installEventFilter(self)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(7)
+        self.chevron = QPushButton('⌄', objectName='cardChevron')
+        self.chevron.setFixedSize(27, 27)
+        self.chevron.setToolTip('Collapse card')
+        self.chevron.setAccessibleName('Collapse ' + title)
+        self.chevron.clicked.connect(self.toggle_collapse)
+        header_row.addWidget(self.chevron)
+        heading = QLabel(title, objectName='cardHeading')
+        heading.setWordWrap(False)
+        heading.setToolTip(title)
+        heading.setMinimumWidth(40)
+        heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.heading = heading
+        heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header_row.addWidget(heading, 1)
+        actions = QWidget()
+        self.header = QHBoxLayout(actions)
+        self.header.setContentsMargins(0, 0, 0, 0)
+        self.header.setSpacing(7)
+        header_row.addWidget(actions, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        column.addLayout(header_row)
+        self.divider = QFrame(objectName='cardDivider')
+        self.divider.setFixedHeight(1)
+        column.addWidget(self.divider)
+        self.body = QWidget(objectName='cardBody')
+        body_column = QVBoxLayout(self.body)
+        body_column.setContentsMargins(0, 0, 0, 0)
+        body_column.setSpacing(11)
+        column.addWidget(self.body, 1)
+        if subtitle:
+            detail = QLabel(subtitle, objectName='muted')
+            detail.setWordWrap(True)
+            body_column.addWidget(detail)
+        self.column = body_column
+        self.resize_handle = ResizeGrip()
+        self.resize_handle.setParent(self)
+        self.resize_handle.installEventFilter(self)
+        self.handle.raise_()
+        self.resize_handle.raise_()
+
+    def finish(self):
+        """Keep content at the top of a tall card unless it holds a list that should grow."""
+        if self._finished:
+            return
+        self._finished = True
+        if not self.body.findChildren(QAbstractScrollArea):
+            self.column.addStretch(1)
+
+    def min_units(self):
+        """Rows needed to show the whole card without clipping its content."""
+        return max(GRID_MIN_HEIGHT, min(40, -(-(self.minimumSizeHint().height() + GRID_GAP) // GRID_PITCH)))
+
+    def natural_units(self):
+        return max(self.default_units or 0, self.min_units(),
+                   min(20, -(-(self.sizeHint().height() + GRID_GAP) // GRID_PITCH)))
+
+    def set_collapsed(self, collapsed, save=True):
+        self.collapsed = bool(collapsed)
+        self.body.setVisible(not self.collapsed)
+        self.divider.setVisible(not self.collapsed)
+        self.chevron.setText('›' if self.collapsed else '⌄')
+        self.chevron.setToolTip(('Expand' if self.collapsed else 'Collapse') + ' card')
+        self.chevron.setAccessibleName(('Expand ' if self.collapsed else 'Collapse ') + self.title)
+        self.resize_handle.setVisible(not self.collapsed)
+        if self.overview_board:
+            self.overview_board.reflow()
+        if save and self.collapse_changed:
+            self.collapse_changed()
+
+    def toggle_collapse(self):
+        self.set_collapsed(not self.collapsed)
+
+    def set_header_action(self, button):
+        self.header.addWidget(button)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.handle.move((self.width() - self.handle.width()) // 2, 3)
+        self.handle.raise_()
+        self.heading.setText(self.heading.fontMetrics().elidedText(
+            self.title, Qt.TextElideMode.ElideRight, max(40, self.heading.width())))
+        self.resize_handle.move(self.width() - 29, self.height() - 29)
+        self.resize_handle.raise_()
+
+    def eventFilter(self, watched, event):
+        board = self.overview_board
+        if watched is self.resize_handle and board:
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                self.resize_origin = (event.globalPosition().toPoint(), self.width(), self.height())
+                self.resize_handle.active = True
+                self.resize_handle.update()
+                self.resize_handle.grabMouse()
+                return True
+            if event.type() == QEvent.Type.MouseMove and self.resize_origin:
+                origin, width, height = self.resize_origin
+                delta = event.globalPosition().toPoint() - origin
+                board.resize_preview(self, width + delta.x(), height + delta.y())
+                return True
+            if event.type() == QEvent.Type.MouseButtonRelease and self.resize_origin:
+                self.resize_origin = None
+                self.resize_handle.active = False
+                self.resize_handle.update()
+                self.resize_handle.releaseMouse()
+                board.commit(self)
+                return True
+        if watched is self.handle and board:
+            if (event.type() == QEvent.Type.KeyPress and
+                    event.modifiers() & Qt.KeyboardModifier.AltModifier and
+                    event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)):
+                board.move_by(self, -1 if event.key() == Qt.Key.Key_Up else 1)
+                return True
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                self.dragging = True
+                self.press_offset = self.mapFromGlobal(event.globalPosition().toPoint())
+                self.handle.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.handle.grabMouse()
+                return True
+            if event.type() == QEvent.Type.MouseMove and self.dragging:
+                board.drag_preview(self, event.globalPosition().toPoint(), self.press_offset)
+                return True
+            if event.type() == QEvent.Type.MouseButtonRelease and self.dragging:
+                self.dragging = False
+                self.handle.setCursor(Qt.CursorShape.OpenHandCursor)
+                self.handle.releaseMouse()
+                board.commit(self)
+                return True
+        return super().eventFilter(watched, event)
+
+
+def card(title, subtitle=''):
+    box = MovableCard(title, subtitle)
+    return box, box.column
+
+
+class OverviewBoard(QWidget):
+    """Cards on a twelve-column grid. A moved or resized card snaps to the grid, pushes the
+    cards it lands on downward, and an outlined box shows where it will come to rest."""
+    def __init__(self, cards, changed, saved=None, default_span=6):
+        super().__init__()
+        self.cards = []
+        self.changed = changed
+        self.default_span = max(GRID_MIN_WIDTH, min(GRID_COLUMNS, default_span))
+        self.rects = {}
+        self.pending = None
+        self.floating = None
+        self._laying_out = False
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.marker = QLabel('', self, objectName='dropMarkerLabel')
+        self.marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.marker.hide()
+        saved = saved if isinstance(saved, dict) else {}
+        for item in cards:
+            self.add_card(item, saved.get(item.card_id), reflow=False)
+        self.rects = settle_grid(self.rects)
+        self._sort_cards()
+        self.reflow()
+
+    @staticmethod
+    def valid_rect(value):
+        if (not isinstance(value, (list, tuple)) or len(value) != 4 or
+                any(type(number) is not int for number in value)):
+            return None
+        x, y, w, h = value
+        if not (0 <= x < GRID_COLUMNS and 0 <= y <= 2000 and GRID_MIN_WIDTH <= w <= GRID_COLUMNS and
+                x + w <= GRID_COLUMNS and GRID_MIN_HEIGHT <= h <= 40):
+            return None
+        return [x, y, w, h]
+
+    def _free_spot(self, w, h):
+        for y in range(0, 4000):
+            for x in range(0, GRID_COLUMNS - w + 1):
+                if not any(grid_overlap([x, y, w, h], other) for other in self.rects.values()):
+                    return [x, y, w, h]
+        return [0, 0, w, h]
+
+    def add_card(self, item, rect=None, reflow=True):
+        item.overview_board = self
+        item.setParent(self)
+        item.finish()
+        rect = self.valid_rect(rect)
+        if rect is None or any(grid_overlap(rect, other) for other in self.rects.values()):
+            rect = self._free_spot(self.default_span, item.natural_units())
+        self.cards.append(item)
+        self.rects[item] = rect
+        item.show()
+        if reflow:
+            self.rects = settle_grid(self.rects)
+            self._sort_cards()
+            self.reflow()
+
+    def remove_card(self, item):
+        if item in self.cards:
+            self.cards.remove(item)
+            self.rects.pop(item, None)
+            self.rects = settle_grid(self.rects)
+            self.reflow()
+
+    def grid(self):
+        return {item.card_id: list(self.rects[item]) for item in self.cards}
+
+    def _sort_cards(self):
+        self.cards.sort(key=lambda item: (self.rects[item][1], self.rects[item][0]))
+
+    def _narrow(self):
+        return self.width() < 640
+
+    def _shown(self, rects):
+        """Grid rectangles as displayed: collapsed cards are short, narrow windows stack."""
+        shown = {item: [rect[0], rect[1], rect[2], GRID_COLLAPSED if item.collapsed else rect[3]]
+                 for item, rect in rects.items()}
+        if self._narrow():
+            y = 0
+            for item in sorted(shown, key=lambda card: (shown[card][1], shown[card][0])):
+                shown[item] = [0, y, GRID_COLUMNS, shown[item][3]]
+                y += shown[item][3]
+            return shown
+        return settle_grid(shown) if any(item.collapsed for item in shown) else shown
+
+    def _pixels(self, rect):
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        left = round(rect[0] * unit)
+        return (left, rect[1] * GRID_PITCH, round((rect[0] + rect[2]) * unit) - GRID_GAP - left,
+                rect[3] * GRID_PITCH - GRID_GAP)
+
+    def reflow(self):
+        if self._laying_out:
+            return
+        self._laying_out = True
+        if self.pending is None:
+            # Fonts and themes can change after a layout was saved; never clip a card's content.
+            short = [item for item in self.cards if not item.collapsed and self.rects[item][3] < item.min_units()]
+            for item in short:
+                self.rects[item][3] = item.min_units()
+            if short:
+                self.rects = settle_grid(self.rects)
+        shown = self._shown(self.pending or self.rects)
+        bottom = 0
+        for item, rect in shown.items():
+            bottom = max(bottom, rect[1] + rect[3])
+            if item is not self.floating:
+                item.setGeometry(*self._pixels(rect))
+        total = max(0, bottom * GRID_PITCH - GRID_GAP)
+        if self.floating is not None:
+            total = max(total, self.floating.geometry().bottom() + 1)
+        if self.height() != total:
+            self.setFixedHeight(total)
+        self._laying_out = False
+        self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
+
+    def _show_marker(self, item):
+        rect = self._shown(self.pending)[item]
+        fill = QColor(self.property('marker_color') or '#34506d')
+        fill.setAlpha(150)
+        self.marker.setStyleSheet('background: ' + fill.name(QColor.NameFormat.HexArgb) +
+                                  '; border: 2px dashed ' + (self.property('marker_edge') or '#9ad5ff') +
+                                  '; border-radius: 12px;')
+        self.marker.setGeometry(*self._pixels(rect))
+        self.marker.show()
+        self.marker.raise_()
+        item.raise_()
+
+    def drag_preview(self, item, global_position, offset):
+        if item not in self.rects or self._narrow():
+            return
+        corner = self.mapFromGlobal(global_position) - offset
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        _x, _y, w, h = self.rects[item]
+        x = max(0, min(GRID_COLUMNS - w, round(corner.x() / unit)))
+        y = max(0, round(corner.y() / GRID_PITCH))
+        proposed = dict(self.rects)
+        proposed[item] = [x, y, w, h]
+        self.pending = settle_grid(proposed, item)
+        self.floating = item
+        item.move(max(0, min(self.width() - item.width(), corner.x())), max(0, corner.y()))
+        self.reflow()
+        self._show_marker(item)
+
+    def resize_preview(self, item, width, height):
+        if item not in self.rects:
+            return
+        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        x, y, w, h = self.rects[item]
+        if not self._narrow():
+            w = max(GRID_MIN_WIDTH, min(GRID_COLUMNS - x, round((width + GRID_GAP) / unit)))
+        h = max(item.min_units(), min(40, round((height + GRID_GAP) / GRID_PITCH)))
+        proposed = dict(self.rects)
+        proposed[item] = [x, y, w, h]
+        self.pending = settle_grid(proposed, item)
+        self.reflow()
+
+    def commit(self, _item=None):
+        self.marker.hide()
+        self.floating = None
+        if self.pending is not None:
+            changed = self.pending != self.rects
+            self.rects, self.pending = self.pending, None
+            self._sort_cards()
+            self.reflow()
+            if changed:
+                self.changed()
+        else:
+            self.reflow()
+
+    def move_by(self, item, delta):
+        """Keyboard move: swap places with the card before or after this one."""
+        self._sort_cards()
+        index = self.cards.index(item)
+        target = index + delta
+        if not 0 <= target < len(self.cards):
+            return
+        other = self.rects[self.cards[target]]
+        proposed = dict(self.rects)
+        proposed[item] = [min(other[0], GRID_COLUMNS - self.rects[item][2]),
+                          other[1] if delta < 0 else other[1] + other[3]] + self.rects[item][2:]
+        self.pending = settle_grid(proposed, item)
+        self.commit(item)
+
+
+def set_color(widget, color):
+    """Text colour by stylesheet, set only when it changes: each setStyleSheet repolishes."""
+    if widget.property('fw_color') != color:
+        widget.setProperty('fw_color', color)
+        widget.setStyleSheet('color: ' + color + ';')
+
+
+def row(*widgets):
+    line = QHBoxLayout()
+    line.setSpacing(12)
+    for widget in widgets:
+        line.addWidget(widget)
+    return line
+
+
+# The Frame's own glyphs (64-unit SVG paths stroked with its blue-to-accent gradient), so both
+# apps draw the same marks.
+FRAME_GLYPHS = {
+    'plug_bolt': 'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M50 12L38 33h10l-5 19 14-24H46z',
+    'plug_check': 'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M36 34l7 8 14-18',
+}
+
+
+STATE_COLORS = {'good': '#4fd18b', 'warn': '#ffb35c', 'bad': '#ff7d7a'}
+
+
+def frame_glyph(name, colors, size):
+    blue, accent = colors.get('blue', ''), colors.get('accent', '')
+    if name not in FRAME_GLYPHS or not all(re.fullmatch(r'#[0-9a-fA-F]{6}', c) for c in (blue, accent)):
+        raise ValueError('Invalid glyph')
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>'
+           '<linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">'
+           f'<stop offset="0%" stop-color="{blue}"/><stop offset="100%" stop-color="{accent}"/></linearGradient></defs>'
+           f'<path d="{FRAME_GLYPHS[name]}" fill="none" stroke="url(#g)" stroke-width="4" '
+           'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    renderer = QSvgRenderer(QByteArray(svg.encode('utf-8')))
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    renderer.render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(2)
+    return pixmap
+
+
+class PowerMark(QLabel):
+    """The mark beside a battery, as on the Frame: a plug with a bolt while charging, a plug
+    with a check mark when plugged in but not charging, nothing on battery power."""
+    def __init__(self, size=22):
+        super().__init__(objectName='powerMark')
+        self.mark_size = size
+        self.setFixedSize(size, size)
+        self.state = (False, False)
+        self.hide()
+
+    def set_state(self, charging, plugged, colors):
+        self.state = (bool(charging), bool(plugged))
+        if not charging and not plugged:
+            self.hide()
+            return
+        self.setPixmap(frame_glyph('plug_bolt' if charging else 'plug_check', colors, self.mark_size))
+        label = 'Plugged in, charging' if charging else 'Plugged in, not charging'
+        self.setToolTip(label)
+        self.setAccessibleName(label)
+        self.show()
+
+
+def set_pill(label, state, text):
+    """A status pill like the Frame's: a coloured dot (good, warn, bad, or off) and a few words."""
+    color = STATE_COLORS.get(state)
+    dot = f'<span style="color:{color}">●</span>' if color else '<span>○</span>'
+    label.setText(dot + '&nbsp;&nbsp;' + text.replace('&', '&amp;').replace('<', '&lt;'))
+    label.setAccessibleName(text)
+    label.setProperty('state', state)
+
+
+def pill(state='off', text='Checking'):
+    label = QLabel(objectName='pill')
+    label.setTextFormat(Qt.TextFormat.RichText)
+    set_pill(label, state, text)
+    return label
+
+
+def setting_row(label, hint='', *controls):
+    """One setting, laid out as on the Frame: its name (and a one-line hint) on the left, its
+    controls on the right. `hint` may be a ready QLabel that the caller keeps updating."""
+    widget = QWidget(objectName='settingRow')
+    line = QHBoxLayout(widget)
+    line.setContentsMargins(16, 11, 16, 11)
+    line.setSpacing(12)
+    text = QVBoxLayout()
+    text.setSpacing(2)
+    name = QLabel(label, objectName='rowLabel')
+    text.addWidget(name)
+    note = hint if isinstance(hint, QLabel) else QLabel(hint, objectName='rowHint')
+    note.setWordWrap(True)
+    if not isinstance(hint, QLabel):
+        note.setVisible(bool(hint))
+    text.addWidget(note)
+    line.addLayout(text, 1)
+    for control in controls:
+        line.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+    widget.label, widget.hint = name, note
+    widget.setMinimumHeight(56)
+    return widget
+
+
+class SettingsGroup(QWidget):
+    """A titled group of rows, as on the Frame's Customization, Tweaks and Settings pages."""
+    def __init__(self, title='', aside=''):
+        super().__init__(objectName='settingsGroup')
+        self.title = title
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(7)
+        head = QHBoxLayout()
+        head.setContentsMargins(5, 0, 5, 0)
+        self.heading = QLabel(title.upper(), objectName='groupTitle')
+        self.aside = QLabel(aside, objectName='groupAside')
+        head.addWidget(self.heading)
+        head.addStretch()
+        head.addWidget(self.aside)
+        outer.addLayout(head)
+        self.heading.setVisible(bool(title))
+        self.body = QFrame(objectName='groupBody')
+        self.rows = QVBoxLayout(self.body)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(0)
+        outer.addWidget(self.body, 1)
+
+    def add(self, widget, stretch=0):
+        if self.rows.count():
+            line = QFrame(objectName='groupLine')
+            line.setFixedHeight(1)
+            self.rows.addWidget(line)
+        self.rows.addWidget(widget, stretch)
+        return widget
+
+    def add_block(self, layout, stretch=0):
+        """Free content (a file browser, a list) inside the group, with the rows' margins."""
+        holder = QWidget(objectName='groupBlock')
+        layout.setContentsMargins(16, 12, 16, 14)
+        holder.setLayout(layout)
+        return self.add(holder, stretch)

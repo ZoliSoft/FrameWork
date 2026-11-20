@@ -1,0 +1,250 @@
+"""Devices, Settings and Tweaks, Cooling, Diagnostics, incidents, Controls and the connection log."""
+import asyncio
+import time
+import uuid
+from .. import vrsettings
+from ..cooling import MAX_SAVED_PROFILES, PERFORMANCE_NAMES, PROFILE_NAMES, validate_curve
+from ..desktop_utilities import transfer_folder
+from ..diagnostics import collect as diagnostic_collect
+from ..stream_indicator import SOURCE as STREAM_SOURCE
+from .common import LOG, rpc_action
+
+
+class SystemActions:
+    """FrameWork.rpc actions; see framework/rpc/__init__.py."""
+    @rpc_action('device_action', 'devices_scan', 'devices_status', 'set_bluetooth', which=('main',))
+    async def _rpc_devices(self, action, arg, which):
+        if not self.devices_enabled():
+            raise ValueError('Devices is disabled')
+        try:
+            if action == 'device_action':
+                await self.devices.act(arg.get('action'), arg.get('id'))
+            elif action == 'devices_scan':
+                await self.devices.scan(arg.get('enabled'))
+            elif action == 'set_bluetooth':
+                await self.devices.set_enabled(arg.get('enabled'))
+            return await self.devices.state()
+        except (OSError, ConnectionError, RuntimeError, TimeoutError) as exc:
+            raise ValueError('Steam Bluetooth is not reachable') from exc
+
+    @rpc_action('repair_pc_desktop', 'set_desktop_fix', 'set_vr_setting', 'settings_status', 'stop_pc_game', 'tweaks_status',
+                    which=('main',))
+    async def _rpc_settings_and_tweaks(self, action, arg, which):
+        if action not in ('settings_status', 'set_vr_setting') and not self.tweaks_enabled():
+            raise ValueError('Tweaks is disabled')
+        if action == 'set_desktop_fix':
+            enabled = arg.get('enabled')
+            if not isinstance(enabled, bool):
+                raise ValueError('Invalid setting')
+            await asyncio.to_thread(self.pc.call, 'POST', '/prevention', {'enabled': enabled})
+        elif action == 'set_vr_setting':
+            name, value = arg.get('name'), arg.get('value')
+            if name in vrsettings.STREAMING_SETTINGS and not (await self.streaming_active())['active']:
+                raise ValueError('Start streaming from your PC to change this setting')
+            if name in vrsettings.FRAME_SETTINGS:
+                try:
+                    await asyncio.to_thread(self.frame_vr.write, name, value)
+                except RuntimeError as exc:
+                    raise ValueError(str(exc)) from exc
+            elif name in vrsettings.PC_SETTING_NAMES:
+                await asyncio.to_thread(self.pc.call, 'POST', '/vr-setting', {'name': name, 'value': value})
+            else:
+                raise ValueError('Unknown setting')
+        elif action == 'repair_pc_desktop':
+            if arg.get('confirm') is not True:
+                raise ValueError('Restarting Steam on the PC needs confirmation')
+            await asyncio.to_thread(self.pc.call, 'POST', '/repair', {'confirm': True})
+        elif action == 'stop_pc_game':
+            if arg.get('confirm') is not True:
+                raise ValueError('Stopping a PC game needs confirmation')
+            await asyncio.to_thread(self.pc.call, 'POST', '/stop-game', {
+                'app_id': arg.get('app_id'), 'scope': arg.get('scope'), 'confirm': True})
+        status = dict(await self.pc_status())
+        status['frame_vr'] = await self.frame_vr_settings()
+        if status['frame_vr']['values'] is None:
+            status['frame_vr_saved'] = self.frame_vr_saved
+        status['streaming'] = await self.streaming_active()
+        values = ((status.get('status') or {}).get('vr') or {}).get('values')
+        if isinstance(values, dict):
+            self.remember_pc_vr(values)
+        else:
+            status['pc_vr_saved'] = self.pc_vr_saved
+        return status
+
+    @rpc_action('search_icons', which=('main',))
+    async def _rpc_search_icons(self, action, arg, which):
+        return {'results': await asyncio.to_thread(self.icons.search, arg.get('source'), arg.get('query', ''))}
+
+    @rpc_action('cooling_status', which=('main',))
+    async def _rpc_cooling_status(self, action, arg, which):
+        return await self.cooling_status()
+
+    @rpc_action('conflicts_status', which=('main',))
+    async def _rpc_conflicts_status(self, action, arg, which):
+        return await self.conflicts_status(fresh=True)
+
+    @rpc_action('diagnostics_status', which=('main',))
+    async def _rpc_diagnostics_status(self, action, arg, which):
+        if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+            raise ValueError('Diagnostics is disabled')
+        snapshot, self._diagnostic_cpu = diagnostic_collect(self._diagnostic_cpu)
+        wifi = (snapshot.get('connection') or {}).get('wifi')
+        if isinstance(wifi, dict):
+            self.health.observe_wifi(wifi)
+            wifi.pop('access_point', None)
+        links = await self.sample_stream_indicator()
+        now = int(time.time())
+        recent = self._stream_last if self._stream_last and \
+            now - self._stream_last['observed_at'] <= 30 else None
+        snapshot['connection']['stream_telemetry'] = {
+            'state': 'live' if links else 'last_seen' if recent else 'unavailable',
+            'links': links if links else recent['links'] if recent else [],
+            'observed_at': recent['observed_at'] if recent else None,
+            'source': STREAM_SOURCE}
+        try:
+            cooling = await self.cooling_status()
+            snapshot['system']['fan'] = {
+                'rpm': cooling['rpm_estimate'], 'output_percent':
+                round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None,
+                'alarm': cooling['fan_alarm'], 'source': 'Frame fan hwmon'}
+            snapshot['system']['temperature_c'] = cooling['hottest']['celsius'] if cooling['hottest'] else None
+            snapshot['system']['temperature_source'] = cooling['hottest']['sensor'] if cooling['hottest'] else 'Frame thermal sensors'
+        except (OSError, ValueError, KeyError, TimeoutError) as exc:
+            LOG.debug('Diagnostics fan reading unavailable: %s', exc)
+            snapshot['system']['fan'] = {'rpm': None, 'output_percent': None,
+                                         'alarm': None, 'source': 'Frame fan hwmon'}
+            snapshot['system']['temperature_c'] = None
+            snapshot['system']['temperature_source'] = 'Frame thermal sensors'
+        snapshot['connection']['framework'] = {
+            'dashboard': 'main' in self.sessions,
+            'taskbar': 'bar' in self.sessions,
+            'panel': self.overlay.process is not None and self.overlay.process.returncode is None}
+        snapshot['conflicts'] = await self.conflicts_status()
+        snapshot['health'] = self.health.public(limit=30)
+        snapshot['incidents'] = await asyncio.to_thread(self.incidents.public)
+        return snapshot
+
+    @rpc_action('incident_delete', 'incident_export', 'incident_get', 'incidents_status', 'set_incident_capture',
+                    which=('main',))
+    async def _rpc_incidents(self, action, arg, which):
+        if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+            raise ValueError('Diagnostics is disabled')
+        if action == 'set_incident_capture':
+            enabled = arg.get('enabled')
+            if not isinstance(enabled, bool):
+                raise ValueError('enabled must be true or false')
+            self.store.mutate(lambda conf: conf['modules'].setdefault('diagnostics', {'enabled': True})
+                              .update(incident_capture=enabled))
+            self.incidents.set_enabled(enabled)
+            LOG.info('Incident capture %s', 'on' if enabled else 'off')
+        elif action == 'incident_get':
+            return await asyncio.to_thread(self.incidents.get, arg.get('id'))
+        elif action == 'incident_delete':
+            if arg.get('all') is True:
+                if arg.get('confirm') is not True:
+                    raise ValueError('Deleting every incident needs confirmation')
+                await asyncio.to_thread(self.incidents.delete)
+            else:
+                await asyncio.to_thread(self.incidents.delete, arg.get('id'))
+        elif action == 'incident_export':
+            logs = self.store.state['modules'].get('customization', {}).get('logs_folder',
+                                                                             '~/Documents/FrameWork/Logs')
+            incident_id = arg.get('id')
+            path = await asyncio.to_thread(self.incidents.export, transfer_folder(logs, create=True),
+                                           incident_id if incident_id else None)
+            return {**self.incidents.public(), 'exported': logs.rstrip('/') + '/' + path.name}
+        return await asyncio.to_thread(self.incidents.public)
+
+    @rpc_action('set_controls', which=None)
+    async def _rpc_set_controls(self, action, arg, which):
+        if which != 'main':
+            raise ValueError('Invalid request')
+        return await self.controls_rpc(action, arg)
+
+    @rpc_action('connection_clear', which=('main',))
+    async def _rpc_connection_clear(self, action, arg, which):
+        if not self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
+            raise ValueError('Diagnostics is disabled')
+        self.health.clear()
+        self.health.save()
+        return self.health.public(limit=30)
+
+    @rpc_action('set_cooling_profile', which=('main',), locked=True)
+    async def _rpc_set_cooling_profile(self, action, arg, which):
+        profile = arg.get('profile')
+        if profile not in PROFILE_NAMES or not isinstance(profile, str):
+            raise ValueError('Invalid Cooling profile')
+        if profile != 'stock' and not (await self.conflicts_status(fresh=True))['fan_safe']:
+            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+        self.store.mutate(lambda c: c['modules']['cooling'].update(
+            profile=profile, **({} if profile == 'custom' else {'active_profile': ''})))
+
+    @rpc_action('set_performance_profile', which=('main',), locked=True)
+    async def _rpc_set_performance_profile(self, action, arg, which):
+        name = arg.get('profile')
+        if not isinstance(name, str) or name not in PERFORMANCE_NAMES:
+            raise ValueError('Invalid performance profile')
+        self.store.mutate(lambda c: c['modules']['cooling'].update(performance=name))
+        LOG.info('Performance profile set to %s', name)
+
+    @rpc_action('set_cooling_curve', which=('main',), locked=True)
+    async def _rpc_set_cooling_curve(self, action, arg, which):
+        points = validate_curve(arg.get('points'))
+        if not (await self.conflicts_status(fresh=True))['fan_safe']:
+            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+        self.store.mutate(lambda c: c['modules']['cooling'].update(
+            profile='custom', custom_curve=points, active_profile=''))
+
+    @rpc_action('save_cooling_profile', which=('main',), locked=True)
+    async def _rpc_save_cooling_profile(self, action, arg, which):
+        ident, name = arg.get('id'), arg.get('name')
+        points = validate_curve(arg.get('points'))
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 30:
+            raise ValueError('Give the fan profile a name of up to 30 characters')
+        if ident is not None and not isinstance(ident, str):
+            raise ValueError('Invalid fan profile')
+        if not (await self.conflicts_status(fresh=True))['fan_safe']:
+            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+        def save_profile(conf):
+            cooling = conf['modules']['cooling']
+            saved = cooling.setdefault('saved_profiles', [])
+            entry = next((item for item in saved if item['id'] == ident), None) if ident else None
+            if ident and not entry:
+                raise ValueError('That fan profile no longer exists')
+            if any(item is not entry and item['name'].casefold() == name.strip().casefold() for item in saved):
+                raise ValueError('Another fan profile already has that name')
+            if not entry:
+                if len(saved) >= MAX_SAVED_PROFILES:
+                    raise ValueError('Remove a saved fan profile before adding another')
+                entry = {'id': uuid.uuid4().hex[:12]}
+                saved.append(entry)
+            entry.update(name=name.strip(), curve=[point.copy() for point in points])
+            cooling.update(profile='custom', custom_curve=points, active_profile=entry['id'])
+        self.store.mutate(save_profile)
+
+    @rpc_action('use_cooling_profile', which=('main',), locked=True)
+    async def _rpc_use_cooling_profile(self, action, arg, which):
+        ident = arg.get('id')
+        entry = next((item for item in self.store.state['modules']['cooling'].get('saved_profiles', [])
+                      if item['id'] == ident), None)
+        if not entry:
+            raise ValueError('That fan profile no longer exists')
+        if not (await self.conflicts_status(fresh=True))['fan_safe']:
+            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+        self.store.mutate(lambda c: c['modules']['cooling'].update(
+            profile='custom', custom_curve=[point.copy() for point in entry['curve']],
+            active_profile=entry['id']))
+
+    @rpc_action('delete_cooling_profile', which=('main',), locked=True)
+    async def _rpc_delete_cooling_profile(self, action, arg, which):
+        ident = arg.get('id')
+        def delete_profile(conf):
+            cooling = conf['modules']['cooling']
+            saved = cooling.get('saved_profiles', [])
+            if not any(item['id'] == ident for item in saved):
+                raise ValueError('That fan profile no longer exists')
+            cooling['saved_profiles'] = [item for item in saved if item['id'] != ident]
+            if cooling.get('active_profile') == ident:
+                # The fan never keeps running a curve that no longer has a name.
+                cooling.update(active_profile='', profile='stock')
+        self.store.mutate(delete_profile)

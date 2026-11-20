@@ -127,12 +127,16 @@ mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
    "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \
    "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/bar.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
+# frame_overlay.cpp's parts, compiled with it as one unit.
+mkdir -p "$STAGE/native/overlay"
+cp "$SOURCE_DIR/native/overlay/"*.hpp "$STAGE/native/overlay/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
    "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets Qt6Svg vulkan)"
-  g++ -std=c++17 -O2 -fPIC -no-pie -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
+  # -Wno-subobject-linkage: the parts in native/overlay/ use the file's anonymous-namespace types.
+  g++ -std=c++17 -O2 -fPIC -no-pie -Wno-subobject-linkage -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
 fi
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then

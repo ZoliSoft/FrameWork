@@ -1,0 +1,107 @@
+  async function refreshCustomization() {
+    if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
+    refreshAppearance(); refreshSplash();
+    customizationLoading = true;
+    const reply = await call('customization_status');
+    customizationLoading = false;
+    if (!visible || page !== 'customization') return;
+    customizationStatus = reply.ok ? reply.value : {error:reply.error || 'Customization unavailable'};
+    if (reply.ok) {
+      const selection = customizationStatus.selection || {};
+      movieChoice = customizationStatus.movies?.find(m => selection.id !== '0' ? m.item_id === selection.id :
+        m.source !== 'Owned' && m.steam_url === selection.path)?.id || 'default';
+    }
+    renderSoon();
+  }
+  function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
+  function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
+  async function refreshCooling() {
+    if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
+    coolingLoading = true;
+    const reply = await call('cooling_status');
+    coolingLoading = false;
+    if (!visible || page !== 'cooling') return;
+    coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
+    if (!replyChanged('cooling', coolingStatus) && (coolingLiveElement?.isConnected || coolingStatus.error)) return;
+    if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
+    else renderSoon();
+  }
+  async function refreshDiagnostics() {
+    if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
+    diagnosticsLoading = true;
+    const reply = await call('diagnostics_status');
+    diagnosticsLoading = false;
+    if (!visible || page !== 'diagnostics') return;
+    diagnosticsStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
+    updateDiagnosticsTime();
+    if (diagnosticsElement) diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    else render();
+  }
+  function updateDiagnosticsTime() {
+    if (diagnosticsTimeElement) diagnosticsTimeElement.textContent = diagnosticsStatus?.sampled_at ?
+      `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
+  }
+  async function refreshTweaks() {
+    if (tweaksLoading || !visible || !['tweaks','manage'].includes(page) || (page==='tweaks' && !tweaksEnabled())) return;
+    tweaksLoading = true;
+    let reply = await call(page==='manage'?'settings_status':'tweaks_status');
+    if(!reply.ok && page==='manage' && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
+    tweaksLoading = false;
+    if (!visible || !['tweaks','manage'].includes(page)) return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    if (replyChanged('tweaks', tweaksStatus)) renderSoon();
+  }
+  async function refreshStrip(fresh = false) {
+    if (stripLoading || !visible || !stripEnabled()) return;
+    stripLoading = true;
+    const reply = await call('strip_status', {fresh});
+    stripLoading = false;
+    if (!visible) return;
+    if (reply.ok && (replyChanged('strip', reply.value) || !stripElement?.isConnected)) { stripStatus = reply.value; updateStrip(); }
+  }
+  // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
+  function updateStrip() {
+    if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
+    if (!stripElement?.isConnected || !visible) { render(); return; }
+    patchStrip(stripElement, renderStrip());
+    watchBar();
+    if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);
+  }
+  // The bar showing takes a fresh build's state: unchanged buttons and tabs stay as drawn.
+  function patchStrip(shown, fresh) {
+    if (shown.className !== fresh.className) shown.className = fresh.className;
+    for (const [name, value] of Object.entries(fresh.fwVars || {})) setVar(shown, name, value);
+    shown.fwVars = fresh.fwVars;
+    const moved = morphChildren(shown, Array.from(fresh.children));
+    clockElement = moved.get(clockElement) || clockElement;
+    speakerButton = moved.get(speakerButton) || speakerButton;
+    return shown;
+  }
+  // A strip control uses the same validated action as its page, then rereads the strip and,
+  // when that page is open, the page too.
+  async function stripAction(name, act, arg) {
+    stripBusy = name; updateStrip();
+    const reply = await call(act, arg);
+    if (!reply.ok) setError(reply.error || 'Action failed');
+    stripBusy = '';
+    if (reply.ok && act === 'strip_action' && reply.value) {
+      stripStatus = reply.value;
+      updateStrip();
+    } else refreshStrip(true);
+    if (page === 'devices') refreshDevices();
+    if (page === 'tweaks') refreshTweaks();
+  }
+  function openPage(target) {
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage','accessibility'].includes(target)) return;
+    desktopPanelSetup = false;
+    leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
+    // The PC app's Settings shows the PC capture switch in its own PC Companion tab instead.
+    if (target === 'manage') { if (!desktopControls) refreshMonitorService(); refreshTweaks(); }
+    if (target === 'cooling') refreshCooling();
+    if (target === 'diagnostics') refreshDiagnostics();
+    if (target === 'tweaks') refreshTweaks();
+    if (target === 'devices') refreshDevices();
+    if (target === 'controls') refreshControls();
+    if (target === 'screens') refreshScreens();
+    if (target === 'customization') refreshCustomization();
+  }

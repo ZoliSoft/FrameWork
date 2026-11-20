@@ -243,7 +243,7 @@ class PcGuiTests(unittest.TestCase):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
         app = QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)):
             parent = QWidget()
             dialog = FrameInstallDialog(parent)
             calls = []
@@ -337,8 +337,8 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(dialog.progress.value(), 3)
             self.assertIn('Application Restart is required', dialog.state.text())
             self.assertTrue(dialog.restart_button.isVisible() if dialog.isVisible() else not dialog.restart_button.isHidden())
-            with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
-                    patch('framework_gui.QApplication') as application:
+            with patch('subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
+                    patch('pc_gui.install_dialog.QApplication') as application:
                 dialog.restart_application()
             self.assertEqual(scheduled.call_args.args[0][0:4],
                              ['systemd-run', '--user', '--collect', '--on-active=2s'])
@@ -497,7 +497,7 @@ class BackupRestoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root) / 'state'
             state.mkdir()
-            with patch('framework_gui.STATE_DIR', state):
+            with patch('pc_gui.common.STATE_DIR', state):
                 chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
                 (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
                 fake, rpc = self._window(root, {'layout': {'current': 1}})
@@ -517,11 +517,11 @@ class BackupRestoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root) / 'state'
             state.mkdir()
-            with patch('framework_gui.STATE_DIR', state):
+            with patch('pc_gui.common.STATE_DIR', state):
                 chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
                 (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
                 fake, rpc = self._window(root, {'layout': {'current': 1}})
-                with patch('framework_gui.replace_pc_files', side_effect=OSError('disk full')):
+                with patch('pc_gui.common.replace_pc_files', side_effect=OSError('disk full')):
                     fake._restore_from(chosen)
                 self.assertEqual([a for a, _ in rpc], ['backup_export', 'backup_restore', 'backup_restore'])
                 self.assertEqual(rpc[2][1]['bundle'], {'layout': {'current': 1}})
@@ -533,7 +533,7 @@ class BackupRestoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root) / 'state'
             state.mkdir()
-            with patch('framework_gui.STATE_DIR', state):
+            with patch('pc_gui.common.STATE_DIR', state):
                 chosen = self._backup(root, state, {'layout': {'old': 1}}, {'gui.json': {'theme': 'old'}})
                 (state / 'gui.json').write_text(json.dumps({'theme': 'current'}))
                 fake, _rpc = self._window(root, {'layout': {'current': 1}}, frame_restore_fails=True,
@@ -549,7 +549,7 @@ class BackupRestoreTests(unittest.TestCase):
 
     def test_replace_pc_files_is_all_or_none(self):
         from framework_gui import replace_pc_files
-        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)):
             (Path(root) / 'gui.json').write_text('{"a": 1}')
             real = os.replace
             calls = []
@@ -559,7 +559,7 @@ class BackupRestoreTests(unittest.TestCase):
                 if len(calls) == 2:
                     raise OSError('fail')
                 real(src, dst)
-            with patch('framework_gui.os.replace', side_effect=failing), self.assertRaises(OSError):
+            with patch('os.replace', side_effect=failing), self.assertRaises(OSError):
                 replace_pc_files({'gui.json': {'a': 2}, 'steam_args.json': {'b': 1}})
             self.assertEqual(json.loads((Path(root) / 'gui.json').read_text()), {'a': 1})
             self.assertFalse((Path(root) / "steam_args.json").exists())
@@ -588,7 +588,7 @@ class PairingRefreshTests(unittest.TestCase):
         fake = SimpleNamespace(frame_host='steamos@frame', message=message)
         fake._ssh = lambda command, callback, data=b'', on_error=None, **_: calls.append((command, data)) or \
             callback(json.dumps(remote).encode() if 'cat ~' in command else b'')
-        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)):
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)):
             (Path(root) / 'pairing.json').write_text(json.dumps(local))
             W._refresh_pairing(fake)
         return calls, fake
@@ -678,8 +678,8 @@ class RenewPairingTests(unittest.TestCase):
 
     def test_new_token_and_certificate_reach_the_frame(self):
         W, fake, calls = self._fake()
-        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)), \
-                patch('framework_gui.TOKEN_FILE', Path(root) / 'token'):
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)), \
+                patch('pc_gui.common.TOKEN_FILE', Path(root) / 'token'):
             (Path(root) / 'token').write_text('old-token\n')
             (Path(root) / 'tls.crt').write_text('old')
             (Path(root) / 'tls.key').write_text('old')
@@ -692,7 +692,7 @@ class RenewPairingTests(unittest.TestCase):
                     (Path(root) / 'pairing.json').write_text(json.dumps({'token': token, 'port': 47621,
                                                                          'fingerprint': 'b' * 64}))
                 return SimpleNamespace(returncode=0)
-            with patch('framework_gui.subprocess.run', side_effect=run):
+            with patch('subprocess.run', side_effect=run):
                 W.renew_pairing(fake)
             token = (Path(root) / 'token').read_text().strip()
             self.assertNotEqual(token, 'old-token')
@@ -705,10 +705,10 @@ class RenewPairingTests(unittest.TestCase):
 
     def test_unreachable_frame_changes_nothing(self):
         W, fake, calls = self._fake(reachable=False)
-        with tempfile.TemporaryDirectory() as root, patch('framework_gui.STATE_DIR', Path(root)), \
-                patch('framework_gui.TOKEN_FILE', Path(root) / 'token'):
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)), \
+                patch('pc_gui.common.TOKEN_FILE', Path(root) / 'token'):
             (Path(root) / 'token').write_text('old-token\n')
-            with patch('framework_gui.subprocess.run') as run:
+            with patch('subprocess.run') as run:
                 W.renew_pairing(fake)
             run.assert_not_called()
             self.assertEqual((Path(root) / 'token').read_text(), 'old-token\n')

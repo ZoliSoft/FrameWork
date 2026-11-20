@@ -4,10 +4,14 @@ MakeOverlaysInteractiveIfVisible on a visible overlay takes the controllers away
 FrameWork's surfaces set it only while the user aims at them (LaserGate), never just for being shown.
 """
 import re
+import sys
 import unittest
 from pathlib import Path
 
-SOURCE = (Path(__file__).resolve().parent.parent / 'native' / 'frame_overlay.cpp').read_text()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_source import overlay_source  # noqa: E402
+
+SOURCE = overlay_source()
 
 
 def gate_body():

@@ -1,0 +1,95 @@
+  function field(placeholder, value = '', keyboardId = '') {
+    const input = node('input'); input.type = 'text'; input.maxLength = 100;
+    input.placeholder = placeholder; input.value = value;
+    input.dataset.fwKeyboardField = keyboardId;
+    return input;
+  }
+  function setError(message) { error = String(message || '').slice(0, 300); render(); }
+  function call(act, arg = {}, timeoutMs = 7000) {
+    if (window.FrameWorkDesktop) timeoutMs = Math.max(timeoutMs, 20000);
+    return new Promise(resolve => {
+      if (stopped || typeof window.frameworkCall !== 'function') {
+        resolve({ok:false,error:'Local service is not connected'}); return;
+      }
+      const id = ++sequence; callbacks.set(id, resolve);
+      try { window.frameworkCall(JSON.stringify({id,action:act,arg})); }
+      catch (e) { callbacks.delete(id); resolve({ok:false,error:String(e)}); }
+      setTimeout(() => { if (callbacks.has(id)) { callbacks.delete(id); resolve({ok:false,error:'Request timed out'}); } }, timeoutMs);
+    });
+  }
+  function receive(id, reply) { const cb = callbacks.get(id); if (cb) { callbacks.delete(id); cb(reply); } }
+  async function request(act, arg = {}) {
+    const resp = await call(act, arg);
+    if (!resp.ok) { setError(resp.error || 'Action failed'); return null; }
+    error = '';
+    if (resp.value?.config) receiveState(resp.value, true); else render();
+    return resp.value;
+  }
+  function dock() { return snapshot?.config?.modules?.dock_folders || {}; }
+  function appsEnabled() { return snapshot?.config?.modules?.dock_folders?.enabled !== false; }
+  function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
+  function diagnosticsEnabled() { return snapshot?.config?.modules?.diagnostics?.enabled !== false; }
+  function tweaksEnabled() { return snapshot?.config?.modules?.tweaks?.enabled !== false; }
+  function devicesEnabled() { return snapshot?.config?.modules?.devices?.enabled !== false; }
+  // Off until turned on (it takes the aux button from SteamVR).
+  function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
+  function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
+  function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
+  function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
+  function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
+  function firstPage() {
+    return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
+      diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
+      customizationEnabled() ? 'customization' : tweaksEnabled() ? 'tweaks' : 'manage';
+  }
+  function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
+  function applyTheme() {
+    const id = customizationEnabled() ? themePreview || currentTheme() : 'classic';
+    const colors = themeDraft?.colors || snapshot?.themes?.find(theme => theme.id === id)?.colors || {};
+    if (window.FrameWorkDesktop) {
+      // A darker backdrop than the cards, as the world is behind the headset's cards.
+      const backdrop = `color-mix(in srgb, ${colors.surface || THEME_DEFAULTS.surface} 55%, #000)`;
+      document.documentElement.style.background = backdrop;
+      document.body.style.background = backdrop;
+    }
+    // The native panel's move and resize marks sit outside the panel element.
+    const themed = window.frameworkPanel && document.documentElement?.style ? [panel, document.documentElement] : [panel];
+    for (const name of ['accent','accent-soft','blue','surface','surface-raised','control',
+      'control-hover','border','focus','selected','scroll-thumb','text','inactive']) {
+      for (const target of themed) setVar(target, '--fw-theme-' + name, colors[name] || '');
+    }
+  }
+  function applyIconSize() {
+    const size = snapshot?.config?.modules?.dock_folders?.icon_size || 'medium';
+    const metrics = {
+      small: ['70px','72px','3px','38px','28px','27px','32px','65px','32px','18px','26px','28px','20px'],
+      medium: ['87px','86px','4px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'],
+      large: ['104px','102px','5px','58px','44px','38px','44px','95px','42px','22px','35px','40px','29px'],
+    }[size] || ['87px','86px','4px','48px','35px','32px','39px','78px','38px','20px','31px','34px','24px'];
+    ['--fw-tile-min','--fw-tile-height','--fw-grid-gap','--fw-icon-shell','--fw-tile-icon',
+      '--fw-rail-icon','--fw-action-icon','--fw-icon-result-min','--fw-strip-icon','--fw-chip-icon',
+      '--fw-secondary-icon','--fw-choice-icon','--fw-choice-image']
+      .forEach((name, index) => setVar(panel, name, metrics[index]));
+  }
+  function hexToHsl(hex) {
+    const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255);
+    const max = Math.max(r,g,b), min = Math.min(r,g,b), delta = max-min;
+    let hue = 0, sat = 0, light = (max+min)/2;
+    if (delta) {
+      sat = delta/(1-Math.abs(2*light-1));
+      switch (max) {
+        case r: hue = ((g-b)/delta)%6; break;
+        case g: hue = (b-r)/delta+2; break;
+        default: hue = (r-g)/delta+4;
+      }
+      hue = (hue*60+360)%360;
+    }
+    return [Math.round(hue),Math.round(sat*100),Math.round(light*100)];
+  }
+  function hslToHex(h,s,l) {
+    s/=100; l/=100;
+    const chroma=(1-Math.abs(2*l-1))*s, x=chroma*(1-Math.abs((h/60)%2-1)), m=l-chroma/2;
+    const [r,g,b] = h<60?[chroma,x,0]:h<120?[x,chroma,0]:h<180?[0,chroma,x]:
+      h<240?[0,x,chroma]:h<300?[x,0,chroma]:[chroma,0,x];
+    return '#'+[r,g,b].map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
+  }

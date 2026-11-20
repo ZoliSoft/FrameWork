@@ -1,0 +1,195 @@
+"""The Frame Controls tab: the shared Frame UI in its web views and the VR preview."""
+import json
+from PySide6.QtCore import QPoint, QRect, QTimer, QUrl, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
+from .bridge import FrameBridge
+from .common import HERE
+
+
+class FrameViewMixin:
+    """Part of the PC app's Window (framework_gui.py)."""
+
+    def _frame_panel(self):
+        page = QWidget(objectName='framePage')
+        layout = QVBoxLayout(page)
+        self.frame_page_layout = layout
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.frame_view = None
+        self.frame_bridge = None
+        # The Frame's two parts set up from here: the FrameWork Panel and the FrameWork Bracer.
+        switch_row = QHBoxLayout()
+        switch_row.setContentsMargins(4, 0, 4, 6)
+        self.frame_switch = QTabBar(objectName='frameSwitch')
+        self.frame_switch.setDrawBase(False)
+        self.frame_switch.setExpanding(False)
+        self.frame_switch.addTab('Panel')
+        self.frame_switch.addTab('Bracer')
+        self.frame_switch.setTabToolTip(0, 'The FrameWork Panel and its modules')
+        self.frame_switch.setTabToolTip(1, 'The FrameWork Bracer: its look, a preview, and tests in the headset')
+        self.frame_switch.currentChanged.connect(self._frame_view_switched)
+        switch_row.addWidget(self.frame_switch)
+        switch_row.addStretch(1)
+        layout.addLayout(switch_row)
+        self.frame_surface = QWidget(objectName='frameSurface')
+        self.frame_surface.setMinimumHeight(360)
+        surface_layout = QVBoxLayout(self.frame_surface)
+        self.frame_placeholder = QLabel('Select this tab to configure the Frame.', objectName='muted')
+        self.frame_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        surface_layout.addWidget(self.frame_placeholder, 1)
+        layout.addWidget(self.frame_surface, 1)
+        return page
+
+    def _frame_view_name(self):
+        return 'bracer' if self.frame_switch.currentIndex() == 1 else 'panel'
+
+    def _frame_view_switched(self, _index):
+        self._activate_shared_page()
+
+    def _shared_surface(self):
+        index = self.tabs.currentIndex()
+        if index == 2:
+            return self.frame_surface
+        if index == 3 and self.settings_tabs.currentIndex() == 0:
+            return self.settings_surface
+        if index == 4:
+            return self.tweaks_surface
+        return None
+
+    def _position_frame_view(self):
+        if self.frame_view:
+            surface = self._shared_surface()
+            if surface is not None:
+                self.frame_view.setGeometry(QRect(surface.mapTo(self.tabs, QPoint()), surface.size()))
+            else:
+                self.frame_view.setGeometry(0, 0, 1, 1)
+        if self.preview_view:
+            self.preview_view.resize(self.preview_surface.size())
+
+    def _activate_shared_page(self):
+        self.preview_area.setVisible(self.tabs.currentIndex() == 2)
+        if self.preview_view:
+            self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
+                json.dumps(self.tabs.currentIndex() == 2) + ')')
+        if self.frame_view:
+            self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
+                json.dumps(self._shared_surface() is not None) + ')')
+        if self.tabs.currentIndex() == 3 and self.settings_tabs.currentIndex() == 1:
+            self._request('GET', '/screens/service', callback=self._show_monitor_service)
+            self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
+        if self._shared_surface() is None:
+            if self.frame_view:
+                self.frame_view.lower()
+            self._position_frame_view()
+            return
+        self._create_frame_view()
+        index = self.tabs.currentIndex()
+        if index == 2:
+            view = self._frame_view_name()
+            command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
+            self._create_preview_view()
+            self.preview_title.setText('Panel · VR Preview' if view == 'panel' else 'Bracer · VR Preview')
+            self.preview_view.page().runJavaScript(command)
+        else:
+            page = 'manage' if index == 3 else 'tweaks'
+            command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
+        if self._frame_view_ready:
+            self.frame_view.page().runJavaScript(command)
+        self._position_frame_view()
+        self.frame_view.raise_()
+        QTimer.singleShot(0, self._position_frame_view)
+
+    def _create_preview_view(self):
+        if self.preview_view:
+            return
+        self.preview_view = QWebEngineView(self.preview_surface)
+        self.preview_view.page().setBackgroundColor(QColor(self.colors['surface']))
+        channel = QWebChannel(self.preview_view.page())
+        self.preview_bridge = FrameBridge(self, self.preview_view)
+        channel.registerObject('frameBridge', self.preview_bridge)
+        self.preview_view.page().setWebChannel(channel)
+        self.preview_channel = channel
+        html = self._frame_html('preview')
+        self.preview_view.loadFinished.connect(lambda ok: self.preview_view.page().runJavaScript(
+            'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')') if ok else None)
+        self.preview_view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
+        self.preview_view.show()
+
+    def _frame_html(self, role):
+        script = HERE / 'main_ui.js' if (HERE / 'main_ui.js').exists() else HERE.parent / 'modules/dock_folders/main_ui.js'
+        return (HERE / 'frame_panel.html').read_text('utf-8').replace('__FRAMEWORK_SCRIPT__',
+            QUrl.fromLocalFile(str(script)).toString()).replace('__FRAMEWORK_ROLE__', role).replace(
+                '__FRAMEWORK_VIEW__', self._frame_view_name())
+
+    def _create_frame_view(self):
+        if self.frame_view:
+            return
+        self.frame_placeholder.setText('Loading Frame controls…')
+        # A sibling of the tab pages stays mapped behind them. WebEngine's first
+        # visible native surface no longer forces a Wayland top-level remap.
+        self.frame_view = QWebEngineView(self.tabs)
+        self.frame_view.page().setBackgroundColor(QColor(self.colors['surface']))
+        self.frame_channel = QWebChannel(self.frame_view.page())
+        self.frame_bridge = FrameBridge(self, self.frame_view)
+        self.frame_channel.registerObject('frameBridge', self.frame_bridge)
+        self.frame_view.page().setWebChannel(self.frame_channel)
+        html = self._frame_html('controls')
+        self._position_frame_view()
+        self.frame_view.show()
+        self.frame_view.lower()
+        view = self.frame_view
+        view.loadFinished.connect(lambda ok: self._frame_view_loaded(view, ok))
+        view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
+
+    def _frame_view_loaded(self, view, ok):
+        if view is not self.frame_view:
+            return
+        self._frame_view_ready = ok
+        if ok:
+            self.frame_placeholder.hide()
+            QTimer.singleShot(500, self._activate_shared_page)
+        else:
+            self.frame_placeholder.setText('Frame controls could not load. Select Refresh to try again.')
+        if self._waiting_to_show:
+            self._waiting_to_show = False
+            # Realize the WebEngine surface in its tab before the top-level
+            # Wayland window is mapped. First activation otherwise remaps it.
+            if ok:
+                selected = self.tabs.currentIndex()
+                self.tabs.setCurrentIndex(2)
+                QApplication.processEvents()
+                self.tabs.setCurrentIndex(selected)
+            QTimer.singleShot(100, self._show_window)
+
+    def _dispose_frame_view(self):
+        if self.preview_view:
+            self.preview_bridge.stop()
+            self.preview_view.page().runJavaScript('window.FrameWorkUI?.dispose?.()')
+            self.preview_view.deleteLater()
+            self.preview_view = None
+            self.preview_bridge = None
+        if not self.frame_view:
+            return
+        self.frame_bridge.stop()
+        self.frame_view.page().runJavaScript('window.FrameWorkUI?.dispose?.()')
+        self.frame_view.deleteLater()
+        self.frame_view = None
+        self.frame_bridge = None
+        self._frame_view_ready = False
+        self.frame_placeholder.setText('Select this tab to configure the Frame.')
+        self.frame_placeholder.show()
+
+    def open_frame_controls(self):
+        self._activate_shared_page()
+        if self._frame_view_ready and self.frame_bridge:
+            self.frame_bridge.refresh()
+
+    def refresh_frame(self):
+        self._create_frame_view()
+        if not self._frame_view_ready:
+            self.frame_view.reload()
+        self.frame_bridge.refresh()
+        if self.preview_bridge:
+            self.preview_bridge.refresh()

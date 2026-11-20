@@ -1,0 +1,224 @@
+  // The PC app's two views of the Frame: the panel, or the Bracer on its own.
+  function setView(view) {
+    if (!window.FrameWorkDesktop || !['panel', 'bracer'].includes(view)) return;
+    if (view === 'panel' && desktopControls) {
+      openPage('manage'); desktopPanelSetup = true; render(); return;
+    }
+    desktopPanelSetup = false;
+    if (view === 'bracer') {
+      if (page === 'bracer') return;
+      panelPage = page; leavePage(); page = 'bracer'; setModuleClosed(false); error = ''; wristResetConfirm = false;
+      visible = true; render(); refreshBracer();
+    } else if (page === 'bracer') {
+      page = 'home';
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) openPage(panelPage);
+      else render();
+    }
+  }
+  // The preview is drawn to fit the page's width.
+  let bracerResize = 0;
+  window.addEventListener?.('resize', () => {
+    clearTimeout(bracerResize);
+    bracerResize = setTimeout(() => { if (!stopped && page === 'bracer' && visible) render(); }, 150);
+  });
+  // While the Bracer view is up, its live state (shown, open, tracked) is asked for every few seconds.
+  function syncBracerPoll() {
+    const want = page === 'bracer' && visible;
+    if (want && !bracerPoll) bracerPoll = setInterval(refreshBracer, 3000);
+    else if (!want && bracerPoll) { clearInterval(bracerPoll); bracerPoll = 0; }
+  }
+  async function refreshBracer() {
+    if (page !== 'bracer' || !visible) return;
+    try { bracerChild()?.FrameWorkUI.heartbeat(); } catch (_) {}
+    const resp = await call('get_state');
+    if (resp.ok && page === 'bracer') receiveState(resp.value);
+  }
+  async function bracerTest(name, arg) {
+    bracerBusy = name; render();
+    await request('panel_action', {action:'wristTest', ...arg, ...(bracerSelection==='secondary'?{bracer:'secondary'}:{})});
+    bracerBusy = ''; render(); refreshBracer();
+  }
+  function bracerLive() { return snapshot?.panel_state?.[bracerSelection==='secondary'?'bracerSecondary':'bracer'] || null; }
+  function bracerChild() { return bracerFrame?.contentWindow?.FrameWorkUI ? bracerFrame.contentWindow : null; }
+  // As the headset's Bracer does: the arm's buttons come out first and the panel rises from them
+  // once its page is drawn; a change of module takes the panel down first; retracting takes the
+  // panel down, then the arm back in. One step at a time toward what is wanted (renders come often).
+  function bracerSync() {
+    if (!bracerScreen) return;
+    const key = (bracerOpen ? 'open:' : 'retracted:') + bracerModule;
+    if (bracerTarget === key) return;  // already on its way there
+    clearTimeout(bracerSlide); bracerTarget = key;
+    bracerStep();
+  }
+  function bracerArmClass() { bracerStage?.children[1]?.classList.toggle('fw-arm-out', bracerArmOut); }
+  function bracerStep() {
+    bracerSlide = 0;
+    if (!bracerScreen) { bracerTarget = null; return; }
+    const now = Date.now(), want = bracerModule, open = bracerOpen;
+    const later = ms => { bracerSlide = setTimeout(bracerStep, Math.max(0, ms)); };
+    const left = since => bracerAnim - (now - since);
+    const up = bracerScreen.classList.contains('fw-up');
+    // The panel goes down for another module, or to retract.
+    if (up && (want !== bracerShown || !open)) {
+      bracerScreen.classList.remove('fw-up'); bracerDownAt = now; later(bracerAnim); return;
+    }
+    if (!up && left(bracerDownAt) > 0) { later(left(bracerDownAt)); return; }
+    // Down: the page changes.
+    if (!up && want !== bracerShown) {
+      bracerShown = want; bracerDrawnAt = now;
+      try { bracerChild()?.FrameWorkUI.wristShow(want); } catch (_) {}
+    }
+    if (!open) {
+      // Retracting: the arm goes back in, then its buttons go.
+      if (bracerArmOut) { bracerArmOut = false; bracerArmAt = now; bracerArmClass(); later(bracerAnim); return; }
+      if (left(bracerArmAt) > 0) { later(left(bracerArmAt)); return; }
+      bracerTarget = null;
+      if (bracerArmShown) { bracerArmShown = false; render(); }
+      return;
+    }
+    // Extending: the buttons are drawn under the FrameWork button, then come out.
+    if (!bracerArmShown) { bracerArmShown = true; render(); later(30); return; }
+    if (!bracerArmOut) { bracerArmOut = true; bracerArmAt = now; bracerArmClass(); later(bracerAnim); return; }
+    if (left(bracerArmAt) > 0) { later(left(bracerArmAt)); return; }
+    // Out: the panel rises with its page, a frame or two after it was drawn.
+    if (want && !up) {
+      if (now - bracerDrawnAt < 60) { later(60 - (now - bracerDrawnAt)); return; }
+      bracerScreen.classList.add('fw-up');
+    }
+    bracerTarget = null;
+    bracerIdleSync();
+  }
+  // Retract After: out with no module open, the arm goes back in once that long has passed without
+  // a press (the headset's own Bracer does the same by itself, so this is not sent to it).
+  function bracerIdleSync() {
+    const counting = bracerOpen && !bracerModule && bracerRetractAfter > 0;
+    if (!counting) { clearTimeout(bracerIdle); bracerIdle = 0; return; }
+    if (bracerIdle && bracerIdleFor === bracerRetractAfter) return;  // already counting (renders come often)
+    clearTimeout(bracerIdle); bracerIdleFor = bracerRetractAfter;
+    bracerIdle = setTimeout(() => {
+      bracerIdle = 0;
+      if (!bracerOpen || bracerModule || page !== 'bracer') return;
+      bracerOpen = false; bracerSync(); render();
+    }, bracerRetractAfter * 1000);
+  }
+  // Something pressed on the preview, as if on the Bracer: shown in the preview, and in the
+  // headset too while it is mirrored.
+  function bracerPress(next) {
+    clearTimeout(bracerIdle); bracerIdle = 0;
+    if ('open' in next) { bracerOpen = next.open; if (!next.open) bracerModule = ''; }
+    if ('page' in next && !BRACER_QUICK[next.page] && next.page!=='accessibility') { bracerModule = next.page; if (next.page) bracerOpen = true; }
+    bracerSync();
+    const live = bracerLive();
+    if (bracerMirror && live?.on) {
+      call('panel_action', {action:'wristTest', ...next, ...(bracerSelection==='secondary'?{bracer:'secondary'}:{})}).then(resp => {
+        if (!resp.ok) setError(resp.error || 'The Bracer did not answer');
+        else refreshBracer();
+      });
+    }
+    render();
+  }
+  // The preview's panel is a second copy of this page, as the headset's Bracer panel is: one
+  // module, no rail or Command Bar, at the Bracer panel's size and text size. Its requests go
+  // through this page.
+  function bracerHost(child) {
+    const remote = () => panelControls(false) || {};
+    return {
+      wristView:true,
+      get attached() { return remote().attached; }, get stripDetached() { return remote().stripDetached; },
+      get stripDock() { return remote().stripDock; }, get stripSized() { return remote().stripSized; },
+      get zoomLevel() { return remote().zoomLevel; }, get wristSettings() { return remote().wristSettings; },
+      get secondaryWristSettings() { return remote().secondaryWristSettings; },
+      wrist:change => remote().wrist?.(change), attach:on => remote().attach?.(on), zoomTo:value => remote().zoomTo?.(value),
+      strip:on => remote().strip?.(on), stripPlace:place => remote().stripPlace?.(place), reset:() => remote().reset?.(),
+      wristClose:() => { if (bracerModule) bracerPress({page:''}); }};
+  }
+  function relay(payload, child) {
+    let req;
+    try { req = JSON.parse(payload); } catch (_) { return; }
+    const reply = value => { try { child.FrameWorkUI?.receive(req.id, value); } catch (_) {} };
+    // Opening and closing the menu is the Panel's own business (as in the headset).
+    if (req.action === 'menu_state') { reply({ok:true, value:null}); return; }
+    call(req.action, req.arg || {}).then(reply);
+  }
+  function makeBracerFrame() {
+    const frame = node('iframe', null, 'fw-bracer-frame');
+    frame.setAttribute('title', 'Bracer panel');
+    frame.addEventListener('load', () => {
+      const child = frame.contentWindow, doc = frame.contentDocument;
+      if (!child || !doc || !SELF_SRC) return;
+      child.FrameWorkDesktop = true;
+      child.FrameWorkBracer=bracerSelection;
+      child.frameworkPanel = bracerHost(child);
+      child.frameworkCall = payload => relay(payload, child);
+      for (const name of ['frameworkPreview', 'frameworkSplashPreview', 'frameworkSplashImport'])
+        if (typeof window[name] === 'function') child[name] = window[name];
+      const script = doc.createElement('script');
+      script.src = SELF_SRC;
+      script.onload = () => { clearTimeout(bracerSlide); bracerShown = ''; bracerTarget = null; bracerSync(); };
+      doc.head.appendChild(script);
+    });
+    frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>' +
+      'html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}' +
+      '#framework-main{top:0!important;right:0!important;width:100%!important;height:100%!important;' +
+      'max-height:100%!important;transform:none!important;border-radius:18px!important;border:0!important;' +
+      'box-shadow:none!important;background:transparent!important}' +
+      '#framework-main .fw-body{border-radius:18px!important;border:0!important;box-shadow:none!important}' +
+      '#framework-main .fw-rail,#framework-main .fw-strip{display:none!important}' +
+      '#framework-main .fw-content{padding-top:14px!important}' +
+      '</style></head><body class="fw-wrist-view"></body></html>';
+    return frame;
+  }
+  // The FrameWork button's puzzle piece (as on Steam's bar and the Bracer).
+  function puzzleGlyph() {
+    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol', 'aria-hidden':'true'});
+    append(svg, svgNode('path', {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z', fill:'var(--fw-surface)', stroke:'var(--fw-accent)', 'stroke-width':'3'}),
+      svgNode('path', {d:'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 ' +
+        '32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z', fill:'var(--fw-accent)', 'stroke-linejoin':'round'}));
+    return svg;
+  }
+  // The PC app's Bracer view: how it is now, the live preview, and its settings (the same as
+  // Settings → Bracer in the headset).
+  function dropBracerStage() {
+    bracerStage?.remove(); bracerStage = null; bracerWindow = null; bracerFrame = null; bracerScreen = null;
+    bracerArm = new Map();
+  }
+  function renderBracer() {
+    if(window.FrameWorkDesktop && !snapshot){statusBanner('off','Waiting for Frame settings','The Bracer controls will appear when the Frame responds.');return;}
+    const host = panelControls();
+    if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
+    if (!host?.wristSettings || typeof host.wrist !== 'function') {
+      if(bracerSelection==='secondary'){group('Arms',bracerChooser);block(node('p','The secondary Bracer needs the updated Frame runtime.','fw-muted'));return;}
+      statusBanner('off', 'The Bracer needs the native panel', 'Install FrameWork 1.0.22 or newer on the Frame, with its native panel.');
+      return;
+    }
+    const wrist = host.wristSettings, live = bracerLive();
+    const hand = wrist.hand === 'right' ? 'right' : 'left';
+    // Mirrored, the preview follows what the Bracer in the headset does.
+    const liveKey = live ? `${live.open}|${live.module}` : '';
+    if(wrist.frameworkButton===false)bracerOpen=true;
+    if (bracerMirror && live && liveKey !== bracerLiveKey) {
+      bracerOpen = live.open || !!live.module;
+      if ((live.module || '') !== bracerModule) {
+        bracerModule = live.module || '';
+        bracerSync();
+      }
+    }
+    bracerLiveKey = liveKey;
+    if(!desktopControls){
+    if (wrist.on === false) statusBanner('off', 'The Bracer is off', 'Turn on Bracer Button below.');
+    else if (!live) statusBanner('off', 'SteamVR is not running on the Frame', 'The preview and settings work now; the headset follows once SteamVR runs.');
+    else if (!live.tracked) statusBanner('warn', `The ${hand} controller is not tracked`, 'Turn it on, or bring it into view.');
+    else statusBanner('good', live.shown ? 'Showing on your wrist now' : `On your ${hand} wrist`,
+      live.module ? `${BRACER_NAMES[live.module] || live.module} is open` + (live.panel ? ' on its panel.' : '; turn your wrist toward you to see it.') :
+        live.open ? 'Its arm buttons are out.' : 'Turn your wrist toward you to see it.');
+    }
+    if (wrist.on !== false && window.FrameWorkDesktop && !desktopControls) {
+      // The preview stays where it is in the page (see bracerContent): what came before it goes above it.
+      if (!bracerStage || bracerStage.parentNode !== content) { renderCuffStage(wrist, host); content.appendChild(bracerStage); }
+      else {
+        for (const child of Array.from(content.children)) if (child !== bracerStage) content.insertBefore(child, bracerStage);
+        renderCuffStage(wrist, host);
+      }
+    }
+    if (!desktopPreview) wristSettings(host);
+  }

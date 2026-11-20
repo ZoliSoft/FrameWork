@@ -357,7 +357,15 @@ why headset acceptance remains required for this v1.0.22 development build.
 
 ## Local test commands (development computer)
 
+The panel script `modules/dock_folders/main_ui.js` is built from its parts in
+`modules/dock_folders/ui/` (one script where it runs; one file per page in the source). Edit the
+parts, then run `python3 tools/build_main_ui.py`; `tests/test_ui_build.py` fails while the two differ.
+
+The service's RPC actions are in `framework/rpc/` (a module per area, each action marked with
+`@rpc_action`), and the PC app's window is assembled in `pc/framework_gui.py` from `pc/pc_gui/`.
+
 ```sh
+python3 tools/build_main_ui.py --check
 python3 -m unittest discover -s tests -v
 node --check modules/dock_folders/bar.js
 node --check modules/dock_folders/main_ui.js

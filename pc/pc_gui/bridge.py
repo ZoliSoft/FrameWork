@@ -1,0 +1,289 @@
+"""FrameBridge: the shared Frame UI's channel to the Frame through the PC app."""
+import hashlib
+import itertools
+import json
+import time
+from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Slot
+from PySide6.QtGui import QPixmap
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+from .common import FRAME_RPC_COMMAND, SPLASH_NAME, SSH_SHARED
+from .files import FilesMixin
+
+
+class FrameBridge(QObject):
+    """Carry the existing headset UI's validated actions through SSH to the live daemon."""
+    def __init__(self, window, view):
+        super().__init__(view)
+        self.window, self.view = window, view
+        self.pending = set()
+        self._state_loaded = False
+        self._refresh_pending = False
+
+    @Slot(bool)
+    def previewMirror(self, enabled):
+        view = self.window.preview_view
+        if view:
+            view.page().runJavaScript('window.FrameWorkUI?.setPreviewMirror?.(' + json.dumps(enabled) + ')')
+
+    @Slot(str)
+    def selectBracer(self, which):
+        if which not in ('primary', 'secondary'):
+            return
+        for view in (self.window.frame_view, self.window.preview_view):
+            if view:
+                view.page().runJavaScript('window.FrameWorkUI?.selectBracer?.(' + json.dumps(which) + ')')
+
+    @Slot(str)
+    def request(self, raw):
+        try:
+            request = json.loads(raw)
+            ident = request['id']
+            if not isinstance(ident, int) or ident < 1 or len(raw) > 65536:
+                raise ValueError('Invalid Frame request')
+            if request.get('action') == 'menu_state':
+                self._deliver(ident, {'ok': True, 'value': {'open': True}})
+                return
+            self._run(request, ident)
+        except (ValueError, KeyError, TypeError) as exc:
+            self.window.message.setText('Frame request: ' + str(exc)[:150])
+
+    def _run(self, request, ident):
+        process = QProcess(self)
+        self.pending.add(process)
+        process.setProgram('ssh')
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
+                              self.window.frame_host, FRAME_RPC_COMMAND])
+        process.started.connect(lambda: (process.write((json.dumps(request) + '\n').encode()),
+                                          process.closeWriteChannel()))
+        process.finished.connect(lambda code, _status: self._finished(process, ident, code,
+                                                                     request.get('action'), request))
+        process.errorOccurred.connect(lambda _error: self._failed(process, ident))
+        process.start()
+        timeout = 190000 if request.get('action') == 'download_startup_movie' else 20000
+        watchdog = QTimer(process)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(process.kill)
+        watchdog.start(timeout)
+
+    def _failed(self, process, ident):
+        if process in self.pending and process.state() == QProcess.ProcessState.NotRunning:
+            if ident == 2147483647:
+                self._refresh_pending = False
+            self.pending.remove(process)
+            self._deliver(ident, {'ok': False, 'error': 'Could not start SSH to the Frame'})
+            process.deleteLater()
+
+    def _finished(self, process, ident, code, action=None, request=None):
+        if process not in self.pending:
+            return
+        self.pending.remove(process)
+        if ident == 2147483647:
+            self._refresh_pending = False
+        try:
+            if code != 0:
+                raise RuntimeError('Frame connection unavailable or control service is not installed')
+            raw = bytes(process.readAllStandardOutput())
+            if len(raw) > 4 * 1024 * 1024:
+                raise ValueError('Frame response is too large')
+            reply = json.loads(raw)
+            if not isinstance(reply, dict) or not isinstance(reply.get('ok'), bool):
+                raise ValueError('Invalid Frame response')
+        except (ValueError, RuntimeError) as exc:
+            reply = {'ok': False, 'error': str(exc)}
+        process.deleteLater()
+        self._deliver(ident, reply)
+        if action == 'set_desktop_fix' and reply.get('ok'):
+            self.window.refresh_status()
+
+    def _local_splash(self):
+        """PNG files in this PC's Splash_Images folder that are safe to offer to the Frame."""
+        folder = Path(self.window.pc_content_folders['splash_images'])
+        found = {}
+        try:
+            for path in itertools.islice(folder.iterdir(), 300):
+                if (SPLASH_NAME.fullmatch(path.name) and path.is_file() and not path.is_symlink() and
+                        0 < path.stat().st_size <= 20 * 1024 * 1024):
+                    found[path.name] = path
+        except OSError:
+            pass
+        return dict(sorted(found.items())[:40])
+
+    @Slot(str, str)
+    def importSplash(self, folder, present_json):
+        """Copies this PC's splash PNGs that the Frame does not have yet, when the user asks."""
+        def done(result):
+            self.view.page().runJavaScript('window.FrameWorkDesktopSplashImported&&FrameWorkDesktopSplashImported(' +
+                                           json.dumps(result) + ')')
+        try:
+            present = json.loads(present_json)
+            if not isinstance(present, list) or not all(isinstance(name, str) for name in present):
+                raise ValueError
+        except (ValueError, TypeError):
+            done({'error': 'Invalid splash image list'})
+            return
+        if not isinstance(folder, str) or not FilesMixin._valid_frame_folder(folder):
+            done({'error': 'The Frame splash folder is not valid'})
+            return
+        local = self._local_splash()
+        missing = [path for name, path in local.items() if name not in set(present)][:20]
+        if not missing:
+            done({'copied': 0, 'skipped': len(local)})
+            return
+        process = QProcess(self)
+        self.pending.add(process)
+        process.setProgram('scp')
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=3',
+                              *[str(path) for path in missing], self.window.frame_host + ':' + folder[2:] + '/'])
+        def copied(code, _status):
+            if process in self.pending:
+                self.pending.remove(process)
+                if code == 0:
+                    done({'copied': len(missing), 'skipped': len(local) - len(missing)})
+                else:
+                    error = bytes(process.readAllStandardError()).decode('utf-8', 'replace').strip().splitlines()
+                    done({'error': 'Could not copy to the Frame' + (': ' + error[-1][:160] if error else '.')})
+            process.deleteLater()
+        process.finished.connect(copied)
+        process.start()
+        watchdog = QTimer(process)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(process.kill)
+        watchdog.start(120000)
+
+    @Slot(str, str, int, int)
+    def splashPreview(self, key, path, size, modified):
+        """A copy of one Frame splash image to show here, cached by path, size and time."""
+        def ready(url, error=''):
+            self.view.page().runJavaScript('window.FrameWorkDesktopSplashReady&&FrameWorkDesktopSplashReady(' +
+                                           ','.join(json.dumps(item) for item in (key, url, error)) + ')')
+        if (not isinstance(key, str) or len(key) > 40 or not isinstance(path, str) or not path.startswith('/home/') or
+                not path.lower().endswith('.png') or '..' in Path(path).parts or len(path) > 600 or
+                not 0 < size <= 20 * 1024 * 1024):
+            ready('', 'This Frame image cannot be previewed here.')
+            return
+        cache = Path.home() / '.cache/framework-pc/splash'
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = cache / (hashlib.sha256(f'{path}|{size}|{modified}'.encode()).hexdigest()[:24] + '.png')
+        if target.is_file() and target.stat().st_size == size:
+            ready(QUrl.fromLocalFile(str(target)).toString())
+            return
+        part = target.with_suffix('.part')
+        process = QProcess(self)
+        process.setProgram('scp')
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                              '-o', 'ConnectTimeout=3', self.window.frame_host + ':' + path, str(part)])
+        def copied(code, _status):
+            try:
+                if code != 0 or not part.is_file() or part.stat().st_size != size:
+                    raise RuntimeError('Could not copy the image from the Frame.')
+                if QPixmap(str(part)).isNull():
+                    raise RuntimeError('The Frame image is not a readable PNG.')
+                part.replace(target)
+                ready(QUrl.fromLocalFile(str(target)).toString())
+            except (OSError, RuntimeError) as exc:
+                part.unlink(missing_ok=True)
+                ready('', str(exc))
+            finally:
+                process.deleteLater()
+        process.finished.connect(copied)
+        process.start()
+        watchdog = QTimer(process)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(process.kill)
+        watchdog.start(60000)
+
+    def _deliver(self, ident, reply):
+        state_reply = reply.get('ok') and isinstance(reply.get('value'), dict) and 'config' in reply['value']
+        script = ('(()=>{if(!window.FrameWorkUI)return false;FrameWorkUI.receive(' + str(ident) + ',' +
+                  json.dumps(reply, ensure_ascii=True) + ');')
+        if state_reply and ident == 2147483647:
+            script += 'FrameWorkUI.receiveState(' + json.dumps(reply['value'], ensure_ascii=True) + ');'
+        script += 'return true;})()'
+        if state_reply:
+            # Refresh can answer before WebEngine has loaded the UI. Only count
+            # a state as loaded after JavaScript actually accepted the delivery.
+            self.view.page().runJavaScript(script, lambda delivered: setattr(self, '_state_loaded', True) if delivered else None)
+        else:
+            self.view.page().runJavaScript(script)
+        if state_reply:
+            self.window.frame_config = reply['value']['config']
+            for other in (self.window.frame_view, self.window.preview_view):
+                if other is not None and other is not self.view:
+                    other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' +
+                                               json.dumps(reply['value'], ensure_ascii=True) + ')')
+            self.window._set_frame_status(True, self.window._battery)
+            self.window._theme_from_state(reply['value'])
+
+    def refresh(self):
+        if self._refresh_pending:
+            return
+        self._refresh_pending = True
+        self._run({'id': 2147483647, 'action': 'get_state', 'arg': {}}, 2147483647)
+
+    def stop(self):
+        for process in tuple(self.pending):
+            process.blockSignals(True)
+            process.kill()
+            process.waitForFinished(500)
+        self.pending.clear()
+        self._refresh_pending = False
+
+    @Slot(str, str, int)
+    def preview(self, movie_id, file_url, size=0):
+        if not isinstance(movie_id, str) or len(movie_id) > 200 or not isinstance(file_url, str):
+            self._preview_ready(str(movie_id)[:200], '', 'Invalid preview source.')
+            return
+        if file_url.startswith('https://'):
+            self._preview_ready(movie_id, file_url, '')
+            return
+        parsed = urlparse(file_url)
+        path = unquote(parsed.path)
+        allowed = (
+            '/home/steamos/.local/share/Steam/config/uioverrides/movies/',
+            '/home/steamos/.local/share/Steam/config/communityitemscache/startupmovies/',
+            '/home/steamos/.local/share/Steam/steamui/movies/',
+        )
+        if (parsed.scheme != 'file' or parsed.netloc or not path.endswith('.webm') or
+                not any(path.startswith(root) for root in allowed) or '..' in Path(path).parts):
+            self._preview_ready(movie_id, '', 'This Frame video cannot be previewed here.')
+            return
+        cache = Path.home() / '.cache/framework-pc/previews'
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # A known size names the copy, so a changed file is copied again; without one, a copy is
+        # trusted for an hour.
+        size = size if isinstance(size, int) and 0 < size <= 80 * 1024 * 1024 else 0
+        target = cache / (hashlib.sha256(f'{path}|{size}'.encode()).hexdigest()[:24] + '.webm')
+        if target.is_file() and target.stat().st_size > 0 and (
+                target.stat().st_size == size if size else time.time() - target.stat().st_mtime < 3600):
+            self._preview_ready(movie_id, QUrl.fromLocalFile(str(target)).toString(), '')
+            return
+        part = target.with_suffix('.part')
+        process = QProcess(self)
+        process.setProgram('scp')
+        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                              '-o', 'ConnectTimeout=3', self.window.frame_host + ':' + path, str(part)])
+        process.finished.connect(lambda code, _status: self._preview_copied(process, code, movie_id, part, target, size))
+        process.start()
+        watchdog = QTimer(process)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(process.kill)
+        watchdog.start(120000)
+
+    def _preview_copied(self, process, code, movie_id, part, target, size=0):
+        try:
+            if code != 0 or not part.is_file() or not 0 < part.stat().st_size <= 80 * 1024 * 1024 or \
+                    (size and part.stat().st_size != size):
+                raise RuntimeError('Could not copy the Frame video for preview.')
+            part.replace(target)
+            self._preview_ready(movie_id, QUrl.fromLocalFile(str(target)).toString(), '')
+        except (OSError, RuntimeError) as exc:
+            part.unlink(missing_ok=True)
+            self._preview_ready(movie_id, '', str(exc))
+        finally:
+            process.deleteLater()
+
+    def _preview_ready(self, movie_id, url, error):
+        self.view.page().runJavaScript('window.FrameWorkDesktopPreviewReady&&FrameWorkDesktopPreviewReady(' +
+                                       ','.join(json.dumps(item) for item in (movie_id, url, error)) + ')')

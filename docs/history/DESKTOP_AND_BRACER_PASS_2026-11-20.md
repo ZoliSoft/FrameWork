@@ -111,6 +111,34 @@ Sizes now: `main_ui.js` 5,743 lines, `frame_overlay.cpp` 5,258, `framework_gui.p
 
 None of these change behaviour; each is a refactor between test rounds.
 
+### Done (same day)
+
+| File | Before | After |
+|---|---|---|
+| `framework/server.py` | 2,368 | 1,218, plus `framework/rpc/` (7 areas, 108 actions) |
+| `pc/framework_gui.py` | 4,479 | 437, plus `pc/pc_gui/` (11 modules) |
+| `modules/dock_folders/main_ui.js` | 5,743 | built from `modules/dock_folders/ui/` (22 parts) |
+| `native/frame_overlay.cpp` | 5,258 | 2,192, plus `native/overlay/` (5 parts) |
+
+- **RPC.** Each action is a method marked `@rpc_action(names, which=…, locked=…)`; `ROUTES` maps
+  names to methods and `FrameWork.rpc` dispatches through it. Checked against the old `if` chain
+  for every action name × caller (1,509 cases, same branch, same permission error, same lock);
+  `tests/test_rpc_routes.py` keeps the table's rules.
+- **PC app.** Widgets, `FrameBridge`, `FrameInstallDialog` and shared helpers have their own
+  modules; `Window` is assembled from one mixin per area (Dashboard, Files, Frame view, PC
+  Companion settings, Updates, Theme, Service). `install-pc.sh` and `install-screens.sh` install
+  `pc_gui/`; `test_pc_install` runs the staged GUI under `python3 -I`. An offscreen tour of all 27
+  screens matched the pre-split app (differences ≤0.2% of pixels, the live readings).
+- **Panel script.** One script where it runs, so `main_ui.js` stays committed as the built file:
+  `python3 tools/build_main_ui.py` joins the parts (each marked `// ── ui/<part> ──`) and
+  `tests/test_ui_build.py` fails while the two differ. Installers and loaders are unchanged.
+- **Native.** Vulkan upload, PanelPose, the Bracer's settings, LaserGate and WristMenu are headers
+  included where they were, so the compiler sees the same unit: object code and read-only data
+  identical to the unsplit build. `install.sh` copies `native/overlay/` and passes
+  `-Wno-subobject-linkage`; tests read the expanded source (`tests/native_source.py`).
+  `main()` (about 1,860 lines) is still one function; splitting it changes code and needs a
+  headset test.
+
 ## Not changed
 
 - Native code. Rail names show in the headset's Settings → Bracers and the PC; labels painted on

@@ -275,8 +275,9 @@ class RemoveMovieRPCTest(unittest.IsolatedAsyncioTestCase):
                 next(item for item in test.owned if item['item_id'] == item_id)['local'] = ''
         home = patch('framework.customization.Path.home', return_value=self.home)
         home.start(); self.addCleanup(home.stop)
-        settings = patch('framework.server.SteamMovieSettings', Settings)
-        settings.start(); self.addCleanup(settings.stop)
+        for where in ('framework.server', 'framework.rpc.appearance'):
+            settings = patch(where + '.SteamMovieSettings', Settings)
+            settings.start(); self.addCleanup(settings.stop)
 
     async def remove(self):
         return await self.app.rpc('main', {'action': 'remove_startup_movie',

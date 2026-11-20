@@ -1,0 +1,421 @@
+  function node(tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    if (cls) el.className = cls;
+    return el;
+  }
+  function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
+  function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
+  // The headset draws this page in software: anything rebuilt is laid out and repainted again
+  // even when it looks the same, and a window-wide Command Bar is wide. A fresh build of the
+  // bar or the rail is compared with what is showing; elements that match stay in place and
+  // take the fresh build's click actions, so only what changed is drawn again. Subtrees with
+  // form fields or media are always replaced (their state is not in the markup).
+  const LIVE_PARTS = 'input,select,textarea,video,canvas,iframe';
+  function markup(el) {
+    if (el.matches?.(LIVE_PARTS) || el.querySelector?.(LIVE_PARTS)) return null;
+    const html = el.outerHTML;
+    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph') : null;
+  }
+  function adopt(kept, fresh, moved) {
+    if (fresh.fwClick) kept.fwClick = fresh.fwClick;
+    moved.set(fresh, kept);
+    for (let i = 0; i < fresh.children.length; i++) adopt(kept.children[i], fresh.children[i], moved);
+  }
+  // Brings `target`'s element children in line with `fresh`, keeping matching ones where they
+  // are. `moved` maps fresh elements to the kept ones that stand in for them.
+  function morphChildren(target, fresh, moved = new Map()) {
+    const old = Array.from(target.children), oldMarks = old.map(markup);
+    let cursor = 0;
+    for (const next of fresh) {
+      const mark = markup(next);
+      let hit = -1;
+      if (mark !== null) for (let i = cursor; i < old.length; i++) if (oldMarks[i] === mark) { hit = i; break; }
+      if (hit >= 0) {
+        for (let i = cursor; i < hit; i++) old[i].remove();
+        adopt(old[hit], next, moved);
+        cursor = hit + 1;
+      } else if (cursor < old.length) target.insertBefore(next, old[cursor]);
+      else target.appendChild(next);
+    }
+    for (let i = cursor; i < old.length; i++) old[i].remove();
+    return moved;
+  }
+  // Inline custom properties are set only when they change: a change on the page root restyles
+  // every element.
+  function setVar(target, name, value) {
+    if (!target?.style) return;
+    if (value) { if (target.style.getPropertyValue?.(name) !== value) target.style.setProperty?.(name, value); }
+    else if (target.style.getPropertyValue?.(name) !== '') target.style.removeProperty?.(name);
+  }
+  function playSound(kind = 'tap') {
+    if (snapshot?.config?.modules?.dock_folders?.sound_enabled === false) return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      if (!audioContext) audioContext = new Audio();
+      audioContext.resume?.().catch?.(() => {});
+      const notes = kind === 'close' ? [560, 390] : kind === 'tab' ? [520, 700] : [620];
+      const start = audioContext.currentTime;
+      notes.forEach((frequency, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const at = start + index * 0.055;
+        oscillator.type = 'sine'; oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.028, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.095);
+        oscillator.connect(gain); gain.connect(audioContext.destination);
+        oscillator.start(at); oscillator.stop(at + 0.1);
+      });
+      // A running context keeps an audio output stream (and its thread) busy while idle;
+      // suspend it once the cue has played. The next cue resumes it.
+      clearTimeout(audioIdleTimer);
+      audioIdleTimer = setTimeout(() => { audioContext?.suspend?.()?.catch?.(() => {}); }, 1500);
+    } catch (_) { /* Audio is optional when the web renderer cannot play it. */ }
+  }
+  function action(text, click, cls, disabled = false, soundKind = 'tap') {
+    const btn = node('button', text, cls || ''); btn.type = 'button'; btn.disabled = disabled;
+    // The action lives on the button, so a button kept by morphChildren runs its fresh build's action.
+    btn.fwClick = click;
+    btn.addEventListener('click', event => { try {
+      if(btn.dataset.fwPanelModule && (panelModuleDrag || Date.now()<panelModuleClickAfter))return;
+      if (!btn.disabled) playSound(soundKind); btn.fwClick(event); }
+      catch (e) { setError(String(e)); } });
+    return btn;
+  }
+  function svgNode(tag, attributes = {}) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, String(value));
+    return el;
+  }
+  // Small icons drawn without the octagon frame, for Control Strip chips.
+  const PLAIN_GLYPHS = new Set(['plug', 'plug_bolt', 'plug_check', 'battery', 'chevron_up', 'chevron_down', 'alert']);
+  // `shapes` draws SteamVR's own 36x36 icon (filled paths) inside the octagon frame instead of
+  // a FrameWork drawing; `fill` is its colour, FrameWork's gradient by default.
+  function glyph(kind, shapes = null, fill = '') {
+    const id = 'fw-glyph-' + ++glyphSequence;
+    const svg = svgNode('svg', {viewBox:'0 0 64 64',class:'fw-symbol','aria-hidden':'true'});
+    const gradient = svgNode('linearGradient', {id,x1:'0%',y1:'0%',x2:'100%',y2:'100%'});
+    append(gradient, svgNode('stop', {offset:'0%','stop-color':'var(--fw-accent-blue)'}),
+      svgNode('stop', {offset:'100%','stop-color':'var(--fw-accent)'}));
+    svg.appendChild(append(svgNode('defs'), gradient));
+    if (kind !== 'trash' && !PLAIN_GLYPHS.has(kind)) svg.appendChild(svgNode('path',
+      {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'var(--fw-surface)',
+        stroke:`url(#${id})`,'stroke-width':'3'}));
+    // Module tab drawings fill the whole square; shrink them to sit inside the octagon.
+    const target = ['apps', 'fan', 'heartbeat', 'palette'].includes(kind)
+      ? svg.appendChild(svgNode('g', {transform:'translate(7.7 7.7) scale(0.76)'})) : svg;
+    const paths = {
+      lock:'M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5',
+      unlock:'M24 29V24a8 8 0 0 1 15-4 M22 29h20v17H22z M32 36v5',
+      move:'M32 16v32 M16 32h32 M26 22l6-6 6 6 M26 42l6 6 6-6 M22 26l-6 6 6 6 M42 26l6 6-6 6',
+      reset:'M20 28a14 14 0 1 1 0 12 M20 18v10h10',
+      plus:'M32 20v24 M20 32h24',
+      refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
+      close:'M23 23l18 18 M41 23L23 41',
+      attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      popout:'M20 26v18h24V26 M26 34h12 M32 30V16 M26 22l6-6 6 6',
+      back:'M39 21L27 32l12 11',
+      trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
+      apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
+      pencil:'M18 46l3-11 19-19 8 8-19 19z M37 19l8 8 M21 35l8 8',
+      wrench:'M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z',
+      bluetooth:'M22 23l20 18-10 9V14l10 9-20 18',
+      keyboard:'M14 22h36v20H14z M20 28h2 M27 28h2 M34 28h2 M41 28h2 M22 36h20',
+      mouse:'M22 26a10 10 0 0 1 20 0v12a10 10 0 0 1-20 0z M32 16v10',
+      gamepad:'M18 26h28l5 15a4 4 0 0 1-7 3l-5-6H25l-5 6a4 4 0 0 1-7-3z M24 30v6 M21 33h6 M40 31h1 M44 34h1',
+      headphones:'M18 40v-6a14 14 0 0 1 28 0v6 M16 38h6v10h-6z M42 38h6v10h-6z',
+      speaker:'M18 27h7l10-8v26l-10-8h-7z M41 25a10 10 0 0 1 0 14',
+      phone:'M24 14h16v36H24z M30 45h4',
+      computer:'M15 18h34v22H15z M26 46h12 M32 40v6',
+      monitor:'M14 17h36v25H14z M26 48h12 M32 42v6',
+      search:'M39 28a11 11 0 1 1-22 0a11 11 0 1 1 22 0z M36 36l11 11',
+      wifi:'M14 29a26 26 0 0 1 36 0 M20 36a17 17 0 0 1 24 0 M26 43a8 8 0 0 1 12 0 M32 49v.5',
+      airplane:'M32 13c2 0 3 2 3 5v9l14 8v4l-14-4v8l5 4v3l-8-2-8 2v-3l5-4v-8l-14 4v-4l14-8v-9c0-3 1-5 3-5z',
+      room_view:'M15 22v-6h8 M41 16h8v6 M49 42v6h-8 M23 48h-8v-6 M19 32s5-8 13-8 13 8 13 8-5 8-13 8-13-8-13-8z M32 29.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5z',
+      playspace:'M11 47l9-13h24l9 13z M32 17a4 4 0 1 1 0 8a4 4 0 1 1 0-8z M32 25v13 M26 31h12',
+      stream_pc:'M16 19h32v21H16z M26 46h12 M32 40v6 M25 31a10 10 0 0 1 14 0 M29 35a4 4 0 0 1 6 0',
+      plug:'M26 12v11 M38 12v11 M21 23h22v8a11 11 0 0 1-22 0z M32 42v10',
+      plug_bolt:'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M50 12L38 33h10l-5 19 14-24H46z',
+      plug_check:'M12 14v10 M24 14v10 M8 24h20v7a10 10 0 0 1-20 0z M18 41v11 M36 34l7 8 14-18',
+      remove:'M22 24h20 M25 24l1.6 23h10.8l1.6-23 M29 19h6 M30 30v11 M34 30v11',
+      save:'M18 17h22l7 7v23H18z M25 17v9h13v-9 M25 47V37h14v10',
+      eye:'M12 32s8-12 20-12 20 12 20 12-8 12-20 12-20-12-20-12z M32 26.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z',
+      speaker_off:'M18 27h7l10-8v26l-10-8h-7z M14 50L48 14',
+      microphone:'M26 19a6 6 0 0 1 12 0v12a6 6 0 0 1-12 0z M20 30a12 12 0 0 0 24 0 M32 42v7 M26 49h12',
+      microphone_off:'M26 19a6 6 0 0 1 12 0v12a6 6 0 0 1-12 0z M20 30a12 12 0 0 0 24 0 M32 42v7 M26 49h12 M16 49L48 15',
+      bell:'M32 14a3 3 0 0 1 3 3v1.5a11 11 0 0 1 8 10.5v7l4 5v2H17v-2l4-5v-7a11 11 0 0 1 8-10.5V17a3 3 0 0 1 3-3z M28 46a4 4 0 0 0 8 0',
+      check:'M20 33l8 8 16-17',
+      gift:'M17 26h30v8H17z M19 34h26v13H19z M32 26v21 M32 26c-4-8-12-6-9-1 M32 26c4-8 12-6 9-1',
+      friend:'M32 17a7 7 0 1 1 0 14a7 7 0 1 1 0-14z M19 47a13 13 0 0 1 26 0',
+      family:'M25 19a5 5 0 1 1 0 10a5 5 0 1 1 0-10z M40 21a4 4 0 1 1 0 8a4 4 0 1 1 0-8z M15 45a10 10 0 0 1 20 0 M33 45a8 8 0 0 1 16 0',
+      sale:'M17 31V17h14l17 17-14 14z M24 24h.5',
+      comment:'M16 18h32v20H30l-8 7v-7h-6z',
+      trade:'M18 26h26 M38 20l6 6-6 6 M46 40H20 M26 34l-6 6 6 6',
+      clip:'M16 20h32v24H16z M16 27h32 M22 20l4 7 M32 20l4 7 M42 20l4 7',
+      item:'M18 25l14-7 14 7v16l-14 7-14-7z M18 25l14 7 14-7 M32 32v16',
+      battery:'M10 22h38v20H10z M48 28h5v8h-5',
+      chevron_up:'M20 38l12-12 12 12',
+      chevron_down:'M20 26l12 12 12-12',
+      alert:'M32 12l22 38H10z M32 26v12 M32 44v1',
+      vr_headset:'M14 24h36a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H40l-4-6h-8l-4 6H14a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4z',
+      vr_controller:'M21 23a11 11 0 1 1 22 0 M28 26h8v20a4 4 0 0 1-8 0z M31 32h2',
+      vr_tracker:'M32 17l16 8v6l-16 8-16-8v-6z M32 39v8 M24 48h16',
+      vr_base_station:'M20 15h24v24H20z M26 21h12v12H26z M32 39v8 M24 48h16',
+      haptic_vest:'M24 14l-8 6v30h32V20l-8-6-8 6z M32 20v30 M22 28h3 M39 28h3 M22 36h3 M39 36h3 M22 44h3 M39 44h3',
+      haptic_arms:'M14 25h36v14H14z M21 30v4 M28 30v4 M36 30v4 M43 30v4',
+      haptic_hands:'M24 48V31l-5-8 M24 31V17 M30 30V13 M36 30V15 M42 32V21 M24 48h16l2-16 M28 40h2 M34 40h2',
+      haptic_feet:'M26 13h10v22l11 6v7H22V23z M27 42h2 M34 42h2 M41 42h2',
+      haptic_face:'M14 26h36v9a7 7 0 0 1-7 7H21a7 7 0 0 1-7-7z M21 34h2 M31 34h2 M41 34h2',
+      haptic_glove:'M24 48V31l-5-8 M24 31V17 M30 30V13 M36 30V15 M42 32V21 M24 48h16l2-16 M24 42h18',
+    };
+    if (kind === 'heartbeat') {
+      target.appendChild(svgNode('path', {d:'M7 33h10l6-11 8 22 7-16 4 5h15',fill:'none',
+        stroke:`url(#${id})`,'stroke-width':'4.5','stroke-linecap':'round','stroke-linejoin':'round'}));
+    } else if (kind === 'palette') {
+      target.appendChild(svgNode('path', {d:'M32 9C19 9 9 19 9 32s10 23 23 23h5c5 0 7-4 4-8-2-3 0-6 4-6h5c8 0 12-5 12-12C62 18 48 9 32 9Z',
+        fill:'none',stroke:`url(#${id})`,'stroke-width':'3.5','stroke-linejoin':'round'}));
+      for (const [cx,cy] of [[20,32],[26,20],[40,18],[50,29],[30,44]])
+        target.appendChild(svgNode('circle', {cx,cy,r:3,fill:`url(#${id})`}));
+    } else if (kind === 'dpad') {
+      // Controls: a D-pad, its outline at the other module drawings' weight, an arrow in each arm.
+      target.appendChild(svgNode('path', {d:'M25 13h14v12h12v14H39v12H25V39H13V25h12z',fill:'none',
+        stroke:`url(#${id})`,'stroke-width':'4','stroke-linejoin':'round'}));
+      target.appendChild(svgNode('path', {d:'M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z',
+        fill:`url(#${id})`}));
+    } else if (kind === 'fan') {
+      target.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
+        'stroke-width':'3'}));
+      for (const angle of [0, 120, 240]) target.appendChild(svgNode('path',
+        {d:'M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z',fill:`url(#${id})`,
+          transform:`rotate(${angle} 32 32)`}));
+      target.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
+        stroke:`url(#${id})`,'stroke-width':'2'}));
+    } else if (kind === 'gear') {
+      // A simple eight-tooth silhouette reads clearly at the header's small size.
+      svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
+        fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3) scale(.84) translate(6 6)'}));
+      svg.appendChild(svgNode('circle', {cx:32,cy:32,r:5.5,fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5'}));
+    } else if (kind === 'wifi' && shapes?.level !== undefined) {
+      // The dot and three arcs, lit from the inside out by signal strength.
+      ['M32 49v.5', 'M26 43a8 8 0 0 1 12 0', 'M20 36a17 17 0 0 1 24 0', 'M14 29a26 26 0 0 1 36 0'].forEach((d, index) => {
+        const lit = shapes.level == null || index <= shapes.level;
+        target.appendChild(svgNode('path', {d, fill:'none', stroke:lit ? `url(#${id})` : 'var(--fw-inactive)',
+          'stroke-opacity':lit ? 1 : 0.3, 'stroke-width':'4', 'stroke-linecap':'round', 'stroke-linejoin':'round'}));
+      });
+    } else if (kind === 'speaker' && shapes?.volume !== undefined) {
+      // Volume: the speaker, then a dot and up to three waves, each larger, for the level.
+      const level = volumeLevel(shapes.volume);
+      ['M12 27h6l9-8v26l-9-8h-6z', 'M33 32v.5', 'M37 26a8 8 0 0 1 0 12', 'M41 21a14 14 0 0 1 0 22',
+       'M45 16a20 20 0 0 1 0 32'].slice(0, 1 + level).forEach((d, index) => target.appendChild(svgNode('path', {d,
+        fill:'none', stroke:`url(#${id})`, 'stroke-width':'4', 'stroke-linecap':'round', 'stroke-linejoin':'round',
+        ...(index ? {'data-fw-wave':index} : {})})));
+    } else if (shapes?.length) {
+      const group = target.appendChild(svgNode('g', {transform:'translate(14 14)'}));
+      for (const shape of shapes) group.appendChild(svgNode('path', {d:shape.d, fill:fill || `url(#${id})`,
+        ...(shape.evenodd ? {'fill-rule':'evenodd','clip-rule':'evenodd'} : {})}));
+    } else if (paths[kind]) target.appendChild(svgNode('path', {d:paths[kind],fill:'none',stroke:`url(#${id})`,
+      'stroke-width':'4','stroke-linecap':'round','stroke-linejoin':'round'}));
+    return svg;
+  }
+  function iconAction(kind, label, click, extraClass = '', soundKind = 'tap') {
+    const btn = action(null, click, 'fw-symbol-button' + (extraClass ? ' ' + extraClass : ''), false, soundKind);
+    btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
+    return btn;
+  }
+  // App-wide icon buttons: a floppy disk saves or applies, a trash can removes, an eye previews.
+  // `armed` shows a remove button waiting for its confirming second tap.
+  function saveButton(label, click, disabled = false) {
+    const btn = iconAction('save', label, click, 'fw-icon-save'); btn.disabled = !!disabled; return btn;
+  }
+  function eyeButton(label, click, disabled = false) {
+    const btn = iconAction('eye', label, click, 'fw-icon-eye'); btn.disabled = !!disabled; return btn;
+  }
+  function trashButton(label, click, disabled = false, armed = false) {
+    const btn = iconAction('remove', armed ? 'Tap again to confirm: ' + label : label, click,
+      'fw-icon-trash' + (armed ? ' fw-armed' : ''));
+    btn.disabled = !!disabled; return btn;
+  }
+  // The power mark beside a battery: a plug with a bolt while charging, a plug with a check
+  // mark when plugged in but not charging, nothing on battery power.
+  function powerMark(charging, plugged) {
+    if (!charging && !plugged) return null;
+    const label = charging ? 'Plugged in, charging' : 'Plugged in, not charging';
+    const wrap = node('span', null, 'fw-power-mark'); wrap.title = label;
+    wrap.setAttribute('role', 'img'); wrap.setAttribute('aria-label', label);
+    const mark = glyph(charging ? 'plug_bolt' : 'plug_check');
+    mark.style.width = '100%'; mark.style.height = '100%';
+    wrap.appendChild(mark);
+    return wrap;
+  }
+  function batteryMeter(percent, charging, plugged) {
+    const wrap = node('span', null, 'fw-battery-chip');
+    const low = percent <= 20 && !charging;
+    const meter = node('span', null, 'fw-battery-meter' + (low ? ' fw-low' : ''));
+    meter.setAttribute('aria-hidden', 'true');
+    for (let index = 0; index < 4; index++) {
+      const slice = node('span', null, 'fw-battery-segment');
+      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, (percent - index * 25) * 4))}%`);
+      meter.appendChild(slice);
+    }
+    const mark = powerMark(charging, plugged);
+    append(wrap, ...(mark ? [mark] : []), meter,
+      node('span', `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
+    return wrap;
+  }
+  // Collapsed cards are remembered on this device.
+  const collapsedCards = new Set();
+  try { for (const id of JSON.parse(localStorage.getItem('framework-collapsed') || '[]')) collapsedCards.add(String(id)); }
+  catch (_) { /* storage is optional */ }
+  // A section on a card of its own. `build` fills it through `content`, like a page does.
+  // `closed`: it starts closed, and the ones opened are remembered instead (Settings).
+  const expandedCards = new Set();
+  try { for (const id of JSON.parse(localStorage.getItem('framework-expanded') || '[]')) expandedCards.add(String(id)); }
+  catch (_) { /* storage is optional */ }
+  function card(id, title, build, closed = false) {
+    const box = node('section', null, 'fw-card'); box.dataset.fwComponent = id;
+    const open = closed ? expandedCards.has(id) : !collapsedCards.has(id);
+    const head = action(null, () => {
+      const set = closed ? expandedCards : collapsedCards, key = closed ? 'framework-expanded' : 'framework-collapsed';
+      if (set.has(id)) set.delete(id); else set.add(id);
+      try { localStorage.setItem(key, JSON.stringify([...set])); } catch (_) {}
+      render();
+    }, 'fw-card-head', false, 'tab');
+    head.setAttribute('aria-expanded', String(open));
+    head.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title);
+    append(head, node('span', title, 'fw-card-title'), glyph(open ? 'chevron_up' : 'chevron_down'));
+    box.appendChild(head);
+    if (open) {
+      const body = node('div', null, 'fw-card-body'), outer = content;
+      content = body;
+      try { build(body); } finally { content = outer; }
+      box.appendChild(body);
+    }
+    return box;
+  }
+  // Dialog title with its close button on the same line.
+  function dialogHead(title, close, label = 'Close') {
+    return append(node('div', null, 'fw-dialog-head'), node('strong', title), iconAction('close', label, close, '', 'close'));
+  }
+  // A field and its buttons on one line (folder pickers).
+  function fieldRow(input, ...buttons) { return append(node('div', null, 'fw-field-row'), input, ...buttons); }
+  // Every on/off control is a slider switch.
+  function switchInput(checked, label) {
+    const input = node('input', null, 'fw-switch'); input.type = 'checkbox'; input.checked = !!checked;
+    input.setAttribute('role', 'switch'); input.setAttribute('aria-label', label);
+    input.setAttribute('aria-checked', checked ? 'true' : 'false');
+    input.addEventListener('change', () => input.setAttribute('aria-checked', input.checked ? 'true' : 'false'));
+    return input;
+  }
+  // ---- The layout shared by Customization, Tweaks and Settings ----
+  // Each page shows one tab at a time; the tab chosen on each page is remembered on this device.
+  const pageTabs = {};
+  try { Object.assign(pageTabs, JSON.parse(localStorage.getItem('framework-tabs') || '{}')); }
+  catch (_) { /* storage is optional */ }
+  function showTab(pageId, id) {
+    pageTabs[pageId] = id;
+    try { localStorage.setItem('framework-tabs', JSON.stringify(pageTabs)); } catch (_) {}
+  }
+  // The tab bar across the top of a page: `tabs` is [[id, label, attention]]. Returns the tab shown.
+  function subnav(pageId, label, tabs) {
+    const current = tabs.some(([id]) => id === pageTabs[pageId]) ? pageTabs[pageId] : tabs[0][0];
+    const bar = node('div', null, 'fw-subnav');
+    bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', label);
+    for (const [id, text, attention] of tabs) {
+      const tab = action(text, () => {
+        if (id === current) return;
+        showTab(pageId, id); renderedPage = ''; error = ''; render();
+      }, attention ? 'fw-attention' : '', false, 'tab');
+      tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(id === current));
+      tab.dataset.fwTab = pageId + ':' + id;
+      bar.appendChild(tab);
+    }
+    content.appendChild(bar);
+    return current;
+  }
+  // A titled group of rows, filled by `build` through `content`. `aside`: a short note at the
+  // right of the title. A group left empty is not shown.
+  function group(title, build, aside = '', locked = false) {
+    const box = node('section', null, 'fw-group'); box.dataset.fwGroup = title;
+    if (title) {
+      const head = append(node('div', null, 'fw-group-title'), node('span', title));
+      if (aside) head.appendChild(node('span', aside, 'fw-group-aside'));
+      box.appendChild(head);
+    }
+    const body = node('div', null, 'fw-group-body' + (locked ? ' fw-locked' : '')), outer = content;
+    content = body;
+    try { build(body); } finally { content = outer; }
+    box.appendChild(body);
+    if (body.children.length) content.appendChild(box);
+    return box;
+  }
+  // One setting: its label (and a one-line hint) on the left, its control(s) on the right.
+  // options.label: the whole row is a <label>, so tapping anywhere on it flips its switch.
+  // options.stack: the control goes under the label, full width (long option lists).
+  // options.why: why the control is unavailable, on its own line under the hint.
+  function setting(label, controls, hint = '', options = {}) {
+    const list = [].concat(controls ?? []).filter(Boolean);
+    const row = node(options.label ? 'label' : 'div', null, 'fw-set' + (options.stack ? ' fw-stack' : '') +
+      (options.locked ? ' fw-locked' : '') + (options.cls ? ' ' + options.cls : ''));
+    const text = append(node('span', null, 'fw-set-text'), node('span', label, 'fw-set-label'));
+    if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
+    if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
+    row.appendChild(text);
+    if (list.length) row.appendChild(append(node('span', null, 'fw-set-control'), ...list));
+    if (options.group) { row.setAttribute('role', 'group'); row.setAttribute('aria-label', options.group); }
+    return content.appendChild(row);
+  }
+  // A setting that is on or off: the usual slider switch at the row's right.
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}} = {}) {
+    const toggle = switchInput(checked, aria);
+    toggle.disabled = !!disabled;
+    Object.assign(toggle.dataset, data);
+    toggle.addEventListener('change', () => { toggle.disabled = true; apply(toggle.checked); });
+    setting(label, toggle, hint, {label:true, locked});
+    return toggle;
+  }
+  // A choice between a few options as one joined control; `options` is [[value, text, aria]].
+  function segmented(label, options, current, apply, disabled = false, full = false) {
+    const seg = node('div', null, 'fw-seg' + (full ? ' fw-seg-full' : ''));
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', label);
+    for (const [value, text, aria] of options) {
+      const chosen = value === current;
+      const btn = action(text, () => { if (!chosen) apply(value); }, chosen ? 'fw-on' : '', disabled);
+      btn.setAttribute('aria-pressed', String(chosen));
+      if (aria) btn.setAttribute('aria-label', aria);
+      seg.appendChild(btn);
+    }
+    return seg;
+  }
+  // − value +, for a number changed a step at a time.
+  function stepControl(label, shown, less, more, {lessLabel = 'less', moreLabel = 'more', canLess = true,
+    canMore = true, disabled = false} = {}) {
+    const down = action('−', less, '', disabled || !canLess), up = action('+', more, '', disabled || !canMore);
+    down.setAttribute('aria-label', `${label}: ${lessLabel}`); up.setAttribute('aria-label', `${label}: ${moreLabel}`);
+    return append(node('span', null, 'fw-step'), down, node('span', shown, 'fw-step-value'), up);
+  }
+  // A slider with its value beside it; the setting is written when the slider is let go.
+  function slideControl(label, min, max, step, value, format, commit, disabled = false) {
+    const range = node('input'); range.type = 'range'; range.min = min; range.max = max; range.step = step;
+    range.value = value; range.disabled = !!disabled; range.setAttribute('aria-label', label);
+    const shown = node('span', format(Number(value)), 'fw-slide-value');
+    range.addEventListener('pointerdown', holdRender);
+    range.addEventListener('input', () => { shown.textContent = format(Number(range.value)); });
+    range.addEventListener('change', () => { releaseRender(); commit(Number(range.value)); });
+    return append(node('span', null, 'fw-slide'), range, shown);
+  }
+  // A row of buttons at the foot of a group, and free content (pickers, grids) inside one.
+  function actions(...buttons) { return content.appendChild(append(node('div', null, 'fw-actions'), ...buttons.filter(Boolean))); }
+  function block(...children) { return content.appendChild(append(node('div', null, 'fw-block'), ...children.filter(Boolean))); }
+  // The state of what a page depends on, at its top: kind is good, warn, bad or off.
+  function statusBanner(kind, title, detail = '', pills = [], button = null) {
+    const text = append(node('span', null, 'fw-status-text'), node('span', title, 'fw-status-title'));
+    if (detail) text.appendChild(node('span', detail, 'fw-status-detail'));
+    const banner = append(node('div', null, 'fw-status fw-status-' + kind), node('span', null, 'fw-status-dot'), text);
+    banner.setAttribute('role', 'status');
+    if (pills.length) text.appendChild(append(node('span', null, 'fw-status-pills'),
+      ...pills.map(([pillKind, label]) => node('span', label, 'fw-pill fw-' + pillKind))));
+    if (button) banner.appendChild(button);
+    return content.appendChild(banner);
+  }

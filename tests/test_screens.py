@@ -601,6 +601,8 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
             self.assertEqual((dest / 'screensctl.py').read_bytes(), (ROOT / 'pc/screensctl.py').read_bytes())
             self.assertEqual((dest / 'screens_ui.py').read_bytes(), (ROOT / 'pc/screens_ui.py').read_bytes())
             self.assertEqual((dest / 'framework_gui.py').read_bytes(), (ROOT / 'pc/framework_gui.py').read_bytes())
+            for part in (ROOT / 'pc/pc_gui').glob('*.py'):
+                self.assertEqual((dest / 'pc_gui' / part.name).read_bytes(), part.read_bytes())
             for source in (ROOT/'pc/input').glob('*.json'):
                 self.assertEqual((dest/'native/input-r18'/source.name).read_bytes(),source.read_bytes())
             self.assertFalse(log.exists())

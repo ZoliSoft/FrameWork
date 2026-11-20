@@ -121,13 +121,13 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
             await open_popup()
             pressed.append(True)
             return True
-        with patch('framework.server.press_stop', fake_press):
+        with patch('framework.rpc.strip.press_stop', fake_press):
             await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'stop_streaming', 'confirm': True}})
         self.assertEqual(pressed, [True])
         self.assertEqual(self.js[-1], ('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray("streaming")'))
         async def missing(open_popup):
             return False
-        with patch('framework.server.press_stop', missing):
+        with patch('framework.rpc.strip.press_stop', missing):
             with self.assertRaisesRegex(ValueError, 'not available'):
                 await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'stop_streaming', 'confirm': True}})
 
@@ -150,7 +150,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         started = []
         async def start(client):
             started.append(client)
-        with patch('framework.server.start_stream', start):
+        with patch('framework.rpc.strip.start_stream', start):
             await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'start_streaming', 'host': '57'}})
             self.assertEqual(started, ['57'])
             self.app.health.streaming = True
