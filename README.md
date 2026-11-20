@@ -1,4 +1,4 @@
-# FrameWork v1.0.22
+# FrameWork v1.0.23
 
 Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.22 development source, deployed on the reviewed Frame and PC; hardware acceptance remains open.**
+**Status: v1.0.23 development source (tagged on `dev` to test the PC app's update path); hardware acceptance remains open.**
 The newest local release tag is v1.0.21. See the [November 12 state review](docs/history/STATE_REVIEW_2026-11-12.md)
 for live configuration, deployment gaps and validation results.
 
@@ -353,7 +353,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0.22 development build.
+why headset acceptance remains required for this v1.0.23 development build.
 
 ## Local test commands (development computer)
 

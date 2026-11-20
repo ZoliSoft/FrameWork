@@ -945,7 +945,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   diagnosticsTick(); await flush();
   assert.equal(find(panel, el => el.className === 'fw-content'), diagnosticsContent);
   assert.equal(diagnosticsContent.scrollTop, 220);
-  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage-panel:bar');
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:bar');
   const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module');
   stripToggle.checked = false; stripToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
@@ -1114,7 +1114,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const interfaceGroup = find(panel, el => el.dataset?.fwGroup === 'Panel Appearance');
   for (const label of ['Icon Size', 'Text Size'])
     assert.ok(find(interfaceGroup, el => el.attributes.get('aria-label') === label), label + ' is in Interface');
-  openTab(panel, 'manage-panel:bar');
+  openTab(panel, 'manage:bar');
   const barGroup = find(panel, el => el.dataset?.fwGroup === 'Command Bar');
   for (const label of ['Clock Size', 'Battery Size'])
     assert.ok(find(barGroup, el => el.attributes.get('aria-label') === label), label + ' is with the Command Bar');
@@ -1282,7 +1282,7 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
     .filter(el => el.className === 'fw-stream-pip').length;
   assert.equal(pips(), 1, 'one glowing pip for one link');
   strip.stream_links = 2;
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:bar');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   assert.equal(pips(), 2, 'two glowing pips on Multi-Link');
   assert.match(panel.textContent, /Hide Migrated System Tools/);
   assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
@@ -1541,7 +1541,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   volumeButton().fire('click'); await flush();
 
   // Settings: a switch per Command Bar item beside the modules, and the two side choices.
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:bar');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
   assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
     'notifications', 'battery']);
@@ -1586,10 +1586,13 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   openTab(panel, 'manage-panel:docking');
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
+  assert.ok(!byLabel('Command Bar Gap: smaller'), 'the Command Bar docks from its own settings');
+  assert.match(panel.textContent, /dropping the panel beside the window/);
+  // Settings → Command Bar: its own gap and width.
+  openTab(panel, 'manage:bar');
   byLabel('Command Bar Gap: smaller').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {bar_gap:2.5}]);
   assert.ok(!find(panel, el => el.dataset?.fwBarPlace), 'no Command Bar position buttons');
-  assert.match(panel.textContent, /dropping the panel beside the window/);
   // Command Bar width: as wide as the panel, or across the whole top of the window.
   assert.equal(byLabel('Command Bar as wide as the panel').attributes.get('aria-pressed'), 'true');
   byLabel('Command Bar across the top of the window').fire('click'); await flush();
@@ -1697,7 +1700,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.ok(!wristGroup('Arm'), 'switched off, only the switch shows');
   assert.ok(byLabel('Show This Bracer'));
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage-panel:docking');
+  openTab(panel, 'manage:bar');
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   byLabel('Command Bar as wide as the panel').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 1]);
@@ -1764,6 +1767,13 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
   window.FrameWorkUI.setView('panel');await flush();
   assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'),'Panel settings recover too');
+  assert.ok(!find(panel,e=>e.dataset?.fwTab==='manage-panel:bar'),'the Command Bar is not a Panel section');
+  // Frame Controls → Command Bar: the bar's own settings, with no Settings tabs around them.
+  window.FrameWorkUI.setView('bar');await flush();
+  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage')));
+  assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Enable Command Bar module'));
+  window.FrameWorkUI.setView('panel');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'));
   assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
   window.FrameWorkUI.dispose();
 });
@@ -1803,9 +1813,15 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
   assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
   openTab(panel, 'manage-panel:docking');
-  assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Panel Gap: larger'));
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
+  // Settings → Command Bar: on or off, its items, and its own docking.
+  openTab(panel, 'manage:bar');
+  assert.ok(byLabel('Enable Command Bar module') && byLabel('Show Clock on the Command Bar'));
+  assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
+  assert.ok(byLabel('Command Bar Gap: larger') && !byLabel('Panel Gap: larger'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Return Command Bar'));
+  openTab(panel, 'manage-panel:docking');
   byLabel('Return the Command Bar to the panel').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');
@@ -2406,6 +2422,45 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   window.FrameWorkUI.dispose();
 });
 
+test('Bracer layout: icons point as they do on each arm, whatever rotation that arm needs', async () => {
+  // A left and a right Bracer as fitted on a Frame (2026-11-20): the left needs All Button Rotation
+  // -180° for its icons to stand upright on the arm, the right none. Both read upright in the layout.
+  const fit={bracerRadius:.07,bracerLength:.3,bracerScale:.75,bracerFlare:.04,size:.045,railSize:.045,on:true,locked:false,frameworkButton:true};
+  const primary={...fit,hand:'left',roll:116.6159,tilt:-21.8706,railTurn:29.1947,along:.1583,lift:.0461,side:.0441,spin:9.5216,railStep:.035,
+    buttonRotation:-180,buttonRotations:{},rail:['home','cooling','manage'],
+    placements:{framework:{face:5,along:.025,across:0},home:{face:5,along:.075,across:0},cooling:{face:5,along:.175,across:0},manage:{face:4,along:.275,across:0}}};
+  const secondary={...fit,hand:'right',roll:62.9937,tilt:-80.9519,railTurn:0,along:.1387,lift:.0738,side:.0313,spin:78.2163,railStep:.04,
+    buttonRotation:0,buttonRotations:{},rail:['manage','bracer_lock'],
+    placements:{framework:{face:1,along:.025,across:0},manage:{face:2,along:.075,across:0},bracer_lock:{face:2,along:.275,across:0}}};
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>{const e=new Element(tag);e.clientWidth=600;return e;},
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist:primary,wristSecondary:secondary,
+      bracer:{on:true,tracked:true,open:true,module:''},bracerSecondary:{on:true,tracked:true,open:true,module:''}}};
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){
+    const r=JSON.parse(raw);
+    if(r.action==='panel_action'&&r.arg.action==='wrist'){
+      const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
+    }
+    queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  const turns=()=>descendants(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'))
+    .filter(e=>e.className.split(' ').includes('fw-filled')).map(cell=>cell.children[0].style.transform||'');
+  assert.equal(JSON.stringify([...new Set(turns())]),'[""]');
+  assert.equal(turns().length,4);
+  // Turning every button a quarter turn turns the layout's icons with them.
+  state.panel_state.wrist={...primary,buttonRotation:-90};window.FrameWorkUI.receiveState({...state,pushed:1});await flush();await flush();
+  assert.equal(JSON.stringify([...new Set(turns())]),'["rotate(-90deg)"]');
+  // The second Bracer: upright with no rotation at all.
+  window.FrameWorkUI.selectBracer('secondary');await flush();await flush();
+  assert.equal(turns().length,3);
+  assert.equal(JSON.stringify([...new Set(turns())]),'[""]');
+});
+
 test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{
   const head=new Element('head'),body=new Element('body');
   const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
@@ -2423,7 +2478,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bracers','System']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','System']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');

@@ -25,16 +25,64 @@
     if (reply.ok) { monitorService = reply.value; error = ''; render(); }
     else setError(reply.error || 'PC monitor service could not be changed');
   }
+  // Space between the active window and a panel or Command Bar docked beside or above it (cm).
+  function gapSetting(key, label) {
+    const value = typeof dock()[key] === 'number' ? dock()[key] : 3;
+    const set = next => request('set_panel_gaps', {[key]:Math.round(Math.max(0, Math.min(15, next)) * 10) / 10});
+    setting(label, stepControl(label, value.toFixed(1) + ' cm', () => set(value - 0.5), () => set(value + 0.5),
+      {lessLabel:'smaller', moreLabel:'larger', canLess:value > 0, canMore:value < 15}));
+  }
+  // The Command Bar: its own feature (Settings → Command Bar in the headset; Frame Controls →
+  // Command Bar on the PC): on or off, its sizes and items, and where it docks.
+  function renderBarSettings(panelHost) {
+    group('Command Bar', () => {
+      switchSetting('Command Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
+        {aria:'Enable Command Bar module', hint:'Status and quick controls above the panel.'});
+      if (!stripEnabled()) return;
+      switchSetting('Hide Migrated System Tools', snapshot.config.modules.control_strip?.hide_tray !== false,
+        enabled => request('set_strip_hide_tray', {enabled}), {hint:"Hides Steam's own taskbar icons for the items the bar shows."});
+      setting('Clock Size', sizeControl('clock', clockSize(), size => request('set_clock_size', {size}), 'fwClockSize'),
+        '', {group:'Clock Size'});
+      setting('Battery Size', sizeControl('battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize'),
+        '', {group:'Battery Size'});
+    });
+    if (!stripEnabled()) return;
+    group('Command Bar Items', () => {
+      switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
+        ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
+        ['streaming', 'PC Streaming'], ['notifications', 'Notifications'], ['battery', 'Battery']]
+        .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
+          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
+    });
+    if (!panelHost) return;
+    const native = panelHost;
+    group('Docking', () => {
+      gapSetting('bar_gap', 'Command Bar Gap');
+      // A Command Bar docked above the window can span the window's whole width (room for more controls).
+      const across = native.stripDock === 3;
+      // A width dragged at the bar's right end is neither: Panel brings back the panel's width.
+      const width = across ? 'window' : !native.stripSized ? 'panel' : '';
+      setting('Command Bar Width', segmented('Command Bar Width', [
+        ['panel', 'Panel', 'Command Bar as wide as the panel'],
+        ['window', 'Window', 'Command Bar across the top of the window']], width,
+        next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
+      // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
+      if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
+      block(node('p', native.remote ? 'These change the Command Bar in the headset; dock it there by dropping it above ' +
+        'the window.' : "Dock by dropping the Command Bar just above the window's left end, middle or right end. A " +
+        'detached bar can be resized by holding and moving its right end.', 'fw-muted'));
+    });
+  }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
     const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
-    // The PC app's Settings tab: Panel and Bracer settings sit beside their VR preview under Frame
+    // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC Companion.
     const pcSettings=desktopControls&&!desktopPanelSetup;
-    const tab=desktopPanelSetup?'panel':subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
-      ['general','General'],['panel','Panel'],['bracers','Bracers'],['system','System']]);
-    if(pcSettings)block(node('p','Panel and Bracer settings are in Frame Controls, beside their VR preview. Folders, '+
+    const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
+      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['system','System']]);
+    if(pcSettings)block(node('p','Panel, Command Bar and Bracer settings are in Frame Controls, beside their VR preview. Folders, '+
       'backups and the PC capture service are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
@@ -44,7 +92,7 @@
       });
       renderVrSettings();
     }else if(tab==='panel'){
-      const section=subnav('manage-panel','Panel settings',[['appearance','Appearance'],['bar','Command Bar'],['docking','Docking'],['apps','Apps']]);
+      const section=subnav('manage-panel','Panel settings',[['appearance','Appearance'],['docking','Docking'],['apps','Apps']]);
       if(section==='appearance')group('Panel Appearance',()=>{
         setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
           'fwIconSize'), '', {group:'Icon Size'});
@@ -72,51 +120,16 @@
 
         block(node('p','Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.','fw-muted'));
       });
-      else if(section==='bar'){
-      group('Command Bar', () => {
-        switchSetting('Command Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
-          {aria:'Enable Command Bar module', hint:'Status and quick controls above the panel.'});
-        if (!stripEnabled()) return;
-        switchSetting('Hide Migrated System Tools', snapshot.config.modules.control_strip?.hide_tray !== false,
-          enabled => request('set_strip_hide_tray', {enabled}), {hint:"Hides Steam's own taskbar icons for the items the bar shows."});
-        setting('Clock Size', sizeControl('clock', clockSize(), size => request('set_clock_size', {size}), 'fwClockSize'),
-          '', {group:'Clock Size'});
-        setting('Battery Size', sizeControl('battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize'),
-          '', {group:'Battery Size'});
-      });
-      if (stripEnabled()) group('Command Bar Items', () => {
-        switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
-          ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-          ['streaming', 'PC Streaming'], ['notifications', 'Notifications'], ['battery', 'Battery']]
-          .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-            {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
-      });
-      }else if(section==='docking'){
+      else if(section==='docking'){
       if (panelHost) {
         const native = panelHost;
         group('Docking', () => {
-          // Space between the active window and the docked panel, and a Command Bar docked above it.
-          for (const [key, label] of [['dock_gap', 'Panel Gap'], ['bar_gap', 'Command Bar Gap']]) {
-            const value = typeof dock()[key] === 'number' ? dock()[key] : 3;
-            const set = next => request('set_panel_gaps', {[key]:Math.round(Math.max(0, Math.min(15, next)) * 10) / 10});
-            setting(label, stepControl(label, value.toFixed(1) + ' cm', () => set(value - 0.5), () => set(value + 0.5),
-              {lessLabel:'smaller', moreLabel:'larger', canLess:value > 0, canMore:value < 15}));
-          }
-          // A Command Bar docked above the window can span the window's whole width (room for more controls).
-          const across = native.stripDock === 3;
-          // A width dragged at the bar's right end is neither: Panel brings back the panel's width.
-          const width = across ? 'window' : !native.stripSized ? 'panel' : '';
-          setting('Command Bar Width', segmented('Command Bar Width', [
-            ['panel', 'Panel', 'Command Bar as wide as the panel'],
-            ['window', 'Window', 'Command Bar across the top of the window']], width,
-            next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
-          // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
-          actions(action('Reset Panel', () => native.reset()),
-            native.stripDetached && native.strip ? action('Return Command Bar', () => native.strip(false)) : null);
-          block(node('p', native.remote ? 'These change the panel and Command Bar in the headset; dock them there by ' +
-            'dropping them beside or above the window.' :
-            "Dock by dropping the panel beside the window's left or right edge, and the Command Bar just above its " +
-            'left end, middle or right end. A detached bar can be resized by holding and moving its right end.', 'fw-muted'));
+          // Space between the active window and the docked panel.
+          gapSetting('dock_gap', 'Panel Gap');
+          actions(action('Reset Panel', () => native.reset()));
+          block(node('p', native.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
+            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
+            'docking is in its own settings.', 'fw-muted'));
         });
       }
         if(!panelHost)statusBanner('off','Panel docking unavailable','Connect the native Frame panel to change docking.');
@@ -141,6 +154,8 @@
         }
       });
       }
+    }else if(tab==='bar'){
+      renderBarSettings(panelHost);
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');

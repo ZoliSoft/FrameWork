@@ -149,8 +149,23 @@
     }
     native.wrist({[key]:value,placements:{...next.placements,...placed}});
   }
+  // Which way a button's artwork points in the layout, in degrees clockwise from up: its top on
+  // the Bracer (cuffButtonFrame, with every rotation applied) seen from outside the arm, with the
+  // wrist end where the layout puts it. The layout lists the rails Top first, which is the arm's
+  // surface mirrored top to bottom, so each icon is turned as it looks on the arm itself.
+  function cuffArtAngle(wrist,key){
+    const {sub,dot,unit}=cuffMath,basis=cuffBasis(wrist),rails=cuffRails(wrist),spot=cuffSpot(wrist,key);
+    const at=s=>cuffBodyPoint(cuffPoint(s,wrist),wrist,basis),{up}=cuffButtonFrame(spot,wrist,key,basis);
+    const step=cuffShape(wrist).length/cuffSlots(wrist)/2,order=rails[spot.face].order;
+    const rail=o=>rails.find(r=>r.order===((o%8)+8)%8).face;
+    let right=unit(sub(at({...spot,along:spot.along+step}),at(spot)));
+    if(wrist.hand!=='right')right=right.map(v=>-v);
+    const top=unit(sub(at({...spot,face:rail(order+1)}),at({...spot,face:rail(order-1)})));
+    const angle=Math.atan2(dot(up,right),dot(up,top))*180/Math.PI;
+    return Math.abs(angle)<.5?0:Math.round(angle*10)/10;
+  }
   function buttonArt(wrist,key){
-    const art=key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings');
-    art.style.transform=`rotate(${-((wrist.buttonRotation||0)+(wrist.buttonRotations?.[key]||0))}deg)`;
+    const art=key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
+    if(angle)art.style.transform=`rotate(${angle}deg)`;
     return art;
   }

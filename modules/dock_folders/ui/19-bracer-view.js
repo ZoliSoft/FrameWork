@@ -1,8 +1,8 @@
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bracer'].includes(view)) return;
-    if (view === 'panel' && desktopControls) {
-      openPage('manage'); desktopPanelSetup = true; render(); return;
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer'].includes(view)) return;
+    if (view !== 'bracer' && desktopControls) {
+      openPage('manage'); desktopPanelSetup = view; render(); return;
     }
     desktopPanelSetup = false;
     if (view === 'bracer') {

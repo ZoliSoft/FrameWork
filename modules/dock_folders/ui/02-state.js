@@ -82,6 +82,7 @@
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
   let bracerPreviewFace = null, bracerEditButton = 'framework';
   const bracerCameras={primary:{yaw:0,pitch:0,roll:0},secondary:{yaw:0,pitch:0,roll:0}};
+  // The PC app's Frame Controls → Panel or Command Bar: the settings of that part only ("panel", "bar").
   let desktopPanelSetup = false;
   const desktopControls = window.FrameWorkDesktopRole === 'controls';
   const desktopPreview = window.FrameWorkDesktopRole === 'preview';

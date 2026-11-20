@@ -1,3 +1,24 @@
+# FrameWork v1.0.23 (development) — Command Bar settings of its own, upright layout icons
+
+Tagged on `dev` (November 20) to test updating the Frame and the PC from the PC app; hardware
+acceptance remains open.
+
+- **Command Bar settings of their own.** The PC app's Frame Controls has three parts: **Panel**,
+  **Command Bar** and **Bracer**. Command Bar holds the bar's switch, Hide Migrated System Tools,
+  Clock and Battery Size, its items, and its docking (Command Bar Gap, Width, Return Command Bar).
+  In the headset, Settings has a **Command Bar** tab between Panel and Bracers. Panel → Docking
+  keeps the panel's own gap and Reset Panel.
+- **Bracer layout icons point the way they do on the arm.** The layout grid turned each icon by
+  the button's rotation alone, so a Bracer that needs All Button Rotation -180° to look upright on
+  its arm (often the left) showed every icon upside down. Each icon's direction now comes from the
+  button's position on the arm, as in the 3D preview and the headset.
+- **Large files split** (no behaviour change): the service's RPC actions in `framework/rpc/`, the
+  PC app in `pc/pc_gui/`, the panel script built from `modules/dock_folders/ui/`, and the native
+  panel's parts in `native/overlay/`. See
+  [the pass notes](history/DESKTOP_AND_BRACER_PASS_2026-11-20.md).
+- Also since 1.0.22's first notes: the Bracer settings overhaul (named rails, the layout grid, Add
+  Buttons), Dashboard switches, and the PC app's idle CPU (about 19.5% → 0.1–0.3% of a core).
+
 # FrameWork v1.0.22 (development) — Quiet networking, backups, passthrough and Chaperone
 
 November 12 review: deployed development source; hardware acceptance remains open.

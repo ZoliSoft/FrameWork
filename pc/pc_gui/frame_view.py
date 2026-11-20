@@ -12,6 +12,11 @@ from .common import HERE
 class FrameViewMixin:
     """Part of the PC app's Window (framework_gui.py)."""
 
+    # Frame Controls' tabs: the shared page's view name (FrameWorkUI.setView), its tab and tooltip.
+    FRAME_VIEWS = {'panel': ('Panel', 'The FrameWork Panel and its modules'),
+                   'bar': ('Command Bar', 'The Command Bar: its items, sizes and docking'),
+                   'bracer': ('Bracer', 'The FrameWork Bracer: its look, a preview, and tests in the headset')}
+
     def _frame_panel(self):
         page = QWidget(objectName='framePage')
         layout = QVBoxLayout(page)
@@ -19,16 +24,14 @@ class FrameViewMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         self.frame_view = None
         self.frame_bridge = None
-        # The Frame's two parts set up from here: the FrameWork Panel and the FrameWork Bracer.
+        # The Frame's parts set up from here: the FrameWork Panel, its Command Bar and the Bracer.
         switch_row = QHBoxLayout()
         switch_row.setContentsMargins(4, 0, 4, 6)
         self.frame_switch = QTabBar(objectName='frameSwitch')
         self.frame_switch.setDrawBase(False)
         self.frame_switch.setExpanding(False)
-        self.frame_switch.addTab('Panel')
-        self.frame_switch.addTab('Bracer')
-        self.frame_switch.setTabToolTip(0, 'The FrameWork Panel and its modules')
-        self.frame_switch.setTabToolTip(1, 'The FrameWork Bracer: its look, a preview, and tests in the headset')
+        for name, tip in self.FRAME_VIEWS.values():
+            self.frame_switch.setTabToolTip(self.frame_switch.addTab(name), tip)
         self.frame_switch.currentChanged.connect(self._frame_view_switched)
         switch_row.addWidget(self.frame_switch)
         switch_row.addStretch(1)
@@ -43,7 +46,7 @@ class FrameViewMixin:
         return page
 
     def _frame_view_name(self):
-        return 'bracer' if self.frame_switch.currentIndex() == 1 else 'panel'
+        return list(self.FRAME_VIEWS)[max(0, self.frame_switch.currentIndex())]
 
     def _frame_view_switched(self, _index):
         self._activate_shared_page()
@@ -90,7 +93,7 @@ class FrameViewMixin:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
             self._create_preview_view()
-            self.preview_title.setText('Panel · VR Preview' if view == 'panel' else 'Bracer · VR Preview')
+            self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
             self.preview_view.page().runJavaScript(command)
         else:
             page = 'manage' if index == 3 else 'tweaks'
