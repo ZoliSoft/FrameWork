@@ -2,7 +2,7 @@
 
 The release is **not accepted** unless tests below pass on an actual Steam Frame.
 The test is intended to be reversible and to preserve other applications' functionality.
-The [November 12 state review](STATE_REVIEW_2026-11-12.md) records SSH health and local test
+The [November 12 state review](history/STATE_REVIEW_2026-11-12.md) records SSH health and local test
 results; the [roadmap](FrameWork_Master_Roadmap_v0.5.md) separates those receipts from
 observed headset acceptance. Unchecked items remain open for the current build even
 when an older build has a partial receipt.

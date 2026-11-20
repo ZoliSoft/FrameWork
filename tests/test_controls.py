@@ -312,6 +312,35 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(asyncio.run(worker.passthrough(None)), 'on (not confirmed)')
         self.assertEqual(room['pressed'], 0)
 
+    def test_helper_polling_uses_three_seconds_independently_of_calibration(self):
+        worker, _ = self.worker()
+        timeouts = []
+        async def exercise():
+            stop = asyncio.Event()
+            async def wait(awaitable, timeout):
+                timeouts.append(timeout)
+                stop.set()
+                return await awaitable
+            with mock.patch('framework.input_worker.asyncio.wait_for', wait):
+                await worker.keep_running(stop)
+        asyncio.run(exercise())
+        self.assertEqual(timeouts, [3.0])
+        worker.calibration = {'state': 'checking', '_started': 0, '_check_started': 100}
+        with mock.patch('framework.input_worker.time.monotonic', return_value=105):
+            self.assertEqual(worker.public_calibration()['time_left'], 25)
+
+    def test_startup_mailbox_retry_sets_the_same_state_without_toggling(self):
+        worker, _ = self.worker()
+        room = self.room(worker, follows=False)
+        async def receiver(want):
+            room['sent'].append(want)
+            if len(room['sent']) == 2:
+                room['on'] = want
+        with mock.patch.object(controls, 'set_room_view', receiver):
+            self.assertEqual(asyncio.run(worker.passthrough(None)), 'on')
+        self.assertEqual(room['sent'], [True, True])
+        self.assertEqual(room['pressed'], 0)
+
     def test_steams_button_only_when_the_message_cannot_be_sent(self):
         worker, _ = self.worker()
         room = self.room(worker, sendable=False)
@@ -336,6 +365,20 @@ class WorkerTest(unittest.TestCase):
         worker.room_view = True
         self.assertTrue(asyncio.run(worker.room_view_now()))
         self.assertFalse(room['on'])
+
+    def test_knocks_toggle_the_visible_forced_camera_when_manual_room_view_is_off(self):
+        worker,app=self.worker()
+        app.room_view_ui=mock.Mock()
+        state={'showing':True,'enabled':False}
+        app.room_view_ui.state=mock.AsyncMock(side_effect=lambda:dict(state))
+        async def set_state(want):
+            state['showing']=state['enabled']=want
+            return True
+        app.room_view_ui.set=mock.AsyncMock(side_effect=set_state)
+        room=self.room(worker,initial=False)
+        self.assertEqual(asyncio.run(worker.passthrough(None)),'off')
+        app.room_view_ui.set.assert_awaited_once_with(False)
+        self.assertEqual(room['sent'],[],'the old intent setting does not invert the explicit off gesture')
 
     def test_calibration_walkthrough(self):
         worker, app = self.worker()

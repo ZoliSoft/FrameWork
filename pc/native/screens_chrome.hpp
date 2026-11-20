@@ -1,0 +1,213 @@
+#pragma once
+#include <openvr.h>
+#include "../../native/monitor_controls.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+#include <stdexcept>
+
+// Anti-aliased shapes on a transparent texture: white marks with a dark rim, so they read on any
+// desktop. Colour comes from SetOverlayColor (no texture upload per hover), as on the Frame panel:
+// grey at rest, the accent when aimed at or held.
+namespace screens_paint {
+struct Canvas {
+  int w,h;std::vector<float> fill,rim; // coverage 0..1 of the mark and of its outline
+  Canvas(int w,int h):w(w),h(h),fill(size_t(w*h)),rim(size_t(w*h)){}
+  // `distance(x,y)`: signed distance in pixels from the shape's edge (negative inside).
+  void shape(const std::function<float(float,float)> &distance,float outline=2.5f) {
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+      const float d=distance(x+0.5f,y+0.5f);
+      const size_t i=size_t(y*w+x);
+      fill[i]=std::max(fill[i],std::clamp(0.5f-d,0.f,1.f));
+      rim[i]=std::max(rim[i],std::clamp(outline+0.5f-d,0.f,1.f));
+    }
+  }
+  // RGBA, premultiplied-looking: the rim is a dark translucent edge, the mark white.
+  std::vector<unsigned char> pixels()const {
+    std::vector<unsigned char> out(size_t(w*h*4));
+    for(size_t i=0;i<fill.size();++i) {
+      const float a=std::max(fill[i],rim[i]*0.55f),white=a>0 ? fill[i]/a : 0;
+      const float c=24+231*white;
+      out[i*4]=out[i*4+1]=out[i*4+2]=(unsigned char)std::lround(c);
+      out[i*4+3]=(unsigned char)std::lround(255*a);
+    }
+    return out;
+  }
+};
+inline float roundedBox(float x,float y,float cx,float cy,float hw,float hh,float r) {
+  const float qx=std::abs(x-cx)-(hw-r),qy=std::abs(y-cy)-(hh-r);
+  return std::hypot(std::max(qx,0.f),std::max(qy,0.f))+std::min(std::max(qx,qy),0.f)-r;
+}
+inline float segment(float x,float y,float ax,float ay,float bx,float by,float r) {
+  const float px=x-ax,py=y-ay,dx=bx-ax,dy=by-ay;
+  const float t=std::clamp((px*dx+py*dy)/(dx*dx+dy*dy),0.f,1.f);
+  return std::hypot(px-dx*t,py-dy*t)-r;
+}
+// The Panel's grip: a pill across the middle of a wide, otherwise empty bar.
+inline Canvas grip(bool locked=false) {
+  Canvas c(monitor_controls::headerPixelsWidth,monitor_controls::headerPixelsHeight);
+  if(!locked)c.shape([](float x,float y){return roundedBox(x,y,monitor_controls::headerPixelsWidth/2,64,40,5,5);},2.f);
+  // The eye hides a workspace without removing any monitor.
+  const float eye=monitor_controls::headerPixelsWidth*(0.5f-0.37f/monitor_controls::width(0));
+  c.shape([eye](float u,float v){const float x=(u-eye)/25,y=(v-64)/15;
+    return std::min(std::abs(std::hypot(x,y)-1.f)*15-2.f,std::hypot(u-eye,v-64)-4.f);});
+  // New controls share this persistent header texture.
+  auto px=[](float metres){return monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0));};
+  if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
+  // FrameWork's puzzle mark, kept distinct from monitor actions by a gap.
+  const float x=px(0.63f);
+  c.shape([x](float u,float v){
+    const float a=u-x,b=v-64;
+    const float octagon=std::max({std::abs(a)-27.f,std::abs(b)-27.f,(std::abs(a)+std::abs(b)-38.f)*0.7071068f});
+    const float border=std::abs(octagon)-1.5f;
+    float puzzle=std::min({std::max(std::abs(a)-12.f,std::abs(b)-12.f),std::hypot(a,b+15)-5.f,std::hypot(a-15,b)-5.f});
+    puzzle=std::max({puzzle,5.f-std::hypot(a+12,b),5.f-std::hypot(a,b-12)});
+    return std::min(border,puzzle);
+  });
+  return c;
+}
+// The Panel's resize mark: three diagonal strokes toward the bottom-right corner.
+inline Canvas corner() {
+  Canvas c(64,64);
+  for(int k=0;k<3;++k){const float o=12.f+15.f*k;
+    c.shape([o](float x,float y){return segment(x,y,56-o,56,56,56-o,2.8f);},2.f);}
+  return c;
+}
+inline Canvas bend(bool mirrored=false) {
+  Canvas c(64,96);
+  c.shape([](float x,float y){return std::abs(x-(24+12*std::cos((y-48)*float(M_PI)/80)))-3;});
+  c.shape([](float x,float y){return segment(x,y,42,40,51,48,2.5f);});
+  c.shape([](float x,float y){return segment(x,y,51,48,42,56,2.5f);});
+  if(mirrored)for(int y=0;y<c.h;++y)for(int x=0;x<c.w/2;++x){
+    std::swap(c.fill[y*c.w+x],c.fill[y*c.w+c.w-1-x]);
+    std::swap(c.rim[y*c.w+x],c.rim[y*c.w+c.w-1-x]);
+  }
+  return c;
+}
+// A padlock; unlocked, the shackle is lifted and open on the right.
+inline Canvas padlock(bool locked) {
+  Canvas c(64,64);
+  c.shape([](float x,float y){return roundedBox(x,y,32,42,15,12,4);});
+  const float lift=locked ? 0 : 7;
+  c.shape([lift,locked](float x,float y) {
+    const float cx=32,cy=26-lift,r=10;
+    const float arc=y<=cy ? std::abs(std::hypot(x-cx,y-cy)-r)-3.2f : 1e9f;
+    const float left=segment(x,y,cx-r,cy,cx-r,32,3.2f);
+    const float right=locked ? segment(x,y,cx+r,cy,cx+r,32,3.2f) : segment(x,y,cx+r,cy,cx+r,cy+3,3.2f);
+    return std::min({arc,left,right});
+  });
+  return c;
+}
+inline Canvas remove(bool armed=false) {
+  Canvas c(64,64);
+  c.shape([](float x,float y){return std::min(segment(x,y,19,19,45,45,3),segment(x,y,19,45,45,19,3));});
+  if(armed)c.shape([](float x,float y){return std::abs(roundedBox(x,y,32,32,27,27,8))-1.5f;},1.f);
+  return c;
+}
+inline Canvas chain() {
+  Canvas c(64,64);
+  for(float cx:{23.f,41.f})c.shape([cx](float x,float y){return std::abs(roundedBox(x,y,cx,32,13,9,8))-2.5f;});
+  return c;
+}
+}
+
+// Small persistent control overlays; painted once (the lock again only when it changes).
+class ScreensChrome {
+ public:
+  static bool inputSurface(int part){return part!=2 && part!=5 && part!=6;}
+  std::array<vr::VROverlayHandle_t,7> handles{};
+  void create(vr::IVROverlay *overlay,const std::string &key) {
+    static const char *names[]={"move","resize","lock","bend-left","bend-right","remove","link"};
+    for(int i=0;i<7;++i) {
+      if(overlay->CreateOverlay((key+"."+names[i]).c_str(),names[i],&handles[i])!=vr::VROverlayError_None)
+        throw std::runtime_error("could not create monitor controls");
+      const vr::HmdVector2_t scale{{i==0?float(monitor_controls::headerPixelsWidth):64.f,(i==3||i==4)?96.f:i==0?float(monitor_controls::headerPixelsHeight):64.f}};
+      overlay->SetOverlayWidthInMeters(handles[i],monitor_controls::width(i));
+      overlay->SetOverlayMouseScale(handles[i],&scale);
+      overlay->SetOverlayFlag(handles[i],vr::VROverlayFlags_VisibleInDashboard,true);
+      // Always laser targets; ScreensLaser alone decides when SteamVR offers the laser.
+      overlay->SetOverlaySortOrder(handles[i],i==2?12:11);
+      overlay->SetOverlayInputMethod(handles[i],inputSurface(i)?vr::VROverlayInputMethod_Mouse:vr::VROverlayInputMethod_None);
+      overlay->SetOverlayFlag(handles[i],vr::VROverlayFlags_MakeOverlaysInteractiveIfVisible,false);
+      if(i==0)maskHeader(overlay,false);
+      tint(overlay,i,false);
+    }
+    paint(overlay,0,screens_paint::grip());
+    paint(overlay,1,screens_paint::corner());
+    paint(overlay,2,screens_paint::padlock(false));lastLock=0;
+    paint(overlay,3,screens_paint::bend(true));paint(overlay,4,screens_paint::bend());
+    paint(overlay,5,screens_paint::remove());paint(overlay,6,screens_paint::chain());
+  }
+  void update(vr::IVROverlay *overlay,const vr::HmdMatrix34_t &pose,float width,float height,float curvature,
+              bool shown,bool locked,int highlight,bool leftLinked=false,bool rightLinked=false,bool linkReady=false,monitor_controls::Insets outside={},
+              const monitor_controls::Header<vr::HmdMatrix34_t> *header=nullptr,bool armed=false,bool panelOpen=false) {
+    if(frameworkOn!=panelOpen){frameworkOn=panelOpen;headerDirty=true;}
+    if(armed!=removeConfirmation){removeConfirmation=armed;paint(overlay,5,screens_paint::remove(armed));tinted[5]=-1;}
+    if(headerHighlight!=highlight){headerHighlight=highlight;headerDirty=true;}
+    if(headerDirty){paint(overlay,0,screens_paint::grip(locked));headerDirty=false;}
+    for(int i=0;i<7;++i)if(handles[i]) {
+      const bool top=monitor_controls::headerPart(i);
+      const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i,{0,0,header->top}):monitor_controls::pose(pose,width,height,curvature,i,outside);
+      if(!haveTransform || std::memcmp(&at,&lastAt[i],sizeof(at))!=0){overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&at);lastAt[i]=at;}
+      if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature);
+        if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}
+      const bool internal=(i==3 && leftLinked)||(i==4 && rightLinked)||(i==1 && rightLinked);
+      const bool visible=shown && (!top || !header || header->enabled) && (i==0 || i==2 || (!locked && !internal));
+      if(visible!=visibleState[i]) {
+        if(visible)overlay->ShowOverlay(handles[i]);else overlay->HideOverlay(handles[i]);
+        visibleState[i]=visible;
+      }
+      tint(overlay,i,visible && (highlight==i || (i==2 && locked) || (i==6 && (leftLinked||rightLinked||linkReady))));
+    }
+    if(lastLock!=int(locked)){paint(overlay,2,screens_paint::padlock(locked));paint(overlay,0,screens_paint::grip(locked));maskHeader(overlay,locked);lastLock=int(locked);}
+    haveTransform=true;
+  }
+  void setTheme(uint32_t rest,uint32_t active,uint32_t blue=0x30b9ff) {
+    if(rest==restColor && active==activeColor && blue==blueColor)return;
+    restColor=rest;activeColor=active;blueColor=blue;headerDirty=true;for(auto &value:tinted)value=-1;
+  }
+  bool visible(int i)const{return visibleState[i];}
+  void hide(vr::IVROverlay *overlay){for(int i=0;i<7;++i)if(handles[i]){overlay->HideOverlay(handles[i]);visibleState[i]=false;}}
+  void destroy(vr::IVROverlay *overlay){for(auto &h:handles)if(h){overlay->ClearOverlayTexture(h);overlay->DestroyOverlay(h);h=0;}}
+ private:
+  void maskHeader(vr::IVROverlay *overlay,bool locked){
+    std::vector<vr::VROverlayIntersectionMaskPrimitive_t> masks;
+    auto add=[&](float x,float half){vr::VROverlayIntersectionMaskPrimitive_t m{};m.m_nPrimitiveType=vr::OverlayIntersectionPrimitiveType_Rectangle;
+      const float scale=monitor_controls::headerPixelsWidth/monitor_controls::width(0);
+      m.m_Primitive.m_Rectangle={(0.5f+x/monitor_controls::width(0))*monitor_controls::headerPixelsWidth-half*scale,20,2*half*scale,88};masks.push_back(m);};
+    add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);
+    if(!locked){add(0,0.055f);add(-0.13f,0.045f);add(-monitor_controls::lockOffset,0.06f);add(monitor_controls::lockOffset+0.12f,0.06f);}
+    overlay->SetOverlayIntersectionMask(handles[0],masks.data(),uint32_t(masks.size()));
+  }
+  void tint(vr::IVROverlay *overlay,int i,bool on) {
+    if(int(on)==tinted[i])return;
+    const uint32_t color=i==5 && removeConfirmation?0xff535d:i==0?0xffffff:on?activeColor:restColor;
+    overlay->SetOverlayColor(handles[i],float((color>>16)&255)/255,float((color>>8)&255)/255,float(color&255)/255);
+    tinted[i]=int(on);
+  }
+  void paint(vr::IVROverlay *overlay,int kind,const screens_paint::Canvas &canvas) {
+    auto &pixels=images[kind];pixels=canvas.pixels();
+    if(kind==0)for(int y=0;y<canvas.h;++y)for(int x=0;x<canvas.w;++x){
+      const size_t pixel=size_t(y*canvas.w+x)*4;
+      const float local=(float(x)/canvas.w-0.5f)*monitor_controls::width(0);
+      const bool framework=local>0.5f,add=std::abs(local+0.13f)<0.05f;
+      const float t=std::clamp(float(y)/canvas.h,0.f,1.f);
+      for(int channel=0;channel<3;++channel){const int shift=16-8*channel;
+        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f))?activeColor:restColor)>>shift)&255;
+        pixels[pixel+channel]=uint8_t(std::lround(pixels[pixel+channel]*color/255));}
+    }
+    // The explicit intersection mask supplies the button hit areas. Keep the
+    // texture transparent outside its grip; no background card is drawn.
+    if(overlay->SetOverlayRaw(handles[kind],pixels.data(),uint32_t(canvas.w),uint32_t(canvas.h),4)!=vr::VROverlayError_None)
+      throw std::runtime_error("could not draw monitor controls");
+  }
+  uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false;int headerHighlight=-1;
+  std::array<std::vector<unsigned char>,7> images;
+  bool visibleState[7]{};int lastLock=-1,tinted[7]={-1,-1,-1,-1,-1,-1,-1};
+  std::array<vr::HmdMatrix34_t,7> lastAt{};bool haveTransform=false;
+  float lastHeaderCurve=-1;
+};

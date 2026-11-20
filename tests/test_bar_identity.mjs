@@ -64,8 +64,8 @@ function onBar(nodes) {
 test('paired Computer Streaming tabs (Steam before November 2026) keep Desktop and Steam identities', () => {
   const desktop = tabNode('Desktop', 101), steam = tabNode('Steam', 100);
   const describeOn = onBar([desktop, steam]);
-  assert.deepEqual(describeOn(desktop, null), {key:'stream:desktop',label:'Computer Desktop',icon:''});
-  assert.deepEqual(describeOn(steam, null), {key:'stream:steam',label:'Computer Steam',icon:''});
+  assert.deepEqual(describeOn(desktop, null), {key:'stream:desktop',label:'PC Desktop',icon:''});
+  assert.deepEqual(describeOn(steam, null), {key:'stream:library',label:'PC Library',icon:''});
   assert.equal(describeOn(tabNode('Steam', 500), null), null);
 });
 
@@ -76,10 +76,10 @@ test('the PC\'s Desktop, Library and Settings tabs (November 2026 Steam) are all
   const library = tabNode('Library', 3597383650, 3597383648);
   const settings = tabNode('Settings', 3597383651, 3597383649);
   const describeOn = onBar([local, knock, desktop, library, settings]);
-  assert.deepEqual(describeOn(desktop, null), {key:'stream:desktop',label:'Computer Desktop',icon:''},
+  assert.deepEqual(describeOn(desktop, null), {key:'stream:desktop',label:'PC Desktop',icon:''},
     'the same key as before, so saved Desktop tiles keep working');
-  assert.deepEqual(describeOn(library, null), {key:'stream:library',label:'Computer Library',icon:''});
-  assert.deepEqual(describeOn(settings, null), {key:'stream:settings',label:'Computer Settings',icon:''});
+  assert.deepEqual(describeOn(library, null), {key:'stream:library',label:'PC Library',icon:''});
+  assert.deepEqual(describeOn(settings, null), {key:'stream:settings',label:'PC Settings',icon:''});
   assert.equal(describeOn(local, null), null, 'the Frame\'s own Steam tab is not the PC\'s');
 });
 
@@ -92,4 +92,38 @@ test('a lone tab, a gap in the IDs, or an overlay tab is not taken for the PC', 
   assert.equal(onBar([c, d])(c, null), null, 'two tabs of the same name are not the PC set');
   const e = tabNode('Desktop', 900), f = tabNode('Library', 901, 899, 'com.example.library');
   assert.equal(onBar([e, f])(e, null), null, 'an overlay app named Library is not a PC tab');
+});
+
+// A fresh SteamVR stream can have only vector icons, with no program thumbnails.
+test('app strip discovery accepts verified Steam tabs without any image', () => {
+  const getStart=source.indexOf('  function getAppStrip('),getEnd=source.indexOf('  function describe(',getStart);
+  const infoStart=source.indexOf('  function tabInfo('),infoEnd=source.indexOf('  function tabName(',infoStart);
+  const get=new Function(source.slice(infoStart,infoEnd)+source.slice(getStart,getEnd)+'return getAppStrip;')();
+  const pc=tabNode('Desktop',901),library=tabNode('Steam',900);
+  const strip={hasAttribute:()=>false,getBoundingClientRect:()=>({width:255,height:80,right:505}),
+    querySelectorAll:q=>q==='img'?[]:[pc,library]};
+  const mount={getBoundingClientRect:()=>({left:600})};mount.parentElement={children:[strip,mount]};
+  assert.equal(get(mount),strip);
+  strip.querySelectorAll=()=>[];assert.equal(get(mount),null);
+});
+
+const iconsSource=source.slice(source.indexOf('  const CLOCK_TEXT ='),source.indexOf('  // Whether everything the Quick Access button',source.indexOf('  const CLOCK_TEXT =')));
+function readSystemIcons(nodes){
+  const document={querySelectorAll:()=>nodes};
+  return new Function('document','trayProps',iconsSource+';return systemIcons();')(document,node=>node.props||null);
+}
+test('current Steam standalone VR volume button is recognised without Quick Access',()=>{
+  const audio={props:{tooltip:'Volume'},closest:()=>null,querySelector:()=>({})};
+  const out=readSystemIcons([audio]);assert.equal(out.audio.node,audio);assert.equal(out.menu,undefined);
+});
+test('historical Quick Access speaker drawing remains supported',()=>{
+  const holder={parentElement:null},path={getAttribute:()=> 'M14.16 6L5.11 13.4H1V23.27'};
+  const svg={parentElement:holder,querySelectorAll:()=>[path]};
+  const menu={props:{tooltip:'Quick Access Menu'},closest:()=>null,querySelectorAll:selector=>selector==='svg'?[svg]:[]};
+  holder.parentElement=menu;
+  const out=readSystemIcons([menu]);assert.equal(out.audio.node,holder);assert.equal(out.menu,menu);
+});
+test('FrameWork audio controls are never hidden as Steam system icons',()=>{
+  const audio={props:{tooltip:'Volume'},closest:()=>({}),querySelector:()=>({})};
+  assert.equal(readSystemIcons([audio]).audio,undefined);
 });

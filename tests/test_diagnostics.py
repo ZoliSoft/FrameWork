@@ -252,6 +252,13 @@ class PcTabTests(unittest.TestCase):
         overlay = [dict(self.TABS[2], overlay='some.app'), self.TABS[3]]
         self.assertFalse(pc_tab_selected(1071600010, overlay))
 
+    def test_stream_startup_identifies_the_headset_library_separately(self):
+        view=active_view({'keys':[],'selected':1071600011,'tabs':self.TABS,'visible':True})
+        self.assertTrue(view['pc_tab'])
+        self.assertEqual(view['headset_tab'],1071600003)
+        self.assertEqual(view['stream_session'],'1071600010,1071600011,1071600012')
+        self.assertTrue(view['visible'])
+
     def test_older_and_odd_answers(self):
         self.assertEqual(active_view(['valve.steam.desktop']), {'keys': ['valve.steam.desktop'], 'pc_tab': False})
         self.assertEqual(active_view(None), {'keys': [], 'pc_tab': False})

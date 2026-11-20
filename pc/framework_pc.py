@@ -15,6 +15,7 @@ network the port speaks only TLS, with this PC's own certificate, which the Fram
 fingerprint it received at pairing (over SSH). Plain HTTP is answered only on this PC itself
 (the desktop GUI).
 """
+import asyncio
 import configparser
 import hashlib
 import hmac
@@ -501,11 +502,17 @@ def keep_share_grants(steam=None, run=subprocess.run):
 # mid-game on 2026-11-13. Writes and the device list share vrsettings' one held connection.
 
 HERE = Path(__file__).resolve().parent
+# The service runs `python3 -I`, which leaves this file's own directory off sys.path:
+# sibling helpers (screensctl) are only importable once it is added here.
+sys.path.insert(0, str(HERE))
 for _place in (HERE, HERE.parent / 'framework'):
     if (_place / 'vrsettings.py').is_file():
         sys.path.insert(0, str(_place))
         break
 import vrsettings  # noqa: E402
+import screen_docking  # noqa: E402
+import screensctl  # noqa: E402
+import stream_budget  # noqa: E402
 
 # name: (section, key, kind, default, low, high)
 PC_SETTINGS = {
@@ -516,6 +523,9 @@ PC_SETTINGS = {
     'share_eye_tracking': ('driver_vrlink', 'shareEyeTrackingData', 'bool', False, None, None),
     'osc': ('driver_vrlink', 'useOSC', 'bool', False, None, None),
     'osc_face': ('driver_vrlink', 'useOSCFace', 'bool', False, None, None),
+    # The PC compositor's floor reflections: their mesh rebuild asserts "Vulkan transfer ring buffer
+    # overflow" and aborts vrcompositor on Linux (SteamVR-for-Linux #1006). Shown as "Disable".
+    'floor_reflections': ('dashboard', 'enableLTCReflections', 'bool', True, None, None),
 }
 VR_CACHE = 15.0
 VR_PENDING = 30.0  # a value just written wins over the settings file until vrserver has saved it
@@ -690,7 +700,36 @@ class Service:
         self.vr_up = steamvr_up
         self.vr_cache = (-VR_CACHE, None)
         self.vr_pending = {}  # name: (value, monotonic time written)
+        self.monitor_budget_saved = None
+        self.monitor_capacity = None
+        self.monitor_capacity_at = 0.
+        self.monitor_links = []
+        self.monitor_links_at = 0.
         self.tracked_cache = (-TRACKED_CACHE, [])
+
+    def monitor_budget(self):
+        capacity = self.monitor_capacity if time.time() - self.monitor_capacity_at <= 15 else None
+        return stream_budget.describe(capacity, self.monitor_links, self.monitor_links_at)
+
+    def save_monitor_budget(self):
+        report = self.monitor_budget()
+        if report != self.monitor_budget_saved:
+            screensctl.atomic_json(screensctl.state_dir() / 'screens_transport.json', report)
+            self.monitor_budget_saved = report
+
+    def update_monitor_budget(self):
+        if not screensctl.read_config()['enabled']:
+            return
+        # Every 5 s at most: finding SteamVR scans every process (about 1 ms; this loop runs at 2 Hz).
+        if time.time() - self.monitor_capacity_at >= 5:
+            self.monitor_capacity_at = time.time()
+            if self.vr_up():
+                try:
+                    self.monitor_capacity = asyncio.run(asyncio.wait_for(stream_budget.read_capacity(), 1.5))
+                except (OSError, ValueError, RuntimeError, TimeoutError, ConnectionError):
+                    self.monitor_capacity = None
+                self.monitor_capacity_at = time.time()
+        self.save_monitor_budget()
 
     def status(self):
         with LOCK:
@@ -769,6 +808,51 @@ class Service:
             return self.status()
         if method == 'GET' and path == '/vr-devices':
             return self.vr_devices()
+        if path == '/screens/transport':
+            if method == 'GET':
+                return self.monitor_budget()
+            if method == 'POST':
+                self.monitor_links = stream_budget.clean_links(body)
+                self.monitor_links_at = time.time()
+                self.save_monitor_budget()
+                return self.monitor_budget()
+        if path == '/screens/service':
+            if method == 'GET':
+                return screensctl.service_status()
+            if method == 'POST':
+                if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
+                    raise ValueError('Invalid monitor service toggle')
+                return screensctl.set_service_enabled(body['enabled'])
+        if method == 'GET' and path == '/screens':
+            # Dedicated on-demand endpoint: status comes only from the helper's
+            # private socket, with no OpenVR connection or process launch here.
+            return screensctl.status()
+        if method == 'GET' and path == '/screens/controls':
+            return {'settings':screensctl.read_config(),'status':screensctl.resolution_status(screensctl.status()),'budget':self.monitor_budget()}
+        if method == 'POST' and path == '/screens/control':
+            if (not isinstance(body,dict) or set(body)-{'action','screen','value','settings'} or
+                    body.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget')):
+                raise ValueError('Invalid monitor control')
+            settings=screensctl.configure(body['action'],screen=body.get('screen'),value=body.get('value'),settings=body.get('settings'))
+            return {'settings':settings,'status':screensctl.resolution_status(screensctl.status())}
+        if method=='POST' and path=='/screens/keyboard':
+            if not isinstance(body,dict) or set(body) not in ({'text'},{'key'}):raise ValueError('Invalid desktop key')
+            if 'text' in body and (not isinstance(body['text'],str) or not 0<len(body['text'])<=32):raise ValueError('Invalid desktop text')
+            if 'key' in body and body['key'] not in ('Backspace','Tab','Enter','Escape','Left','Up','Right','Down'):raise ValueError('Invalid desktop key')
+            return screensctl.request({'action':'keyboard',**body})
+        if method == 'POST' and path == '/screens/theme':
+            return screensctl.set_theme(body)
+        if method in ('GET','POST') and path == '/screens/docking':
+            report = screensctl.request({'action':'attachments',**screen_docking.validate_attachments(body)}) if method=='POST' else screensctl.status()
+            if not report.get('connected') or not isinstance(report.get('docking'), dict):
+                return {'available': False, 'snapshot': None, 'frame_attachment_ready': False,
+                        'reason': 'Monitor geometry is unavailable; the updated helper starts on the next SteamVR session'}
+            snapshot = screen_docking.validate_snapshot(report['docking'])
+            return {'available': bool(snapshot['targets']), 'snapshot': snapshot, 'frame_attachment_ready': False,
+                    'framework_request':report.get('framework_request'),'screen_ids':report.get('screen_ids'),
+                    'input_clock_ms':report.get('controller_input',{}).get('clock_ms'),
+                    'tracking':report.get('tracking'),'features':report.get('features',{}),'streaming':report.get('streaming',True),
+                    'reason': 'PC-space geometry only; a session-bound PC-to-Frame mapping is required before Frame attachment'}
         if method == 'POST' and path == '/stop-game':
             if body.get('confirm') is not True:
                 raise ValueError('Stopping a PC game needs confirmation')
@@ -813,6 +897,10 @@ class Service:
         while not stop.is_set():
             self.check_share_grants()
             self.follower.poll()
+            try:
+                self.update_monitor_budget()
+            except (OSError, ValueError):
+                pass
             with LOCK:
                 now = time.time()
                 self.monitor.check(now)

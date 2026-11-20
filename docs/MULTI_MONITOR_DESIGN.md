@@ -1,8 +1,10 @@
 # Multi-monitor while PC streaming: design
 
-Status: **design, not built.** Roadmap Phase 5, item 4 (D-028, D-030). Written November 16, 2026
-against FrameWork v1.0.22 development. Nothing here has been measured yet; items marked
-*verify* are checked in milestone M0 or M1 before building on them.
+Status: **M0, monitor visibility and controller Arrange user-confirmed. Revision 9 implements a standalone Monitors module in the Panel/Bracer, dynamic virtual displays (eight active displays total), curvature, controller desktop input/joystick scrolling and calibrated Panel/Command Bar docking. Native, portal, bridge and UI tests pass. New input/docking and performance need headset acceptance.** See the [interaction update](history/MULTI_MONITOR_INTERACTION.md).
+See [M0 evidence and build pathway](history/MULTI_MONITOR_M0.md) and [M1 build, activation and acceptance](history/MULTI_MONITOR_M1.md).
+Roadmap Phase 5, item 4 (D-028, D-030). Written November 16, 2026
+against FrameWork v1.0.22 development. M0 passed on the user's PC; capture, GPU and
+VR Link behavior have not been measured. Items marked *verify* remain milestone checks.
 
 ## Goal
 
@@ -12,7 +14,7 @@ for the headset. Today Steam's Desktop tab shows one monitor at a time, inside t
 
 Wanted:
 
-- Every physical monitor, plus up to three virtual ones, as separate screens in VR.
+- Physical and virtual monitors, up to eight active outputs total, as separate screens in VR.
 - Screens that stay in the world (in SteamVR Home and in games), not only while the Dashboard is open.
 - Layouts: arrange screens by hand and save them as named layouts (for example "Desk", "Wall of
   three", "Sofa").
@@ -142,9 +144,15 @@ others and lets windows be moved onto it as usual.
 
 ### Settings and UI
 
-Settings are stored on the PC in `~/.config/framework-pc/screens.json` (atomic writes, validated,
-included in FrameWork backups): which monitors, the virtual monitors and their sizes, layouts, and
+Settings are stored on the PC in `~/.config/framework-pc/screens.json` (atomic writes, validated;
+backup inclusion is planned): which monitors, the virtual monitors and their sizes, layouts, and
 per-screen size, distance, curvature and opacity.
+
+**November 16 requirement:** Framework monitors are docking targets for the Panel
+and Command Bar during M2. The geometry/identity bridge is implemented in source;
+actual attachment remains open. The existing Frame surfaces and PC monitors live
+in different runtimes, so a verified runtime mapping or PC-side rendering route
+is required. See [docking contract and acceptance](history/MULTI_MONITOR_DOCKING.md).
 
 - **Frame panel:** a **Screens** module (rail icon, also offered on the Bracer's arm). It lists
   screens with show/hide switches, layouts to switch between, **Add Virtual Monitor**, and
@@ -175,10 +183,10 @@ packet loss (Diagnostics), and the companion's and framework_screens' CPU and me
 
 | | Deliverable | Gate |
 |---|---|---|
-| M0 | Read-only environment check, run by the user: session type, KWin, portal and PipeWire versions, NVIDIA driver, which portal source types are offered. | Portal ScreenCast offers monitor and virtual sources; DMA-BUF modifiers listed. |
-| M1 | framework_screens shows **one** physical monitor as a world overlay, SHM path, manifest lifecycle. | The screen reaches the Frame while streaming; SteamVR quit and restart leave the game stream intact (no VR Link teardown); idle cost measured. |
-| M2 | Several monitors, DMA-BUF, pause when hidden, Screens module and PC tab, saved layouts, Arrange. | Four screens: no frame-time regression and a bounded bitrate increase, measured. |
-| M3 | Virtual monitors: add/remove, size presets, cleanup on exit and after `kill -9`. | KDE's layout is back to normal after every exit path. |
+| M0 | **User-reported pass:** read-only `pc/screens_probe.py`, run by the user. `gate: pass`, no query failures; full environment receipt not copied. [Usage and receipt](history/MULTI_MONITOR_M0.md). | Portal ScreenCast offers monitor and virtual sources; DMA-BUF modifiers listed. |
+| M1 | **User confirmed floating-monitor visibility and normal Framework/game input in passive mode.** SHM capture, Vulkan/raw world overlay, offline manifest registration and session lifecycle. Lifecycle/performance acceptance remains open. [Build and acceptance](history/MULTI_MONITOR_M1.md). | The screen reaches the Frame while streaming (observed); SteamVR quit/restart leaves the stream intact; no gameplay input loss; idle cost measured. |
+| M2 | Several monitors, DMA-BUF, Screens UI, layouts and docking. **Physical multi-monitor SHM capture and PC controls implemented:** independent locks, persisted placement, visibility and scaling. [Physical increment](history/MULTI_MONITOR_M2_PHYSICAL.md). Single-monitor Arrange user-confirmed. DMA-BUF, layouts, headset UI and actual [docking](history/MULTI_MONITOR_DOCKING.md) remain open. The [November 17 interaction update](history/MULTI_MONITOR_INTERACTION.md) adds handles, Panel/Bracer controls, curvature and multiple virtual outputs, with headset acceptance open. | Four screens: no frame-time regression and a bounded bitrate increase, measured; attached surfaces follow monitor movement/resize correctly across stream, runtime and recenter transitions. |
+| M3 | Virtual monitors: add/remove, size presets, cleanup on exit and after `kill -9`. Revision 5 adds up to three virtual displays through separate portal sessions on one VR connection. Removal, resolution presets and cleanup/soak acceptance remain open. | KDE's layout is back to normal after every exit path. |
 | M4 | Input: laser pointer, click, scroll, SteamVR keyboard. | Games keep controller input except while a screen is aimed at. |
 | M5 | Polish: per-game layouts, Dashboard behaviour, Bracer shortcut, backups, release notes. | Hardware acceptance by the user. |
 

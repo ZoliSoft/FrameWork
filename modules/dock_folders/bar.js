@@ -96,7 +96,8 @@
       const r = el.getBoundingClientRect();
       return r.width >= 80 && r.height >= 50 && r.right <= edge + 2 &&
         el.querySelectorAll('[role="button"]').length >= 1 &&
-        el.querySelectorAll('img').length >= 1;
+        (el.querySelectorAll('img').length >= 1 ||
+         Array.from(el.querySelectorAll('[role="button"]')).some(node=>Number.isSafeInteger(tabInfo(node).tabId)));
     });
     return matches.length === 1 ? matches[0] : null;
   }
@@ -146,7 +147,7 @@
         }
       }
       if (run.some(member => member.name !== tab.name))
-        return {key:'stream:' + tab.name.toLowerCase(), label:'Computer ' + tab.name, icon:''};
+        return {key:'stream:' + (tab.name==='Steam'?'library':tab.name.toLowerCase()), label:'PC ' + (tab.name==='Steam'?'Library':tab.name), icon:''};
     }
     const lookup = (el) => el && (el.getAttribute('aria-label') || el.getAttribute('title') ||
       el.getAttribute('data-tooltip-text') || el.getAttribute('data-tooltip') || '');
@@ -271,6 +272,15 @@
   function systemIcons() {
     const out = {};
     try {
+      // Current Steam builds can give VR audio its own multi-channel popup.
+      // Keep the older Quick Access speaker-path detection below as well.
+      for(const node of document.querySelectorAll('[role="button"],button,.Panel.Focusable')){
+        if(node.closest('[data-framework]'))continue;
+        const tooltip=trayProps(node)?.tooltip||'';
+        if(/^(Volume|Audio|Audio Settings|Sound Settings)$/i.test(tooltip)&&node.querySelector('svg')){
+          out.audio={node};break;
+        }
+      }
       const menu = quickAccessButton();
       if (!menu) return out;
       Object.defineProperty(out, 'menu', {value:menu});
@@ -574,6 +584,15 @@
       holder.appendChild(img);
     }
   }
+  function preferHeadsetLibrary(tabId) {
+    if(!Number.isSafeInteger(tabId))return false;
+    for(const node of document.querySelectorAll('[role="button"]')) {
+      const tab=tabInfo(node);
+      if(tab.tabId!==tabId || tab.overlay || !['Steam','Library'].includes(tab.name))continue;
+      showTarget(node);node.click();return true;
+    }
+    return false;
+  }
   function activate(key) {
     let item = candidates.get(key);
     // Steam re-renders taskbar items; find the current element before giving up.
@@ -655,7 +674,7 @@
     for (const element of owned) if (element.className === 'fw-bar-button')
       element.setAttribute('aria-pressed', String(menuOpen));
   }
-  const api = { receive, dispose, setMenuOpen, heartbeat:() => {lease = Date.now();},
+  const api = { preferHeadsetLibrary, receive, dispose, setMenuOpen, heartbeat:() => {lease = Date.now();},
     setState: (state, verifiedKeys, windowAliases, icons, programs, strip) => {if (!state || !Array.isArray(state.folders)) return;
       current = state; trayHide = !!(strip && strip.hide_tray === true);
       trayItems = strip?.items && typeof strip.items === 'object' ? strip.items : {}; verified = new Set(Array.isArray(verifiedKeys) ? verifiedKeys : []);

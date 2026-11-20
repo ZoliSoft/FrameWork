@@ -1,0 +1,14 @@
+# FrameWork documentation
+
+Current documents:
+
+- [Master roadmap v0.5](FrameWork_Master_Roadmap_v0.5.md): priorities, decisions and status.
+- [Release notes](RELEASE_NOTES.md): what changed in each build.
+- Latest pass: [desktop app and Bracer](history/DESKTOP_AND_BRACER_PASS_2026-11-20.md).
+- [Acceptance tests](ACCEPTANCE_TESTS.md): the hardware checklist for a release.
+- [Multi-monitor design](MULTI_MONITOR_DESIGN.md): how Monitors works and its milestones.
+- [Cooling first test](COOLING_FIRST_TEST.md): the procedure for a first Cooling run.
+
+[`history/`](history/) keeps the dated working notes: each revision, crash investigation, review
+and handoff, named by subject and date (`MONITORS_REVISION_25_2026-11-19.md`). They record why
+things are as they are; the documents above say how they are now.

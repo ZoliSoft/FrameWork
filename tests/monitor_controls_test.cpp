@@ -1,0 +1,72 @@
+#include "../pc/native/screens_attachments.hpp"
+#include "../pc/native/screens_arrange.hpp"
+#include <cassert>
+#include <iostream>
+int main(){
+  ControlAttachments attachments;
+  const QJsonObject panel{{"screen","monitor-0"},{"kind","panel"},{"side","right"},{"extent",0.63}};
+  const QJsonObject bar{{"screen","monitor-0"},{"kind","bar"},{"side","top"},{"extent",0.15}};
+  QJsonObject request{{"runtime_session_id","test-session"},{"space_revision",2},{"attachments",QJsonArray{panel,bar}}};
+  attachments.update(request,"test-session",2,1000);const auto outside=attachments.insets("monitor-0",1100);
+  request["panel"]=QJsonObject{{"open",true},{"screen","monitor-0"}};
+  attachments.update(request,"test-session",2,1000);
+  assert(attachments.openPanel(1100)=="monitor-0" && attachments.openPanel(1751).isEmpty());
+  request["panel"]=QJsonObject{{"open",false},{"screen","monitor-0"}};attachments.update(request,"test-session",2,1000);
+  assert(attachments.openPanel(1100).isEmpty());request.remove("panel");
+  assert(std::abs(outside.right-0.63f)<0.0001f && std::abs(outside.top-0.15f)<0.0001f && outside.left==0);
+  for(float curve:{0.f,0.15f,0.35f})for(float pitch:{-75.f,0.f,80.f}){
+    screens::Layout layout{1,1.5f,-2,25,2,curve,pitch,20};const auto basis=screens::frame(layout);
+    for(int part:{0,2,5,6}){
+      const auto control=monitor_controls::pose(basis,2,1.125f,curve,part,outside);
+      const auto local=screens::inverseRotate(basis,{control.m[0][3]-layout.x,control.m[1][3]-layout.y,control.m[2][3]-layout.z});
+      assert(local.y-monitor_controls::height(part)/2>1.125f/2+0.15f);
+    }
+    const float headerCurve=monitor_controls::headerCurve(2,curve),headerRadius=monitor_controls::headerRadius(2,curve);
+    assert(headerCurve<=0.35f);
+    if(curve>0)assert(headerCurve>0);
+    for(int part:{2,5,6}){
+      const auto control=monitor_controls::pose(basis,2,1.125f,curve,part,outside);
+      const auto local=screens::inverseRotate(basis,{control.m[0][3]-layout.x,control.m[1][3]-layout.y,control.m[2][3]-layout.z});
+      const float arc=part==2?monitor_controls::lockOffset:part==5?-monitor_controls::lockOffset:monitor_controls::lockOffset+0.12f;
+      assert(std::abs(local.x-(headerRadius?headerRadius*std::sin(arc/headerRadius):arc))<0.0001f);
+      assert(std::abs(local.z-(0.05f+(headerRadius?headerRadius*(1-std::cos(arc/headerRadius)):0)))<0.0001f);
+    }
+    for(int part:{1,4}){
+      const auto control=monitor_controls::pose(basis,2,1.125f,curve,part,outside);
+      const auto local=screens::inverseRotate(basis,{control.m[0][3]-layout.x,control.m[1][3]-layout.y,control.m[2][3]-layout.z});
+      const float radius=curve?1/(float(M_PI)*curve):0,turn=radius?(1+0.63f+0.055f)/radius:0;
+      assert(std::abs(local.x-(radius?radius*std::sin(turn):1.685f))<0.0001f);
+    }
+  }
+  assert(attachments.insets("monitor-0",1751).right==0);
+  request["space_revision"]=3;bool rejected=false;
+  try{attachments.update(request,"test-session",2,1100);}catch(...){rejected=true;}
+  assert(rejected && attachments.insets("monitor-0",1150).right>0.6f);
+  request["space_revision"]=2;request["attachments"]=QJsonArray{panel,panel};rejected=false;
+  try{attachments.update(request,"test-session",2,1100);}catch(...){rejected=true;}assert(rejected);
+  request["attachments"]=QJsonArray{};attachments.update(request,"test-session",2,1200);assert(attachments.insets("monitor-0",1201).right==0);
+  const QJsonObject unknown{{"known",false},{"grip",false}},held{{"known",true},{"grip",true}},up{{"known",true},{"grip",false}};
+  QJsonObject physical{{"frame_session","frame-session"},{"sample_id",1},{"pc_clock_ms",2000},{"hands",QJsonObject{{"left",unknown},{"right",held}}}};
+  request["controller_input"]=physical;attachments.update(request,"test-session",2,2010);
+  assert(!attachments.grip.read(0,2020).known && attachments.grip.read(1,2020).grip);
+  // A duplicate sample may not change state or extend its clock-bound lease.
+  physical["pc_clock_ms"]=2300;physical["hands"]=QJsonObject{{"left",unknown},{"right",up}};
+  request["controller_input"]=physical;attachments.update(request,"test-session",2,2310);
+  assert(attachments.grip.read(1,2320).grip && !attachments.grip.read(1,2501).known);
+  physical["sample_id"]=2;physical["pc_clock_ms"]=2000;request["controller_input"]=physical;
+  attachments.update(request,"test-session",2,3000);assert(!attachments.grip.read(1,3000).known);
+  physical["pc_clock_ms"]=3010;physical["hands"]=QJsonObject{{"left",unknown},{"right",held}};request["controller_input"]=physical;
+  attachments.update(request,"test-session",2,3020);assert(attachments.grip.read(1,3020).grip);
+  auto malformed=physical;malformed["sample_id"]=true;request["controller_input"]=malformed;rejected=false;
+  try{attachments.update(request,"test-session",2,3030);}catch(...){rejected=true;}assert(rejected && attachments.grip.read(1,3030).grip);
+  request.remove("controller_input");attachments.update(request,"test-session",2,3040);assert(!attachments.grip.read(1,3040).known);
+  physical["sample_id"]=3;physical["pc_clock_ms"]=3040;
+  const QJsonObject pointer{{"known",true},{"grip",true},{"trigger_known",true},{"trigger",true},{"stick",QJsonArray{0.2,-0.7}},{"ui_distance",1.4}};
+  physical["hands"]=QJsonObject{{"left",unknown},{"right",pointer}};request["controller_input"]=physical;
+  attachments.update(request,"test-session",2,3040);const auto input=attachments.grip.read(1,3050);
+  assert(input.grip && input.triggerKnown && input.trigger && input.stickKnown && std::abs(input.uiDistance-1.4)<0.001f);
+  auto hit=[](float metres,bool locked=false){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked);};
+  assert(hit(-0.13f)==8 && hit(0)==0 && hit(0.63f)==9 && hit(0.5f)==-1 && hit(0.63f,true)==9 && hit(-0.13f,true)==-1);
+  attachments.clear();assert(!attachments.grip.read(1,3041).known);
+  std::cout<<"Outside controls, matched hit geometry, attachment expiry and origin binding passed\n";
+}

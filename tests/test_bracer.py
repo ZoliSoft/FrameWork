@@ -1,0 +1,139 @@
+import asyncio
+import json
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from framework.config import Store
+from framework.overlay import (DEFAULT_WRIST, DEFAULT_SECONDARY_WRIST, OverlayWorker, valid_wrist,
+                               bracer_spots, check_bracer_layout, bracer_slots, pack_bracer_slots, WRIST_QUICK_ACTIONS)
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+class BracerSettingsTests(unittest.TestCase):
+    def test_old_module_size_presets_migrate_once_to_framework_dimensions(self):
+        for before,after in ((.025,.035),(.03,.045),(.04,.06)):
+            with tempfile.TemporaryDirectory() as folder:
+                worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+                wrist={**DEFAULT_WRIST,'railSize':before};wrist.pop('buttonSizingKnown')
+                worker.placement_path().write_text(json.dumps({'width':.48,'right':0,'up':0,'ahead':.55,'wrist':wrist,'wristSecondary':wrist}))
+                migrated=worker.load_placement()
+                for arm in ('wrist','wristSecondary'):
+                    self.assertEqual(migrated[arm]['railSize'],after)
+                    self.assertTrue(migrated[arm]['buttonSizingKnown']);check_bracer_layout(migrated[arm])
+                worker.save_placement(migrated)
+                self.assertEqual(worker.load_placement()['wrist']['railSize'],after)
+    def test_handle_settings_and_retired_move_action_migrate_per_arm(self):
+        legacy={'rail':['home','bracer_move','bracer_lock'],
+                'placements':{'home':{'face':4,'along':.2,'across':0},
+                              'bracer_move':{'face':2,'along':.1,'across':0}},
+                'buttonRotations':{'home':90,'bracer_move':45}}
+        clean=valid_wrist(legacy)
+        self.assertEqual(clean['rail'],['home','bracer_lock'])
+        self.assertEqual(set(clean['placements']),{'home'})
+        self.assertEqual(clean['buttonRotations'],{'home':90})
+        for invalid in ({'handleFace':8},{'handleFace':True},{'handleAlong':1.1},
+                        {'handleOffset':-.01},{'handleRotation':181},{'handleGuide':1}):
+            self.assertIsNone(valid_wrist(invalid),invalid)
+        async def exercise(folder):
+            worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+            await worker.panel_action({'action':'wrist','handleFace':7,'handleAlong':.75,
+                                       'handleOffset':.04,'handleRotation':90,'handleGuide':False})
+            await worker.panel_action({'action':'wrist','bracer':'secondary','handleFace':3,'handleAlong':.25})
+            saved=worker.load_placement()
+            self.assertEqual(saved['wrist']['handleFace'],7)
+            self.assertEqual(saved['wrist']['handleRotation'],90)
+            self.assertFalse(saved['wrist']['handleGuide'])
+            self.assertEqual(saved['wristSecondary']['handleFace'],3)
+            self.assertEqual(saved['wristSecondary']['handleAlong'],.25)
+        with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
+
+    def test_eight_faces_fit_ranges_and_independent_launcher(self):
+        for face in range(8):
+            value={'placements':{'home':{'face':face,'along':.2,'across':.003}},'bracerScale':1.5,
+                   'bracerRadius':.07,'bracerLength':.4,'frameworkButton':False}
+            self.assertIsNotNone(valid_wrist(value))
+        for value in ({'placements':{'home':{'face':8,'along':.2,'across':0}}},
+                      {'placements':{'home':{'face':True,'along':.2,'across':0}}},
+                      {'placements':{'home':{'face':2,'along':float('nan'),'across':0}}},
+                      {'bracerScale':0}, {'bracerLength':.8}, {'bracerRadius':.2}, {'frameworkButton':1},
+                      {'bracerFlare':-.01}, {'bracerFlare':.11}, {'bracerFlare':True}):
+            self.assertIsNone(valid_wrist(value),value)
+        self.assertFalse(DEFAULT_SECONDARY_WRIST['on'])
+        self.assertEqual(DEFAULT_SECONDARY_WRIST['hand'],'right')
+        self.assertIsNotNone(valid_wrist({'rail':[]}))
+        self.assertIsNotNone(valid_wrist({'bracerFlare':.075,'rail':list(WRIST_QUICK_ACTIONS)}))
+
+    def test_large_buttons_reslot_legacy_positions_and_keep_rails_centered(self):
+        for size in (.035,.045,.06):
+            wrist={**DEFAULT_WRIST,'size':size,'railSize':.04,'bracerFlare':.06,
+                   'placements':{'home':{'face':0,'along':.04,'across':.01},'manage':{'face':0,'along':.06,'across':-.01}}}
+            wrist['placements']=pack_bracer_slots(wrist)
+            check_bracer_layout(wrist)
+            for spot in bracer_spots(wrist).values():
+                self.assertEqual(spot['across'],0)
+                slot=spot['along']/wrist['bracerLength']*bracer_slots(wrist)-.5
+                self.assertAlmostEqual(slot,round(slot))
+
+    def test_button_artwork_rotation_is_validated_and_saved_per_arm(self):
+        self.assertIsNotNone(valid_wrist({'buttonRotation':180,'buttonRotations':{'framework':-90,'home':45}}))
+        for value in ({'buttonRotation':181},{'buttonRotation':True},{'buttonRotations':{'home':float('nan')}},
+                      {'buttonRotations':{'unknown':90}},{'buttonRotations':{'home':True}}):
+            self.assertIsNone(valid_wrist(value))
+        async def exercise(folder):
+            worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+            await worker.panel_action({'action':'wrist','buttonRotation':90,'buttonRotations':{'home':45}})
+            await worker.panel_action({'action':'wrist','bracer':'secondary','buttonRotation':-90,'buttonRotations':{'manage':180}})
+            saved=worker.load_placement()
+            self.assertEqual(saved['wrist']['buttonRotation'],90)
+            self.assertEqual(saved['wristSecondary']['buttonRotations'],{'manage':180})
+            self.assertEqual(saved['wrist']['buttonRotations'],{'home':45})
+        with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
+
+    @unittest.skipUnless(os.environ.get('FRAMEWORK_TEST_WEBENGINE')=='1','set FRAMEWORK_TEST_WEBENGINE=1 for real offscreen module layout checks')
+    def test_native_pages_resize_every_module_on_each_arm(self):
+        result=subprocess.run([sys.executable,str(ROOT/'tests/bracer_page_layout_test.py')],capture_output=True,text=True,timeout=45)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_offline_size_change_accepts_large_and_preserves_body_fit(self):
+        async def exercise(folder):
+            worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+            await worker.panel_action({'action':'wrist','bracerFlare':.055,'rail':list(WRIST_QUICK_ACTIONS)})
+            await worker.panel_action({'action':'wrist','size':.06,'railSize':.04})
+            wrist=worker.load_placement()['wrist']
+            self.assertEqual(wrist['size'],.06);self.assertEqual(wrist['railSize'],.04)
+            self.assertEqual(wrist['bracerFlare'],.055);check_bracer_layout(wrist)
+        with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
+
+    def test_collision_rejection_and_empty_launcher_space(self):
+        value={**DEFAULT_WRIST,'rail':['home'],'placements':{'home':{'face':0,'along':.0225,'across':0}}}
+        with self.assertRaisesRegex(ValueError,'overlap'):check_bracer_layout(value)
+        check_bracer_layout({**value,'frameworkButton':False})
+        check_bracer_layout({**value,'placements':{'home':{'face':4,'along':.0225,'across':0}}})
+
+    def test_offline_secondary_placement_does_not_overwrite_primary(self):
+        async def exercise(folder):
+            worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+            await worker.panel_action({'action':'wrist','placements':{'home':{'face':4,'along':.2,'across':0}}})
+            await worker.panel_action({'action':'wrist','bracer':'secondary','on':True,'frameworkButton':False,'bracerScale':1.25})
+            value=worker.load_placement()
+            self.assertEqual(value['wrist']['placements']['home']['face'],4)
+            self.assertEqual(value['wristSecondary']['bracerScale'],1.25)
+            self.assertFalse(value['wristSecondary']['frameworkButton'])
+            await worker.panel_action({'action':'wrist','bracer':'secondary','hand':'left'})
+            self.assertEqual(worker.load_placement()['wrist']['hand'],'right')
+        with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
+
+    @unittest.skipUnless(shutil.which('g++') and Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS','/tmp/framework-openvr-sdk'),'openvr.h').is_file(), 'requires OpenVR SDK and Qt build tools')
+    def test_native_instance_names_and_transformed_touch_geometry(self):
+        result=subprocess.run([sys.executable,str(ROOT/'tests/bracer_native_fixture.py')],capture_output=True,text=True,timeout=90)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('transformed touch geometry passed',result.stdout)
+
+
+if __name__=='__main__':unittest.main()

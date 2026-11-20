@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from framework.config import Store, validate, default
+from framework.config import Store, validate, default, MODULE_PAGES
 from framework.server import FrameWork
 from framework.cdp import WebSocket, local_discovery_url
 
@@ -25,6 +25,15 @@ class ConfigTests(unittest.TestCase):
             {'id': 'tools', 'name': 'My Tools', 'members': [{'key': 'label:knockthrough', 'label': 'Knockthrough'}]}))
         self.assertEqual(Store(self.path).state, store.state)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_legacy_pc_steam_uses_the_existing_library_identity(self):
+        store=Store(self.path)
+        store.mutate(lambda c:c['modules']['dock_folders']['root_members'].append({'key':'stream:steam','label':'Computer Steam'}))
+        self.assertEqual(Store(self.path).state['modules']['dock_folders']['root_members'],[{'key':'stream:library','label':'PC Library'}])
+        store.mutate(lambda c:c['modules']['dock_folders']['folders'][0]['members'].append({'key':'stream:library','label':'PC Library'}))
+        saved=Store(self.path).state['modules']['dock_folders']
+        self.assertEqual(saved['root_members'],[])
+        self.assertEqual(saved['folders'][0]['members'][0]['key'],'stream:library')
 
     def test_reject_invalid_and_atomic(self):
         store = Store(self.path)
@@ -162,6 +171,15 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(conf()['passthrough_theme'])
         await self.app.rpc('main', {'action': 'set_theme', 'arg': {'theme': 'mint'}})
         self.assertEqual(stored[hue], 0.5)
+
+    async def test_monitor_passthrough_mode_is_validated_and_preserves_theme(self):
+        stored=self.fake_steamvr()
+        await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_style':4}}})
+        self.assertEqual(stored[('camera','roomViewStyle')],4)
+        for value in (-1,5,True,'opaque'):
+            with self.assertRaises(ValueError):
+                await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_style':value}}})
+        self.assertEqual(stored[('camera','roomViewStyle')],4)
 
     async def test_match_tint_to_theme_needs_steamvr(self):
         def closed(_requests):
@@ -315,7 +333,9 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state['panel_state']['wrist']['hand'], 'left', 'the left hand by default')
             state = await self.app.rpc('main', {'action': 'panel_action', 'arg': {'action': 'wrist', 'hand': 'right', 'angle': 30}})
             self.assertEqual((state['panel_state']['wrist']['hand'], state['panel_state']['wrist']['angle']), ('right', 30.0))
-            self.assertEqual(self.app.overlay.load_placement()['wrist'], {'hand': 'right', 'angle': 30.0})
+            saved = self.app.overlay.load_placement()
+            self.assertEqual({key: saved['wrist'][key] for key in ('hand', 'angle')}, {'hand': 'right', 'angle': 30.0})
+            self.assertEqual(saved['wristSecondary']['hand'], 'left')
             for bad in ({'action': 'wrist'}, {'action': 'wrist', 'hand': 'both'}, {'action': 'wrist', 'angle': 5},
                         {'action': 'wrist', 'on': 'no'}, {'action': 'wrist', 'colour': 'red'}):
                 with self.assertRaises(ValueError):
@@ -450,6 +470,18 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reading['stock_control'])
         self.assertEqual(reading['rpm_estimate'], 3325)
         self.assertEqual(reading['hottest'], {'sensor':'cpu7_middle_thermal','celsius':55.7})
+
+    async def test_panel_module_order_persists_and_rejects_missing_duplicate_or_foreign_pages(self):
+        order=list(reversed(MODULE_PAGES))
+        await self.app.rpc('main',{'action':'set_module_order','arg':{'order':order}})
+        self.assertEqual(Store(self.app.store.path).state['modules']['dock_folders']['module_order'],order)
+        before=self.app.store.path.read_bytes()
+        for bad in (order[:-1],order[:-1]+[order[0]],order[:-1]+['manage'],None,'screens'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                await self.app.rpc('main',{'action':'set_module_order','arg':{'order':bad}})
+            self.assertEqual(self.app.store.path.read_bytes(),before)
+        with self.assertRaises(PermissionError):
+            await self.app.rpc('bar',{'action':'set_module_order','arg':{'order':order}})
 
     async def test_create_add_move_persist(self):
         await self.app.rpc('main',{'action':'create_folder','arg':{'name':'Apps'}})

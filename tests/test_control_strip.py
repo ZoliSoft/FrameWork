@@ -28,6 +28,8 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.app = FrameWork(Store(Path(self.tmp.name) / 'layout.json'))
+        from unittest.mock import AsyncMock
+        self.app.steam_audio.evaluate = AsyncMock(return_value=None)
         self.app.publish = lambda: asyncio.sleep(0)
         self.reads = []
         async def frame_vr():
@@ -57,6 +59,24 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.tmp.cleanup()
+
+    async def test_current_steam_audio_channels_drive_the_matching_controls(self):
+        from unittest.mock import AsyncMock, patch
+        from framework.steam_audio import READ
+        values={'main':{'available':True,'muted':False,'volume':.71},
+                'mirror':{'available':True,'muted':False,'volume':.45},
+                'microphone':{'available':True,'muted':True,'volume':1}}
+        self.app.steam_audio.evaluate=AsyncMock(side_effect=lambda expression:values if expression==READ else True)
+        state=await self.app.rpc('main',{'action':'strip_status'})
+        self.assertEqual(state['audio'],{'available':True,'muted':False,'volume':71,'backend':'steam_vr'})
+        self.assertEqual(state['audio_mirror']['volume'],45)
+        self.assertTrue(state['microphone']['muted'])
+        with patch('framework.server.audio.set_volume') as legacy:
+            for name,method in (('volume','SetMainVolumeSettings'),('mirror_volume','SetAudioMirrorVolumeSettings'),('mic_volume','SetMicrophoneVolumeSettings')):
+                reply=await self.app.rpc('main',{'action':'strip_action','arg':{'name':name,'value':42,'live':True}})
+                self.assertEqual(reply,{'volume':42})
+                self.assertIn(method,self.app.steam_audio.evaluate.call_args.args[0])
+            legacy.assert_not_called()
 
     async def test_status_follows_enabled_modules_and_is_cached(self):
         status = await self.app.rpc('main', {'action': 'strip_status'})

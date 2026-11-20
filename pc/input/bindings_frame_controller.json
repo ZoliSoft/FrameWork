@@ -1,0 +1,124 @@
+{
+  "app_key": "com.framework.screens",
+  "controller_type": "frame_controller",
+  "name": "FrameWork Monitors",
+  "description": "Trigger to place; hold Grip (or Frame bumper) while grabbing to rotate. Stick to move depth or scroll.",
+  "bindings": {
+    "/actions/monitors": {
+      "sources": [
+        {
+          "path": "/user/hand/left/input/trigger",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/monitors/in/trigger_value"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trigger",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/trigger"
+            }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.30",
+            "click_deactivate_threshold": "0.15",
+            "haptic_amplitude": "0"
+          }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/rotate"
+            },
+            "pull": {
+              "output": "/actions/monitors/in/squeeze"
+            }
+          },
+          "parameters": {
+            "haptic_amplitude": "0"
+          }
+        },
+        {
+          "path": "/user/hand/left/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/monitors/in/stick"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/bumper",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/bumper"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trigger",
+          "mode": "trigger",
+          "inputs": {
+            "pull": {
+              "output": "/actions/monitors/in/trigger_value"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trigger",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/trigger"
+            }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.30",
+            "click_deactivate_threshold": "0.15",
+            "haptic_amplitude": "0"
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/rotate"
+            },
+            "pull": {
+              "output": "/actions/monitors/in/squeeze"
+            }
+          },
+          "parameters": {
+            "haptic_amplitude": "0"
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/monitors/in/stick"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/bumper",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/monitors/in/bumper"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -19,6 +19,7 @@ PERMISSIONS = {
     'framework.customization.local_movies',
     'framework.controls.aux_button',
     'framework.controls.gestures',
+    'framework.screens.pc_companion',
 }
 
 
@@ -28,7 +29,7 @@ class ModuleRegistry:
         self.modules = {}
         # Explicit allowlist: do not execute untrusted plugins in a Steam UI context.
         for mod_id in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices', 'control_strip', 'customization',
-                       'controls'):
+                       'controls','screens'):
             directory = self.base / mod_id
             data = json.loads((directory / 'manifest.json').read_text('utf-8'))
             if (data.get('api_version') != 1 or data.get('id') != mod_id

@@ -2,11 +2,11 @@
 
 **Updated:** 2026-11-15 (Pacific). Phase plan revised by the user on November 15 (D-028).
 
-**Reviewed baseline:** `dev` at `3c1eaff` (v1.0.22 development source), live Frame SSH diagnostics and installed configuration, local PC installation, and local test results. See the [state review and validation receipt](STATE_REVIEW_2026-11-12.md). The November 9 dossier decisions carried forward below come from the previous roadmap; the original dossier was not re-reviewed.
+**Reviewed baseline:** `dev` at `3c1eaff` (v1.0.22 development source), live Frame SSH diagnostics and installed configuration, local PC installation, and local test results. See the [state review and validation receipt](history/STATE_REVIEW_2026-11-12.md). The November 9 dossier decisions carried forward below come from the previous roadmap; the original dossier was not re-reviewed.
 
 **Release distinction:** `main` and the newest locally available release tag are v1.0.21. `release.json` declares Frame and PC versions 1.0.22 in `dev`; that alone does not establish a published release or completed hardware acceptance.
 
-**Supersedes:** [v0.4](FrameWork_Master_Roadmap_v0.4.md). Its `0.x` release targets and pre-install assumptions are historical. This document remains the current roadmap at its existing path.
+**Supersedes:** [v0.4](history/FrameWork_Master_Roadmap_v0.4.md). Its `0.x` release targets and pre-install assumptions are historical. This document remains the current roadmap at its existing path.
 
 ## How to read this roadmap
 
@@ -145,12 +145,12 @@ The source work is implemented on `dev`; the remaining immediate work is validat
 - **P0: Slow interactions — same root cause; fix needs headset confirmation.** After a click, the new page waited for the next 50 ms copy, then a SHA-1 pass, then upload. The page's change report now triggers an immediate copy, and the copy itself is a fraction of the cost. Background replies no longer rebuild the page twice when a module opens. **Open:** confirm that module switching, dropdowns and expanding/collapsing feel immediate.
 - **P1: Boot Splash preview — done.** The preview now opens inline below the Logo/Background pickers and buttons, as wide as the section and square. The eye button toggles it. A failed image says so instead of disappearing. **Open:** check at each Text Size and in the PC embed.
 
-The [Frame Controls parity](FRAME_CONTROLS_PARITY_2026-11-12.md) items were addressed in the same pass. See that document's implementation status. Further feature work waits for the open performance receipts above.
+The [Frame Controls parity](history/FRAME_CONTROLS_PARITY_2026-11-12.md) items were addressed in the same pass. See that document's implementation status. Further feature work waits for the open performance receipts above.
 
 1. **Accept native panel and Control Bar changes.** Reproduce the older invisible/flashing/overlap case, resolve or explain the boot graphics warnings, and exercise docking, detached-bar return/resize, window tilt, taskbar-only streaming, collapsed rail, keyboard and input over games. Record headset observations separately from scripted tests.
 2. **Bring privileged Cooling installation into sync.** The newer conflict-fallback code is in the source release but is not installed in `/var/lib/framework-cooling`. Use the existing root installer with stock recovery available, then collect ownership, restore and fault-test receipts. This documentation review did not install it or change the selected profile.
 3. **Validate new control and appearance flows.** Audio/microphone, notification view/dismiss/read state, streaming start/stop, native tool hiding/restoration, passthrough and Chaperone effects need observed device checks.
-4. **Finish recovery and companion acceptance.** Verify backup formats, malformed/partial restores, PC restart and rollback of replaced PC settings; test quiet networking, Dashboard interactions, content-root migration and independent updates. The [Frame Controls parity review](FRAME_CONTROLS_PARITY_2026-11-12.md) gaps are implemented (November 12); the bidirectional headset/PC checks listed there remain. Keep the Frame interface authoritative.
+4. **Finish recovery and companion acceptance.** Verify backup formats, malformed/partial restores, PC restart and rollback of replaced PC settings; test quiet networking, Dashboard interactions, content-root migration and independent updates. The [Frame Controls parity review](history/FRAME_CONTROLS_PARITY_2026-11-12.md) gaps are implemented (November 12); the bidirectional headset/PC checks listed there remain. Keep the Frame interface authoritative.
 5. **Record release evidence.** Run the [hardware checklist](ACCEPTANCE_TESTS.md), boot/video/splash and disabled/enabled resource comparisons. Decide release readiness from these receipts, then reconcile versions, tags and release documentation. Passing local tests is not hardware sign-off.
 
 ## Accepted additions from the dossier
@@ -211,7 +211,7 @@ The dossier's proposed Bluetooth Devices hub is **already represented** by the D
 1. **Knock for passthrough:** knocking on the headset turns passthrough on (and off).
 2. **Aux shortcut button remapping:** remap actions onto the Frame's buttons.
 3. **Screenshot sync:** Frame screenshots copied to the Steam PC automatically.
-4. **Custom multi-monitor display while PC streaming:** several PC monitors shown and arranged in the Frame. Design: [MULTI_MONITOR_DESIGN.md](MULTI_MONITOR_DESIGN.md).
+4. **Custom multi-monitor display while PC streaming:** M0, monitor visibility and controller Arrange user-confirmed. The user reports the lock/resize, Dashboard transition and NVIDIA compositor crashes resolved after helper revision 8 and the exact-build descriptor-pool workaround. Revision 9 adds the standalone **Monitors** module in the Panel and Bracer, dynamically created virtual outputs (eight active physical/virtual displays total), curvature, portal-authorized controller clicks/dragging and joystick scrolling, and session-bound PC-to-Frame mapping for Panel/Command Bar docking. Both helpers build; Python, native fake-runtime/portal and UI checks pass. New input/docking behavior, lifecycle under full load and performance still need headset acceptance. Named layouts, virtual removal/resolution presets and DMA-BUF remain open. [Interaction update](history/MULTI_MONITOR_INTERACTION.md), [docking contract](history/MULTI_MONITOR_DOCKING.md), [compositor root cause](history/MULTI_MONITOR_DESCRIPTOR_CRASH_2026-11-17.md).
 
 ## Delivery order and gates
 

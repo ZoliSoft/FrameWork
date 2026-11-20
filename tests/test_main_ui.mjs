@@ -56,6 +56,7 @@ class Element {
       if (selector === '[data-fw-location]' && element.dataset.fwLocation) return element;
       if (selector === '[data-fw-folder]' && element.dataset.fwFolder) return element;
       if (selector === '[data-fw-trash]' && element.dataset.fwTrash) return element;
+      if (selector === '[data-fw-panel-module]' && element.dataset.fwPanelModule) return element;
       if (selector === '.fw-tile-edit' && element.className?.includes('fw-tile-edit')) return element;
       element = element.parent;
     }
@@ -65,8 +66,17 @@ class Element {
 function descendants(root) { return [root, ...root.children.flatMap(descendants)]; }
 function find(root, predicate) { return descendants(root).find(predicate); }
 const flush = () => new Promise(setImmediate);
-// Customization, Tweaks and Settings show one tab at a time: open the one named ('manage:wrist').
+// Customization, Tweaks and Settings show one tab at a time: open the one named ('manage:bracers').
+// Settings → General and System show all their sections on one page: 'manage-general:streaming'
+// opens General.
 function openTab(root, tab) {
+  const [page] = tab.split(':');
+  const single = {'manage-general':'general','manage-system':'system'}[page];
+  if (single) return openTab(root, 'manage:' + single);
+  if(!find(root,el=>el.dataset?.fwTab===tab)) {
+    const parent={'manage-panel':'panel'}[page];
+    if(parent)openTab(root,'manage:'+parent);
+  }
   const button = find(root, el => el.dataset?.fwTab === tab);
   assert.ok(button, 'there is a ' + tab + ' tab');
   if (button.attributes.get('aria-selected') !== 'true') button.fire('click');
@@ -100,7 +110,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     repair:{state:'idle',message:''},prevention:{installed:true},steam:{running:true},
     games:[{app_id:620,scope:'app-steam-app620-4.scope',name:'Portal 2'}],
     vr:{values:{multilink:true,foveated_angle:0,encode_sharpening:true,encode_sharpening_strength:0.45,
-      share_eye_tracking:false,osc:false,osc_face:false}}};
+      share_eye_tracking:false,osc:false,osc_face:false,floor_reflections:true}}};
   const stream = {active:true, links:2};
   const frameVr = {values:{foveated_sharpening:true,highlight_foveated:0,eye_tracking:true,dominant_eye:1,dominant_eye_only:false}};
   const btCalls = [], stripCalls = [];
@@ -209,7 +219,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
       ['set_vr_setting','stop_pc_game'].includes(action) ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
       action === 'cooling_status' ? {stock_control:true,framework_controller:false,
       fan_alarm:0,rpm_estimate:3200,pwm:30,hottest:{celsius:52.5}} :
-      action === 'tweaks_status' ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
+      ['tweaks_status','settings_status'].includes(action) ? {paired:true,status:pc,frame_vr:frameVr,streaming:{...stream}} :
       action === 'appearance_status' ? {values:{passthrough_auto_tint:true,passthrough_hue:0.67,chaperone_style:0,
         chaperone_red:0,chaperone_green:255,chaperone_blue:255,chaperone_opacity:153,chaperone_floor:false,
         chaperone_distance:0.7,chaperone_height:2.4}} :
@@ -379,19 +389,20 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(rail.children[1].attributes.get('aria-label'), 'Cooling');
   assert.equal(rail.children[2].attributes.get('aria-label'), 'Diagnostics');
   assert.equal(rail.children[3].attributes.get('aria-label'), 'Devices');
-  assert.equal(rail.children[4].attributes.get('aria-label'), 'Customization');
-  assert.ok(descendants(rail.children[4]).filter(el => el.tag === 'circle').length >= 5,
+  assert.equal(rail.children[4].attributes.get('aria-label'), 'Monitors');
+  assert.equal(rail.children[5].attributes.get('aria-label'), 'Customization');
+  assert.ok(descendants(rail.children[5]).filter(el => el.tag === 'circle').length >= 5,
     'Customization uses a painter palette with paint wells');
-  assert.equal(rail.children[5].attributes.get('aria-label'), 'Tweaks');
-  for (const tab of rail.children.slice(0, 6))
+  assert.equal(rail.children[6].attributes.get('aria-label'), 'Tweaks');
+  for (const tab of rail.children.slice(0, 7))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
-  assert.equal(rail.children[6].attributes.get('aria-label'), 'FrameWork settings');
-  assert.equal(rail.children[6].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+  assert.equal(rail.children[7].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[7].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
     'Settings has the same octagon frame');
-  assert.ok(rail.children[6].className.includes('fw-rail-bottom'));
+  assert.ok(rail.children[7].className.includes('fw-rail-bottom'));
 
-  rail.children[4].fire('click'); await flush(); await flush();
+  rail.children[5].fire('click'); await flush(); await flush();
   // Customization shows one tab at a time (Theme, Room, Startup); the tab survives a re-render.
   assert.deepEqual(descendants(panel).filter(el => el.dataset?.fwTab?.startsWith('customization:')).map(el => el.textContent),
     ['Theme', 'Room', 'Startup']);
@@ -645,6 +656,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   // Tweaks: a stuck PC Desktop capture asks before restarting Steam on the PC.
   find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
   assert.ok(!panel.textContent.includes('Running PC games'));
+  window.FrameWorkUI.openPage('manage');openTab(panel,'manage-general:streaming');await flush();await flush();
   const multi = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
   assert.equal(multi.checked, true);
   multi.checked = false; multi.fire('change'); await flush(); await flush();
@@ -656,14 +668,21 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'foveated_angle', value:2}]);
   assert.ok(panel.textContent.includes('+2°'));
   assert.ok(panel.textContent.includes('Sharpening strength'), 'strength shows while sharpening is on');
-  openTab(panel, 'tweaks:eyes');
+  // "Disable floor reflections" reads the opposite of SteamVR's enableLTCReflections.
+  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
+  const floor = () => find(panel, el => el.attributes.get('aria-label') === 'Disable floor reflections');
+  assert.equal(floor().checked, false, 'reflections on (SteamVR default): Disable is off');
+  floor().checked = true; floor().fire('change'); await flush(); await flush();
+  assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'floor_reflections', value:false}]);
+  assert.equal(floor().checked, true);
+  window.FrameWorkUI.openPage('manage');openTab(panel,'manage-general:eyes');await flush();await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'Left').fire('click');
   await flush(); await flush();
   assert.deepEqual(btCalls.at(-1), ['set_vr_setting', {name:'dominant_eye', value:0}]);
   assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Left').attributes.get('aria-pressed'), 'true', 'current choice is selected');
   const allSwitches = root => { const out = []; (function walk(el) {
     if (el.tag === 'input' && el.type === 'checkbox') out.push(el); (el.children || []).forEach(walk); })(root); return out; };
-  assert.ok(allSwitches(panel).length >= 4);
+  assert.ok(allSwitches(panel).length >= 2);
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
   const eyes = find(panel, el => el.attributes.get('aria-label') === 'Eye tracking');
@@ -673,15 +692,16 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   stream.active = false; stream.links = 0;
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
   find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
+  window.FrameWorkUI.openPage('manage');await flush();await flush();openTab(panel,'manage-general:streaming');
   assert.ok(panel.textContent.includes('Not streaming'));
-  openTab(panel, 'tweaks:streaming');
+  assert.ok(panel.textContent.includes('Start streaming from the PC to change this.'), 'locked rows say why');
   const lockedMulti = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
   assert.equal(lockedMulti.checked, false, 'shows the configured value');
   assert.ok(lockedMulti.disabled && lockedMulti.parent.parent.className.includes('fw-locked'));
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated sharpening').disabled);
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Foveated area: More area').disabled);
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Solid').disabled);
-  openTab(panel, 'tweaks:eyes');
+  openTab(panel,'manage-general:eyes');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Eye tracking').disabled,
     "the Frame's own eye tracking stays editable");
   stream.active = true; stream.links = 2;
@@ -689,7 +709,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Tweaks page only');
   find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
   assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'said at the top of every Tweaks tab');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Open PC Desktop').fire('click');
+  openTab(panel,'tweaks:desktop');
   assert.equal(repairs, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
   assert.equal(repairs, 0, 'first press only asks');
@@ -804,6 +824,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:general');
+  openTab(panel,'manage-panel:appearance');
   const smallIcons = find(panel, el => el.attributes.get('aria-label') === 'Small icons');
   assert.equal(smallIcons.textContent, 'S');
   smallIcons.fire('click'); await flush();
@@ -811,6 +832,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(panel.style['--fw-tile-min'], '70px');
   assert.equal(panel.style['--fw-tile-icon'], '28px');
   assert.equal(panel.style['--fw-rail-icon'], '27px');
+  openTab(panel,'manage-panel:apps');
   assert.ok(panel.textContent.includes('Ignored Apps'));
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
@@ -923,7 +945,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   diagnosticsTick(); await flush();
   assert.equal(find(panel, el => el.className === 'fw-content'), diagnosticsContent);
   assert.equal(diagnosticsContent.scrollTop, 220);
-  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:panel');
+  find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage-panel:bar');
   const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module');
   stripToggle.checked = false; stripToggle.fire('change'); await flush();
   assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
@@ -933,6 +955,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
   openTab(panel, 'manage:general');
+  openTab(panel,'manage-system:modules');
   const appsToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   assert.ok(appsToggle);
   appsToggle.checked = false; appsToggle.fire('change'); await flush();
@@ -941,7 +964,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   reenable.checked = true; reenable.fire('change'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
-  for (const label of ['Apps','Cooling','Diagnostics','Devices','Customization','Tweaks']) {
+  for (const label of ['Apps','Cooling','Diagnostics','Devices','Monitors','Customization','Tweaks']) {
+    openTab(panel,'manage-system:modules');
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
   }
@@ -956,6 +980,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   window.FrameWorkUI.toggleMenu(); await flush();
   assert.ok(find(panel, el => el.classList?.contains('fw-module-closed')), 'it reopens collapsed, as it was left');
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); await flush();
+  openTab(panel,'manage-system:modules');
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module'),
     'Settings (the only module left) opens so disabled modules can be restored');
   window.FrameWorkUI.dispose();
@@ -1050,6 +1075,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.match(panel.textContent, /3,325 RPM/);
   assert.equal(byLabel('Cooling').attributes.get('aria-current'), 'page');
   byLabel('FrameWork settings').fire('click'); openTab(panel, 'manage:general');
+  openTab(panel,'manage-system:modules');
   const moduleToggle = byLabel('Enable Cooling module');
   moduleToggle.checked = false; moduleToggle.fire('change'); await flush();
   assert.ok(!byLabel('Cooling'), 'disabled module leaves the rail');
@@ -1057,6 +1083,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   moduleEnable.checked = true; moduleEnable.fire('change'); await flush();
   assert.ok(byLabel('Cooling'), 'module can be enabled from Settings');
   assert.ok(tones > 0, 'tab produces a sound');
+  openTab(panel,'manage-general:interface');
   const sounds = byLabel('Interface sounds');
   assert.ok(sounds.checked);
   sounds.checked = false; sounds.fire('change'); await flush();
@@ -1072,6 +1099,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Choose folder'));
   assert.ok(!byLabel('Create folder'));
   assert.ok(!panel.textContent.includes('Hold the bar at the top centre'));
+  openTab(panel,'manage-panel:appearance');
   assert.ok(panel.textContent.includes('Text Size'));
   assert.ok(!panel.textContent.includes('T  Text size'));
   assert.ok(!panel.textContent.includes('Panel Larger'));
@@ -1083,16 +1111,17 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.deepEqual(zooms, [0.70,0.96]);
   assert.ok(!byLabel('Decrease text size') && !byLabel('Increase text size'), 'no step buttons');
   // Settings is in tabs: icon and text sizes under General's Interface, the bar's under Panel.
-  const interfaceGroup = find(panel, el => el.dataset?.fwGroup === 'Interface');
+  const interfaceGroup = find(panel, el => el.dataset?.fwGroup === 'Panel Appearance');
   for (const label of ['Icon Size', 'Text Size'])
     assert.ok(find(interfaceGroup, el => el.attributes.get('aria-label') === label), label + ' is in Interface');
-  openTab(panel, 'manage:panel');
+  openTab(panel, 'manage-panel:bar');
   const barGroup = find(panel, el => el.dataset?.fwGroup === 'Command Bar');
   for (const label of ['Clock Size', 'Battery Size'])
     assert.ok(find(barGroup, el => el.attributes.get('aria-label') === label), label + ' is with the Command Bar');
+  openTab(panel,'manage-panel:docking');
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
   assert.equal(resets, 1);
-  openTab(panel, 'manage:system');
+  openTab(panel, 'manage-system:about');
   find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork').fire('click');
   assert.ok(byLabel('Exit FrameWork?'));
   // Over the panel body (what the headset shows), not the whole page.
@@ -1253,11 +1282,11 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
     .filter(el => el.className === 'fw-stream-pip').length;
   assert.equal(pips(), 1, 'one glowing pip for one link');
   strip.stream_links = 2;
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:bar');
   assert.equal(pips(), 2, 'two glowing pips on Multi-Link');
   assert.match(panel.textContent, /Hide Migrated System Tools/);
   assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
-  openTab(panel, 'manage:system');
+  openTab(panel, 'manage-system:storage');
   assert.match(panel.textContent, /Storage/);
   assert.match(panel.textContent, /Backup/);
   assert.ok(!panel.textContent.includes('Desktop Companion Transfers'));
@@ -1352,6 +1381,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
       calls.push([req.action, req.arg]);
       if (req.action === 'set_strip_item') (state.config.modules.control_strip.items ||= {})[req.arg.item] = req.arg.enabled;
       if (req.action === 'set_panel_sides') Object.assign(state.config.modules.dock_folders, req.arg);
+      if(req.action==='set_module_order')state.config.modules.dock_folders.module_order=req.arg.order;
       if (req.action === 'set_clock_size') state.config.modules.control_strip.clock_size = req.arg.size;
       if (req.action === 'set_battery_size') state.config.modules.control_strip.battery_size = req.arg.size;
       if (req.action === 'strip_action' && req.arg.name === 'volume') strip.audio.volume = req.arg.value;
@@ -1511,7 +1541,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   volumeButton().fire('click'); await flush();
 
   // Settings: a switch per Command Bar item beside the modules, and the two side choices.
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:bar');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
   assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
     'notifications', 'battery']);
@@ -1544,7 +1574,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.ok(!find(bar(), el => el.className?.includes?.('fw-battery-meter')));
 
   assert.ok(!panel.className.includes('fw-nav-left'));
-  openTab(panel, 'manage:general');
+  openTab(panel, 'manage-panel:appearance');
   find(panel, el => el.dataset?.fwSide === 'nav_side:left').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_sides', {nav_side:'left'}]);
   assert.ok(panel.className.includes('fw-nav-left'), 'the navigation bar moves to the left');
@@ -1553,7 +1583,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   native.stripPlace = place => { calls.push(['stripPlace', place]); native.stripDetached = true; native.stripDock = place; };
   native.stripDock = -1;
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage:panel');
+  openTab(panel, 'manage-panel:docking');
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
   byLabel('Command Bar Gap: smaller').fire('click'); await flush(); await flush();
@@ -1564,98 +1594,82 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.equal(byLabel('Command Bar as wide as the panel').attributes.get('aria-pressed'), 'true');
   byLabel('Command Bar across the top of the window').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 3]);
-  // The Bracer button: on/off, hand, size, viewing angle, touch distance, place and turn.
-  native.wristSettings = {on:true, hand:'left', size:0.045, angle:45, along:0.1, lift:0.03};
+  // Settings → Bracers: this Bracer at the top, then Buttons, Fit and Behavior tabs.
+  native.wristSettings = {on:true, hand:'left', size:0.045, railSize:0.045, railStep:0.04, angle:45, bracerRadius:0.065,
+    bracerLength:0.36, bracerScale:1, bracerFlare:0, buttonRotation:0, handleAlong:0.5, buttonSizingKnown:true,
+    rail:['home', 'cooling', 'diagnostics', 'manage'], placements:{}, locked:true};
   native.wrist = change => calls.push(['wrist', change]);
-  window.FrameWorkUI.receiveState(state); await flush(); openTab(panel, 'manage:wrist');
+  window.FrameWorkUI.receiveState(state); await flush(); openTab(panel, 'manage:bracers');
   const wristGroup = label => find(panel, el => el.attributes.get('role') === 'group' && el.attributes.get('aria-label') === label);
   const pressed = group => find(group, el => el.tag === 'button' && el.attributes.get('aria-pressed') === 'true').textContent;
-  assert.equal(pressed(wristGroup('Hand')), 'Left');
-  // Sizes in the usual S/M/L frames; on/off settings are slider switches.
-  assert.equal(byLabel('Medium Bracer button').attributes.get('aria-pressed'), 'true');
-  assert.equal(byLabel('Medium Bracer button').className, 'fw-icon-size');
-  byLabel('Large Bracer button').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {size:0.06}]));
-  byLabel('Small arm buttons').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {railSize:0.025}]));
-  assert.equal(byLabel('Bracer Button').attributes.get('role'), 'switch');
-  find(wristGroup('Hand'), el => el.tag === 'button' && el.textContent === 'Right').fire('click');
+  const lastWrist = () => calls.findLast(call => call[0] === 'wrist')[1];
+  assert.equal(pressed(wristGroup('Arm')), 'Left');
+  assert.equal(byLabel('Show This Bracer').attributes.get('role'), 'switch');
+  find(wristGroup('Arm'), el => el.tag === 'button' && el.textContent === 'Right').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {hand:'right'}]));
+  assert.ok(!find(panel, el => el.dataset?.fwTab === 'bracer-fit-primary:handle'), 'no third level of tabs');
+  // Buttons: the layout names each rail for where it faces, the wrist end where it is when you look at the arm.
+  const layout = byLabel('Bracer layout');
+  for (const name of ['Top', 'Top-outer', 'Outer', 'Bottom', 'Inner', 'Top-inner']) assert.match(layout.textContent, new RegExp(name));
+  assert.match(layout.textContent, /palm side/);
+  assert.match(layout.textContent, /◂ Elbow.*Wrist ▸/, 'on the left arm the wrist end is on the right');
+  assert.ok(!/Rail \d/.test(panel.textContent), 'no rail numbers');
+  // Sizes in the usual S/M/L frames; the slots make room for them.
+  assert.equal(byLabel('Medium Framework button').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Medium Framework button').className, 'fw-icon-size');
+  byLabel('Large Framework button').fire('click');
+  assert.equal(lastWrist().size, 0.06); assert.ok(lastWrist().placements.framework);
+  byLabel('Small module buttons').fire('click');
+  assert.equal(lastWrist().railSize, 0.035);
+  // Adding from the tray puts a button in the first free slot, nearest the FrameWork button.
+  byLabel('Add Devices').fire('click');
+  assert.equal(JSON.stringify(lastWrist().rail), JSON.stringify(['home', 'cooling', 'diagnostics', 'manage', 'devices']));
+  assert.equal(Object.keys(lastWrist().placements).length, 6, 'every button keeps its place');
+  assert.ok(byLabel('Add Edit / Lock Bracer'), 'quick actions are added the same way');
+  // Behavior: how it responds.
+  openTab(panel, 'bracer-primary:behavior');
   byLabel('Viewing Angle: more').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {angle:50}]));
-  // Places are set by moving things by hand: no position or turn steppers.
-  for (const gone of ['Along the Arm (Z): less', 'Across (X): more', 'Spin (Z): less', 'Rail Direction: more',
-    'Lean (X): more', 'Out from the Arm (Z): more'])
-    assert.ok(!byLabel(gone), gone + ' is gone');
   byLabel('Touch Distance: more').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {touch:0.02}]));
-  assert.match(panel.textContent, /How far its face can turn from you/);
-  // The arm's modules: Apps, Cooling, Diagnostics and Settings by default, in that order.
-  const armGroup = name => wristGroup('Arm: ' + name);
-  byLabel('Cooling: nearer the button').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {rail:['cooling', 'home', 'diagnostics', 'manage']}]));
-  const devices = byLabel('Show Devices on the arm');
-  assert.equal(devices.attributes.get('role'), 'switch');
-  devices.checked = true; devices.fire('change');
-  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {rail:['home', 'cooling', 'diagnostics', 'manage', 'devices']}]));
+  assert.match(panel.textContent, /How far a button can turn away from you/);
   byLabel('Width: more').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {panelWidth:0.23}]));
   assert.equal(pressed(wristGroup('Panel Input')), 'Both', 'touch and laser by default');
   find(wristGroup('Panel Input'), el => el.tag === 'button' && el.textContent === 'Laser').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {panelInput:'laser'}]));
   assert.ok(!byLabel('Window Width: more'), 'Settings opens on the arm panel, not in a window');
+  assert.deepEqual(descendants(wristGroup('Animation')).filter(el => el.tag === 'button').map(el => el.textContent),
+    ['Off', 'Slow', 'Normal', 'Fast']);
   find(wristGroup('Animation'), el => el.tag === 'button' && el.textContent === 'Off').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {anim:0}]));
-  // The arm stays out until the FrameWork button is pressed again, unless chosen otherwise.
   assert.equal(pressed(wristGroup('Retract After')), 'Never');
   find(wristGroup('Retract After'), el => el.tag === 'button' && el.textContent === '30 s').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {retractAfter:30}]));
-  const away = find(panel, el => el.tag === 'input' && el.attributes.get('aria-label') === 'Retract When Out of View');
-  assert.equal(away.checked, false);
-  away.checked = true; away.fire('change');
+  const away = byLabel('Retract When Out of View');
+  assert.equal(away.checked, false); away.checked = true; away.fire('change');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {retractAway:true}]));
-  // Button Input (touch by default) and moving by hand (locked by default).
   assert.equal(pressed(wristGroup('Button Input')), 'Touch');
   find(wristGroup('Button Input'), el => el.tag === 'button' && el.textContent === 'Both').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {buttonInput:'both'}]));
-  assert.equal(byLabel('Lock Position').checked, true);
-  assert.doesNotMatch(panel.textContent, /panel.s tab to move it/);
-  byLabel('Lock Position').checked = false; byLabel('Lock Position').fire('change');
+  // Edit Bracer: arranging by hand in the headset, locked by default.
+  assert.equal(byLabel('Edit Bracer').checked, false);
+  byLabel('Edit Bracer').checked = true; byLabel('Edit Bracer').fire('change');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {locked:false}]));
   native.wristSettings = {...native.wristSettings, locked:false};
   window.handlers['fw-panel-state'](); await flush();
-  assert.equal(byLabel('Lock Position').checked, false);
-  // Animation: Off, Slow, Normal, Fast.
-  assert.deepEqual(descendants(wristGroup('Animation')).filter(el => el.tag === 'button').map(el => el.textContent),
-    ['Off', 'Slow', 'Normal', 'Fast']);
-  assert.match(panel.textContent, /panel.s tab to move it/);
-  // Wrist Side: switching to the watch side keeps the inner wrist's placement for coming back.
-  assert.equal(pressed(wristGroup('Wrist Side')), 'Inner Wrist');
-  native.wristSettings = {...native.wristSettings, side:-0.04, roll:70, panelY:0.03};
-  window.handlers['fw-panel-state'](); await flush();
-  find(wristGroup('Wrist Side'), el => el.tag === 'button' && el.textContent === 'Watch').fire('click');
-  let change = calls.at(-1)[1];
-  assert.equal(change.place, 'watch');
-  assert.equal(change.roll, -65, 'the watch side starts at its own place');
-  assert.equal(change.panelY, 0.01);
-  assert.equal(JSON.stringify(change.otherSide), JSON.stringify({side:-0.04, lift:0.03, along:0.1, tilt:0, roll:70,
-    spin:60, railTurn:0, panelX:0, panelY:0.03, panelZ:0, panelTilt:0, panelTurn:0, panelRoll:0}));
-  native.wristSettings = {...native.wristSettings, ...change, roll:-60};
-  window.handlers['fw-panel-state'](); await flush();
-  assert.equal(pressed(wristGroup('Wrist Side')), 'Watch');
-  find(wristGroup('Wrist Side'), el => el.tag === 'button' && el.textContent === 'Inner Wrist').fire('click');
-  change = calls.at(-1)[1];
-  assert.equal(change.place, 'inner');
-  assert.equal(change.roll, 70, 'back to the inner wrist as it was left');
-  assert.equal(change.panelY, 0.03);
-  assert.equal(change.otherSide.roll, -60, 'and the watch side is kept');
+  assert.equal(byLabel('Edit Bracer').checked, true);
+  assert.match(panel.textContent, /four-arrow handle/);
+  // Fit: the body, its place, the handle and the saved position on one page.
+  openTab(panel, 'bracer-primary:fit');
+  for (const label of ['Overall Scale', 'Along the Arm', 'Handle Rail', 'Handle Along Arm']) assert.ok(byLabel(label), label);
   // Default Location: set from where things are now; returned to after a stray move.
   const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
-  native.wristSettings = {...native.wristSettings, ...change};
+  native.wristSettings = {...native.wristSettings, roll:70, panelY:0.03};
   window.handlers['fw-panel-state'](); await flush();
   assert.ok(button('Return to Default Location').disabled, 'nothing to return to yet');
   button('Set Default Location').fire('click');
-  change = calls.at(-1)[1];
+  let change = calls.at(-1)[1];
   assert.equal(change.homes.inner.roll, 70);
   native.wristSettings = {...native.wristSettings, homes:change.homes};
   window.handlers['fw-panel-state'](); await flush();
@@ -1666,25 +1680,24 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   button('Return to Default Location').fire('click');
   change = calls.at(-1)[1];
   assert.equal(change.roll, 70); assert.equal(change.panelY, 0.03);
-  // Reset Bracer asks first, then restores this side's starting place and the sizes.
+  // Reset Bracer asks first, then restores the starting place and sizes.
   const sent = calls.length;
-  find(panel, el => el.tag === 'button' && el.textContent === 'Reset Bracer').fire('click'); await flush();
+  button('Reset Bracer').fire('click'); await flush();
   assert.equal(calls.length, sent, 'nothing changes before confirming');
   find(wristGroup('Reset Bracer?'), el => el.tag === 'button' && el.textContent === 'Cancel').fire('click'); await flush();
   assert.ok(!wristGroup('Reset Bracer?'));
-  find(panel, el => el.tag === 'button' && el.textContent === 'Reset Bracer').fire('click'); await flush();
+  button('Reset Bracer').fire('click'); await flush();
   find(wristGroup('Reset Bracer?'), el => el.tag === 'button' && el.textContent === 'Reset').fire('click'); await flush();
   change = calls.at(-1)[1];
   assert.equal(change.roll, 65, 'the inner wrist resets to its own start');
-  assert.equal(change.size, 0.045);
-  assert.equal(change.panelY, 0.01);
-  for (const kept of ['hand', 'place', 'rail', 'panelInput', 'anim', 'on', 'otherSide', 'homes']) assert.ok(!(kept in change), kept + ' stays');
+  assert.equal(change.size, 0.045); assert.equal(change.panelY, 0.01); assert.equal(JSON.stringify(change.placements), '{}');
+  for (const kept of ['hand', 'place', 'rail', 'panelInput', 'anim', 'on', 'homes']) assert.ok(!(kept in change), kept + ' stays');
   native.wristSettings = {...native.wristSettings, on:false};
   window.handlers['fw-panel-state'](); await flush();
-  assert.ok(!wristGroup('Hand'), 'switched off, only the switch shows');
-  assert.ok(byLabel('Bracer Button'));
+  assert.ok(!wristGroup('Arm'), 'switched off, only the switch shows');
+  assert.ok(byLabel('Show This Bracer'));
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage:panel');
+  openTab(panel, 'manage-panel:docking');
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   byLabel('Command Bar as wide as the panel').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 1]);
@@ -1692,6 +1705,32 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   const before = layouts.length;
   window.FrameWorkUI.relayout();
   assert.equal(layouts.length, before + 1, 'relayout reports even when nothing changed');
+  state.config.modules.screens={enabled:true};state.config.modules.controls={enabled:true};
+  window.FrameWorkUI.receiveState(state);await flush();
+  assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:buttons'),'ordering lives directly on the Panel');
+  byLabel('Unlock layout').fire('click');
+  byLabel('Monitors').fire('keydown',{key:'ArrowUp',altKey:true});await flush();await flush();
+  const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','tweaks'];
+  assert.deepEqual(calls.findLast(c=>c[0]==='set_module_order'),['set_module_order',{order:reordered}]);
+  const rail=find(panel,el=>el.className==='fw-rail');
+  const labels=rail.children.map(el=>el.attributes.get('aria-label'));
+  assert.ok(labels.indexOf('Monitors')<labels.indexOf('Controls'));
+  byLabel('Monitors').fire('keydown',{key:'ArrowDown',altKey:true});await flush();await flush();
+  assert.equal(calls.findLast(c=>c[0]==='set_module_order')[1].order[5],'screens');
+  byLabel('Lock layout').fire('click');
+  const savedCount=calls.filter(c=>c[0]==='set_module_order').length;
+  byLabel('Monitors').fire('keydown',{key:'ArrowUp',altKey:true});await flush();
+  assert.equal(calls.filter(c=>c[0]==='set_module_order').length,savedCount,'locking prevents reordering');
+  byLabel('Unlock layout').fire('click');
+  const dragged=byLabel('Monitors'),target=byLabel('Apps');
+  target.getBoundingClientRect=()=>({top:0,height:50});document.elementFromPoint=()=>target;
+  dragged.fire('pointerdown',{pointerId:91,clientX:10,clientY:300});
+  dragged.fire('pointermove',{pointerId:91,clientX:10,clientY:10});
+  assert.ok(target.classList.contains('fw-module-before'),'a landing line previews the new position');
+  dragged.fire('pointerup',{pointerId:91,clientX:10,clientY:10});await flush();await flush();
+  assert.equal(calls.findLast(c=>c[0]==='set_module_order')[1].order[0],'screens');
+  assert.equal(find(panel,el=>el.className==='fw-rail').children.at(-1).getAttribute('aria-label'),'FrameWork settings');
+  dragged.fire('click');assert.equal(find(panel,el=>el.className==='fw-head-title').textContent,'Settings','dropping does not open the moved module');
   window.FrameWorkUI.dispose();
 });
 
@@ -1702,6 +1741,31 @@ test('streaming link pips take their colors from the theme', () => {
   assert.ok(!/#[0-9a-f]{3,8}\b|rgb\(/i.test(css), 'no fixed colors in the pip styles');
   assert.match(css, /--fw-pip:var\(--fw-accent-blue\)/, 'one link: the theme blue');
   assert.match(css, /--fw-pip:var\(--fw-accent\)/, 'Multi-Link: the theme accent');
+});
+
+test('PC Frame Controls tolerate delayed settings and recover after a failed initial request', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const calls=[];
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){calls.push(JSON.parse(raw));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('panel');
+  const panel=body.children.find(e=>e.id==='framework-main');
+  assert.match(panel.textContent,/Connecting to FrameWork/);
+  window.FrameWorkUI.setView('bracer');assert.match(panel.textContent,/Connecting to FrameWork/);
+  const initial=calls.find(r=>r.action==='get_state');
+  window.FrameWorkUI.receive(initial.id,{ok:false,error:'Frame unavailable'});await flush();
+  window.FrameWorkUI.connection(false);
+  const wrist={on:true,hand:'left',size:.045,rail:[],railSize:.03,bracerRadius:.065,bracerLength:.36,bracerScale:1,placements:{},locked:true};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist,bracer:{on:true,tracked:true,open:false,module:''}}};
+  window.FrameWorkUI.connection(true);window.FrameWorkUI.receiveState(state);await flush();
+  assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
+  window.FrameWorkUI.setView('panel');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'),'Panel settings recover too');
+  assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
+  window.FrameWorkUI.dispose();
 });
 
 test('PC Frame Controls show the headset panel settings and only re-render on changes', async () => {
@@ -1726,27 +1790,32 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
   }};
   let devicesTick = null;
-  vm.runInNewContext(source, {window, document, setInterval:(fn, ms) => { if (ms === 2000) devicesTick = fn; return 1; },
+  vm.runInNewContext(source, {window, document, setInterval:(fn, ms) => { if (ms === 2000 && !devicesTick) devicesTick = fn; return 1; },
     clearInterval:() => {}, setTimeout:() => 1, clearTimeout:() => {}, Date, Math, Promise});
   await flush();
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:appearance');
   // The headset's own settings, not a PC-only imitation.
   assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
   byLabel('Large text').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
   assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
-  openTab(panel, 'manage:panel');
+  openTab(panel, 'manage-panel:docking');
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Panel Gap: larger'));
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
   byLabel('Return the Command Bar to the panel').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');
-  openTab(panel, 'manage:system');
-  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork'), 'exit stays in the headset');
+  openTab(panel, 'manage-system:about');
+  const remoteExit = find(panel, el => el.tag === 'button' && el.textContent === 'Exit on Frame');
+  assert.ok(remoteExit, 'desktop Settings includes the Frame exit action');
+  const beforeExit = calls.filter(call => call[0] === 'exit_framework').length;
+  remoteExit.fire('click'); await flush();
+  assert.equal(calls.filter(call => call[0] === 'exit_framework').length, beforeExit);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click'); await flush();
   // The Frame's time, in its own time zone.
   const clock = find(panel, el => el.className === 'fw-clock-time');
   assert.equal(clock.textContent, new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit', hour12:false, timeZone:'Asia/Tokyo'}));
@@ -1767,7 +1836,8 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     addEventListener() {}, removeEventListener() {}, documentElement:new Element('html'), currentScript:{src:'file:///fw/main_ui.js'}};
   const wrist = {on:true, hand:'left', place:'inner', size:0.045, rail:['home', 'cooling', 'diagnostics', 'customization', 'manage'],
-    railSize:0.03, railStep:0.04, panelWidth:0.22, panelHeight:0.16, panelZoom:1, locked:true};
+    railSize:0.03, railStep:0.04, panelWidth:0.22, panelHeight:0.16, panelZoom:1, locked:true,
+    bracerRadius:0.065, bracerLength:0.36, bracerScale:1, placements:{}};
   const state = {config:{modules:{control_strip:{enabled:true},dock_folders:{enabled:true,
     hide_grouped_icons:false,ignored_apps:[],root_members:[],folders:[],dock_gap:3,bar_gap:3}}},
     themes:[], candidates:[], recovered:false, panel_attachment:{available:true, attached:false},
@@ -1813,20 +1883,23 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   const arm = label => find(stage(), el => el.attributes.get('aria-label') === label);
   // The Panel's Settings has its Bracer tab on the PC too, as in the headset.
   byLabel('FrameWork settings').fire('click'); await flush();
-  assert.ok(find(panel, el => el.dataset?.fwTab === 'manage:wrist'));
+  assert.ok(find(panel, el => el.dataset?.fwTab === 'manage:bracers'));
   window.FrameWorkUI.setView('bracer'); await flush(); await flush();
   assert.match(panel.className, /fw-bracer-view/);
   assert.match(panel.textContent, /On your left wrist/);
-  // Folded, as in the headset: only the FrameWork button and the hand.
-  assert.ok(!arm('Cooling'));
+  // Retracted, as in the headset, but the whole layout still shows: the arm's buttons faintly, not pressable.
+  assert.match(arm('Cooling').className, /fw-retracted/);
+  const beforeRetracted = calls.length;
+  arm('Cooling').fire('click'); await flush();
+  assert.equal(calls.length, beforeRetracted, 'a retracted button does nothing');
+  // Each rail is named on the model.
+  const railNames = descendants(stage()).filter(el => el.tag === 'text').map(el => el.textContent);
+  for (const name of ['Top', 'Outer', 'Bottom', 'Inner']) assert.ok(railNames.includes(name), name);
+  assert.match(panel.textContent, /Facing: Top-inner rail/, 'it opens facing the FrameWork button');
   const frameworkButton = () => find(panel, el => /^FrameWork button/.test(el.attributes.get('aria-label') || ''));
   frameworkButton().fire('click'); await flush(); await flush(); await flush();
   assert.deepEqual(lastTest(), {action:'wristTest', open:true});
-  // Left hand: (Settings)-(Customization)-(Diagnostics)-(Cooling)-(Apps)-(FrameWork)-hand.
-  const x = el => parseInt(el.style.left, 10);
-  const hand = () => find(panel, el => el.className === 'fw-bracer-hand');
-  const order = () => [...['Settings', 'Customization', 'Diagnostics', 'Cooling', 'Apps'].map(arm), frameworkButton(), hand()].map(x);
-  assert.deepEqual(order(), [...order()].sort((a, b) => a - b), 'left hand: the arm runs to the left of the hand');
+  assert.doesNotMatch(arm('Cooling').className, /fw-retracted/);
   // The preview's panel is a live copy of the Bracer's page, which talks through this page.
   const frame = find(panel, el => el.tag === 'iframe');
   assert.match(frame.srcdoc, /fw-wrist-view/);
@@ -1871,7 +1944,8 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   assert.equal(shown.at(-1), 'diagnostics');
   assert.ok(screen().classList.contains('fw-up'));
   assert.match(panel.textContent, /Diagnostics is open on its panel/);
-  // Not mirrored: the preview alone.
+  // Not mirrored: the preview alone (Behavior → On the PC).
+  openTab(panel, 'bracer-primary:behavior'); await flush();
   const mirror = byLabel('Mirror in the Headset'); mirror.checked = false; mirror.fire('change'); await flush();
   const before = calls.length;
   arm('Apps').fire('click'); await flush(); await flush();
@@ -1882,14 +1956,11 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   await runTimers();
   assert.equal(shown.at(-1), 'home');
   assert.ok(screen().classList.contains('fw-up'));
-  // Right hand: hand-(FrameWork)-(Apps)-(Cooling)-(Diagnostics)-(Customization)-(Settings).
-  state.panel_state = {...state.panel_state, wrist:{...wrist, hand:'right'}};
-  window.FrameWorkUI.receiveState(state, true); await flush();
-  const rightOrder = [hand(), frameworkButton(), ...['Apps', 'Cooling', 'Diagnostics', 'Customization', 'Settings'].map(arm)].map(x);
-  assert.deepEqual(rightOrder, [...rightOrder].sort((a, b) => a - b), 'right hand: the arm runs to the right');
+  // Turning to the next rail by name.
+  find(panel, el => el.attributes.get('aria-label') === 'Turn to the next rail').fire('click'); await flush();
+  assert.match(panel.textContent, /Facing: Top rail/);
   assert.equal(find(panel, el => el.tag === 'iframe'), frame);
-  // Its settings are the headset's own.
-  assert.ok(find(panel, el => el.dataset?.fwGroup === 'Arm Buttons'));
+  assert.ok(find(panel, el => el.dataset?.fwGroup === 'Module Panel'), 'its settings are the headset’s own');
   // SteamVR closed on the Frame: the preview still works, the buzz waits.
   state.panel_state = {...state.panel_state, bracer:null};
   window.FrameWorkUI.receiveState(state, true); await flush();
@@ -2031,5 +2102,363 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   assert.ok(!button('Bring back'));
   // The module switch in Settings.
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
+  openTab(panel,'manage-system:modules');
   assert.ok(byLabel('Enable Controls module'));
+});
+
+test('Standalone Monitors module in Panel and Bracer: controls, virtual displays and docking', async () => {
+  for (const wristView of [false,true]) {
+    const head=new Element('head'),body=new Element('body');
+    const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
+      addEventListener(){},removeEventListener(){}};
+    const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
+    const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[{id:'monitor-0',visible:true,locked:false,width:2,curvature:0}]},
+      dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
+      status:{connected:true,streaming:true,input:{desktop_control:true},features:{curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
+    const calls=[];
+    const window={frameworkPanel:wristView?{wristView:true}:undefined,frameworkCall(payload){
+      const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+      if(req.action==='screens_dock')receipt.dock=req.arg;
+      if(req.action==='screens_action' && req.arg.action==='remove'){receipt.settings.screens=[];receipt.status.screens=[];}
+      if(req.action==='screens_action' && ['pause','resume'].includes(req.arg.action))receipt.status.streaming=req.arg.action==='resume';
+      if(req.action==='screens_action' && ['link','unlink'].includes(req.arg.action))receipt.status.screens[0].linked_right=req.arg.action==='link'?'monitor-1':'';
+      if(req.action==='screens_action' && req.arg.action==='lock')for(const saved of receipt.settings.screens)
+        if(!req.arg.screen || req.arg.screen===saved.id)saved.locked=req.arg.value;
+      queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:req.action==='get_state'?state:receipt}));
+    }};
+    vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise});
+    await flush();
+    if(wristView)window.FrameWorkUI.wristShow('screens');else{window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('screens');}
+    await flush();await flush();
+    const panel=body.children.find(el=>el.id==='framework-main');
+    assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Monitors');
+    const button=label=>find(panel,el=>el.tag==='button' && el.textContent===label);
+    button('Lock All').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',value:true}]);
+    const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);
+    assert.equal(control('Lock placement').checked,true,'saved lock wins over the older live status sample');
+    control('Lock placement').checked=false;control('Lock placement').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',screen:'monitor-0',value:false}]);
+    control('Keep Visible in Games').checked=false;control('Keep Visible in Games').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:false}}]);
+    button('Enable Monitors with Passthrough').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='set_appearance'),['set_appearance',{changes:{passthrough_style:4}}]);
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:true}}]);
+    control('Screen resolution').fire('click');await flush();
+    button('2560 × 1440').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resolution',screen:'monitor-0',value:'1440'}]);
+    control('Linked row inward bend').value=30;control('Linked row inward bend').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'vertical_curve',screen:'monitor-0',value:30}]);
+    assert.equal(control('Monitor width'),undefined,'precise controls are tucked away');
+    button('Fine Adjustments').fire('click');await flush();
+    control('Monitor width').value=1.6;control('Monitor width').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{width:1.6}}]);
+    control('Monitor curvature').value=5;control('Monitor curvature').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.05}}]);
+    control('Monitor tilt').value=80;control('Monitor tilt').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pitch:80}}]);
+    button('Add Virtual Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'virtual_add'}]);
+    button('Stop Desktop Sharing').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'pause'}]);
+    assert.ok(button('Resume Desktop Sharing'));
+    button('Resume Desktop Sharing').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resume'}]);
+    button('Link Nearby Edges').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'link',screen:'monitor-0'}]);
+    button('Unlink Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'unlink',screen:'monitor-0'}]);
+    assert.ok(find(panel,el=>el.textContent==='Trigger to click · joystick to scroll.'));
+    control('Attach Panel: Right').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,'monitor-0');
+    assert.ok(button('Undock from Monitor'));
+    control('Attach Command Bar: Left').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar_screen,'monitor-0');
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'left');
+    control('Attach Panel above: Center').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].side,'top-center');
+    button('Undock from Monitor').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,null);
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'free');
+    const removedBefore=calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length;
+    button('Remove Monitor').fire('click');await flush();
+    assert.ok(button('Confirm Remove Monitor').className.includes('fw-danger'));
+    assert.equal(calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length,removedBefore);
+    button('Confirm Remove Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'remove',screen:'monitor-0',value:true}]);
+    assert.equal(button('Remove Monitor'),undefined);
+    window.FrameWorkUI.wristShow('accessibility');await flush();
+    assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Accessibility');
+    button('Show Desktop Keyboard').fire('click');await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='desktop_keyboard'),['desktop_keyboard',{on:true}]);
+    button('Enter').fire('click');await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='desktop_key'),['desktop_key',{key:'Enter'}]);
+    window.FrameWorkUI.dispose();
+  }
+});
+
+for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer settings and VR representation`, async () => {
+  const head = new Element('head'), body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]}, control_strip:{enabled:true},
+    screens:{enabled:false}}}, themes:[], candidates:[], panel_attachment:{available:true,attached:false},
+    panel_state:{available:true,attached:false,zoom:0.81,stripDetached:false,
+      wrist:{on:true,hand:'left',rail:['home','cooling','manage'],bracerRadius:.065},
+      bracer:{on:true,tracked:true,shown:true,open:true,module:'',panel:false}}};
+  const calls = [];
+  const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkCall(raw) {
+    const req=JSON.parse(raw);calls.push(req);
+    let value=state;
+    if(req.action==='screens_service_status')value={enabled:true,running:true,note:'Enabled'};
+    if(req.action==='screens_service_enabled')value={enabled:req.arg.enabled,running:true,note:'Quit SteamVR normally'};
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();await flush();
+  const panel=body.children.find(child=>child.id==='framework-main');
+  window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const stage=find(panel,el=>el.className.split(' ').includes('fw-bracer-stage'));
+  const settings=find(panel,el=>el.attributes.get('aria-label')==='Show This Bracer');
+  assert.equal(!!stage,role==='preview');
+  assert.equal(!!settings,role==='controls');
+  window.FrameWorkUI.setView('panel');await flush();
+  if(role==='controls') {
+    assert.ok(find(panel,el=>el.dataset?.fwTab==='manage-panel:appearance'));
+    assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
+    window.FrameWorkUI.openPage('manage');await flush();await flush();
+    // The PC's Settings tab leaves out what Frame Controls and PC Companion already show.
+    for(const tab of ['general','system'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    for(const tab of ['panel','bracers'])assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:'+tab),`${tab} is in Frame Controls`);
+    openTab(panel,'manage:system');await flush();
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'the PC capture switch is in PC Companion');
+    assert.ok(!calls.some(req=>req.action==='screens_service_status'),'no capture-service request for a switch not shown');
+    assert.match(panel.textContent,/Settings → PC Companion/);
+  } else {
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
+    // As in the headset: all four tabs, and the PC capture switch usable while Frame integration is off.
+    window.FrameWorkUI.openPage('manage');await flush();await flush();
+    for(const tab of ['general','panel','bracers','system'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    openTab(panel,'manage:system');await flush();await flush();
+    const master=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
+    assert.ok(master,'PC capture remains controllable while Frame integration is off');
+    master.checked=false;master.fire('change');await flush();await flush();
+    assert.equal(calls.findLast(req=>req.action==='screens_service_enabled').arg.enabled,false);
+    assert.match(panel.textContent,/Quit SteamVR normally/);
+  }
+  window.FrameWorkUI.dispose();
+});
+
+test('PC Bracer preview orbits and rolls freely without changing the headset layout', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>{const e=new Element(tag);e.clientWidth=600;return e;},
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const wrist={on:true,hand:'left',rail:['home','manage'],size:.045,railSize:.03,
+    bracerRadius:.065,bracerLength:.36,bracerScale:1,placements:{},locked:false,frameworkButton:true};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist,wristSecondary:{...wrist,hand:'right'},
+      bracer:{on:true,tracked:true,open:true,module:''},bracerSecondary:{on:true,tracked:true,open:true,module:''}}};
+  const calls=[],window={FrameWorkDesktop:true,FrameWorkDesktopRole:'preview',frameworkCall(raw){
+    const req=JSON.parse(raw);calls.push(req);queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),stage=()=>find(panel,e=>e.attributes.get('aria-label')==='Rotate Bracer preview');
+  const geometry=()=>descendants(stage()).filter(e=>e.tag==='polygon').map(e=>e.getAttribute('points')).join('|');
+  const original=geometry(),saved=JSON.stringify(state.panel_state.wrist),before=calls.filter(r=>r.action==='panel_action').length;
+  assert.ok(original);stage().fire('pointerdown',{pointerId:22,clientX:100,clientY:100});
+  stage().fire('pointermove',{pointerId:22,clientX:240,clientY:170});
+  const rotated=geometry();assert.notEqual(rotated,original);
+  const polygons=descendants(stage()).filter(e=>e.tag==='polygon'),artwork=descendants(stage()).filter(e=>e.tag==='button').map(e=>e.children[0]);
+  for(let step=0;step<100;step++)stage().fire('pointermove',{pointerId:22,clientX:240+step,clientY:170+step});
+  assert.deepEqual(new Set(descendants(stage()).filter(e=>e.tag==='polygon')),new Set(polygons),'rotation reuses all geometry');
+  assert.deepEqual(descendants(stage()).filter(e=>e.tag==='button').map(e=>e.children[0]),artwork,'rotation never rebuilds glyphs or their gradients');
+  for(const button of descendants(stage()).filter(e=>e.dataset.fwFacing==='false')){
+    assert.equal(button.style.pointerEvents,'none');assert.equal(button.disabled,true);
+  }
+  stage().fire('pointerup',{pointerId:22});
+  stage().fire('pointerdown',{pointerId:23,clientX:100,clientY:100});
+  stage().fire('pointermove',{pointerId:23,clientX:160,clientY:100,shiftKey:true});
+  assert.notEqual(geometry(),rotated);stage().fire('pointercancel',{pointerId:23});
+  const rolled=geometry();stage().fire('keydown',{key:'ArrowLeft'});assert.notEqual(geometry(),rolled);
+  find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');assert.equal(geometry(),original);
+  assert.equal(JSON.stringify(state.panel_state.wrist),saved);
+  assert.equal(calls.filter(r=>r.action==='panel_action').length,before,'camera gestures issue no headset commands');
+  window.FrameWorkUI.dispose();
+});
+
+test('headset Bracer opens fit and editing controls without a nested live preview', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const calls=[],wrist={on:true,hand:'left',rail:['home'],bracerRadius:.065,bracerLength:.36,bracerScale:1,locked:true};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[]};
+  const window={frameworkPanel:{wristSettings:wrist,wrist:change=>calls.push(change)},frameworkCall(raw){
+    const r=JSON.parse(raw);queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=name=>find(panel,e=>e.attributes.get('aria-label')===name);
+  openTab(panel,'manage:bracers');await flush();
+  assert.ok(byLabel('Bracer layout'),'the layout comes first');
+  openTab(panel,'bracer-primary:fit');await flush();
+  assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
+  assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
+  assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
+  const editing=byLabel('Edit Bracer');assert.equal(editing.checked,false);editing.checked=true;editing.fire('change');
+  assert.equal(calls.at(-1).locked,false);
+  window.FrameWorkUI.dispose();
+});
+
+test('Bracer layout: named rails, choose then place, drag to swap, add and remove, and an independent second arm', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>{const e=new Element(tag);e.clientWidth=600;return e;},
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const primary={on:true,hand:'left',rail:['home','manage'],size:.045,railSize:.03,railStep:.04,
+    bracerRadius:.065,bracerLength:.36,bracerScale:1,placements:{},locked:false,frameworkButton:true};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist:primary,wristSecondary:{...primary,on:false,hand:'right',frameworkButton:false,placements:{}},
+      bracer:{on:true,tracked:true,open:true,module:''},bracerSecondary:{on:false,tracked:true,open:true,module:''}}};
+  const calls=[];
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){
+    const r=JSON.parse(raw);calls.push(r);
+    if(r.action==='panel_action'&&r.arg.action==='wrist'){
+      const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
+    }
+    queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=name=>find(panel,e=>e.attributes.get('aria-label')===name);
+  const cell=prefix=>find(panel,e=>e.className.split(' ').includes('fw-cuff-cell')&&e.getAttribute('aria-label').startsWith(prefix));
+  const wristCalls=()=>calls.filter(r=>r.action==='panel_action'&&r.arg.action==='wrist').length;
+  // Rails are named for where they face; Apps starts beside the FrameWork button.
+  assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Top-inner rail, slot 2 from the wrist');
+  assert.equal(cell('FrameWork button: ').getAttribute('aria-label'),'FrameWork button: Top-inner rail, slot 1 from the wrist');
+  // Choose Apps, then an empty slot: it moves there and every other button keeps its place.
+  cell('Apps: ').fire('click');await flush();
+  assert.equal(cell('Apps: ').getAttribute('aria-pressed'),'true');
+  assert.match(panel.textContent,/Apps is selected/);
+  cell('Empty: Bottom rail, slot 5 from the wrist').fire('click');await flush();await flush();
+  let placements=state.panel_state.wrist.placements;
+  assert.equal(placements.home.face,3);assert.ok(Math.abs(placements.home.along-4.5*.36/7)<1e-5);assert.equal(placements.home.across,0);
+  assert.equal(placements.framework.face,0);assert.equal(placements.manage.face,0);
+  assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Bottom rail, slot 5 from the wrist');
+  // Dragging Apps onto Settings swaps the two.
+  const board=byLabel('Bracer layout'),cells=descendants(board).filter(e=>e.className.split(' ').includes('fw-cuff-cell'));
+  cells.forEach((c,i)=>c.getBoundingClientRect=()=>({left:(i%7)*40,top:Math.floor(i/7)*40,width:40,height:40}));
+  const centre=c=>{const r=c.getBoundingClientRect();return {clientX:r.left+20,clientY:r.top+20};};
+  const apps=cell('Apps: '),settings=cell('Settings: ');
+  board.fire('pointerdown',{pointerId:7,target:apps,...centre(apps)});
+  board.fire('pointermove',{pointerId:7,...centre(settings)});
+  assert.match(settings.className,/fw-swap/,'a button under the pointer is marked for a swap');
+  board.fire('pointerup',{pointerId:7,...centre(settings)});await flush();await flush();
+  placements=state.panel_state.wrist.placements;
+  assert.equal(placements.home.face,0);assert.equal(placements.manage.face,3);
+  // Where a button has no room (large buttons beside the FrameWork button), nothing is written.
+  byLabel('Large module buttons').fire('click');await flush();await flush();
+  assert.equal(state.panel_state.wrist.railSize,.06);
+  cell('Settings: ').fire('click');await flush();
+  const count=wristCalls();
+  cell('Empty: Inner rail, slot 1 from the wrist').fire('click');await flush();
+  assert.equal(wristCalls(),count,'no room: nothing is written');
+  assert.match(panel.textContent,/no room there/);
+  // Artwork rotation, for all buttons and the selected one, leaves places alone.
+  byLabel('All Button Rotation').value='90';byLabel('All Button Rotation').fire('change');await flush();await flush();
+  byLabel('Selected Button Rotation').value='45';byLabel('Selected Button Rotation').fire('change');await flush();await flush();
+  assert.equal(state.panel_state.wrist.buttonRotation,90);assert.equal(state.panel_state.wrist.buttonRotations.manage,45);
+  assert.equal(state.panel_state.wrist.placements.manage.face,3,'artwork rotation leaves placement alone');
+  byLabel('Large Framework button').fire('click');await flush();await flush();
+  assert.equal(state.panel_state.wrist.size,.06,'Large launcher sizing applies with a safe slot layout');
+  // Add Buttons: one press puts a quick action in a free slot and selects it; Remove takes it off again.
+  assert.ok(!byLabel('Add Apps'),'only what is not on the Bracer is offered');
+  byLabel('Add Edit / Lock Bracer').fire('click');await flush();await flush();
+  assert.ok(state.panel_state.wrist.rail.includes('bracer_lock'));assert.ok(state.panel_state.wrist.placements.bracer_lock);
+  assert.equal(cell('Edit / Lock Bracer: ').getAttribute('aria-pressed'),'true');
+  find(panel,e=>e.tag==='button'&&e.textContent==='Remove').fire('click');await flush();await flush();
+  assert.ok(!state.panel_state.wrist.rail.includes('bracer_lock'));assert.ok(byLabel('Add Edit / Lock Bracer'));
+  // Fit: body, position, handle and saved position on one page.
+  openTab(panel,'bracer-primary:fit');byLabel('Overall Scale').value='1.5';byLabel('Overall Scale').fire('change');await flush();await flush();
+  assert.equal(state.panel_state.wrist.bracerScale,1.5);
+  byLabel('Elbow Flare').value='.055';byLabel('Elbow Flare').fire('change');await flush();await flush();
+  assert.equal(state.panel_state.wrist.bracerFlare,.055);assert.equal(state.panel_state.wrist.bracerRadius,.065);
+  byLabel('Handle Along Arm').value='.75';byLabel('Handle Along Arm').fire('change');await flush();await flush();
+  assert.equal(state.panel_state.wrist.handleAlong,.75);
+  byLabel('Handle Rail').value='5';byLabel('Handle Rail').fire('change');await flush();await flush();
+  assert.equal(state.panel_state.wrist.handleFace,5);
+  // The second Bracer keeps its own everything.
+  find(panel,e=>e.tag==='button'&&e.textContent==='Secondary').fire('click');await flush();
+  const enable=byLabel('Show This Bracer');assert.equal(enable.checked,false);enable.checked=true;enable.fire('change');await flush();await flush();
+  const launcher=byLabel('FrameWork Button');assert.equal(launcher.checked,false);launcher.checked=true;launcher.fire('change');await flush();await flush();
+  assert.equal(calls.findLast(r=>r.arg?.action==='wrist').arg.bracer,'secondary');
+  assert.equal(state.panel_state.wristSecondary.frameworkButton,true);assert.equal(state.panel_state.wristSecondary.bracerScale,1);
+  openTab(panel,'bracer-secondary:buttons');await flush();
+  assert.match(byLabel('Bracer layout').textContent,/◂ Wrist.*Elbow ▸/,'on the right arm the wrist end is on the left');
+  cell('Apps: ').fire('click');await flush();
+  cell('Empty: Bottom rail, slot 3 from the wrist').fire('click');await flush();await flush();
+  assert.equal(state.panel_state.wristSecondary.placements.home.face,5,'the right arm names its own rails');
+  assert.equal(state.panel_state.wrist.placements.home.face,0,'right-arm editing does not overwrite the left');
+  const beforeKeyboard=calls.filter(r=>r.action==='panel_action').length;
+  await window.FrameWorkUI.desktopKeyboard();await flush();
+  assert.equal(calls.at(-1).action,'desktop_keyboard');assert.equal(calls.at(-1).arg.on,true);
+  assert.equal(calls.filter(r=>r.action==='panel_action').length,beforeKeyboard,'direct keyboard adds no menu or Bracer module');
+  window.FrameWorkUI.dispose();
+});
+
+test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const conf={aux:{enabled:false},knocks:{enabled:false},taps:{enabled:false},feedback:{haptics:true,sounds:true},
+    brightness_levels:[100,60,40],screenshots:{folder:'~/Pictures/FrameWork',to_steam:true},osc:{host:'auto',port:9000},commands:[]};
+  const control={settings:conf,status:{available:true,running:true,aux:{},events:[]},replaced:{}};
+  const vr={paired:true,streaming:{active:true},status:{steam:{running:true},capture:{state:'idle'},vr:{values:{multilink:true,osc:true,osc_face:true,share_eye_tracking:true,floor_reflections:false}}},frame_vr:{values:{eye_tracking:true,dominant_eye:1,dominant_eye_only:false}}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},controls:{enabled:true},tweaks:{enabled:true}}},themes:[],candidates:[]};
+  const calls=[],window={frameworkCall(raw){
+    const req=JSON.parse(raw);calls.push(req);
+    if(req.action==='set_controls')for(const [path,value]of req.arg.changes){let dest=conf;for(const key of path.slice(0,-1))dest=dest[key];dest[path.at(-1)]=value;}
+    const value=['controls_status','set_controls'].includes(req.action)?control:['tweaks_status','settings_status','set_vr_setting'].includes(req.action)?vr:state;
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bracers','System']);
+  openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
+  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
+  window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
+  assert.ok(!byLabel('Brightness steps in percent'),'no comma-separated text input');
+  assert.ok(!byLabel('Screenshot folder')&&!byLabel('VRChat PC address'));
+  byLabel('Brightness step 2: more').fire('click');await flush();await flush();
+  assert.deepEqual(conf.brightness_levels,[100,65,40]);
+  find(byLabel('Number of brightness steps'),e=>e.tag==='button'&&e.textContent==='4').fire('click');await flush();await flush();
+  assert.deepEqual(conf.brightness_levels,[100,65,40,40]);assert.ok(byLabel('Brightness step 4: more'));
+  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
+  assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
+  openTab(panel,'tweaks:screenshots');await flush();await flush();
+  assert.equal(byLabel('Screenshot folder').value,'~/Pictures/FrameWork');
+  byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
+  assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  openTab(panel,'tweaks:integrations');await flush();await flush();
+  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
+  assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  window.FrameWorkUI.dispose();
+});
+
+test('current Steam audio presents independent headset, mirror and microphone controls',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:true}}},themes:[],candidates:[]};
+  const strip={audio:{available:true,backend:'steam_vr',volume:71,muted:false},audio_mirror:{available:true,volume:45,muted:false},microphone:{available:true,volume:100,muted:true}};
+  const calls=[],window={frameworkCall(raw){const req=JSON.parse(raw);calls.push(req);queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value:['strip_status','strip_action'].includes(req.action)?strip:state}));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  byLabel('Volume 71%').fire('click');
+  for(const label of ['Headset Volume','Audio Mirror','Microphone'])assert.ok(find(panel,e=>e.tag==='input'&&e.getAttribute('aria-label')===label));
+  const mirror=find(panel,e=>e.tag==='input'&&e.getAttribute('aria-label')==='Audio Mirror');mirror.value='55';mirror.fire('change');await flush();await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_volume',value:55});
+  byLabel('Mute audio mirror').fire('click');await flush();await flush();assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_mute',enabled:true});
+  window.FrameWorkUI.dispose();
 });

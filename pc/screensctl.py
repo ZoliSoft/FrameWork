@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Configure Screens and query its local socket. Never loads OpenVR or launches a helper."""
+import argparse
+import copy
+import json
+import math
+import os
+from pathlib import Path
+import socket
+import stat
+import tempfile
+
+APP_KEY = 'com.framework.screens'
+DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': True, 'arrange': False,
+            'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':800}
+LIMITS = {'width': (0.3, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
+          'yaw': (-180, 180), 'pitch':(-90,90),'roll':(-180,180), 'opacity': (0.1, 1), 'curvature':(0,0.35), 'fps': (1, 144)}
+
+
+def state_dir():
+    return Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'framework-pc'
+
+
+def socket_path():
+    return Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'framework-pc/screens.sock'
+
+
+def validate(value):
+    if not isinstance(value, dict) or set(value) - DEFAULTS.keys():
+        raise ValueError('Invalid Screens settings or unknown setting')
+    if type(value.get('schema_version')) is not int or value['schema_version'] != 1:
+        raise ValueError('Unsupported Screens schema')
+    result = {**copy.deepcopy(DEFAULTS), **value}
+    for name in ('enabled', 'visible', 'pinned', 'arrange'):
+        if type(result[name]) is not bool:
+            raise ValueError(f'{name} must be a boolean')
+    for name, (low, high) in LIMITS.items():
+        number = result[name]
+        if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+            raise ValueError(f'{name} must be between {low} and {high}')
+    if type(result['fps']) is not int:
+        raise ValueError('fps must be an integer')
+    if type(result['selection_revision']) is not int or not 0 <= result['selection_revision'] <= 1000000:
+        raise ValueError('Invalid monitor selection revision')
+    if not isinstance(result['primary_screen'], str) or (result['primary_screen'] and not __import__('re').fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])', result['primary_screen'])):
+        raise ValueError('Invalid primary monitor')
+    if type(result['secondary_fps']) is not int or not 1 <= result['secondary_fps'] <= 60:
+        raise ValueError('Secondary monitor cap must be 1–60 FPS')
+    if type(result['pixel_budget_mpps']) not in (int, float) or not math.isfinite(result['pixel_budget_mpps']) or not 100 <= result['pixel_budget_mpps'] <= 2000:
+        raise ValueError('Invalid capture pixel budget')
+    if type(result['virtual_count']) is not int or not 0<=result['virtual_count']<=8:
+        raise ValueError('Virtual monitor count must be between zero and eight')
+    if not isinstance(result['screens'], list) or len(result['screens']) > 32:
+        raise ValueError('Invalid saved monitor list')
+    clean, identities, sources = [], set(), set()
+    for item in result['screens']:
+        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', *[k for k in LIMITS if k != 'fps']}
+        if not isinstance(item, dict) or set(item) - allowed:
+            raise ValueError('Invalid per-monitor settings')
+        identity, source = item.get('id'), item.get('source_id', '')
+        import re
+        if not isinstance(identity, str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])', identity) or identity in identities:
+            raise ValueError('Invalid or duplicate monitor identity')
+        if not isinstance(source, str) or len(source) > 256 or '\0' in source or (source and source in sources):
+            raise ValueError('Invalid or duplicate capture source identity')
+        identities.add(identity)
+        if source: sources.add(source)
+        monitor = {**{k: DEFAULTS[k] for k in LIMITS if k != 'fps'}, 'visible': True, 'locked': False, **item}
+        if 'fps' in item and (type(item['fps']) is not int or not 0 <= item['fps'] <= 144):
+            raise ValueError('Monitor FPS must be an integer from 0 (default) to 144')
+        for key in ('visible', 'locked', 'pinned'):
+            if key in monitor and type(monitor[key]) is not bool:
+                raise ValueError('Monitor ' + key + ' must be boolean')
+        for key, (low, high) in LIMITS.items():
+            if key == 'fps': continue
+            n = monitor[key]
+            if type(n) not in (int, float) or not math.isfinite(n) or not low <= n <= high:
+                raise ValueError('Invalid monitor ' + key)
+        clean.append(monitor)
+    result['screens'] = clean
+    return result
+
+
+def read_config(path=None):
+    path = path or state_dir() / 'screens.json'
+    if not path.exists():
+        return copy.deepcopy(DEFAULTS)
+    if path.is_symlink() or path.stat().st_size > 65536:
+        raise ValueError('Invalid Screens settings file')
+    return validate(json.loads(path.read_text()))
+
+
+def atomic_json(path, value):
+    path = Path(path)
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError('Refusing to replace a symlink')
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + '.', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(value, stream, indent=2, allow_nan=False)
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def steamvr_running(proc=Path('/proc')):
+    """Read procfs only: offline registration must not race a running VR session."""
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            # Any user's running compositor makes offline configuration unsafe.
+            if (entry / 'comm').read_text().strip() in ('vrserver', 'vrcompositor', 'vrmonitor', 'framework_scree'):
+                return True
+        except FileNotFoundError:
+            continue
+        except PermissionError:
+            # If the process cannot be identified, require an offline session.
+            raise ValueError('Cannot verify SteamVR is stopped from this session')
+    return False
+
+
+def steam_config():
+    paths = Path.home() / '.config/openvr/openvrpaths.vrpath'
+    if paths.is_file() and paths.stat().st_size <= 65536:
+        value = json.loads(paths.read_text())
+        candidates = value.get('config', []) if isinstance(value, dict) else []
+        if candidates and isinstance(candidates[0], str):
+            return Path(candidates[0])
+    return Path.home() / '.local/share/Steam/config'
+
+
+def read_object(path):
+    if not path.exists():
+        return {}
+    if path.is_symlink() or path.stat().st_size > 1024 * 1024:
+        raise ValueError('Invalid SteamVR configuration file')
+    value = json.loads(path.read_text())
+    if not isinstance(value, dict):
+        raise ValueError('Invalid SteamVR configuration object')
+    return value
+
+
+def register(install_dir, config_dir):
+    """Offline user-file registration, without a throwaway OpenVR connection.
+
+    SteamVR's appconfig/vrappconfig format is an internal file interface. Keep it
+    confined to this opt-in command and preserve all unrelated entries and fields.
+    """
+    if steamvr_running():
+        raise ValueError('Stop SteamVR before enabling/registering Screens; no live OpenVR registration is used')
+    install_dir, config_dir = Path(install_dir).resolve(), Path(config_dir).resolve()
+    home = Path.home().resolve()
+    if not install_dir.is_relative_to(home) or not config_dir.is_relative_to(home):
+        raise ValueError('Screens installation and SteamVR configuration must be under your home directory')
+    binary = install_dir / 'native/framework_screens'
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise ValueError('Build and install the native Screens helper first')
+    manifest_path = install_dir / 'framework_screens.vrmanifest'
+    manifest = {'source': 'FrameWork', 'applications': [{
+        'app_key': APP_KEY, 'launch_type': 'binary', 'binary_path_linux': str(binary),
+        'arguments': '--steamvr', 'is_dashboard_overlay': True,
+        'strings': {'en_us': {'name': 'FrameWork Screens', 'description': 'PC monitors in VR'}}}]}
+    app_path = config_dir / 'appconfig.json'
+    auto_path = config_dir / 'vrappconfig' / (APP_KEY + '.vrappconfig')
+    appconfig, autoconfig = read_object(app_path), read_object(auto_path)
+    manifests = appconfig.get('manifest_paths', [])
+    if not isinstance(manifests, list) or any(not isinstance(item, str) for item in manifests):
+        raise ValueError('Invalid SteamVR manifest_paths; registration not changed')
+    appconfig['manifest_paths'] = list(dict.fromkeys([*manifests, str(manifest_path)]))
+    autoconfig['autolaunch'] = True
+    # Read and validate all inputs before changing any file. Preserve pre-change files
+    # beside their originals for manual recovery from the internal file interface.
+    for path in (app_path, auto_path):
+        if path.exists():
+            backup = path.with_name(path.name + '.framework-before-screens')
+            if not backup.exists():
+                atomic_json(backup, read_object(path))
+    atomic_json(manifest_path, manifest)
+    atomic_json(auto_path, autoconfig)
+    # Register last, once the executable, manifest and autolaunch file are ready.
+    atomic_json(app_path, appconfig)
+
+
+def request(payload):
+    path = socket_path()
+    try:
+        info = path.lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError('Invalid Screens control socket')
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+            stream.settimeout(2)
+            stream.connect(str(path))
+            stream.sendall(json.dumps(payload,allow_nan=False).encode()+b'\n')
+            reply = bytearray()
+            while b'\n' not in reply and len(reply) < 262144:
+                chunk = stream.recv(4096)
+                if not chunk:
+                    break
+                reply.extend(chunk)
+        if b'\n' not in reply or len(reply) > 262144:
+            raise ValueError('Invalid Screens status response')
+        result = json.loads(reply.split(b'\n', 1)[0])
+        if not isinstance(result, dict):
+            raise ValueError('Invalid Screens status object')
+        if result.get('ok') is False:
+            raise ValueError(result.get('error','Monitor request failed'))
+        return result
+    except (FileNotFoundError, ConnectionRefusedError):
+        if payload.get('action')!='status':raise ValueError('Start SteamVR to control the monitors')
+        return {'ok': True, 'connected': False, 'enabled': read_config()['enabled'],
+                'phase': 'not-running', 'note': 'Screens is launched by SteamVR on its next session'}
+
+
+def status():
+    return request({'action':'status'})
+
+
+def service_status():
+    """Saved master switch plus runtime state; never starts an OpenVR client."""
+    enabled = read_config()['enabled']
+    try:
+        live = status()
+        running = live.get('connected') is True
+        error = live.get('error', '')
+    except (OSError, ValueError) as exc:
+        running, error = None, str(exc)
+    return {'enabled': enabled, 'running': running,
+            'restart_required': running is not None and enabled != running,
+            'error': error,
+            'note': ('Capture is disabled. Quit SteamVR normally to release remaining monitor resources.'
+                     if not enabled and running else 'Disabled; no monitor capture or OpenVR client starts.'
+                     if not enabled else 'Enabled for the next SteamVR session.' if not running else 'Enabled')}
+
+
+def set_service_enabled(enabled):
+    if type(enabled) is not bool:
+        raise ValueError('Monitor service enabled must be boolean')
+    # Preserve every monitor's layout and virtual-display selection. The helper observes
+    # enabled within 500 ms. Retain its live OpenVR connection until SteamVR exits normally:
+    # reconnecting overlays in this session has caused compositor failures on Linux.
+    configure('enable' if enabled else 'disable')
+    return service_status()
+
+
+def set_theme(value):
+    import re
+    if not isinstance(value,dict) or set(value) not in ({'inactive','accent'},{'inactive','accent','blue'}) or any(
+            not isinstance(color,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',color) for color in value.values()):
+        raise ValueError('Invalid monitor theme')
+    path=state_dir()/'screens_theme.json'
+    clean={'schema_version':1,**value}
+    if not path.is_file() or path.is_symlink() or read_object(path)!=clean:atomic_json(path,clean)
+    return {'ok':True}
+
+
+VIRTUAL_MODES = [(1280,720),(1600,900),(1920,1080),(2560,1440),(3440,1440),(3840,2160)]
+
+def desktop_outputs():
+    import subprocess
+    try:
+        result=subprocess.run(['kscreen-doctor','-j'],capture_output=True,text=True,timeout=3,check=True)
+        outputs=json.loads(result.stdout).get('outputs',[])
+        return [o for o in outputs if o.get('connected') and type(o.get('id')) is int]
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return []
+
+def resolution_status(report):
+    if not report.get('features',{}).get('resolution'):return report
+    outputs=desktop_outputs()
+    for screen in report.get('screens',[]):
+        position=screen.get('desktop_position')
+        matches=[o for o in outputs if position==[o.get('pos',{}).get('x'),o.get('pos',{}).get('y')]] if position else []
+        screen['resolution_modes']=[]
+        if screen.get('kind')=='virtual':
+            screen['resolution_modes']=[{'id':f'{w}x{h}','label':f'{w} × {h}','size':[w,h]} for w,h in VIRTUAL_MODES]
+            screen['resolution_current']=f"{screen.get('width',0)}x{screen.get('height',0)}"
+        elif len(matches)==1:
+            output=matches[0]
+            screen['resolution_current']=str(output.get('currentModeId',''))
+            screen['resolution_modes']=[{'id':str(m['id']),'label':m.get('name',str(m['id'])),'size':[m['size']['width'],m['size']['height']]} for m in output.get('modes',[]) if isinstance(m.get('size'),dict)]
+    return report
+
+def set_resolution(screen,mode):
+    import re
+    import subprocess
+    if not isinstance(screen,str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])',screen):raise ValueError('Invalid monitor')
+    if not isinstance(mode,str):raise ValueError('Choose a monitor resolution')
+    report=status()
+    if not report.get('features',{}).get('resolution'):raise ValueError('Restart SteamVR to load resolution controls')
+    target=next((s for s in report.get('screens',[]) if s.get('id')==screen),None)
+    if target is None:raise ValueError('Monitor unavailable')
+    if target.get('kind')=='virtual':
+        supported={f'{w}x{h}':[w,h] for w,h in VIRTUAL_MODES}
+        if mode not in supported:raise ValueError('Unsupported virtual monitor resolution')
+        request({'action':'resolution','screen':screen,'size':supported[mode]})
+    else:
+        position=target.get('desktop_position')
+        outputs=[o for o in desktop_outputs() if position and position==[o.get('pos',{}).get('x'),o.get('pos',{}).get('y')]]
+        if len(outputs)!=1 or not any(str(m.get('id'))==mode for m in outputs[0].get('modes',[])):raise ValueError('Monitor or resolution changed; refresh the list')
+        subprocess.run(['kscreen-doctor',f"output.{outputs[0]['id']}.mode.{mode}"],check=True,capture_output=True,text=True,timeout=8)
+    return read_config()
+
+
+def configure(action, *, screen=None, value=None, settings=None):
+    """Validated user actions shared by the CLI and workstation controls."""
+    config = read_config()
+    previous=copy.deepcopy(config)
+    if action=='remove':
+        import re
+        if not isinstance(screen,str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])',screen) or value is not True or settings not in (None,{}):raise ValueError('Confirm monitor removal first')
+        live=status()
+        if not live.get('features',{}).get('monitor_remove'):raise ValueError('Restart SteamVR normally to load monitor removal')
+        request({'action':'remove','screen':screen,'confirm':True})
+        return read_config()
+    if action=='vertical_curve':
+        if screen is None or type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=60 or settings not in (None,{}):raise ValueError('Invalid vertical bend')
+        request({'action':action,'screen':screen,'value':value})
+        return read_config()
+    if action=='resolution':
+        if settings not in (None,{}):raise ValueError('Invalid resolution request')
+        return set_resolution(screen,value)
+    if action in ('pause','resume'):
+        if screen is not None or value is not None or settings not in (None,{}):raise ValueError('Desktop sharing is a workspace action')
+        live=status()
+        if not live.get('features',{}).get('stream_pause'):
+            raise ValueError('Restart SteamVR normally to load desktop sharing controls')
+        request({'action':action})
+        return config
+    if action in ('link','unlink'):
+        if value is not None or settings not in (None,{}):raise ValueError('Invalid monitor link action')
+        live=status()
+        if not live.get('features',{}).get('monitor_linking'):
+            raise ValueError('Restart SteamVR normally to load monitor linking')
+        request({'action':action,'screen':screen})
+        return read_config()
+    target = None
+    if screen is not None:
+        target = next((item for item in config['screens'] if item['id'] == screen), None)
+        if target is None:
+            raise ValueError('Unknown monitor; use screensctl list to see saved monitor IDs')
+        live = status()
+        if live.get('connected') and live.get('features', {}).get('per_monitor_controls') is not True:
+            raise ValueError('Restart SteamVR normally to load the multi-monitor update before changing individual monitors')
+    if action in ('show', 'hide'):
+        (target if target is not None else config)['visible'] = action == 'show'
+        if target is None and action == 'show':
+            for item in config['screens']: item['visible'] = True
+    elif action in ('arrange', 'lock'):
+        if type(value) is not bool:
+            raise ValueError('Choose on or off')
+        unlock = value if action == 'arrange' else not value
+        if unlock:
+            live = status()
+            if not live.get('connected'):
+                raise ValueError('Screens is not running. Start SteamVR normally, wait for the floating monitor, then run arrange on again')
+            if not isinstance(live.get('input'), dict) or live['input'].get('controller_arrangement') is not True:
+                raise ValueError('Update the Screens helper and restart SteamVR normally before enabling Arrange')
+            if live.get('error'):
+                raise ValueError('The monitors must capture successfully before enabling Arrange')
+            if not config['enabled'] or not config['visible']:
+                raise ValueError('Enable and show Screens before enabling Arrange')
+        if target is None:
+            config['arrange'] = unlock
+            if unlock:
+                for item in config['screens']: item['locked'] = False
+        else:
+            if unlock and not config['arrange']:
+                for item in config['screens']: item['locked'] = True
+            group={screen}
+            live=status()
+            if live.get('features',{}).get('monitor_linking'):
+                for _ in range(32):
+                    for item in live.get('screens',[]):
+                        if item.get('id') in group:group.update(n for n in (item.get('linked_left'),item.get('linked_right'),item.get('linked_above'),item.get('linked_below')) if n)
+            for item in config['screens']:
+                if item['id'] in group:item['locked']=not unlock
+            if unlock: config['arrange'] = True
+    elif action in ('primary', 'budget'):
+        live = status()
+        if live.get('connected') and not live.get('features', {}).get('monitor_budget'):
+            raise ValueError('Restart SteamVR normally to load monitor bandwidth protection')
+        if action == 'budget':
+            if not isinstance(settings, dict) or not settings or set(settings) - {'secondary_fps', 'pixel_budget_mpps'}:
+                raise ValueError('Invalid monitor budget setting')
+            config.update(settings)
+        elif target is None:
+            raise ValueError('Choose the primary monitor')
+        else:
+            config['primary_screen'] = target['id']
+    elif action in ('set', 'scale'):
+        if target is None:
+            target = next((item for item in config['screens'] if item['id'] == 'monitor-0'), config)
+        if action == 'scale':
+            if type(value) not in (int, float) or not math.isfinite(value) or not 0.1 <= value <= 10:
+                raise ValueError('Scale factor must be between 0.1 and 10')
+            target['width'] *= value
+            if target.get('id') == 'monitor-0': config['width'] = target['width']
+        else:
+            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned'}:
+                raise ValueError('Invalid monitor setting')
+            if 'curvature' in settings:
+                live=status()
+                if live.get('connected') and not live.get('features',{}).get('curvature'):
+                    raise ValueError('Restart SteamVR normally to load monitor curvature support')
+            if {'pitch','roll'} & set(settings):
+                live=status()
+                if live.get('connected') and not live.get('features',{}).get('orientation'):
+                    raise ValueError('Restart SteamVR normally to load monitor tilt support')
+            if 'fps' in settings and (screen is not None or type(settings['fps']) is int and settings['fps'] > 60):
+                live = status()
+                if live.get('connected') and not live.get('features', {}).get('per_monitor_fps'):
+                    raise ValueError('Restart SteamVR normally to load per-monitor frame rates')
+            for key, number in settings.items():
+                if key == 'fps':
+                    (config if screen is None else target)[key] = number
+                elif key == 'pinned' and screen is None:
+                    config[key] = number
+                    for item in config['screens']: item.pop('pinned', None)
+                else:
+                    target[key] = number
+                    if target.get('id') == 'monitor-0' and key != 'pinned': config[key] = number
+    elif action=='virtual_add':
+        live=status()
+        if not live.get('connected') or not live.get('features',{}).get('multiple_virtual'):
+            raise ValueError('Start the updated Screens helper in SteamVR before adding a virtual monitor')
+        if live.get('error') or not config['enabled']:
+            raise ValueError('Enable Screens and resolve the capture error before adding a virtual monitor')
+        current=sum(item.get('kind')=='virtual' for item in live.get('screens',[]))
+        desired=max(config['virtual_count'],current)+1
+        if desired>8 or desired+sum(s.get('kind')!='virtual' for s in live.get('screens',[]))>8:
+            raise ValueError('Monitors supports eight displays in total')
+        config['virtual_count']=desired
+    elif action == 'select':
+        live = status()
+        if live.get('connected') and live.get('features', {}).get('multi_monitor') is not True:
+            raise ValueError('Restart SteamVR normally to load the multi-monitor update before selecting monitors')
+        if not live.get('connected') and not config['screens']:
+            raise ValueError('Start the multi-monitor helper once to select your monitors')
+        config['selection_revision'] += 1
+    elif action in ('enable', 'disable'):
+        config['enabled'] = action == 'enable'
+        if action=='enable':config['visible']=True
+    else:
+        raise ValueError('Unknown Screens control action')
+    clean = validate(config)
+    if action in ('set','scale') and target is not None and target.get('id'):
+        identity=target['id'];before={s['id']:s for s in previous['screens']}
+        if identity in before and target['width']!=before[identity]['width']:
+            live=status()
+            if live.get('features',{}).get('monitor_linking'):
+                group={identity}
+                for _ in range(32):
+                    for item in live.get('screens',[]):
+                        if item.get('id') in group:group.update(n for n in (item.get('linked_left'),item.get('linked_right'),item.get('linked_above'),item.get('linked_below')) if n)
+                scale=target['width']/before[identity]['width']
+                if any(not 0.3<=before[n]['width']*scale<=8 for n in group if n in before):
+                    raise ValueError('The linked group has reached its size limit; unlink a monitor to resize it separately')
+    saved = copy.deepcopy(clean)
+    for key in ('primary_screen', 'secondary_fps', 'pixel_budget_mpps'):
+        if saved.get(key) == DEFAULTS[key]: saved.pop(key, None)
+    if not saved['arrange']: saved.pop('arrange')
+    if not saved['screens']: saved.pop('screens')
+    if not saved['selection_revision']: saved.pop('selection_revision')
+    if not saved['curvature']: saved.pop('curvature')
+    for key in ('pitch','roll'):
+        if not saved[key]:saved.pop(key)
+    if not saved['virtual_count']:saved.pop('virtual_count')
+    for item in saved.get('screens',[]):
+        if not item['curvature']: item.pop('curvature')
+        for key in ('pitch','roll'):
+            if not item[key]:item.pop(key)
+    atomic_json(state_dir() / 'screens.json', saved)
+    if action=='select':atomic_json(state_dir()/'screens_removed.json',[])
+    return clean
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='action', required=True)
+    enable = sub.add_parser('enable')
+    enable.add_argument('--install-dir', type=Path, default=Path(__file__).resolve().parent)
+    enable.add_argument('--steam-config', type=Path)
+    sub.add_parser('disable')
+    sub.add_parser('pause',help='stop desktop capture and uploads for this VR session')
+    sub.add_parser('resume',help='resume desktop capture without reconnecting to SteamVR')
+    for action in ('show', 'hide', 'arrange', 'lock', 'scale', 'set'):
+        command = sub.add_parser(action)
+        command.add_argument('--screen', help='monitor ID; omitted means all for visibility/lock, monitor-0 for size/pose')
+        if action in ('arrange', 'lock'): command.add_argument('mode', choices=('on','off'))
+        if action == 'scale': command.add_argument('factor', type=float)
+        if action == 'set':
+            for key in LIMITS: command.add_argument('--'+key, type=int if key == 'fps' else float)
+            command.add_argument('--pinned', choices=('yes','no'))
+    sub.add_parser('select', help='choose monitors on the next normal SteamVR session')
+    sub.add_parser('virtual_add',help='request another portal-created virtual monitor in the current VR session')
+    sub.add_parser('list', help='list saved monitors with live visibility and placement lock')
+    status_parser = sub.add_parser('status')
+    status_parser.add_argument('--summary', action='store_true')
+    args = parser.parse_args(argv)
+    try:
+        if args.action in ('status','list'):
+            result = status()
+            if args.action == 'list':
+                current = {item['id']: item for item in result.get('screens', [])}
+                for saved in read_config()['screens']:
+                    live = current.get(saved['id'], {})
+                    print(f"{saved['id']}: {'shown' if live.get('visible') else 'hidden/offline'}; "
+                          f"{'locked' if live.get('locked', True) else 'unlocked'}; width={saved['width']:.2f}m; "
+                          f"{live.get('width',0)}x{live.get('height',0)}; error={live.get('error') or 'none'}")
+                return 0
+        else:
+            if args.action == 'enable' and not status().get('connected'):
+                register(args.install_dir, args.steam_config or steam_config())
+            fields = {}
+            if args.action == 'set':
+                fields = {key:getattr(args,key) for key in LIMITS if getattr(args,key) is not None}
+                if args.pinned is not None: fields['pinned'] = args.pinned == 'yes'
+            config = configure(args.action, screen=getattr(args,'screen',None),
+                               value=(args.mode == 'on') if hasattr(args,'mode') else getattr(args,'factor',None), settings=fields)
+            result = {'ok':True,'config':config,'note':'Settings apply within one second; monitor selection changes apply on the next SteamVR session'}
+        if args.action == 'status' and args.summary:
+            errors = [result.get('error')] + [item.get('error') for item in result.get('screens', [])]
+            error = '; '.join(dict.fromkeys(e for e in errors if e)) or 'none'
+            print(f"Screens: {result.get('phase','unknown')}; connected={result.get('connected',False)}; "
+                  f"monitors={len(result.get('screens',[]))}; submitted={result.get('frames_submitted',0)}; "
+                  f"arrange={result.get('input',{}).get('arrange_enabled',False)}; error={error}")
+        else: print(json.dumps(result,indent=2))
+        return 0
+    except (OSError,ValueError) as exc:
+        print(json.dumps({'ok':False,'error':str(exc)})); return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

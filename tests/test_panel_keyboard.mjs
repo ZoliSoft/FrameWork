@@ -6,6 +6,26 @@ import vm from 'node:vm';
 const html = readFileSync(new URL('../native/panel.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 
+test('secondary bracer requests stay scoped and resize reports use its own viewport',()=>{
+  const styles=new Map(),messages=[],frames=[],listeners=new Map();
+  const document={body:{classList:{toggle(){}}},documentElement:{style:{setProperty:(k,v)=>styles.set(k,v)}},addEventListener(){}};
+  const window={location:{search:'?view=wrist&bracer=secondary'},dispatchEvent(){},addEventListener:(name,callback)=>listeners.set(name,callback)};
+  const context={window,document,URLSearchParams,console:{log:message=>messages.push(message)},
+    requestAnimationFrame:fn=>frames.push(fn),innerWidth:688,innerHeight:500,Event:class{constructor(type){this.type=type;}}};
+  vm.runInNewContext(script,context);
+  window.frameworkPanel.setState({panelFraction:.45,stripFraction:.5,wrist:{panelWidth:.24},wristSecondary:{panelWidth:.22}});
+  assert.equal(styles.get('--fw-panel-frac'),'1');assert.equal(styles.get('--fw-strip-frac'),'1');
+  window.frameworkPanel.wrist({panelWidth:.3});
+  assert.equal(JSON.parse(messages.at(-1).slice(9)).bracer,'secondary');
+  window.frameworkPanel.wrist({bracer:'primary',panelWidth:.4});
+  assert.equal(JSON.parse(messages.at(-1).slice(9)).bracer,'primary');
+  window.frameworkPanel.wristLayout(1);window.frameworkPanel.wristLayout(2);
+  while(frames.length)frames.shift()();
+  let report=JSON.parse(messages.at(-1).slice(9));assert.equal(report.action,'wristLayout');assert.equal(report.epoch,2);assert.equal(report.width,688);
+  context.innerWidth=1024;context.innerHeight=768;listeners.get('resize')();while(frames.length)frames.shift()();
+  report=JSON.parse(messages.at(-1).slice(9));assert.equal(report.width,1024);assert.equal(report.height,768);
+});
+
 test('SteamVR keyboard follows only the field that opened it across form renders', () => {
   assert.ok(script);
   const listeners = new Map();
@@ -16,7 +36,7 @@ test('SteamVR keyboard follows only the field that opened it across form renders
     querySelectorAll() { return fields; },
     body:{classList:{toggle() {}}},
   };
-  const window = {};
+  const window = {location:{search:''}};
   const field = (id, placeholder, value = '') => ({
     dataset:{fwKeyboardField:id}, placeholder, value, maxLength:42, isConnected:true,
     selectionStart:value.length, selectionEnd:value.length,
@@ -28,7 +48,7 @@ test('SteamVR keyboard follows only the field that opened it across form renders
     },
     closest() { return this; },
   });
-  vm.runInNewContext(script, {window,document,console:{log:message => messages.push(message)},
+  vm.runInNewContext(script, {window,document,URLSearchParams,console:{log:message => messages.push(message)},
     Event:class { constructor(type) { this.type = type; } }});
 
   const original = field('edit-folder:games', 'Folder name', 'Games');
@@ -60,7 +80,7 @@ test('buffered keyboard edits at the panel caret and replaces selected text', ()
     querySelectorAll() { return [field]; },
     body:{classList:{toggle() {}}},
   };
-  const window = {};
+  const window = {location:{search:''}};
   const field = {
     dataset:{fwKeyboardField:'edit-folder:games'}, placeholder:'Folder name', value:'Games',
     maxLength:42, isConnected:true, selectionStart:0, selectionEnd:0,
@@ -72,7 +92,7 @@ test('buffered keyboard edits at the panel caret and replaces selected text', ()
     },
     dispatchEvent() {},
   };
-  vm.runInNewContext(script, {window,document,console:{log() {}},
+  vm.runInNewContext(script, {window,document,URLSearchParams,console:{log() {}},
     Event:class { constructor(type) { this.type = type; } }});
   listeners.get('pointerdown')({target:field});
   window.fwKeyboard.text('GamesA');
@@ -102,8 +122,8 @@ test('Steam keyboard clearing and first-character deletion cannot leave stale pa
   };
   const document = {addEventListener(name, listener) { listeners.set(name, listener); },
     querySelectorAll() { return [field]; }, body:{classList:{toggle() {}}}};
-  const window = {};
-  vm.runInNewContext(script, {window,document,console:{log() {}},
+  const window = {location:{search:''}};
+  vm.runInNewContext(script, {window,document,URLSearchParams,console:{log() {}},
     Event:class { constructor(type) { this.type = type; } }});
   listeners.get('pointerdown')({target:field});
   window.fwKeyboard.text('ames');

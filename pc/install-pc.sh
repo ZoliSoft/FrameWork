@@ -10,6 +10,7 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/framework-pc"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
+bash "$here/install-screens-identities.sh"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
   "$content_root/Boot_Videos" "$content_root/Splash_Images"
@@ -21,6 +22,18 @@ for image in "$content_root"/*; do
 done
 install -d "$units"
 install -m 644 "$here/framework_pc.py" "$dest/framework_pc.py"
+# M0 is an on-demand diagnostic, never run by the installer or status polling.
+install -m 644 "$here/screens_probe.py" "$dest/screens_probe.py"
+install -m 644 "$here/screensctl.py" "$dest/screensctl.py"
+install -m 644 "$here/stream_budget.py" "$dest/stream_budget.py"
+install -m 644 "$here/../framework/cdp.py" "$dest/cdp.py"
+install -m 644 "$here/screens_ui.py" "$dest/screens_ui.py"
+# Screens is an opt-in M1 build until its headset/performance gate is accepted.
+# Building/staging never registers an app, enables capture or starts an OpenVR client.
+if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 ]]; then
+  bash "$here/install-screens-input.sh" "$dest/native"
+  bash "$here/build-screens.sh" "$dest/native/framework_screens"
+fi
 python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
   echo 'The FrameWork GUI needs PySide6 with Qt WebEngine and WebChannel.' >&2
   exit 1
@@ -35,9 +48,10 @@ tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native too
 install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
+install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
 install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

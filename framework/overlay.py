@@ -28,20 +28,33 @@ DEFAULT_PLACEMENT = {'width': 0.48, 'height': 0.576, 'zoom': 0.81, 'right': 0.0,
 DEFAULT_STRIP = {'detached': False, 'right': 0.0, 'up': 0.25, 'ahead': 0.85, 'dock': -1}
 
 
+_compositor_pids = {}  # proc root -> the vrcompositor PID last found there
+
+
+def _is_compositor(entry):
+    try:
+        return (entry / 'comm').read_text('utf-8').strip() == 'vrcompositor'
+    except OSError:
+        return False
+
+
 def steamvr_running(proc_root=Path('/proc')):
-    """True while SteamVR's compositor is up; the helper cannot start without it."""
+    """True while SteamVR's compositor is up; the helper cannot start without it.
+
+    Checked every few seconds by two watchers. The compositor's PID is remembered, so the usual
+    check reads one file instead of every process's name (about 500 on the Frame, 8 ms of CPU)."""
+    known = _compositor_pids.get(proc_root)
+    if known is not None and _is_compositor(proc_root / known):
+        return True
+    _compositor_pids.pop(proc_root, None)
     try:
         entries = list(proc_root.iterdir())
     except OSError:
         return False
     for entry in entries:
-        if not entry.name.isdigit():
-            continue
-        try:
-            if (entry / 'comm').read_text('utf-8').strip() == 'vrcompositor':
-                return True
-        except OSError:
-            continue
+        if entry.name.isdigit() and _is_compositor(entry):
+            _compositor_pids[proc_root] = entry.name
+            return True
     return False
 # Panel size (metres), gaze-relative offsets, text zoom and Steam-window attachment;
 # mirrors Placement::load in frame_overlay.cpp.
@@ -53,11 +66,16 @@ BAR_FULL_WIDTH = 8.0
 # Placed on the inner wrist (the settings' "Inner Wrist" starting place).
 DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'angle': 45.0, 'side': -0.035,
                  'lift': 0.055, 'along': 0.19, 'tilt': 0.0, 'roll': 65.0, 'spin': 60.0, 'touch': 0.015,
-                 'rail': ['home', 'cooling', 'diagnostics', 'manage'], 'railSize': 0.03, 'railStep': 0.04,
+                 'rail': ['home', 'cooling', 'diagnostics', 'manage', 'accessibility'], 'railSize': 0.045, 'railStep': 0.04,
+                 'buttonSizingKnown': True,
                  'railTurn': 0.0, 'panelWidth': 0.22, 'panelHeight': 0.16, 'panelZoom': 1.0, 'panelX': 0.0,
                  'panelY': 0.01, 'panelZ': 0.0, 'panelTilt': 0.0, 'panelTurn': 0.0, 'panelRoll': 0.0,
                  'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0,
-                 'retractAway': False, 'retractAfter': 0.0}
+                 'retractAway': False, 'retractAfter': 0.0, 'frameworkButton': True,
+                 'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
+                 'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':0,'handleAlong':.5,'handleOffset':.025,
+                 'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {}}
+DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
 # on the controller (m: across it, up from it, back along it towards the wrist), its turn
 # (degrees about each of those lines) and how near (m) the other controller's tip presses it.
@@ -66,15 +84,19 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
 # used by touch, SteamVR's laser or both (`panelInput`). `anim`: how long each motion takes (ms;
 # 0 for none). The arm retracts when its button is pressed, and by itself if chosen: out of view
 # (`retractAway`) or after `retractAfter` seconds with nothing open (0: never).
-WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.10, 0.10), 'lift': (-0.05, 0.10),
-                'along': (-0.10, 0.25), 'tilt': (-90.0, 90.0), 'roll': (-180.0, 180.0), 'spin': (-180.0, 180.0),
+WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.30), 'lift': (-0.20, 0.30),
+                'along': (-0.15, 0.60), 'tilt': (-90.0, 90.0), 'roll': (-180.0, 180.0), 'spin': (-180.0, 180.0),
                 'touch': (0.005, 0.06), 'railSize': (0.02, 0.06), 'railStep': (0.025, 0.10),
                 'railTurn': (-180.0, 180.0), 'panelWidth': (0.10, 0.50), 'panelHeight': (0.08, 0.40),
                 'panelZoom': (0.5, 2.0), 'panelX': (-0.30, 0.30), 'panelY': (-0.20, 0.30), 'panelZ': (-0.10, 0.20),
                 'panelTilt': (-90.0, 90.0), 'panelTurn': (-90.0, 90.0), 'panelRoll': (-180.0, 180.0),
-                'anim': (0.0, 800.0), 'retractAfter': (0.0, 600.0)}
+                'anim': (0.0, 800.0), 'retractAfter': (0.0, 600.0), 'buttonRotation': (-180.0, 180.0),
+                'handleAlong':(0.0,1.0),'handleOffset':(0.0,.15),'handleRotation':(-180.0,180.0),
+                'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35)}
 # Modules the arm can hold (the helper's kRailPages), at most once each.
-WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'tweaks', 'manage')
+WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
+WRIST_RETIRED_ACTIONS = ('bracer_move',)
+WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
 WRIST_INPUTS = ('touch', 'laser', 'both')
 # Which side of the wrist the button is on: the inner wrist, or the back like a watch. The other
 # side's own placement (these keys) is kept as `otherSide` for switching back.
@@ -88,15 +110,18 @@ WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
 
 def valid_wrist(value):
     if not isinstance(value, dict) or \
-            set(value) - {'on', 'hand', 'rail', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
-                          'homes', *WRIST_LIMITS, *WRIST_RETIRED}:
+            set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
+                          'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','buttonSizingKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked', 'retractAway'):
+    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','buttonSizingKnown'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
             result[key] = value[key]
+    if 'handleFace' in value:
+        if type(value['handleFace']) is not int or not 0<=value['handleFace']<8:return None
+        result['handleFace']=value['handleFace']
     if 'hand' in value:
         if value['hand'] not in ('left', 'right'):
             return None
@@ -128,10 +153,30 @@ def valid_wrist(value):
             result[key] = value[key]
     if 'rail' in value:
         rail = value['rail']
-        if not isinstance(rail, list) or not 1 <= len(rail) <= len(WRIST_PAGES) or \
-                any(page not in WRIST_PAGES for page in rail) or len(set(rail)) != len(rail):
+        if not isinstance(rail, list) or not 0 <= len(rail) <= len(WRIST_PAGES)+len(WRIST_RETIRED_ACTIONS) or \
+                any(page not in (*WRIST_PAGES,*WRIST_RETIRED_ACTIONS) for page in rail) or len(set(rail)) != len(rail):
             return None
-        result['rail'] = list(rail)
+        result['rail'] = [page for page in rail if page not in WRIST_RETIRED_ACTIONS]
+    if 'buttonRotations' in value:
+        rotations=value['buttonRotations']
+        if not isinstance(rotations,dict) or set(rotations)-{'framework',*WRIST_PAGES,*WRIST_RETIRED_ACTIONS} or any(
+                type(angle) not in (int,float) or not math.isfinite(angle) or not -180<=angle<=180 for angle in rotations.values()):
+            return None
+        result['buttonRotations']={key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS}
+    if 'placements' in value:
+        spots = value['placements']
+        if not isinstance(spots, dict) or set(spots) - {'framework', *WRIST_PAGES,*WRIST_RETIRED_ACTIONS}:
+            return None
+        clean = {}
+        for key, spot in spots.items():
+            if not isinstance(spot, dict) or set(spot) != {'face', 'along', 'across'} or \
+                    type(spot['face']) is not int or not 0 <= spot['face'] < 8:
+                return None
+            if any(type(spot[k]) not in (int, float) or not math.isfinite(spot[k]) or not low <= spot[k] <= high
+                   for k, low, high in (('along', 0, .60), ('across', -.12, .12))):
+                return None
+            if key not in WRIST_RETIRED_ACTIONS:clean[key] = dict(spot)
+        result['placements'] = clean
     for key, (low, high) in WRIST_LIMITS.items():
         if key not in value:
             continue
@@ -142,10 +187,75 @@ def valid_wrist(value):
     return result
 
 
+def bracer_slots(wrist):
+    pitch = max(wrist.get('railStep', .04), max(wrist.get('size', .045), wrist.get('railSize', .03)) * 1.08)
+    return max(1, math.floor(wrist.get('bracerLength', .36) / pitch + 1e-6))
+
+
+def bracer_snap(wrist, spot):
+    length, count = wrist.get('bracerLength', .36), bracer_slots(wrist)
+    slot = max(0, min(count - 1, math.floor(spot['along'] / length * count)))
+    return {'face': spot['face'], 'along': (slot + .5) * length / count, 'across': 0.0}
+
+
+def bracer_point(wrist, spot):
+    theta = spot['face'] * math.pi / 4
+    radius = wrist.get('bracerRadius', .065) + wrist.get('bracerFlare', 0) * spot['along'] / wrist.get('bracerLength', .36)
+    return (math.sin(theta) * radius, spot['along'], math.cos(theta) * radius)
+
+
+def bracer_spots(wrist):
+    """The same unscaled cuff coordinates used for drawing and touch/drop tests."""
+    length, count = wrist.get('bracerLength', .36), bracer_slots(wrist)
+    rail = wrist.get('rail', DEFAULT_WRIST['rail'])
+    keys = (['framework'] if wrist.get('frameworkButton', True) else []) + rail
+    result = {}
+    for key in keys:
+        index = rail.index(key) + 1 if key in rail else 0
+        spot = wrist.get('placements', {}).get(key)
+        if spot is None:
+            spot = {'face': 2, 'along': 1.5 * length / count, 'across': 0} if key == 'accessibility' else \
+                {'face': (index // count) % 8, 'along': (index % count + .5) * length / count, 'across': 0}
+        result[key] = bracer_snap(wrist, spot)
+    return result
+
+
+def pack_bracer_slots(wrist):
+    placed, result = [], {}
+    count, length = bracer_slots(wrist), wrist.get('bracerLength', .36)
+    for key, wanted in bracer_spots(wrist).items():
+        size = wrist.get('size', .045) if key == 'framework' else wrist.get('railSize', .03)
+        def free(spot):
+            return all(math.dist(bracer_point(wrist, spot), bracer_point(wrist, other)) >= (size + other_size) * .51 - 1e-9
+                       for other, other_size in placed)
+        best = wanted
+        if not free(best):
+            candidates = [{'face': face, 'along': (slot + .5) * length / count, 'across': 0.0}
+                          for face in range(8) for slot in range(count)]
+            candidates = [spot for spot in candidates if free(spot)]
+            if not candidates:
+                raise ValueError('The Bracer has no free slots for these button sizes. Increase its length/radius or remove a button.')
+            best = min(candidates, key=lambda spot: round(math.dist(bracer_point(wrist, spot), bracer_point(wrist, wanted)), 9))
+        result[key] = best
+        placed.append((best, size))
+    return result
+
+
+def check_bracer_layout(wrist):
+    points = []
+    for key, spot in bracer_spots(wrist).items():
+        point = bracer_point(wrist, spot)
+        size = wrist.get('size', .045) if key == 'framework' else wrist.get('railSize', .03)
+        for previous, other_size in points:
+            if math.dist(point, previous) < (size + other_size) * .51 - 1e-8:
+                raise ValueError('Bracer buttons overlap. Choose an open slot or increase the body length/radius.')
+        points.append((point, size))
+
+
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'wrist'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'top', 'wrist', 'wristSecondary'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -159,6 +269,9 @@ def valid_placement(value):
         if not isinstance(value['attached'], bool):
             return None
         result['attached'] = value['attached']
+    if 'top' in value:
+        if type(value['top']) is not int or not -1<=value['top']<=2:return None
+        result['top']=value['top']
     if 'side' in value:  # docked on the window's right (1) or left (-1)
         if type(value['side']) is not int or value['side'] not in (-1, 1):
             return None
@@ -192,11 +305,12 @@ def valid_placement(value):
                 return None
             saved[key] = round(float(number), 4)
         result['strip'] = saved
-    if 'wrist' in value:
-        wrist = valid_wrist(value['wrist'])
-        if wrist is None:
-            return None
-        result['wrist'] = wrist
+    for name in ('wrist', 'wristSecondary'):
+        if name in value:
+            wrist = valid_wrist(value[name])
+            if wrist is None:
+                return None
+            result[name] = wrist
     return result
 
 
@@ -213,7 +327,12 @@ class OverlayWorker:
         self.lock = asyncio.Lock()
         self.icons = {}
         self.placement_waiters = []
+        self.bracer_features = False
+        self.bracer_slots = False
+        self.bracer_secondary = None
         self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
+        self.monitor_tracking = None
+        self.monitor_tracking_at = 0.0
 
     async def keep_warm(self, stop):
         """Keeps the helper running, closed, so every press of the FrameWork button opens the
@@ -239,7 +358,18 @@ class OverlayWorker:
     def load_placement(self):
         path = self.placement_path()
         try:
-            return valid_placement(json.loads(path.read_text('utf-8'))) if path else None
+            placement=valid_placement(json.loads(path.read_text('utf-8'))) if path else None
+            if placement:
+                for key,defaults in (('wrist',DEFAULT_WRIST),('wristSecondary',DEFAULT_SECONDARY_WRIST)):
+                    if isinstance(placement.get(key),dict):
+                        saved=dict(placement[key])
+                        if not saved.get('buttonSizingKnown'):
+                            for before,after in ((.025,.035),(.03,.045),(.04,.06)):
+                                if abs(saved.get('railSize',.03)-before)<1e-5:saved['railSize']=after;break
+                        wrist={**defaults,**saved,'buttonSizingKnown':True}
+                        try:placement[key]={**wrist,'placements':{**wrist.get('placements',{}),**pack_bracer_slots(wrist)}}
+                        except ValueError:pass  # Retain an overfull saved layout for correction.
+            return placement
         except (OSError, ValueError, UnicodeError):
             return None
 
@@ -329,7 +459,26 @@ class OverlayWorker:
                 if not isinstance(message, dict):
                     continue
                 kind = message.get('type')
+                if kind == 'desktop_key':
+                    queue=getattr(self,'desktop_keys',None)
+                    if queue is None:
+                        self.desktop_keys=queue=asyncio.Queue(maxsize=128)
+                        self.desktop_key_task=asyncio.create_task(self._desktop_keys())
+                    text=message.get('text')
+                    if isinstance(text,str) and 0<len(text)<=32:
+                        try:queue.put_nowait(text)
+                        except asyncio.QueueFull:LOG.warning('Desktop keyboard queue full')
+                    continue
+                if kind == 'monitor_snap':
+                    asyncio.create_task(self._monitor_snap(message.get('arg')))
+                    continue
+                if kind == 'monitor_tracking':
+                    self.monitor_tracking = message.get('tracking')
+                    self.monitor_tracking_at = time.monotonic()
+                    continue
                 if kind == 'ready' and self.ready and not self.ready.done():
+                    self.bracer_features = message.get('bracerCuff') is True
+                    self.bracer_slots = message.get('bracerSlots') is True
                     self.ready.set_result(True)
                 elif kind == 'menu':
                     self.open = bool(message.get('open'))
@@ -352,8 +501,12 @@ class OverlayWorker:
                     state = message.get('state')
                     if isinstance(state, dict):
                         module = state.get('module')
-                        self.bracer = {**{key: state.get(key) is True for key in ('on', 'tracked', 'shown', 'open', 'panel')},
+                        status = {**{key: state.get(key) is True for key in ('on', 'tracked', 'shown', 'open', 'panel')},
                                        'module': module if module in WRIST_PAGES else ''}
+                        if message.get('bracer') == 'secondary':
+                            self.bracer_secondary = status
+                        else:
+                            self.bracer = status
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
@@ -364,12 +517,29 @@ class OverlayWorker:
             LOG.warning('Native overlay pipe failed: %s', exc)
         finally:
             if self.process is process:
+                self.monitor_tracking = None
                 self.open = False
                 if self.ready and not self.ready.done():
                     self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
                 if self.toggle_reply and not self.toggle_reply.done():
                     self.toggle_reply.set_result(None)
                 await self.app.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(false)')
+
+    async def _desktop_keys(self):
+        try:
+            while True:
+                text=await self.desktop_keys.get()
+                try:await self.app.rpc('main',{'action':'desktop_key','arg':{'text':text}})
+                except (OSError,RuntimeError,ValueError) as exc:LOG.warning('Desktop keyboard: %s',exc)
+                finally:self.desktop_keys.task_done()
+        except asyncio.CancelledError:
+            pass
+
+    async def _monitor_snap(self, arg):
+        if not isinstance(arg, dict):return
+        try:await self.app.rpc('main', {'action':'screens_snap','arg':arg})
+        except (ValueError,RuntimeError,OSError) as exc:
+            LOG.warning('Monitor attachment failed: %s',exc)
 
     async def _rpc(self, request):
         if not isinstance(request, dict):
@@ -459,10 +629,13 @@ class OverlayWorker:
     def panel_summary(self, placement):
         """The panel facts other views show in Settings: docking, Command Bar and text size."""
         strip = placement.get('strip') or {}
-        return {'available': self.native_available(), 'attached': bool(placement.get('attached')),
+        return {'available': self.native_available(), 'bracerCuff': self.bracer_features or self.process is None,
+                'bracerSlots':self.bracer_slots or self.process is None,'attached': bool(placement.get('attached')),
                 'stripDetached': bool(strip.get('detached')), 'stripDock': strip.get('dock', -1),
                 'stripSized': bool(strip.get('width')), 'zoom': placement.get('zoom', DEFAULT_PLACEMENT['zoom']),
                 'wrist': {**DEFAULT_WRIST, **(placement.get('wrist') or {})},
+                'wristSecondary': {**DEFAULT_SECONDARY_WRIST, **(placement.get('wristSecondary') or {})},
+                'bracerSecondary': self.bracer_secondary if self.process and self.process.returncode is None else None,
                 'bracer': self.bracer if self.process and self.process.returncode is None else None}
 
     async def panel_action(self, arg):
@@ -486,13 +659,31 @@ class OverlayWorker:
         elif action == 'reset':
             request = {'action': 'reset'}
         elif action == 'wrist':
-            change = valid_wrist({key: value for key, value in arg.items() if key != 'action'})
+            bracer = arg.get('bracer', 'primary')
+            if bracer not in ('primary', 'secondary'):
+                raise ValueError('Choose the primary or secondary Bracer')
+            change = valid_wrist({key: value for key, value in arg.items() if key not in ('action', 'bracer')})
             if not change:
                 raise ValueError('Choose a Bracer button setting')
-            request = {'action': 'wrist', **change}
+            saved = self.load_placement() or {}
+            name = 'wristSecondary' if bracer == 'secondary' else 'wrist'
+            defaults = DEFAULT_SECONDARY_WRIST if name == 'wristSecondary' else DEFAULT_WRIST
+            merged = {**defaults, **(saved.get(name) or {}), **change}
+            if set(change) & {'bracerRadius', 'bracerLength', 'bracerFlare', 'size', 'railSize', 'railStep', 'frameworkButton', 'rail'}:
+                change['placements'] = pack_bracer_slots(merged)
+                merged['placements'] = change['placements']
+            if set(change) & {'placements'}:
+                check_bracer_layout(merged)
+                if 'placements' in change:
+                    actual = bracer_spots(merged)
+                    change['placements'] = {key: actual.get(key, value) for key, value in change['placements'].items()}
+            request = {'action': 'wrist', **change, **({'bracer': bracer} if bracer == 'secondary' else {})}
         elif action == 'wristTest':
             # The PC's Bracer preview, mirrored in the headset: extends or retracts the arm (`open`),
             # shows a module on its panel (`page`, none: closes the module) and buzzes its hand (`buzz`).
+            bracer = arg.get('bracer', 'primary')
+            if bracer not in ('primary', 'secondary'):
+                raise ValueError('Choose the primary or secondary Bracer')
             buzz = arg.get('buzz', False)
             if ('page' in arg and arg['page'] not in ('', *WRIST_PAGES)) or not isinstance(buzz, bool) or \
                     ('open' in arg and not isinstance(arg['open'], bool)) or \
@@ -500,10 +691,16 @@ class OverlayWorker:
                 raise ValueError('Choose a module to show on the Bracer')
             if not (self.process and self.process.returncode is None and self.ready and self.ready.done()):
                 raise ValueError('The Bracer can be tested while SteamVR runs on the Frame')
-            request = {'action': 'wristTest', 'buzz': buzz,
+            request = {'action': 'wristTest', 'buzz': buzz, **({'bracer': bracer} if bracer == 'secondary' else {}),
                        **{key: arg[key] for key in ('open', 'page') if key in arg}}
         else:
             raise ValueError('Unknown panel action')
+        if self.process and self.process.returncode is None and not self.bracer_features and (
+                request.get('bracer') == 'secondary' or set(request) & {'placements', 'frameworkButton', 'bracerRadius', 'bracerLength', 'bracerScale', 'bracerFlare', 'shellOpacity'}):
+            raise ValueError('Quit SteamVR normally to load the new Bracer runtime before changing its body or second arm')
+        if self.process and self.process.returncode is None and not self.bracer_slots and action=='wrist' and (
+                'bracerFlare' in request or set(request.get('rail',[])) & set(WRIST_QUICK_ACTIONS)):
+            raise ValueError('Quit SteamVR normally to load elbow flare, slots and Bracer quick-actions')
         if self.process and self.process.returncode is None and self.ready and self.ready.done():
             waiter = asyncio.get_running_loop().create_future()
             self.placement_waiters.append(waiter)
@@ -522,8 +719,13 @@ class OverlayWorker:
         elif action == 'zoomTo':
             placement['zoom'] = request['value']
         elif action == 'wrist':
-            placement['wrist'] = {**(placement.get('wrist') or {}),
-                                  **{key: value for key, value in request.items() if key != 'action'}}
+            name = 'wristSecondary' if request.get('bracer') == 'secondary' else 'wrist'
+            defaults = DEFAULT_SECONDARY_WRIST if name == 'wristSecondary' else DEFAULT_WRIST
+            placement[name] = {**defaults, **(placement.get(name) or {}),
+                               **{key: value for key, value in request.items() if key not in ('action', 'bracer')}}
+            if 'hand' in request:
+                other = 'wrist' if name == 'wristSecondary' else 'wristSecondary'
+                placement[other] = {**(placement.get(other) or {}), 'hand': 'left' if request['hand'] == 'right' else 'right'}
         else:
             strip = dict(placement.get('strip') or DEFAULT_STRIP)
             if action == 'strip':
@@ -542,7 +744,7 @@ class OverlayWorker:
             return await self.send({'type': 'state', 'state': await self.native_state(state)})
         return False
 
-    async def toggle(self):
+    async def toggle(self, *, dashboard=False):
         """Returns the native panel's open state, or None only if it cannot run at all.
 
         A press while the helper is starting or answering a previous press is ignored
@@ -559,7 +761,7 @@ class OverlayWorker:
         self.toggle_reply = asyncio.get_running_loop().create_future()
         self.toggled_at = time.monotonic()
         try:
-            if not await self.send({'type': 'toggle'}):
+            if not await self.send({'type': 'toggle', **({'dashboard': True} if dashboard else {})}):
                 return None
             result = await asyncio.wait_for(self.toggle_reply, 3)
             return self.open if result is None else result
@@ -597,4 +799,10 @@ class OverlayWorker:
             await asyncio.gather(self.stderr_task, return_exceptions=True)
 
     async def stop(self):
+        task=getattr(self,'desktop_key_task',None)
+        if task:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+            self.desktop_key_task=None
+            self.desktop_keys=None
         await self._stop_process()

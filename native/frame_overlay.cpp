@@ -4,6 +4,13 @@
 // JSON lines on stdout: ready, rpc, menu, shown, placement, log. No network listener or root privileges.
 #include <openvr.h>
 #include <vulkan/vulkan.h>
+#include "monitor_tracking.hpp"
+#include "monitor_controls.hpp"
+#include "monitor_follow.hpp"
+#include "bar_docking.hpp"
+#include "bracer_layout.hpp"
+#include "overlay_coordinates.hpp"
+#include <QUuid>
 
 #include <QApplication>
 #include <QByteArray>
@@ -29,7 +36,9 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -258,10 +267,12 @@ struct Placement {
   // `ratio` times that height, so the panel scales together with the Steam window.
   bool attached = false;
   float ratio = 0.55f;
+  int top = -1;  // -1 side docking; 0/1/2 above left/center/right
   int side = 1;  // docked on the window's right (1) or left (-1)
   QJsonObject json() const {
-    return {{"width", width}, {"height", height}, {"zoom", zoom}, {"right", right}, {"up", up},
+    QJsonObject out{{"width", width}, {"height", height}, {"zoom", zoom}, {"right", right}, {"up", up},
             {"ahead", ahead}, {"attached", attached}, {"ratio", ratio}, {"side", side}};
+    if(top>=0)out.insert("top",top);return out;
   }
   static bool finiteIn(const QJsonValue &v, double lo, double hi) {
     return v.isDouble() && std::isfinite(v.toDouble()) && v.toDouble() >= lo && v.toDouble() <= hi;
@@ -281,6 +292,7 @@ struct Placement {
     attached = o.value("attached").toBool(false);
     ratio = finiteIn(o.value("ratio"), kMinRatio, kMaxRatio) ? float(o.value("ratio").toDouble()) : 0.55f;
     side = o.value("side").toInt(1) < 0 ? -1 : 1;
+    top=std::clamp(o.value("top").toInt(-1),-1,2);
     return true;
   }
 };
@@ -395,9 +407,10 @@ class VulkanUploader {
     return true;
   }
   // `slot` 0 is the panel, 1 the detached Command Bar, 2 the wrist's module panel: each surface
-  // needs images of its own,
+  // needs images of its own (slot 3 is the docking preview),
   // because SteamVR does not draw one Vulkan image on two surfaces.
   bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph, int slot = 0) {
+    if(slot<0 || size_t(slot)>=std::size(surfaces))return false;
     Surface &t = surfaces[slot];
     // The staging buffer holds maxW x maxH pixels; a wide, short texture (the bar) fits as well.
     if (!ready || pw < 1 || ph < 1 || pw > kBarPageW || ph > maxH || size_t(pw) * ph > size_t(maxW) * maxH) return false;
@@ -540,7 +553,7 @@ class VulkanUploader {
   }
   struct Retired { VkImage image; VkDeviceMemory memory; qint64 since; };
   std::vector<Retired> retired;
-  Surface surfaces[3];
+  Surface surfaces[5];
   int maxW = 0, maxH = 0;
   VkInstance instance = VK_NULL_HANDLE;
   VkPhysicalDevice physical = VK_NULL_HANDLE;
@@ -557,6 +570,7 @@ class VulkanUploader {
 
 // ---- panel placement and controller grabs ----------------------------------------------
 class PanelPose {
+ public:
   // `axis`/`radius` describe the vertical cylinder SteamVR renders the window on
   // (radius 0: flat). `edge` is the rendered edge on the docked side at the window's
   // mid-height, `x` points away from the window along its surface there, and `y` is the
@@ -564,6 +578,7 @@ class PanelPose {
   struct SteamRect {
     V3 edge, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, axis;
     float height = 0, radius = 0;
+    float minimumGap=0,minimumAboveGap=0;
     float span = 0;  // distance along the surface between the window's two rendered edges
     int side = 1;
     bool overBar = false;  // no window to measure: standing on Steam's taskbar instead
@@ -629,10 +644,28 @@ class PanelPose {
   // streamed desktop): the owner hides the panel and a docked bar until a window is back.
   bool away() const { return awayNow; }
   // The FrameWork button was pressed with the panel away: stand on Steam's taskbar.
-  void standOnTaskbar() { allowBar = true; targetDirty = true; }
+  void standOnTaskbar() {
+    if(monitorOn){setMonitor(false,{});if(monitorSnapped)monitorSnapped({},dockSide<0?"left":"right");}
+    placement.attached=true;placement.top=-1;allowBar=true;awayNow=false;targetDirty=true;
+  }
+  // A Dashboard button press summons a panel left on a monitor or in free space.
+  // A second press, once it is already beside this Steam window, still toggles it.
+  bool summonDashboard() {
+    if(moving())return false;
+    SteamRect r;if(!localSteamRect(r,dockSide))return false;
+    if(!monitorOn && attachedNow && !awayNow && last.target==r.target)return false;
+    DockDrop drop;drop.valid=true;drop.steam=true;drop.side=dockSide;drop.rect=r;
+    allowBar=true;return applyDrop(drop);
+  }
   float heightMeters() const { return height; }
   V3 localPoint(V3 p) const { return apply(current, p); }
   const vr::HmdMatrix34_t &transform() const { return current; }
+  bool mousePoint(const vr::HmdVector3_t &point,const MouseMap &map,const vr::VRTextureBounds_t &bounds,vr::VREvent_Mouse_t &mouse)const{
+    auto shown=current;for(int r=0;r<3;++r)shown.m[r][3]-=shown.m[r][1]*cropTop/2;
+    float u=0,v=0;
+    if(!overlay_coordinates::uv(shown,width,height-cropTop,appliedCurvature,point.v[0],point.v[1],point.v[2],u,v))return false;
+    overlay_coordinates::mouse(u,v,bounds,map.w,map.h,mouse.x,mouse.y);return true;
+  }
   // Leaves the top `metres` of the page undrawn on this surface: a detached Command Bar is
   // shown on its own surface, and the rest of the panel must stay where it was.
   void setCrop(float metres) {
@@ -661,13 +694,16 @@ class PanelPose {
   // Where a Command Bar `w` x `h` metres sits just above the docked window: over its left end
   // (0), its middle (1) or its right end (2). False unless the panel is docked.
   bool aboveWindow(int place, float w, float h, vr::HmdMatrix34_t &pose, float &curvature) const {
-    const SteamRect &r = last;
-    if (!attachedNow || r.span < w * 0.5f) return false;
+    if(!attachedNow)return false;
+    return aboveRect(last,place,w,h,pose,curvature);
+  }
+  bool aboveRect(const SteamRect &r,int place,float w,float h,vr::HmdMatrix34_t &pose,float &curvature)const {
+    if(r.span < w*0.5f)return false;
     const float s = float(r.side);
     // Distance from the measured edge, inward along the surface, to the bar's centre.
     const float fromRight = place == 2 ? w / 2 : place == 0 ? r.span - w / 2 : r.span / 2;
     const float inward = std::clamp(s > 0 ? fromRight : r.span - fromRight, w / 2, std::max(w / 2, r.span - w / 2));
-    const V3 lift = r.y * (r.height / 2 + barGap + h / 2);
+    const V3 lift = r.y * (r.height / 2 + std::max(barGap,r.minimumAboveGap) + h / 2);
     if (r.radius > 0) {
       const V3 fromAxis = r.edge - r.axis;
       const float along = dot(fromAxis, r.y);
@@ -704,6 +740,8 @@ class PanelPose {
     if (std::abs(panelGap - gap) > 0.0001f) { gap = panelGap; targetDirty = true; }
     barGap = aboveGap;
   }
+  float sideGap()const{return gap;}
+  float aboveGap()const{return barGap;}
   // Page rows above the part of the page this surface shows (a docked panel whose Command Bar
   // has its own surface shows the page from below the bar, at the window's full height).
   void setRowOffset(int rows) { rowOffset = rows; }
@@ -714,7 +752,117 @@ class PanelPose {
     if (side != dockSide) { dockSide = side; targetDirty = true; }
   }
   void setTargets(std::vector<std::string> keys) {
-    if (targetKeys != keys) { targetKeys = std::move(keys); targetDirty = true; }
+    if (targetKeys != keys) { targetKeys = std::move(keys); targetDirty = true;for(auto &cache:localCache)cache.timer.invalidate(); }
+  }
+  std::function<void(const QString &,const QString &)> monitorSnapped;
+  void setMonitorCandidates(const QJsonArray &targets){monitorCandidates=targets;sinceCandidates.restart();}
+  bool monitorRequested()const{return monitorOn;}
+  QString monitorId()const{return monitorTarget.value("id").toString();}
+  static bool targetRect(const QJsonObject &target,int side,SteamRect &r) {
+    MonitorSurface surface;if(!monitorSurface(target,side,surface))return false;
+    const auto vec=[](const vr::HmdVector3_t &v){return V3{v.v[0],v.v[1],v.v[2]};};
+    r.minimumGap=target.value("external_controls").toBool()?0:0.14f;
+    r.minimumAboveGap=target.value("external_controls").toBool()?0:0.19f;
+    r.side=side;r.span=surface.width;r.height=surface.height;r.reference=surface.pose;
+    r.radius=surface.radius;r.axis=vec(surface.axis);r.edge=vec(surface.edge);
+    r.x=vec(surface.outward);r.y=vec(surface.up);r.z=cross(r.x*float(side),r.y);return true;
+  }
+  bool monitorAbove(const QJsonObject &target,int place,float w,float h,vr::HmdMatrix34_t &pose,float &curve)const {
+    SteamRect r;if(!targetRect(target,1,r))return false;
+    return aboveRect(r,place,w,h,pose,curve);
+  }
+  struct DockDrop {
+    bool valid=false,steam=false;int side=1,top=-1;
+    float score=1,width=0,height=0,curvature=0;
+    QJsonObject monitor;SteamRect rect;vr::HmdMatrix34_t pose{};
+    QString position()const{return top<0?(side<0?"left":"right"):top==0?"top-left":top==1?"top-center":"top-right";}
+    QString caption(bool bar)const {
+      const QString at=top<0?(side<0?"Left":"Right"):top==0?"Above Left":top==1?"Above Center":"Above Right";
+      return QString(bar?"Command Bar · %1 · %2":"Panel · %1 · %2").arg(steam?"Steam Dashboard":"Monitor",at);
+    }
+  };
+  static vr::HmdMatrix34_t beside(const SteamRect &r,float w,float h,float gap,float &curve) {
+    const V3 lift=r.y*(r.height/2-h/2);const float s=float(r.side);
+    if(r.radius>0) {
+      const V3 fromAxis=r.edge-r.axis;const float along=dot(fromAxis,r.y);
+      const V3 out=unit(fromAxis-r.y*along);const float angle=(gap+w/2)/r.radius;
+      const V3 normal=out*std::cos(angle)+r.x*std::sin(angle);
+      const V3 x=unit(r.x*std::cos(angle)-out*std::sin(angle))*s;
+      curve=std::clamp(w/(2*kPi*r.radius),0.0f,1.0f);
+      return fromAxes(x,r.y,cross(x,r.y),r.axis+r.y*along+normal*r.radius+lift);
+    }
+    curve=0;const V3 x=r.x*s;
+    return fromAxes(x,r.y,cross(x,r.y),r.edge+r.x*(gap+w/2)+lift);
+  }
+  DockDrop findDrop(const PanelPose &surface,bool bar,bool fromGrab=false) {
+    DockDrop best;
+    auto offer=[&](const SteamRect &r,const QJsonObject &monitor,bool steam) {
+      auto score=[&](V3 point,V3 anchor,float upAllowance,float xTolerance,float yTolerance) {
+        const auto d=point-anchor;
+        const float x=dot(d,r.x)/xTolerance,z=dot(d,r.z)/0.35f;
+        const float y=std::max(0.0f,std::abs(dot(d,r.y))-upAllowance)/yTolerance;
+        return std::sqrt(x*x+y*y+z*z);
+      };
+      if(!bar) {
+        // Any overlapping part of the side is a target, not one exact centre.
+        const V3 inner=apply(surface.current,{-r.side*surface.width/2,0,0});
+        const V3 edge=r.edge+r.x*std::max(gap,r.minimumGap);
+        float distance=score(inner,edge,std::max(0.0f,(r.height+surface.height)/2-0.08f),0.30f,0.25f);
+        if(fromGrab)distance=std::min(distance,0.06f+score(apply(surface.current,surface.hitLocal),edge,r.height/2,0.25f,0.2f));
+        if(distance<best.score) {
+          DockDrop next;next.valid=true;next.steam=steam;next.side=r.side;next.score=distance;next.rect=r;next.monitor=monitor;
+          next.height=std::clamp(r.height,kMinHeight,kMaxHeight);
+          next.width=std::clamp(surface.placement.ratio*next.height,0.05f,kMaxWidth);
+          next.pose=beside(r,next.width,next.height,std::max(gap,r.minimumGap),next.curvature);best=next;
+        }
+      }
+      if(r.side<0 || r.span<=0)return;
+      for(int top:{1,0,2}) {
+        DockDrop next;next.width=std::min(surface.width,std::max(kMinWidth,r.span));next.height=surface.height;
+        if(!aboveRect(r,top,next.width,next.height,next.pose,next.curvature))continue;
+        // The bottom edge (or held grip) meets the window's top. Broad thirds
+        // choose left/centre/right; the preview shows the exact resulting pose.
+        const V3 bottom=apply(surface.current,{0,-surface.height/2,0});
+        const V3 edge=column(next.pose,3)-r.y*(next.height/2);
+        float distance=score(bottom,edge,0,std::max(0.32f,r.span/3),0.28f);
+        if(fromGrab)distance=std::min(distance,0.06f+score(apply(surface.current,surface.hitLocal),edge,0,std::max(0.32f,r.span/3),0.25f));
+        if(distance<best.score) {
+          next.valid=true;next.steam=steam;next.score=distance;next.rect=r;next.monitor=monitor;next.top=top;best=next;
+        }
+      }
+    };
+    for(const auto &value:freshMonitorCandidates())for(int side:{1,-1}) {
+      SteamRect r;const auto monitor=value.toObject();if(targetRect(monitor,side,r))offer(r,monitor,false);
+    }
+    for(int side:{1,-1}){SteamRect r;if(localSteamRect(r,side))offer(r,{},true);}
+    return best;
+  }
+  bool applyDrop(const DockDrop &drop) {
+    if(!drop.valid)return false;
+    if(drop.steam){monitorOn=false;monitorTarget={};}
+    else setMonitor(true,drop.monitor);
+    setDockPosition(drop.position());placement.attached=true;awayNow=false;
+    if(!layoutAttached(drop.rect))return false;
+    sendLine(QJsonObject{{"type","log"},{"text",QString("Docked %1").arg(drop.caption(false))}});
+    if(monitorSnapped)monitorSnapped(drop.steam?QString{}:drop.monitor.value("id").toString(),drop.position());
+    return true;
+  }
+  const QJsonArray &freshMonitorCandidates()const {
+    static const QJsonArray empty;
+    return sinceCandidates.isValid() && sinceCandidates.elapsed()<750?monitorCandidates:empty;
+  }
+  Placement savedPlacement()const {
+    auto saved=placement;
+    if(monitorOn){saved.attached=monitorSavedAttach;saved.side=monitorSavedSide;saved.top=monitorSavedTop;}
+    return saved;
+  }
+  void setMonitor(bool requested,const QJsonObject &target) {
+    if(moving())return;
+    if(requested && !monitorOn){monitorSavedAttach=placement.attached;monitorSavedSide=placement.side;monitorSavedTop=placement.top;placement.attached=true;}
+    const bool ended=monitorOn && !requested;
+    targetDirty=targetDirty || monitorOn!=requested || monitorTarget!=target;
+    monitorOn=requested;monitorTarget=target;monitorFollow.receive(target,QDateTime::currentMSecsSinceEpoch());sinceMonitor.restart();
+    if(ended){placement.attached=false;awayNow=false;setAttached(false);remember();}
   }
 
   // Opens beside Steam's window when attached, else in front of the wearer's current gaze.
@@ -747,6 +895,20 @@ class PanelPose {
     return layoutAttached(r);
   }
   bool layoutAttached(const SteamRect &r) {
+    if(placement.top>=0) {
+      vr::HmdMatrix34_t pose{};float curve=0;
+      const float w=std::clamp(placement.width,kMinWidth,std::min(kMaxWidth,std::max(kMinWidth,r.span)));
+      const float h=std::clamp(placement.height,kMinHeight,kMaxHeight);
+      if(!aboveRect(r,placement.top,w,h,pose,curve))return false;
+      const bool sized=!attachedNow || std::abs(width-w)>0.0005f || std::abs(height-h)>0.0005f;
+      if(sized && attachedNow && mode==None)sinceWindowSized.restart();
+      hold(pose,w,h,curve);last=r;targetDirty=false;setAttached(true);
+      if(sized)applySize();return true;
+    }
+    return layoutSide(r);
+  }
+  bool layoutSide(const SteamRect &r) {
+    const float panelGap=std::max(gap,r.minimumGap);
     const float h = std::clamp(r.height, kMinHeight, kMaxHeight);
     // In proportion to the window at any size (no minimum width), so its page keeps the same
     // pixel size as the window is resized: nothing is laid out again and no new textures are
@@ -763,7 +925,7 @@ class PanelPose {
       const V3 fromAxis = r.edge - r.axis;
       const float along = dot(fromAxis, r.y);
       const V3 out = unit(fromAxis - r.y * along);
-      const float angle = (gap + w / 2) / r.radius;
+      const float angle = (panelGap + w / 2) / r.radius;
       const V3 normal = out * std::cos(angle) + r.x * std::sin(angle);
       const V3 x = unit(r.x * std::cos(angle) - out * std::sin(angle)) * s;
       const V3 center = r.axis + r.y * along + normal * r.radius;
@@ -774,7 +936,7 @@ class PanelPose {
       }
     } else {
       // The measured edge is on the rendered surface, not SteamVR's flat reported plane.
-      const V3 center = r.edge + r.x * (gap + w / 2);
+      const V3 center = r.edge + r.x * (panelGap + w / 2);
       const V3 x = r.x * s;
       current = fromAxes(x, r.y, cross(x, r.y), center + lift);
       if (appliedCurvature != 0.0f) { overlay->SetOverlayCurvature(handle, 0.0f); appliedCurvature = 0.0f; }
@@ -789,6 +951,10 @@ class PanelPose {
   }
   // Page "Attach"/"Detach". Detaching leaves the panel where it is, at its current size.
   bool setAttach(bool on) {
+    if(!on && monitorOn){
+      monitorOn=false;monitorTarget={};awayNow=false;
+      if(monitorSnapped)monitorSnapped({},dockSide<0?"left":"right");
+    }
     if (on) {
       placement.attached = true;
       if (attachToSteam()) return true;
@@ -815,7 +981,12 @@ class PanelPose {
     device = pointerDevice(device);
     vr::TrackedDevicePose_t controller{};
     if (device == vr::k_unTrackedDeviceIndexInvalid || !pose(device, controller)) return false;
+    if(next==Move && monitorOn){
+      monitorOn=false;monitorTarget={};placement.attached=false;awayNow=false;
+      if(monitorSnapped)monitorSnapped({},dockSide<0?"left":"right");
+    }
     if (next == Move && attachedNow) setAttach(false);  // moving it away detaches
+    if(next==Move)placement.top=-1;
     const Pixels px = pixels();
     hitLocal = {(point.x() + 0.5f) / px.w * width - width / 2,
                 height / 2 - (point.y() - rowOffset + 0.5f) / px.h * height, 0};
@@ -827,9 +998,25 @@ class PanelPose {
     topLeft = apply(current, {-width / 2, height / 2, 0});
     axisX = column(current, 0); axisY = column(current, 1);
     gripFromCorner = {hitLocal.x + width / 2, height / 2 - hitLocal.y, 0};
+    triggerSeen=false;
+    vr::VRControllerState_t state{};
+    if(auto *system=vr::VRSystem();system && system->GetControllerState(device,&state,sizeof(state)))
+      triggerSeen=(state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger));
     sinceGrabEvent.start();
     return true;
   }
+  bool grabReleased() {
+    if(!grabbing())return false;
+    vr::TrackedDevicePose_t tracked{};if(!pose(grabDevice,tracked))return true;
+    vr::VRControllerState_t state{};
+    if(auto *system=vr::VRSystem();system && system->GetControllerState(grabDevice,&state,sizeof(state))) {
+      const bool pressed=(state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger));
+      if(pressed){triggerSeen=true;sinceGrabEvent.restart();}
+      else if(triggerSeen)return true;
+    }
+    return sinceGrabEvent.elapsed()>4000;
+  }
+  vr::TrackedDeviceIndex_t grabOwner()const{return grabDevice;}
   bool grabbing() const { return mode != None; }
   bool moving() const { return mode == Move; }
   bool resizing() const { return mode == Resize || mode == ResizeX; }
@@ -845,6 +1032,15 @@ class PanelPose {
     // A frame for the final size never came (the page did not lay out again): take it anyway.
     if (mode == None && lagging && sinceGrabEvent.elapsed() > 2500) endSizing();
     if (mode == None) {
+      if(monitorOn) {
+        SteamRect r;
+        if(!monitorRect(r)){awayNow=true;return;}
+        awayNow=false;
+        if(open && (targetDirty || !attachedNow || length(r.edge-last.edge)>0.0005f ||
+            length(r.x-last.x)>0.001f || length(r.y-last.y)>0.001f || std::abs(r.height-last.height)>0.0005f ||
+            std::abs(r.span-last.span)>0.0005f || std::abs(r.radius-last.radius)>0.001f))layoutAttached(r);
+        return;
+      }
       // Reproject the measured edge from Steam's current pose every event frame. Full surface
       // scans are expensive and wait until movement settles or the source size changes.
       if (open && placement.attached) {
@@ -886,7 +1082,8 @@ class PanelPose {
       }
       return;
     }
-    if (sinceGrabEvent.elapsed() > 4000) { endGrab(); return; }
+    // Release and timeout handling runs through the owner so Bar drops use the
+    // same finalization path even after the laser leaves Framework.
     vr::TrackedDevicePose_t controller{}, hmd{};
     if (!pose(grabDevice, controller)) return;
     const V3 hit = apply(controller.mDeviceToAbsoluteTracking, hitInController);
@@ -911,7 +1108,7 @@ class PanelPose {
     if (attachedNow) {
       // Recompute the attached pose on every drag frame. Moving a free panel's
       // top-left corner here makes the panel snap back to Steam's edge on release.
-      rememberRatio(w);
+      if(placement.top>=0){placement.width=w;placement.height=h;}else rememberRatio(w);
       layoutAttached(last);
       return;
     }
@@ -929,33 +1126,15 @@ class PanelPose {
     if (lagging) sinceGrabEvent.restart();  // the last size's frame is still to come
     const bool moved = mode == Move;
     mode = None;
-    if (moved && snaps) snapToWindow();
+    if (moved && snaps) applyDrop(findDrop(*this,false,true));
     return true;
   }
   // Released beside the active window, a moved panel docks to that side of it.
   bool snaps = false;
   bool snapToWindow() {
-    const V3 at = column(current, 3);
-    const int before = dockSide;
-    int best = 0;
-    float nearest = 0.35f;
-    for (const int side : {1, -1}) {
-      dockSide = side;
-      SteamRect r;
-      if (!steamRect(r)) continue;
-      const float w = std::clamp(placement.ratio * r.height, kMinWidth, kMaxWidth);
-      const float distance = length(r.edge + r.x * (gap + w / 2) - at);
-      if (distance < nearest) { nearest = distance; best = side; }
-    }
-    dockSide = best ? best : before;
-    targetDirty = true;
-    if (!best) return false;
-    placement.side = best;
-    placement.attached = true;
-    if (attachToSteam()) return true;
-    placement.attached = false;
-    return false;
+    return applyDrop(findDrop(*this,false,moving()));
   }
+
   // Settings "Smaller"/"Larger": the panel's size, keeping its top-left corner.
   void scale(float factor) {
     const V3 corner = apply(current, {-width / 2, height / 2, 0});
@@ -1104,7 +1283,38 @@ class PanelPose {
   // only Steam's taskbar, which Steam re-places in front of the wearer each time it is summoned.
   // The panel then stands on the taskbar's end. (Docking beside where Steam's window last was
   // put the panel far off to the side, further each time the taskbar was summoned again.)
+ public:
+  struct LocalCache {SteamRect rect;QElapsedTimer timer;bool valid=false;};
+  LocalCache localCache[2];
+  bool localSteamRect(SteamRect &r,int side=1) {
+    auto &cache=localCache[side<0?0:1];
+    if(cache.timer.isValid() && cache.timer.elapsed()<160) {
+      if(cache.valid && overlay->IsOverlayVisible(cache.rect.target)) {
+        vr::HmdMatrix34_t pose{};
+        if(overlay->GetTransformForOverlayCoordinates(cache.rect.target,vr::TrackingUniverseStanding,
+            {{cache.rect.scale.v[0]/2,cache.rect.scale.v[1]/2}},&pose)!=vr::VROverlayError_None)return false;
+        r=moved(cache.rect,cache.rect.reference,pose);return true;
+      }
+      return false;
+    }
+    const int saved=dockSide;dockSide=side;
+    cache.valid=measureWindow(r,false);dockSide=saved;cache.timer.restart();
+    if(cache.valid)cache.rect=r;
+    return cache.valid;
+  }
+  bool steamAbove(int place,float w,float h,vr::HmdMatrix34_t &pose,float &curve) {
+    SteamRect r;return localSteamRect(r) && aboveRect(r,place,w,h,pose,curve);
+  }
+  float steamSpan(){SteamRect r;return localSteamRect(r)?r.span:0;}
+  void invalidateSteamCandidates(){for(auto &cache:localCache){cache.valid=false;cache.timer.invalidate();}}
+  void setDockPosition(const QString &position) {
+    const int top=position=="top-left"?0:position=="top-center"?1:position=="top-right"?2:-1;
+    if(placement.top!=top){placement.top=top;targetDirty=true;}
+    setSide(position=="left"?-1:1);
+  }
+ private:
   bool steamRect(SteamRect &r) {
+    if(monitorOn)return monitorRect(r);
     if (measureWindow(r)) {
       reportTarget(measuredKey);
       return true;
@@ -1147,7 +1357,7 @@ class PanelPose {
     r.target = bar; r.scale = scale; r.reference = reference;
     return true;
   }
-  bool measureWindow(SteamRect &r) {
+  bool measureWindow(SteamRect &r,bool scan=true) {
     vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid;
     std::string key;
     for (const auto &candidate : targetKeys) {
@@ -1161,6 +1371,7 @@ class PanelPose {
           !overlay->IsOverlayVisible(target)) {
         // Streamed and desktop frames are not Steam pages, and Steam's key for them is not
         // an OpenVR surface. Dock beside the largest window-like surface on screen instead.
+        if(!scan)return false;
         target = largestVisibleWindow(key);
         if (target == vr::k_ulOverlayHandleInvalid) return false;
       }
@@ -1360,6 +1571,15 @@ class PanelPose {
         (key.empty() ? std::string("Dock found no window to attach to") : "Dock target: " + key) +
         (visibleKeys.empty() ? "" : " (visible: " + visibleKeys + ")"))}});
   }
+  bool monitorRect(SteamRect &r) {
+    if(!monitorOn || !sinceMonitor.isValid() || sinceMonitor.elapsed()>750)return false;
+    return targetRect(monitorFollow.sample(QDateTime::currentMSecsSinceEpoch()),dockSide,r);
+  }
+  QJsonArray monitorCandidates;QElapsedTimer sinceCandidates;
+  bool monitorOn=false,monitorSavedAttach=false;
+  int monitorSavedSide=1,monitorSavedTop=-1;
+  QJsonObject monitorTarget;QElapsedTimer sinceMonitor;
+  MonitorFollow monitorFollow;
   void setAttached(bool on) {
     if (!on && appliedCurvature != 0.0f) {
       overlay->SetOverlayCurvature(handle, 0.0f); appliedCurvature = 0.0f;
@@ -1433,6 +1653,7 @@ class PanelPose {
   bool onCanvas = false;
   SteamRect last;
   V3 anchorOrigin, anchorForward{0, 0, -1}, anchorRight{1, 0, 0};
+  bool triggerSeen=false;
   Mode mode = None;
   vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
   V3 hitLocal, hitInController, topLeft, axisX, axisY, gripFromCorner;
@@ -1452,7 +1673,8 @@ class PanelPose {
 // Every motion comes from moving and cropping the surfaces here, not from the page.
 
 // Modules the arm can hold, by the page's names (main_ui.js openPage), in the order offered.
-const QStringList kRailPages = {"home", "cooling", "diagnostics", "devices", "controls", "customization", "tweaks", "manage"};
+const QStringList kQuickActions={"bracer_lock","bracer_home","panel_toggle"};
+const QStringList kRailPages = QStringList{"home", "cooling", "diagnostics", "devices", "controls", "screens", "customization", "tweaks", "manage", "accessibility"}+kQuickActions;
 
 vr::HmdMatrix34_t compose(const vr::HmdMatrix34_t &a, const vr::HmdMatrix34_t &b) {
   vr::HmdMatrix34_t r{};
@@ -1485,7 +1707,36 @@ void axesToTurns(V3 x, V3 y, V3 z, V3 bx, V3 by, V3 bz, float &a, float &b, floa
 }
 
 struct WristSettings {
-  bool on = true, left = true;
+  bool on = true, left = true, frameworkButton = true;
+  float bracerRadius=.065f,bracerLength=.36f,bracerScale=1.f,bracerFlare=0.f,shellOpacity=.045f;
+  std::map<QString,bracer::Spot> placements;
+  float buttonRotation=0;
+  std::map<QString,float> buttonRotations;
+  int handleFace=0;bool handleGuide=true;
+  float handleAlong=.5f,handleOffset=.025f,handleRotation=0;
+  float rotation(const QString &key)const{const auto found=buttonRotations.find(key);return buttonRotation+(found==buttonRotations.end()?0:found->second);}
+  bracer::Shape shape() const {return {bracerRadius,bracerLength,bracerScale,bracerFlare,std::max(double(railStep),std::max(double(size),double(railSize))*1.08)};}
+  bracer::Spot spot(const QString &page) const {
+    const double size=page=="framework"?this->size:railSize;
+    const auto found=placements.find(page);
+    if(found!=placements.end())return bracer::clamp(found->second,shape(),size);
+    if(page=="framework")return bracer::defaultSpot(0,shape());
+    if(page=="accessibility")return {2,bracer::slotAlong(shape(),1),0};
+    return bracer::defaultSpot(std::max(0,int(rail.indexOf(page)))+1,shape());
+  }
+  bool packSlots(){
+    auto keys=rail;if(frameworkButton)keys.prepend("framework");
+    std::vector<bracer::Button> buttons;for(const auto &key:keys)buttons.push_back({spot(key),key=="framework"?size:railSize});
+    const auto fitted=bracer::pack(buttons,shape());if(!fitted)return false;
+    for(int i=0;i<keys.size();++i)placements[keys[i]]=(*fitted)[i];return true;
+  }
+  bool layoutFree() const {
+    std::vector<bracer::Button> previous;
+    auto keys=rail;if(frameworkButton)keys.prepend("framework");
+    for(const auto &key:keys){const double width=key=="framework"?size:railSize;
+      if(!bracer::free(spot(key),width,shape(),previous))return false;previous.push_back({spot(key),width});}
+    return true;
+  }
   // The button: size (m) and viewing angle (degrees); its place on the controller (m: `side`
   // towards the thumb of a left hand, `lift` up from the controller, `along` back towards the
   // wrist) and turn (degrees: `tilt` about its left-right line, `roll` about its length,
@@ -1499,8 +1750,9 @@ struct WristSettings {
   QJsonObject otherSide, homes;
   // The arm's buttons: which modules, in order; their size and spacing (m); and `railTurn`,
   // degrees turning their route from straight down the arm.
-  QStringList rail{"home", "cooling", "diagnostics", "manage"};
-  float railSize = 0.03f, railStep = 0.04f, railTurn = 0.0f;
+  QStringList rail{"home", "cooling", "diagnostics", "screens", "manage", "accessibility"};
+  bool screensKnown = false;
+  float railSize = 0.045f, railStep = 0.04f, railTurn = 0.0f;
   // The module panel: size (m) and text size; where it stands from the arm's buttons (m: along
   // them, up from them, out of the arm) and its turn (degrees about each of those lines).
   float panelWidth = 0.22f, panelHeight = 0.16f, panelZoom = 1.0f;
@@ -1529,8 +1781,8 @@ struct WristSettings {
   static const std::vector<Field> &fields() {
     static const std::vector<Field> all = {
       {"size", &WristSettings::size, 0.025, 0.08}, {"angle", &WristSettings::angle, 15, 80},
-      {"side", &WristSettings::side, -0.10, 0.10}, {"lift", &WristSettings::lift, -0.05, 0.10},
-      {"along", &WristSettings::along, -0.10, 0.25}, {"tilt", &WristSettings::tilt, -90, 90},
+      {"side", &WristSettings::side, -0.30, 0.30}, {"lift", &WristSettings::lift, -0.20, 0.30},
+      {"along", &WristSettings::along, -0.15, 0.60}, {"tilt", &WristSettings::tilt, -90, 90},
       {"roll", &WristSettings::roll, -180, 180}, {"spin", &WristSettings::spin, -180, 180},
       {"touch", &WristSettings::touch, 0.005, 0.06},
       {"railSize", &WristSettings::railSize, 0.02, 0.06}, {"railStep", &WristSettings::railStep, 0.025, 0.10},
@@ -1540,6 +1792,12 @@ struct WristSettings {
       {"panelY", &WristSettings::panelY, -0.20, 0.30}, {"panelZ", &WristSettings::panelZ, -0.10, 0.20},
       {"panelTilt", &WristSettings::panelTilt, -90, 90}, {"panelTurn", &WristSettings::panelTurn, -90, 90},
       {"panelRoll", &WristSettings::panelRoll, -180, 180},
+      {"bracerRadius", &WristSettings::bracerRadius, .03, .12}, {"bracerLength", &WristSettings::bracerLength, .12, .60},
+      {"bracerScale", &WristSettings::bracerScale, .5, 2}, {"shellOpacity", &WristSettings::shellOpacity, 0, .35},
+      {"bracerFlare", &WristSettings::bracerFlare, 0, .10},
+      {"buttonRotation", &WristSettings::buttonRotation, -180, 180},
+      {"handleAlong", &WristSettings::handleAlong, 0, 1},{"handleOffset", &WristSettings::handleOffset, 0, .15},
+      {"handleRotation", &WristSettings::handleRotation, -180, 180},
       {"anim", &WristSettings::anim, 0, 800}, {"retractAfter", &WristSettings::retractAfter, 0, 600}};
     return all;
   }
@@ -1562,7 +1820,31 @@ struct WristSettings {
   }
   // Fields present and valid in `o` replace the current ones.
   void load(const QJsonObject &o) {
+    const double handleRail=o.value("handleFace").toDouble(-1);
+    if(std::isfinite(handleRail) && handleRail==std::floor(handleRail) && handleRail>=0 && handleRail<8)handleFace=int(handleRail);
+    if(o.value("handleGuide").isBool())handleGuide=o.value("handleGuide").toBool();
+    if(o.value("buttonRotations").isObject()){
+      std::map<QString,float> next;bool valid=true;const auto rotations=o.value("buttonRotations").toObject();
+      for(auto it=rotations.begin();it!=rotations.end();++it){const double angle=it.value().toDouble(NAN);
+        if(it.key()=="bracer_move")continue;
+        if((it.key()!="framework" && !kRailPages.contains(it.key())) || !std::isfinite(angle) || std::abs(angle)>180){valid=false;break;}
+        next[it.key()]=float(angle);
+      }if(valid)buttonRotations=next;
+    }
     if (o.value("on").isBool()) on = o.value("on").toBool();
+    if(o.value("frameworkButton").isBool())frameworkButton=o.value("frameworkButton").toBool();
+    if(o.value("placements").isObject()){
+      std::map<QString,bracer::Spot> next;bool valid=true;
+      const auto spots=o.value("placements").toObject();
+      for(auto it=spots.begin();it!=spots.end();++it){
+        if(it.key()=="bracer_move")continue;
+        const auto v=it.value().toObject();const double face=v.value("face").toDouble(-1),along=v.value("along").toDouble(-1),across=v.value("across").toDouble(NAN);
+        if((it.key()!="framework" && !kRailPages.contains(it.key())) || v.size()!=3 || !std::isfinite(face) || face!=std::floor(face) || face<0 || face>7 ||
+           !std::isfinite(along) || along<0 || along>.6 || !std::isfinite(across) || std::abs(across)>.12){valid=false;break;}
+        next[it.key()]={int(face),along,across};
+      }
+      if(valid)placements=next;
+    }
     if (o.value("place").toString() == "inner") watch = false;
     else if (o.value("place").toString() == "watch") watch = true;
     if (o.value("otherSide").isObject() && validPlace(o.value("otherSide").toObject())) otherSide = o.value("otherSide").toObject();
@@ -1590,17 +1872,38 @@ struct WristSettings {
       QStringList pages;
       for (const QJsonValue &v : o.value("rail").toArray()) {
         const QString page = v.toString();
+        if(page=="bracer_move")continue;
         if (!kRailPages.contains(page) || pages.contains(page)) return;
         pages << page;
       }
-      if (!pages.isEmpty()) rail = pages;
+      rail = pages;
     }
+    if(o.contains("rail") && o.contains("size") && !o.value("buttonSizingKnown").toBool()){
+      for(const auto &[before,after]:std::array<std::pair<float,float>,3>{{{.025f,.035f},{.03f,.045f},{.04f,.06f}}})
+        if(std::abs(railSize-before)<1e-5f){railSize=after;break;}
+    }
+    // Offer the new Screens module once without rearranging existing arm buttons.
+    // Later explicit removal is respected by the persisted migration marker.
+    if(o.value("screensKnown").toBool())screensKnown=true;
+    if(!o.contains("bracerRadius") && !rail.contains("accessibility"))rail<<"accessibility";
+    if(!screensKnown) {
+      if(!rail.contains("screens")){const int at=rail.indexOf("manage");rail.insert(at<0?rail.size():at,"screens");}
+      screensKnown=true;
+    }
+    // Saved free positions migrate to centered slots. Body/button-size changes
+    // safely re-slot conflicting buttons rather than rejecting the Large preset.
+    bool refit=false;for(const auto &key:{"bracerRadius","bracerLength","bracerFlare","size","railSize","railStep","rail","frameworkButton"})refit|=o.contains(key);
+    if(refit)packSlots();
   }
   QJsonObject json() const {
-    QJsonObject o{{"on", on}, {"hand", left ? "left" : "right"}, {"rail", QJsonArray::fromStringList(rail)},
+    QJsonObject o{{"on", on}, {"frameworkButton",frameworkButton}, {"hand", left ? "left" : "right"}, {"rail", QJsonArray::fromStringList(rail)}, {"screensKnown",true},
                   {"panelInput", inputName(panelInput)}, {"buttonInput", inputName(buttonInput)}, {"locked", locked},
                   {"retractAway", retractAway},
                   {"place", watch ? "watch" : "inner"}};
+    QJsonObject spots;for(const auto &[key,p]:placements)spots[key]=QJsonObject{{"face",p.face},{"along",p.along},{"across",p.across}};
+    o["placements"]=spots;
+    o["handleFace"]=handleFace;o["handleGuide"]=handleGuide;o["buttonSizingKnown"]=true;
+    QJsonObject rotations;for(const auto &[key,angle]:buttonRotations)rotations[key]=angle;o["buttonRotations"]=rotations;
     if (!otherSide.isEmpty()) o.insert("otherSide", otherSide);
     if (!homes.isEmpty()) o.insert("homes", homes);
     for (const Field &f : fields()) o.insert(f.key, std::round(double(this->*f.value) * 10000.0) / 10000.0);
@@ -1623,12 +1926,16 @@ struct WristSettings {
   V3 railDirection() const {
     const vr::HmdMatrix34_t b = offset();
     const V3 face = column(b, 2);
-    V3 d = V3{0, 0, 1} - face * face.z;
-    // The face looks along the arm: no route along it lies on the face; below the picture then.
-    if (length(d) < 0.25f) d = column(b, 1) * -1.0f;
+    // The cuff's longitudinal axis follows its complete rigid pose. The fixed
+    // 60-degree picture offset preserves the old default forearm alignment.
+    V3 d=column(b,0)*(-std::sin(kPi/3)*mirror())-column(b,1)*std::cos(kPi/3);
     d = unit(d);
     const float r = railTurn * mirror() * kPi / 180.0f;
-    return unit(d * std::cos(r) + cross(face, d) * std::sin(r));
+    d=unit(d * std::cos(r) + cross(face, d) * std::sin(r));
+    // +Z is the controller's back, toward the elbow. Icon orientation never
+    // chooses which end of the cuff extends away from the wrist.
+    if(d.z < -1e-6f || (std::abs(d.z)<=1e-6f && d.y<0))d=d*-1.f;
+    return d;
   }
 };
 
@@ -1638,12 +1945,87 @@ struct WristSettings {
 // on one), so a game keeps its input until the user aims at FrameWork.
 class LaserGate {
  public:
+  static int64_t clockMs(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+  void physicalInput(const QJsonObject &input){
+    const auto sequence=input.value("sample_id").toDouble(-1),clock=input.value("frame_clock_ms").toDouble(-1);const auto now=clockMs();
+    if(!std::isfinite(sequence)||sequence<0||sequence!=std::floor(sequence)||sequence>9007199254740992.0||sequence<=physicalSequence || !std::isfinite(clock)||clock<0||clock>now||now-clock>500)return;
+    const auto values=input.value("hands").toObject();if(values.size()!=2)return;
+    bool known[2]{},pressed[2]{};
+    for(int i=0;i<2;++i){const auto h=values.value(i?"right":"left").toObject();if(!h.value("trigger_known").isBool() || !h.value("trigger").isBool())return;
+      known[i]=h.value("trigger_known").toBool();pressed[i]=h.value("trigger").toBool();if(pressed[i]&&!known[i])return;}
+    physicalSequence=sequence;physicalExpires=int64_t(clock)+500;
+    for(int i=0;i<2;++i){physicalKnown[i]=known[i];physicalPressed[i]=pressed[i];}
+  }
+  std::vector<vr::HmdVector3_t> hitPoints(vr::VROverlayHandle_t surface,vr::TrackedDeviceIndex_t preferred){
+    std::vector<vr::HmdVector3_t> out;auto *system=vr::VRSystem();if(!system)return out;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
+    system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,poses,vr::k_unMaxTrackedDeviceCount);
+    const bool specific=preferred!=vr::k_unTrackedDeviceIndexInvalid && std::any_of(std::begin(hands),std::end(hands),[&](const auto &h){return h.device==preferred;});
+    for(const auto &h:hands){
+      if((specific && h.device!=preferred) || h.device>=vr::k_unMaxTrackedDeviceCount || !poses[h.device].bPoseIsValid || !poses[h.device].bDeviceIsConnected)continue;
+      const auto &m=poses[h.device].mDeviceToAbsoluteTracking;const V3 from=apply(m,h.at),direction=unit(apply(m,h.at+h.forward)-from);
+      vr::VROverlayIntersectionParams_t p{};p.eOrigin=vr::TrackingUniverseStanding;p.vSource={{from.x,from.y,from.z}};p.vDirection={{direction.x,direction.y,direction.z}};
+      vr::VROverlayIntersectionResults_t hit{};
+      if(overlay->ComputeOverlayIntersection(surface,&p,&hit) && hit.fDistance>0 && hit.fDistance<6)
+        out.push_back({{from.x+direction.x*hit.fDistance,from.y+direction.y*hit.fDistance,from.z+direction.z*hit.fDistance}});
+    }
+    return out;
+  }
+  QJsonObject pointerDistances(const std::vector<vr::VROverlayHandle_t> &surfaces){
+    QJsonObject result;auto *system=vr::VRSystem();if(!system)return result;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
+    system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,poses,vr::k_unMaxTrackedDeviceCount);
+    for(int i=0;i<2;++i){const auto &h=hands[i];float distance=6;
+      if(h.device>=vr::k_unMaxTrackedDeviceCount || !poses[h.device].bPoseIsValid || !poses[h.device].bDeviceIsConnected)continue;
+      const auto &m=poses[h.device].mDeviceToAbsoluteTracking;const V3 from=apply(m,h.at),direction=unit(apply(m,h.at+h.forward)-from);
+      vr::VROverlayIntersectionParams_t p{};p.eOrigin=vr::TrackingUniverseStanding;p.vSource={{from.x,from.y,from.z}};p.vDirection={{direction.x,direction.y,direction.z}};
+      for(auto surface:surfaces)if(surface && overlay->IsOverlayVisible(surface)){
+        vr::VROverlayIntersectionResults_t hit{};if(overlay->ComputeOverlayIntersection(surface,&p,&hit) && hit.fDistance>0 && hit.fDistance<distance)distance=hit.fDistance;
+      }
+      result.insert(i?"right":"left",distance<6?QJsonValue(distance):QJsonValue());
+    }
+    return result;
+  }
+  struct TriggerRay {vr::TrackedDeviceIndex_t device;bool known=false,pressed=false,rising=false;vr::HmdVector3_t point{};vr::VROverlayHandle_t surface=0;vr::VREvent_Mouse_t mouse{};};
+  // Fresh trigger edges use the same model-tip ray as laser focus. This covers
+  // streamed runtimes that omit MouseButtonDown on a docked Command Bar.
+  std::array<TriggerRay,2> triggerRays(vr::VROverlayHandle_t surface,const MouseMap &map) {
+    std::array<TriggerRay,2> out{};auto *system=vr::VRSystem();if(!system)return out;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
+    system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,poses,vr::k_unMaxTrackedDeviceCount);
+    for(int i=0;i<2;++i){auto &h=hands[i];auto &r=out[i];r.device=h.device;
+      if(triggerDevices[i]!=h.device){triggerKnown[i]=false;triggerDevices[i]=h.device;}
+      vr::VRControllerState_t state{};
+      r.known=h.device<vr::k_unMaxTrackedDeviceCount && poses[h.device].bPoseIsValid && poses[h.device].bDeviceIsConnected && system->GetControllerState(h.device,&state,sizeof(state));
+      const int physicalHand=i;
+      const bool physical=physicalHand>=0 && clockMs()<=physicalExpires && physicalKnown[physicalHand] && h.device<vr::k_unMaxTrackedDeviceCount && poses[h.device].bPoseIsValid && poses[h.device].bDeviceIsConnected;
+      if(physical)r.known=true;
+      if(r.known){r.pressed=state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger);
+        for(int axis=0;axis<5;++axis)if(system->GetInt32TrackedDeviceProperty(h.device,vr::ETrackedDeviceProperty(int(vr::Prop_Axis0Type_Int32)+axis))==vr::k_eControllerAxis_Trigger)
+          r.pressed|=state.rAxis[axis].x>=(triggerHeld[i]?0.15f:0.30f);
+        if(physical)r.pressed=physicalPressed[physicalHand];
+        const auto &m=poses[h.device].mDeviceToAbsoluteTracking;
+        const V3 from=apply(m,h.at),direction=unit(apply(m,h.at+h.forward)-from);
+        vr::VROverlayIntersectionParams_t p{};p.eOrigin=vr::TrackingUniverseStanding;p.vSource={{from.x,from.y,from.z}};p.vDirection={{direction.x,direction.y,direction.z}};
+        vr::VROverlayIntersectionResults_t hit{};
+        if(surface && overlay->ComputeOverlayIntersection(surface,&p,&hit) && hit.fDistance>0 && hit.fDistance<6 && hit.vUVs.v[0]>=0 && hit.vUVs.v[0]<=1 && hit.vUVs.v[1]>=0 && hit.vUVs.v[1]<=1){
+          r.surface=surface;r.point={{from.x+direction.x*hit.fDistance,from.y+direction.y*hit.fDistance,from.z+direction.z*hit.fDistance}};r.mouse.x=hit.vUVs.v[0]*map.w;r.mouse.y=hit.vUVs.v[1]*map.h;r.mouse.button=vr::VRMouseButton_Left;}
+      }
+      r.rising=r.known && triggerKnown[i] && r.pressed && !triggerHeld[i];triggerKnown[i]=r.known;triggerHeld[i]=r.pressed;
+    }
+    return out;
+  }
   // A visible surface that takes the laser, and what to call it in the log.
   struct Surface { vr::VROverlayHandle_t handle; const char *name; };
   explicit LaserGate(vr::IVROverlay *overlay) : overlay(overlay) {
     sinceAim.start(); sinceEvent.start(); sinceDevices.start(); sinceCheck.start(); sinceStats.start();
   }
   bool active() const { return on; }
+  std::optional<bool> physicalTrigger(vr::TrackedDeviceIndex_t device)const{
+    if(clockMs()>physicalExpires)return {};
+    for(int i=0;i<2;++i)if(hands[i].device==device && physicalKnown[i])return physicalPressed[i];
+    return {};
+  }
   // An event SteamVR's laser sent to one of the surfaces: it is in use there.
   void note(vr::VROverlayHandle_t surface, const vr::VREvent_t &event) {
     switch (event.eventType) {
@@ -1796,6 +2178,9 @@ class LaserGate {
   static constexpr float kReach = 6.0f, kConeDegrees = 3.0f;
   vr::IVROverlay *overlay;
   Hand hands[2];
+  double physicalSequence=-1;int64_t physicalExpires=-1;bool physicalKnown[2]{},physicalPressed[2]{};
+  bool triggerKnown[2]{},triggerHeld[2]{};
+  vr::TrackedDeviceIndex_t triggerDevices[2]{vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid};
   bool looked = false, on = false, down = false, used = false, aimSeen = false;
   vr::VROverlayHandle_t aimed = vr::k_ulOverlayHandleInvalid;
   std::vector<vr::VROverlayHandle_t> flagged;
@@ -1807,19 +2192,22 @@ class WristMenu {
  public:
   // What a touch on the module panel does to its page (`uv`: where, 0-1 from its top left).
   enum Pointer { Hover, Leave, Press, Drag, Release, Click, Scroll };
-  WristMenu(vr::IVROverlay *overlay, const QString &iconPath) : overlay(overlay) {
+  WristMenu(vr::IVROverlay *overlay, const QString &iconPath, const QString &instance="primary") : overlay(overlay) {
+    id=instance;
+    if(id=="secondary"){settings.on=false;settings.left=false;settings.frameworkButton=false;settings.rail={"home","manage"};settings.screensKnown=true;}
     QFile file(iconPath);
     if (file.open(QIODevice::ReadOnly)) icon = QString::fromUtf8(file.readAll());
-    handle = make(testMode() ? "com.framework.wrist.test" : "com.framework.wrist", "FrameWork Bracer Button", 10);
-    panel = make(testMode() ? "com.framework.wrist.panel.test" : "com.framework.wrist.panel", "FrameWork Bracer Panel", 8);
+    handle = make(key("").c_str(), "FrameWork Bracer Button", 10);
+    panel = make(key(".panel").c_str(), "FrameWork Bracer Panel", 8);
     if (panel != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayFlag(panel, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
-    grip = make(testMode() ? "com.framework.wrist.grip.test" : "com.framework.wrist.grip", "FrameWork Bracer Panel Handle", 8);
-    lockButton = make(testMode() ? "com.framework.wrist.lock.test" : "com.framework.wrist.lock", "FrameWork Bracer Lock", 10);
-    hint = make(testMode() ? "com.framework.wrist.hint.test" : "com.framework.wrist.hint", "FrameWork Bracer Hint", 9);
+    grip = make(key(".grip").c_str(), "FrameWork Bracer Panel Handle", 8);
+    lockButton = make(key(".lock").c_str(), "FrameWork Bracer Lock", 10);
+    hint = make(key(".hint").c_str(), "FrameWork Bracer Hint", 9);
     sinceDevices.start(); sincePress.start(); sinceMissLog.start(); clock.start(); touchSince.start(); sinceHover.start();
     sinceActive.start(); sinceViewed.start();
     uptime.start();
   }
+  QString id;
   WristSettings settings;
   // A module to show on the panel (its size in metres), or none ("") once the panel has gone.
   std::function<void(const QString &page, float widthM, float heightM)> openPage;
@@ -1835,6 +2223,7 @@ class WristMenu {
     for (const Item &item : items)
       if (item.laser && item.shown && item.handle != vr::k_ulOverlayHandleInvalid) out.push_back({item.handle, "an arm button"});
     if (laserOn && panelShown) out.push_back({panel, "the Bracer panel"});
+    if(bodyShown)out.push_back({bodyGrip,"the Bracer body handle"});
     if (gripLaser && gripShown) out.push_back({grip, "the Bracer panel's handle"});
     if (lockLaser && lockShown) out.push_back({lockButton, "the Bracer lock"});
   }
@@ -1861,7 +2250,11 @@ class WristMenu {
     if (request.contains("page")) {
       const QString page = request.value("page").toString();
       if (page.isEmpty()) wanted.clear();
-      else if (settings.rail.contains(page)) { expanded = true; wanted = page; }
+      else if (settings.rail.contains(page)) {
+        if(kQuickActions.contains(page) || page=="accessibility"){
+          for(size_t i=0;i<items.size();++i)if(items[i].page==page){pressItem(vr::VRSystem(),i,vr::k_unTrackedDeviceIndexInvalid,"preview");break;}
+        }else{expanded = true; wanted = page;}
+      }
       log(page.isEmpty() ? QString("Bracer module closed from the PC") : QString("Bracer test from the PC: %1").arg(page));
     }
     if (request.value("buzz").toBool()) buzzPending = true;
@@ -1870,16 +2263,21 @@ class WristMenu {
   std::function<void(const QJsonObject &)> report;
   // Settings changed here (something was moved, or the handle locked them): save them.
   std::function<void()> changed;
+  std::function<void()> togglePanel;
+  std::function<void()> showKeyboard;
   // Theme colours: the button's face, its edge (gradient from `blue` to `accent`), and the
   // face when touched or open.
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft;
     drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1;
+    shellDirty=true;
     for (Item &item : items) item.drawn = -1;
   }
   // The arm's modules from the page: [{page, enabled, svg}] in the order chosen.
   void setRail(const QJsonArray &list) {
+    const QString carried=grab==Grab::Rail && grabItem<items.size()?items[grabItem].page:QString();
+    const QString held=holding==Hold::Item && holdItem<items.size()?items[holdItem].page:QString();
     std::vector<Item> next;
     for (const QJsonValue &value : list) {
       const QJsonObject o = value.toObject();
@@ -1891,21 +2289,26 @@ class WristMenu {
         if (old.page == item.page) {
           item.handle = old.handle; old.handle = vr::k_ulOverlayHandleInvalid;
           item.shown = old.shown; item.armed = old.armed; item.laser = old.laser;
+          item.hover=old.hover;item.pressedAt=old.pressedAt;
           if (old.svg == item.svg) item.drawn = old.drawn;
         }
       if (item.handle == vr::k_ulOverlayHandleInvalid)
-        item.handle = make(QString("com.framework.wrist.%1%2").arg(item.page, testMode() ? ".test" : "").toUtf8().constData(),
+        item.handle = make(key("."+item.page).c_str(),
                            "FrameWork Bracer " + item.page.toStdString(), 9);
       next.push_back(item);
     }
     for (Item &old : items) if (old.handle != vr::k_ulOverlayHandleInvalid) overlay->DestroyOverlay(old.handle);
     items = std::move(next);
+    const auto index=[&](const QString &key){for(size_t i=0;i<items.size();++i)if(items[i].page==key)return int(i);return -1;};
+    if(!carried.isEmpty()){const int i=index(carried);if(i>=0)grabItem=size_t(i);else{grab=Grab::None;dropSpot.reset();dropAllowed=false;}}
+    if(!held.isEmpty()){const int i=index(held);if(i>=0)holdItem=size_t(i);else holding=Hold::None;}
     if (!wanted.isEmpty() && std::none_of(items.begin(), items.end(), [&](const Item &i) { return i.page == wanted; }))
       wanted.clear();
   }
   // Settings changed: placed and sized again (the open module's page too).
   void apply() {
-    placedDevice = vr::k_unTrackedDeviceIndexInvalid; drawn = -1;
+    cancelGrab();
+    placedDevice = vr::k_unTrackedDeviceIndexInvalid; drawn = -1; shellDirty=true;
     if (!module.isEmpty()) resizePage = true;
   }
   void update() {
@@ -1922,16 +2325,17 @@ class WristMenu {
       if (next != other) { other = next; findTip(system); }
     }
     if (!settings.on) { expanded = false; wanted.clear(); }
+    else if(!settings.frameworkButton)expanded=true;
     if (buzzPending && hand < vr::k_unMaxTrackedDeviceCount) {
       buzzPending = false;
       for (int pulse = 0; pulse < 3; ++pulse) system->TriggerHapticPulse(hand, 0, 3999);
     }
-    bool show = false, menuShow = false, hover = false, poseOk = false;
-    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
+    bool show = false, auxShow = false, menuShow = false, hover = false, poseOk = false;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
     vr::HmdMatrix34_t wristPose{}, headPose{};
     V3 point;
-    bool havePoint = false;
-    const vr::HmdMatrix34_t offset = settings.offset();
+    bool havePoint = false;touchTarget=-99;nearestTouchDistance=1e9f;
+    const vr::HmdMatrix34_t offset = buttonPose("framework");
     if (settings.on && hand < vr::k_unMaxTrackedDeviceCount) {
       // Placed again when the hand or the place changes (every frame while it is carried).
       if (placedDevice != hand || std::memcmp(&offset, &placedOffset, sizeof offset) != 0) {
@@ -1941,7 +2345,7 @@ class WristMenu {
             panelPlaced = false;
           }
           placedDevice = hand; placedOffset = offset;
-          overlay->SetOverlayWidthInMeters(handle, settings.size);
+          overlay->SetOverlayWidthInMeters(handle, settings.size*settings.bracerScale);
         }
       }
       system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses, vr::k_unMaxTrackedDeviceCount);
@@ -1955,6 +2359,13 @@ class WristMenu {
         show = facing >= std::cos((settings.angle + (shown ? 4.0f : 0.0f)) * kPi / 180.0f);
         // Open, the panel stays up over a wider turn of the wrist, for reading.
         menuShow = (expanded || railT > 0) && facing >= std::cos(std::min(85.0f, settings.angle + 25.0f) * kPi / 180.0f);
+        const Frame auxiliary=frame(true);
+        const V3 auxFace=unit(::apply(wristPose,auxiliary.origin+auxiliary.face)-::apply(wristPose,auxiliary.origin));
+        float auxFacing=dot(auxFace,unit(column(headPose,3)-centre));
+        if(auxFacing<0){auxRailSign=-auxRailSign;auxFacing=-auxFacing;}
+        auxShow=auxFacing>=std::cos((settings.angle+(auxShown?4.f:0.f))*kPi/180.f) && auxFacing>facing;
+        auxShown=auxShow;
+        menuShow=menuShow || ((expanded || railT>0) && auxFacing>=std::cos(std::min(85.f,settings.angle+25.f)*kPi/180.f));
         if (other < vr::k_unMaxTrackedDeviceCount && poses[other].bPoseIsValid) {
           const auto &o = poses[other].mDeviceToAbsoluteTracking;
           // The other controller's tip (from SteamVR's model of it), else nearest its front 15 cm.
@@ -1965,15 +2376,17 @@ class WristMenu {
           }
           havePoint = true;
         }
+        if(!havePoint)watchGrabTracking(false,uptime.elapsed());
+        if(havePoint)pickTouch(wristPose,headPose,point);
         float depth = 1.0f, distance = 1.0f;
-        if (show && havePoint) distance = discDistance(point, centre, face, settings.size / 2, depth);
-        const bool inReach = depth > -0.03f && distance <= settings.touch;
+        if (show && settings.frameworkButton && havePoint) distance = discDistance(point, centre, face, settings.size*settings.bracerScale / 2, depth);
+        const bool inReach = settings.frameworkButton && touchTarget==kTargetButton && depth > -0.03f && distance <= settings.touch;
         hover = depth > -0.03f && distance <= settings.touch + 0.03f;
         if (distance < 0.08f) closest = std::min(closest, distance);
         // Locked, a touch presses at once; unlocked, letting go presses and holding picks it up.
         // Picking up (unlocked) is by touch whatever Button Input is; pressing by touch needs it.
         if (grab != Grab::None || (settings.locked && !touchButtons())) armed = false;
-        else if (armed && inReach && sincePress.elapsed() > 400) {
+        else if (armed && inReach && holding==Hold::None && sincePress.elapsed() > 400) {
           armed = false;
           if (settings.locked) pressButton(system, other, wristPose, headPose, tipText(distance));
           else { holding = Hold::Button; holdSince = uptime.elapsed(); }
@@ -1984,7 +2397,7 @@ class WristMenu {
             if (touchButtons()) pressButton(system, other, wristPose, headPose, "tap");
           }
           else if (uptime.elapsed() - holdSince > 500) {
-            holding = Hold::None; startGrab(Grab::Button, other, false, poses, wristPose, point);
+            holding = Hold::None; startGrab(system, Grab::Button, other, false, poses, wristPose, point);
           }
         }
         // A touch counts only once the other controller has been away from the showing button.
@@ -2002,26 +2415,26 @@ class WristMenu {
     // SteamVR's laser on the Bracer button, arm buttons and the panel's handle.
     std::vector<LaserHit> hits = drainLaser();
     if (poseOk) {
+      if(expanded || railT>0)for(const auto &item:items)
+        menuShow=menuShow || faceViewed(buttonFrame(item.page),wristPose,headPose,std::min(85.f,settings.angle+25.f));
       for (const LaserHit &hit : hits) laserHit(system, hit, poses, wristPose, headPose, point);
+
       // Carried, the button keeps showing whichever way it turns, and the menu with it.
       if (grab == Grab::Button || holding == Hold::Button) show = true;
       if (grab != Grab::None && (expanded || railT > 0)) menuShow = true;
     } else {
+      dropSpot.reset();dropAllowed=false;
       // Tracking lost: a laser carry still ends when the trigger is let go.
       for (const LaserHit &hit : hits) if (hit.type == vr::VREvent_MouseButtonUp && grabByLaser) drop(system);
     }
-    if (!poseOk) { show = false; menuShow = false; }
+    if (!poseOk) { show = false; menuShow = false; dropSpot.reset();dropAllowed=false;watchGrabTracking(false,uptime.elapsed()); }
     // Retracting by itself, if chosen in Settings → Bracer: out of view (past the panel's reading
     // angle, or untracked) for 1.5 s; or, with no module open, nothing touched or pressed for
     // `retractAfter` seconds.
     if (!expanded || grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear) sinceActive.restart();
     if (!expanded || menuShow) sinceViewed.restart();
-    if (expanded && settings.retractAway && sinceViewed.elapsed() > 1500) {
-      expanded = false; wanted.clear(); endTouch(); log("Bracer retracted (out of view)");
-    } else if (expanded && settings.retractAfter > 0 && sinceActive.elapsed() > qint64(settings.retractAfter * 1000.0f)) {
-      expanded = false; wanted.clear(); endTouch();
-      log(QString("Bracer retracted (idle %1 s)").arg(qRound(settings.retractAfter)));
-    }
+    const bool canRetract=settings.frameworkButton && settings.locked && grab==Grab::None && holding==Hold::None;
+    if(canRetract)retractIfIdle(sinceViewed.elapsed(),sinceActive.elapsed());
     // The rail follows the button out; it goes back in once the panel is down.
     step(railT, expanded || panelT > 0, dt);
     // A new module: the panel goes down first, then rises with the new page once it is drawn.
@@ -2039,20 +2452,24 @@ class WristMenu {
     step(panelT, wanted == module && !module.isEmpty() && ready && railT >= 1, dt);
     const float railE = smooth(railT), panelE = smooth(panelT);
     // The arm's buttons, along the route down the arm.
-    const Frame f = frame();
-    const bool railShow = menuShow && railT > 0.001f;
+    const Frame f = panelFrame();
+    const bool railShow = poseOk && railT > 0.001f && settings.on;
     railNear = false;
     for (size_t i = 0; i < items.size(); ++i) {
       Item &item = items[i];
       if (item.handle == vr::k_ulOverlayHandleInvalid) continue;
       // The arm's buttons follow the Bracer button's own viewing angle (the panel, for reading,
       // stays up over a wider turn: `menuShow`).
-      const bool visible = railShow && show && settings.on;
+      const Frame f=buttonFrame(item.page,railE);
+      const V3 worldCentre=poseOk?::apply(wristPose,f.origin):V3{};
+      const V3 worldFace=poseOk?unit(::apply(wristPose,f.origin+f.face)-worldCentre):V3{};
+      const bool facing=poseOk && dot(worldFace,unit(column(headPose,3)-worldCentre))>=std::cos(std::min(85.f,settings.angle+10.f)*kPi/180.f);
+      const bool visible = railShow && facing;
       if (visible) {
         // Out from under the button, all together, the farthest moving fastest.
-        const V3 c = f.origin + f.down * (f.slot(i) * railE) - f.face * 0.002f;
+        const V3 c = f.origin + f.face * (.002f*settings.bracerScale);
         const vr::HmdMatrix34_t m = fromAxes(f.across, f.up, f.face, c);
-        const float width = settings.railSize * (0.4f + 0.6f * railE);
+        const float width = settings.railSize * settings.bracerScale * (0.4f + 0.6f * railE);
         if (!item.placed || std::memcmp(&m, &item.pose, sizeof m) != 0 || width != item.width) {
           overlay->SetOverlayTransformTrackedDeviceRelative(item.handle, hand, &m);
           overlay->SetOverlayWidthInMeters(item.handle, width);
@@ -2064,13 +2481,13 @@ class WristMenu {
         if (live) {
           const V3 centre = ::apply(wristPose, c);
           const V3 face = unit(::apply(wristPose, c + f.face) - centre);
-          distance = discDistance(point, centre, face, settings.railSize / 2, depth);
+          distance = discDistance(point, centre, face, settings.railSize*settings.bracerScale / 2, depth);
         }
-        const bool reach = live && depth > -0.03f && distance <= settings.touch;
+        const bool reach = live && touchTarget==int(i) && depth > -0.03f && distance <= settings.touch;
         item.hover = live && depth > -0.03f && distance <= settings.touch + 0.03f;
         if (live && depth > -0.03f && touchButtons()) railClosest = std::min(railClosest, distance);
         if (grab != Grab::None || (settings.locked && !touchButtons())) item.armed = false;
-        else if (item.armed && reach && uptime.elapsed() - item.pressedAt > 400) {
+        else if (item.armed && reach && holding==Hold::None && uptime.elapsed() - item.pressedAt > 400) {
           item.armed = false;
           if (settings.locked) pressItem(system, i, other, tipText(distance));
           else { holding = Hold::Item; holdItem = i; holdSince = uptime.elapsed(); }
@@ -2082,7 +2499,7 @@ class WristMenu {
             if (touchButtons()) pressItem(system, i, other, "tap");
           }
           else if (uptime.elapsed() - holdSince > 500) {
-            holding = Hold::None; grabItem = i; startGrab(Grab::Rail, other, false, poses, wristPose, point);
+            holding = Hold::None; grabItem = i; startGrab(system, Grab::Rail, other, false, poses, wristPose, point);
           }
         }
         if (!live) item.armed = false;
@@ -2090,8 +2507,9 @@ class WristMenu {
         else railNear = true;
       } else {
         item.armed = false; item.hover = false;
+        if(holding==Hold::Item && holdItem==i)holding=Hold::None;
       }
-      const bool active = item.page == wanted && !wanted.isEmpty();
+      const bool active = item.page=="bracer_lock"?!settings.locked:item.page == wanted && !wanted.isEmpty();
       const int look = (!item.armed && uptime.elapsed() - item.pressedAt < 300) ? 3
                        : item.hover ? 1 : active ? 2 : 0;
       if (visible && look != item.drawn) drawItem(item, look);
@@ -2111,7 +2529,7 @@ class WristMenu {
     }
     // The module panel: up out of the arm.
     const bool panelShow = panel != vr::k_ulOverlayHandleInvalid && !module.isEmpty() && ready && panelT > 0.001f &&
-                           railShow && poseOk;
+                           railShow && poseOk && faceViewed(f,wristPose,headPose,85.f);
     if (panelShow) {
       const float w = settings.panelWidth, h = settings.panelHeight * panelE;
       const vr::HmdMatrix34_t m = armPanel(f, h);
@@ -2123,7 +2541,7 @@ class WristMenu {
         panelPose = m; panelBound = panelE; panelPlaced = true;
       }
       // Touch, once it is all the way up (not while something is being moved).
-      if (panelT >= 1 && havePoint && settings.panelInput != WristSettings::Laser && grab == Grab::None &&
+      if (panelT >= 1 && havePoint && nearestTouchDistance>settings.touch && settings.panelInput != WristSettings::Laser && grab == Grab::None &&
           holding != Hold::Grip)
         touchPanel(system, compose(wristPose, m), w, h, point);
       else endTouch();
@@ -2153,7 +2571,7 @@ class WristMenu {
         if (holding == Hold::Grip) {
           if (!held) holding = Hold::None;
           else if (uptime.elapsed() - holdSince > 500) {
-            holding = Hold::None; startGrab(Grab::Panel, other, false, poses, wristPose, point);
+            holding = Hold::None; startGrab(system, Grab::Panel, other, false, poses, wristPose, point);
           }
         } else if (gripArmed && contact && holding == Hold::None) {
           gripArmed = false; holding = Hold::Grip; holdSince = uptime.elapsed();
@@ -2174,23 +2592,22 @@ class WristMenu {
     }
     // Unlocked: a Lock button beside the Bracer button, and a card under the arm saying how to
     // move things; the button and arm buttons wear a dashed ring (see picture).
-    if (poseOk && !expanded && railT <= 0 && grab == Grab::None) chooseUp(wristPose, headPose);
     if (settings.locked != drawnLocked) {
       drawnLocked = settings.locked; drawn = -1;
       for (Item &item : items) item.drawn = -1;
     }
-    const bool arranging = settings.on && !settings.locked && show && poseOk;
-    const Frame g = frame();
+    const bool arranging = settings.on && !settings.locked && poseOk;
+    const Frame g = handleFrame();
     const bool lockShow = arranging && lockButton != vr::k_ulOverlayHandleInvalid;
     lockHover = false;
     if (lockShow) {
-      const V3 c = g.origin - g.down * (settings.size / 2 + 0.01f + kLockW / 2);
+      const V3 c = g.origin + g.up*(.014f*settings.bracerScale+.012f+kLockH/2);
       const vr::HmdMatrix34_t lm = fromAxes(g.across, g.up, g.face, c);
       if (!lockPlaced || std::memcmp(&lm, &lockPose, sizeof lm) != 0) {
         overlay->SetOverlayTransformTrackedDeviceRelative(lockButton, hand, &lm);
         lockPose = lm; lockPlaced = true;
       }
-      if (havePoint && grab == Grab::None && holding == Hold::None) {
+      if (havePoint && holding == Hold::None) {
         const vr::HmdMatrix34_t world = compose(wristPose, lm);
         const V3 rel = point - column(world, 3);
         const float lx = dot(rel, column(world, 0)), ly = dot(rel, column(world, 1)), lz = dot(rel, column(world, 2));
@@ -2207,11 +2624,10 @@ class WristMenu {
       if (lockShow) overlay->ShowOverlay(lockButton); else overlay->HideOverlay(lockButton);
       lockShown = lockShow;
     }
-    const bool hintShow = arranging && hint != vr::k_ulOverlayHandleInvalid;
+    const bool hintShow = arranging && settings.handleGuide && hint != vr::k_ulOverlayHandleInvalid;
     if (hintShow) {
-      const float along = g.count > 0 ? g.slot(size_t(g.count - 1)) / 2 : 0.0f;
-      const float below = std::max(settings.size, settings.railSize) / 2 + 0.012f + kHintW * kHintRows / 1280.0f;
-      const vr::HmdMatrix34_t hm = fromAxes(g.across, g.up, g.face, g.origin + g.down * along - g.up * below);
+      const float below=.014f*settings.bracerScale+.015f+kHintW*kHintRows/1280.f;
+      const vr::HmdMatrix34_t hm = fromAxes(g.across, g.up, g.face, g.origin-g.up*below);
       if (!hintPlaced || std::memcmp(&hm, &hintPose, sizeof hm) != 0) {
         overlay->SetOverlayTransformTrackedDeviceRelative(hint, hand, &hm);
         hintPose = hm; hintPlaced = true;
@@ -2237,6 +2653,8 @@ class WristMenu {
       if (panelShow) overlay->ShowOverlay(panel); else overlay->HideOverlay(panel);
       panelShown = panelShow;
     }
+    show=show && settings.frameworkButton;
+    updateCuff(poseOk,wristPose,headPose,havePoint,point,poses,system);
     const int look = !show ? 0 : (!armed && sincePress.elapsed() < 300) ? 3 : hover ? 2 : expanded ? 4 : 1;
     if (show && look != drawn) draw(look);
     if (show != shown) {
@@ -2252,6 +2670,12 @@ class WristMenu {
   }
 
  private:
+  void retractIfIdle(qint64 unseen,qint64 idle){
+    if(!expanded || !settings.frameworkButton || !settings.locked || grab!=Grab::None || holding!=Hold::None)return;
+    if((settings.retractAway && unseen>1500) || (settings.retractAfter>0 && idle>qint64(settings.retractAfter*1000.f))){
+      expanded=false;wanted.clear();endTouch();log("Bracer retracted (out of view or idle)");
+    }
+  }
   QJsonObject reported;
   bool buzzPending = false;
   struct Item {
@@ -2271,30 +2695,138 @@ class WristMenu {
     int count = 0;
     float slot(size_t i) const { return first + spacing * float(i); }
   };
-  Frame frame() const {
+  Frame frame(bool auxiliary=false) const {
     const vr::HmdMatrix34_t b = settings.offset();
     Frame f;
     f.origin = column(b, 3); f.face = column(b, 2); f.down = settings.railDirection();
-    f.up = unit(cross(f.face, f.down)) * upSign;
+    if(auxiliary)f.face=unit(cross(f.down,f.face))*(settings.mirror()*auxRailSign);
+    f.up = unit(cross(f.face, f.down));
     f.across = cross(f.up, f.face);
     f.spacing = std::max(settings.railStep, settings.railSize * 1.05f);
     f.first = settings.size / 2 + f.spacing - settings.railSize / 2;
-    f.count = int(items.size());
+    f.count = auxiliary?1:int(std::count_if(items.begin(),items.end(),[](const Item &item){return item.page!="accessibility";}));
     return f;
   }
-  // Which side of the arm is up: chosen as the menu opens, the side that is up as you see it
-  // (your head's up, so a menu on a wrist turned face-up, like a watch, still reads upright).
-  void chooseUp(const vr::HmdMatrix34_t &wristPose, const vr::HmdMatrix34_t &headPose) {
-    upSign = 1.0f;
-    const Frame f = frame();
-    const V3 up = ::apply(wristPose, f.origin + f.up) - ::apply(wristPose, f.origin);
-    upSign = dot(up, column(headPose, 1)) >= 0 ? 1.0f : -1.0f;
+  std::string key(const QString &suffix) const {return (QString("com.framework.wrist")+(id=="secondary"?".secondary":"")+suffix+(testMode()?".test":"")).toStdString();}
+  Frame cuffFrame() const {
+    Frame f=frame();const float scale=settings.bracerScale;
+    f.origin=column(settings.offset(),3)-f.face*(settings.bracerRadius*scale)-f.down*(settings.size*.5f*scale);
+    return f;
+  }
+  V3 fromCuff(bracer::Vec p) const {const auto f=cuffFrame();const V3 circum=unit(cross(f.face,f.down));return f.origin+circum*float(p.x)+f.down*float(p.y)+f.face*float(p.z);}
+  bracer::Vec toCuff(V3 p) const {const auto f=cuffFrame();const auto d=p-f.origin;return {dot(d,unit(cross(f.face,f.down))),dot(d,f.down),dot(d,f.face)};}
+  Frame spotFrame(bracer::Spot spot) const {
+    Frame f=frame();const auto n=bracer::normal(spot.face);const V3 circum=unit(cross(f.face,f.down));
+    f.origin=fromCuff(bracer::position(spot,settings.shape()));const V3 radial=unit(circum*float(n.x)+f.face*float(n.z));
+    const float slope=settings.bracerFlare/settings.bracerLength;
+    f.face=unit(radial-f.down*slope);f.down=unit(f.down+radial*slope);
+    f.up=unit(cross(f.face,f.down));f.across=cross(f.up,f.face);return f;
+  }
+  Frame buttonFrame(const QString &name,float reveal=1) const {
+    auto spot=settings.spot(name);spot.along*=std::clamp(reveal,0.f,1.f);
+    auto f=spotFrame(spot);turnAxes(f.across,f.up,settings.rotation(name));return f;
+  }
+  Frame panelFrame()const{return spotFrame(settings.spot(module.isEmpty()?"framework":module));}
+  Frame handleFrame()const{
+    auto f=spotFrame({settings.handleFace,settings.handleAlong*settings.bracerLength,0});
+    f.origin=f.origin+f.face*(settings.handleOffset*settings.bracerScale);turnAxes(f.across,f.up,settings.handleRotation);return f;
+  }
+  vr::HmdMatrix34_t buttonPose(const QString &name) const {const auto f=buttonFrame(name);return fromAxes(f.across,f.up,f.face,f.origin);}
+  static bool faceViewed(const Frame &f,const vr::HmdMatrix34_t &wrist,const vr::HmdMatrix34_t &head,float angle){
+    const auto at=::apply(wrist,f.origin),normal=unit(::apply(wrist,f.origin+f.face)-at);
+    return dot(normal,unit(column(head,3)-at))>=std::cos(angle*kPi/180.f);
+  }
+  std::vector<bracer::Button> occupied(const QString &except) const {
+    std::vector<bracer::Button> out;
+    if(settings.frameworkButton && except!="framework")out.push_back({settings.spot("framework"),settings.size});
+    for(const auto &page:settings.rail)if(page!=except)out.push_back({settings.spot(page),settings.railSize});
+    return out;
+  }
+  int touchTarget=-99;float nearestTouchDistance=1e9f;
+  void pickTouch(const vr::HmdMatrix34_t &wrist,const vr::HmdMatrix34_t &head,V3 point){
+    auto test=[&](const Frame &f,float radius,int target){
+      if(!faceViewed(f,wrist,head,std::min(85.f,settings.angle+10.f)))return;
+      const V3 centre=::apply(wrist,f.origin),normal=unit(::apply(wrist,f.origin+f.face)-centre);
+      float depth=1;const float distance=discDistance(point,centre,normal,radius,depth);
+      if(depth>-.03f && distance<nearestTouchDistance){nearestTouchDistance=distance;touchTarget=target;}
+    };
+    if(settings.frameworkButton)test(buttonFrame("framework"),settings.size*settings.bracerScale/2,kTargetButton);
+    if(railT>=1)for(size_t i=0;i<items.size();++i)test(buttonFrame(items[i].page),settings.railSize*settings.bracerScale/2,int(i));
+    if(!settings.locked)test(handleFrame(),.014f*settings.bracerScale,kTargetBody);
+  }
+  std::array<vr::VROverlayHandle_t,8> shell{};
+  struct ShellPlacement{vr::HmdMatrix34_t pose{};vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;float width=0;bool placed=false,shown=false;};
+  std::array<ShellPlacement,8> shellPlacement{};
+  void showShell(int side,bool visible){
+    auto &state=shellPlacement[side];if(!shell[side] || state.shown==visible)return;
+    if(visible)overlay->ShowOverlay(shell[side]);else overlay->HideOverlay(shell[side]);state.shown=visible;
+  }
+  vr::VROverlayHandle_t landing=0,bodyGrip=0;
+  bool shellDirty=true,bodyShown=false,bodyLaser=false,bodyArmed=false;
+  int landingLook=-1;
+  std::optional<bracer::Spot> dropSpot;
+  bool dropAllowed=false;
+  void updateCuff(bool valid,const vr::HmdMatrix34_t &wrist,const vr::HmdMatrix34_t &head,bool havePoint,V3 point,
+                  const vr::TrackedDevicePose_t *poses,vr::IVRSystem *system){
+    if(!settings.on || !valid){
+      for(int side=0;side<8;++side)showShell(side,false);
+      if(landing)overlay->HideOverlay(landing);
+      if(bodyGrip)overlay->HideOverlay(bodyGrip);
+      bodyShown=false;return;
+    }
+    const auto shape=settings.shape();
+    const float w=float(2*bracer::radiusAt(shape,shape.length)*std::tan(bracer::pi/8)*shape.scale);
+    const float h=std::hypot(settings.bracerLength,settings.bracerFlare)*settings.bracerScale;
+    for(int side=0;side<8;++side){
+      if(!shell[side]){shell[side]=make(key(".cuff."+QString::number(side)).c_str(),"FrameWork octagonal cuff",7);shellDirty=true;}
+      if(!shell[side])continue;
+      if(shellDirty){
+        QImage image(128,std::max(16,int(std::lround(128*h/w))),QImage::Format_RGBA8888_Premultiplied);image.fill(Qt::transparent);
+        QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);QColor fill=colors[1];fill.setAlphaF(settings.shellOpacity);
+        QColor edge=colors[1];edge.setAlphaF(std::min(.65f,settings.locked?settings.shellOpacity*3:settings.shellOpacity+.35f));
+        const double inset=64*(1-settings.bracerRadius/(settings.bracerRadius+settings.bracerFlare));
+        painter.setBrush(fill);painter.setPen(QPen(edge,2));
+        painter.drawPolygon(QPolygonF{QPointF(inset+1,1),QPointF(127-inset,1),QPointF(127,image.height()-1),QPointF(1,image.height()-1)});
+        painter.end();upload(shell[side],image,w);
+      }
+      const Frame f=spotFrame({side,settings.bracerLength/2,0});
+      const auto pose=fromAxes(unit(cross(f.face,f.down)),f.down*-1.f,f.face,f.origin);
+      auto &state=shellPlacement[side];
+      // These transforms are relative to the tracked controller. SteamVR moves
+      // them with the arm; unchanged geometry needs no per-frame IPC updates.
+      if(!state.placed || state.device!=hand || std::memcmp(&state.pose,&pose,sizeof(pose))){
+        overlay->SetOverlayTransformTrackedDeviceRelative(shell[side],hand,&pose);state.pose=pose;state.device=hand;
+      }
+      if(!state.placed || state.width!=w){overlay->SetOverlayWidthInMeters(shell[side],w);state.width=w;}
+      state.placed=true;showShell(side,expanded || !settings.locked || panelT>0);
+    }
+    if(!bodyGrip){bodyGrip=make(key(".body-grip").c_str(),"Move Bracer body",10);shellDirty=true;}
+    bodyShown=bodyGrip && !settings.locked;
+    if(bodyShown){
+      const Frame f=handleFrame();
+      const auto pose=fromAxes(f.across,f.up,f.face,f.origin);
+      if(shellDirty){QImage image(96,96,QImage::Format_RGBA8888_Premultiplied);image.fill(Qt::transparent);QPainter p(&image);p.setPen(QPen(colors[1],5));p.setBrush(colors[0]);p.drawRoundedRect(3,3,90,90,15,15);p.drawLine(22,48,74,48);p.drawLine(48,22,48,74);p.drawLine(22,48,32,38);p.drawLine(22,48,32,58);p.drawLine(74,48,64,38);p.drawLine(74,48,64,58);p.drawLine(48,22,38,32);p.drawLine(48,22,58,32);p.drawLine(48,74,38,64);p.drawLine(48,74,58,64);p.end();upload(bodyGrip,image,.028f*settings.bracerScale);}
+      overlay->SetOverlayTransformTrackedDeviceRelative(bodyGrip,hand,&pose);
+      float depth=1,distance=1;if(havePoint)distance=discDistance(point,::apply(wrist,f.origin),unit(::apply(wrist,f.origin+f.face)-::apply(wrist,f.origin)),.014f*settings.bracerScale,depth);
+      const bool near=touchTarget==kTargetBody && depth>-.03f && distance<=settings.touch;
+      if(!near)bodyArmed=true;
+      if(bodyArmed && near && holding==Hold::None && grab==Grab::None){bodyArmed=false;holding=Hold::Body;holdSince=uptime.elapsed();}
+      if(holding==Hold::Body){if(!near)holding=Hold::None;else if(uptime.elapsed()-holdSince>500){holding=Hold::None;startGrab(system, Grab::Apparatus,other,false,poses,wrist,point);}}
+      overlay->ShowOverlay(bodyGrip);
+    }else if(bodyGrip)overlay->HideOverlay(bodyGrip);
+    shellDirty=false;
+    if((grab==Grab::Rail || grab==Grab::Button) && dropSpot){
+      if(!landing)landing=make(key(".landing").c_str(),"Bracer button landing",11);
+      const int look=dropAllowed?1:0;
+      if(landing && landingLook!=look){landingLook=look;QImage image(128,128,QImage::Format_RGBA8888_Premultiplied);image.fill(Qt::transparent);QPainter p(&image);const QColor color=look?QColor("#5aeba4"):QColor("#ff7878");QColor fill=color;fill.setAlpha(35);p.setBrush(fill);p.setPen(QPen(color,7));p.drawRoundedRect(5,5,118,118,20,20);p.end();upload(landing,image,.03f);}
+      const Frame f=spotFrame(*dropSpot);const auto pose=fromAxes(f.across,f.up,f.face,f.origin+f.face*.003f);
+      overlay->SetOverlayTransformTrackedDeviceRelative(landing,hand,&pose);overlay->SetOverlayWidthInMeters(landing,(grab==Grab::Button?settings.size:settings.railSize)*settings.bracerScale);overlay->ShowOverlay(landing);
+    }else if(landing)overlay->HideOverlay(landing);
   }
   // The panel standing on the arm's buttons, `h` metres of it showing.
   // Where the panel's foot is measured from: beside the middle of the arm's buttons.
   V3 panelBase(const Frame &f) const {
-    const float mid = f.count > 0 ? (f.slot(0) + f.slot(size_t(f.count - 1))) / 2 : settings.size / 2 + 0.02f;
-    return f.origin + f.down * mid + f.up * (settings.railSize / 2);
+    return f.origin + f.up*(settings.railSize*settings.bracerScale/2);
   }
   vr::HmdMatrix34_t armPanel(const Frame &f, float h) const {
     const V3 foot = panelBase(f) + f.across * settings.panelX + f.up * settings.panelY + f.face * settings.panelZ;
@@ -2380,6 +2912,7 @@ class WristMenu {
   // The pressing controller's tip, in its own space, from SteamVR's model of the controller.
   void findTip(vr::IVRSystem *system) {
     haveTip = false;
+    laserTip={};laserForward={0,0,-1};
     vr::IVRRenderModels *models = vr::VRRenderModels();
     if (!models || other >= vr::k_unMaxTrackedDeviceCount) return;
     char model[vr::k_unMaxPropertyStringSize] = {};
@@ -2392,9 +2925,11 @@ class WristMenu {
     vr::VRControllerState_t state{};
     vr::RenderModel_ControllerMode_State_t mode{};
     vr::RenderModel_ComponentState_t component{};
-    if (names.contains("tip") && models->GetComponentState(model, "tip", &state, &mode, &component)) {
+    if (models->GetComponentState(model, "tip", &state, &mode, &component)) {
       tip = column(component.mTrackingToComponentLocal, 3);
       haveTip = true;
+      const auto forward=column(component.mTrackingToComponentLocal,2)*-1.f;
+      if(length(forward)>.5f){laserTip=tip;laserForward=unit(forward);}
     }
     log(QString("Bracer button: pressing controller model '%1'; %2").arg(model,
         haveTip ? QString("its tip is at %1, %2, %3 cm").arg(tip.x * 100, 0, 'f', 1).arg(tip.y * 100, 0, 'f', 1).arg(tip.z * 100, 0, 'f', 1)
@@ -2428,7 +2963,7 @@ class WristMenu {
     QString svg = icon;
     const QColor face = look >= 3 ? colors[3] : look == 2 ? colors[0].lighter(160) : colors[0];
     svg.replace("#17283b", face.name()).replace("#30b9ff", colors[2].name()).replace("#9d66ff", colors[1].name());
-    picture(handle, svg, 192, settings.size);
+    picture(handle, svg, 192, settings.size*settings.bracerScale);
   }
   // Looks: 0 at rest, 1 the tip near, 2 its module open, 3 just pressed.
   void drawItem(Item &item, int look) {
@@ -2437,23 +2972,23 @@ class WristMenu {
     const QColor face = look == 3 ? colors[3].lighter(130) : look == 2 ? colors[3] : look == 1 ? colors[0].lighter(160) : colors[0];
     QString svg = item.svg;
     svg.replace("FWSURFACE", face.name());
-    picture(item.handle, svg, 128, item.width > 0 ? item.width : settings.railSize);
+    picture(item.handle, svg, 128, item.width > 0 ? item.width : settings.railSize*settings.bracerScale);
   }
   // ---- pressing, and (unlocked) picking things up -------------------------------------
   // Picked up: the button (and the arm's buttons and panel with it), the arm's buttons (they
   // swing round the button towards the hand), or the panel (by its handle). By touch: hold the
   // tip on it for half a second, move it, then hold still for most of a second to let go. By
   // laser: press on it, move, release.
-  enum class Grab { None, Button, Rail, Panel };
+  enum class Grab { None, Button, Rail, Panel, Apparatus };
   // Touching, unlocked: letting go soon is a press (on the handle, nothing); held, it picks up.
-  enum class Hold { None, Button, Item, Grip };
+  enum class Hold { None, Button, Item, Grip, Body };
   // The panel's tab (as the panels' own grips: a pill on a tab), the Lock button, and the hint
   // card (`kHintRows` of its 640 pixels' width tall, in pixels at 640 wide).
   static constexpr float kGripW = 0.07f, kGripH = kGripW * 96.0f / 528.0f;
   static constexpr float kLockW = 0.05f, kLockH = kLockW * 96.0f / 260.0f;
   static constexpr float kHintW = 0.16f;
   static constexpr int kHintRows = 300;
-  static constexpr int kTargetButton = -1, kTargetGrip = -2, kTargetLock = -3;
+  static constexpr int kTargetButton = -1, kTargetGrip = -2, kTargetLock = -3, kTargetBody=-4;
   struct LaserHit { int target; uint32_t type; vr::TrackedDeviceIndex_t device; };
   bool touchButtons() const { return settings.buttonInput != WristSettings::Laser; }
   static QString tipText(float distance) { return QString("tip %1 cm from it").arg(distance * 100, 0, 'f', 1); }
@@ -2465,8 +3000,7 @@ class WristMenu {
     // Open, the arm's buttons extend; pressed again, everything goes back into the button.
     expanded = !expanded;
     if (cue) cue(expanded ? "tab" : "close");
-    if (expanded) chooseUp(wristPose, headPose);
-    else wanted.clear();
+    if (!expanded) wanted.clear();
   }
   void pressItem(vr::IVRSystem *system, size_t i, vr::TrackedDeviceIndex_t by, const QString &how) {
     if (i >= items.size()) return;
@@ -2475,36 +3009,104 @@ class WristMenu {
     if (by < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(by, 0, 3000);
     log(QString("Arm button %1 pressed (%2)").arg(item.page, how));
     railClosest = 1.0f; railPressed = true;
+    if(item.page=="accessibility"){
+      if(showKeyboard)showKeyboard();if(cue)cue("tap");return;
+    }
+    if(kQuickActions.contains(item.page)){
+      if(item.page=="bracer_lock")settings.locked=!settings.locked;
+      else if(item.page=="bracer_home"){
+        const auto home=settings.homes.value(settings.watch?"watch":"inner").toObject();
+        WristSettings defaults;if(settings.watch){defaults.side=-.08f;defaults.roll=-65.f;}const auto start=defaults.json();
+        QJsonObject position;for(const auto &key:WristSettings::placeKeys())position[key]=home.contains(key)?home.value(key):start.value(key);
+        settings.load(position);apply();
+      }else if(item.page=="panel_toggle" && togglePanel){togglePanel();return;}
+      if(cue)cue(item.page=="bracer_lock" && settings.locked?"close":"tab");
+      if(changed)changed();return;
+    }
     wanted = wanted == item.page ? QString() : item.page;
     if (cue) cue(wanted.isEmpty() ? "close" : "tab");
   }
-  void startGrab(Grab what, vr::TrackedDeviceIndex_t by, bool laser, const vr::TrackedDevicePose_t *poses,
+  void startGrab(vr::IVRSystem *system, Grab what, vr::TrackedDeviceIndex_t by, bool laser, const vr::TrackedDevicePose_t *poses,
                  const vr::HmdMatrix34_t &wristPose, V3 tipAt) {
     if (by >= vr::k_unMaxTrackedDeviceCount || !poses[by].bPoseIsValid) return;
     const vr::HmdMatrix34_t dev = poses[by].mDeviceToAbsoluteTracking;
     grab = what; grabDevice = by; grabByLaser = laser; grabMoved = false; focusLost = false; triggerSeen = false;
-    grabSince = uptime.elapsed(); grabUndo = settings;
-    grabStartAt = column(dev, 3); stillAt = laser ? grabStartAt : tipAt; stillSince = uptime.elapsed();
-    if (what == Grab::Button) grabRel = compose(invertRigid(dev), compose(wristPose, settings.offset()));
-    if (what == Grab::Panel) grabRel = compose(invertRigid(dev), compose(wristPose, armPanel(frame(), settings.panelHeight)));
-    vr::VRSystem()->TriggerHapticPulse(by, 0, 2000);
+    grabSince = uptime.elapsed(); grabUndo = settings; dropSpot.reset();dropAllowed=false;
+    grabStartAt = column(dev, 3);stillAt=applyInverse(wristPose,tipAt);
+    stillAxis=unit(column(compose(invertRigid(wristPose),dev),2));
+    stillSince=settleSince=lastGrabTracked=uptime.elapsed();settledSpot.reset();settledValid=false;
+    if (what == Grab::Apparatus) grabRel = compose(invertRigid(dev), compose(wristPose, settings.offset()));
+    if (what == Grab::Panel) grabRel = compose(invertRigid(dev), compose(wristPose, armPanel(panelFrame(), settings.panelHeight)));
+    system->TriggerHapticPulse(by, 0, 2000);
     endTouch();
   }
   void drop(vr::IVRSystem *system) {
     if (grab == Grab::None) return;
     const char *what = grab == Grab::Button ? "the button" : grab == Grab::Rail ? "the arm buttons" : "the panel";
-    grab = Grab::None;
-    if (grabDevice < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(grabDevice, 0, 3000);
+    if(grab==Grab::Button || grab==Grab::Rail){
+      if(dropAllowed && dropSpot)settings.placements[grab==Grab::Button?"framework":items[grabItem].page]=*dropSpot;
+      else settings=grabUndo;
+    }
+    const auto by=grabDevice;cancelGrab();
+    if (by < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(by, 0, 3000);
     log(QString("Bracer: moved %1").arg(what));
     if (changed) changed();
   }
+  void cancelGrab(bool restore=false){
+    if(restore && grab!=Grab::None)settings=grabUndo;
+    grab=Grab::None;holding=Hold::None;grabDevice=vr::k_unTrackedDeviceIndexInvalid;
+    dropSpot.reset();dropAllowed=false;settledSpot.reset();settledValid=false;
+    armed=false;bodyArmed=false;gripArmed=false;for(auto &item:items)item.armed=false;
+    endTouch();
+  }
+  void watchGrabTracking(bool tracked,qint64 now){
+    if(!tracked){holding=Hold::None;endTouch();}
+    if(grab==Grab::None)return;
+    if(tracked)lastGrabTracked=now;else if(now-lastGrabTracked>=500)cancelGrab(true);
+  }
+  void settleTouch(vr::IVRSystem *system,qint64 now,V3 localTip,V3 axis){
+    if(grab==Grab::None || grabByLaser)return;
+    const qint64 age=now-grabSince;
+    if(grab==Grab::Button || grab==Grab::Rail){
+      if(dropAllowed && dropSpot){
+        if(!settledValid || !settledSpot || settledSpot->face!=dropSpot->face || std::abs(settledSpot->along-dropSpot->along)>1e-5){
+          settledSpot=dropSpot;settleSince=now;settledValid=true;
+        }
+        if((now-settleSince>=800 && (grabMoved || age>=1500)) || age>=14000)drop(system);
+      }else{
+        if(settledValid){settledValid=false;settledSpot.reset();settleSince=now;}
+        if(now-settleSince>=1200 || age>=14000)cancelGrab(true);
+      }
+    }else{
+      if(length(localTip-stillAt)>.012f || dot(axis,stillAxis)<std::cos(8*kPi/180.f)){stillAt=localTip;stillAxis=axis;stillSince=now;}
+      if((now-stillSince>=800 && (grabMoved || age>=1500)) || age>=20000)drop(system);
+    }
+  }
+  void projectDrop(const vr::HmdMatrix34_t &dev,const vr::HmdMatrix34_t &wristPose,V3 tipAt){
+    if(grab!=Grab::Rail && grab!=Grab::Button)return;
+    if(grab==Grab::Rail && grabItem>=items.size()){dropSpot.reset();dropAllowed=false;return;}
+    const QString name=grab==Grab::Button?"framework":items[grabItem].page;
+    const double size=grab==Grab::Button?settings.size:settings.railSize;
+    if(grabByLaser){
+      const auto from=toCuff(applyInverse(wristPose,::apply(dev,laserTip)));
+      const auto end=toCuff(applyInverse(wristPose,::apply(dev,laserTip+laserForward)));
+      dropSpot=bracer::intersect(from,end-from,settings.shape(),size);
+    }else dropSpot=bracer::project(toCuff(applyInverse(wristPose,tipAt)),settings.shape(),size);
+    if(dropSpot){
+      const auto before=grabUndo.spot(name);
+      if(dropSpot->face!=before.face || std::hypot(dropSpot->along-before.along,dropSpot->across-before.across)>.01)grabMoved=true;
+    }
+    dropAllowed=dropSpot && bracer::free(*dropSpot,size,settings.shape(),occupied(name));
+    if(!grabByLaser && bracer::surfaceDistance(toCuff(applyInverse(wristPose,tipAt)),settings.shape())>settings.touch+.035)dropAllowed=false;
+  }
   // Each frame while carried: the thing follows the hand, and its settings with it.
   void carry(vr::IVRSystem *system, const vr::TrackedDevicePose_t *poses, const vr::HmdMatrix34_t &wristPose, V3 tipAt) {
-    if (grabDevice >= vr::k_unMaxTrackedDeviceCount || !poses[grabDevice].bPoseIsValid) return;
+    const bool tracked=grabDevice<vr::k_unMaxTrackedDeviceCount && poses[grabDevice].bPoseIsValid;
+    watchGrabTracking(tracked,uptime.elapsed());if(!tracked || grab==Grab::None)return;
     const vr::HmdMatrix34_t dev = poses[grabDevice].mDeviceToAbsoluteTracking;
     if (length(column(dev, 3) - grabStartAt) > 0.015f) grabMoved = true;
     const vr::HmdMatrix34_t toWrist = invertRigid(wristPose);
-    if (grab == Grab::Button) {
+    if (grab == Grab::Apparatus) {
       const vr::HmdMatrix34_t local = compose(toWrist, compose(dev, grabRel));
       const float m = settings.mirror();
       float a, b, c;
@@ -2513,12 +3115,12 @@ class WristMenu {
       if (std::abs(a) > 90.0f) { a = wrapDegrees(a + 180.0f); b = wrapDegrees(180.0f - b); c = wrapDegrees(c + 180.0f); }
       const V3 t = column(local, 3);
       settings.tilt = std::clamp(a, -90.0f, 90.0f); settings.roll = wrapDegrees(b * m); settings.spin = wrapDegrees(c * m);
-      settings.side = std::clamp(t.x * m, -0.10f, 0.10f);
-      settings.lift = std::clamp(t.y, -0.05f, 0.10f);
-      settings.along = std::clamp(t.z, -0.10f, 0.25f);
+      settings.side = std::clamp(t.x * m, -0.30f, 0.30f);
+      settings.lift = std::clamp(t.y, -0.20f, 0.30f);
+      settings.along = std::clamp(t.z, -0.15f, 0.60f);
     } else if (grab == Grab::Panel) {
       const vr::HmdMatrix34_t local = compose(toWrist, compose(dev, grabRel));
-      const Frame f = frame();
+      const Frame f = panelFrame();
       const V3 y = column(local, 1);
       float a, b, c;
       axesToTurns(column(local, 0), y, column(local, 2), f.across, f.up, f.face, a, b, c);
@@ -2528,44 +3130,25 @@ class WristMenu {
       settings.panelX = std::clamp(dot(foot, f.across), -0.30f, 0.30f);
       settings.panelY = std::clamp(dot(foot, f.up), -0.20f, 0.30f);
       settings.panelZ = std::clamp(dot(foot, f.face), -0.10f, 0.20f);
-    } else if (grab == Grab::Rail) {
-      // Towards the tip (touch), or where the laser crosses the button's face.
-      const Frame f = frame();
-      V3 at = applyInverse(wristPose, tipAt);
-      if (grabByLaser) {
-        const V3 from = applyInverse(wristPose, column(dev, 3));
-        const V3 ray = unit(applyInverse(wristPose, column(dev, 3) - column(dev, 2)) - from);
-        const float across = dot(ray, f.face);
-        if (std::abs(across) < 1e-3f) return;
-        at = from + ray * (dot(f.origin - from, f.face) / across);
-      }
-      V3 d = at - f.origin;
-      d = d - f.face * dot(d, f.face);
-      if (length(d) > 0.01f) {
-        const float keep = settings.railTurn;
-        settings.railTurn = 0.0f;
-        const V3 d0 = settings.railDirection();
-        settings.railTurn = keep;
-        const float r = std::atan2(dot(d, cross(f.face, d0)), dot(d, d0)) * 180.0f / kPi;
-        settings.railTurn = wrapDegrees(r * settings.mirror());
-      }
-    }
+    } else projectDrop(dev,wristPose,tipAt);
+
     // By laser, letting go of the trigger lets go: told by the release on the overlay, or by the
     // controller's trigger where SteamVR reports it; without either, 5 s after the laser left it.
     if (grabByLaser) {
       vr::VRControllerState_t state{};
-      if (system->GetControllerState(grabDevice, &state, sizeof state)) {
-        const bool held = (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0 ||
+      const auto physical=gate?gate->physicalTrigger(grabDevice):std::optional<bool>{};
+      if (physical || system->GetControllerState(grabDevice, &state, sizeof state)) {
+        const bool held = physical?*physical:(state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0 ||
                           state.rAxis[1].x > 0.5f;
         if (held && !triggerSeen) { triggerSeen = true; log("Bracer: carrying by laser (trigger state available)"); }
         else if (!held && triggerSeen) { drop(system); return; }
       }
       if (focusLost && !triggerSeen && uptime.elapsed() - focusLostAt > 5000) { drop(system); return; }
     }
-    // By touch, holding still lets go (once it has moved; a pick-up never moved lets go after 3 s).
+    // Touch lands when its snapped slot settles, ignoring hand jitter. Body and
+    // panel movement settle relative to the wrist, with a finite release bound.
     if (!grabByLaser) {
-      if (length(tipAt - stillAt) > 0.006f) { stillAt = tipAt; stillSince = uptime.elapsed(); }
-      if (uptime.elapsed() - stillSince > (grabMoved ? 800 : 3000)) drop(system);
+      settleTouch(system,uptime.elapsed(),applyInverse(wristPose,tipAt),unit(column(compose(toWrist,dev),2)));
     }
   }
   std::vector<LaserHit> drainLaser() {
@@ -2584,41 +3167,55 @@ class WristMenu {
     for (size_t i = 0; i < items.size(); ++i) drain(items[i].handle, int(i));
     drain(grip, kTargetGrip);
     drain(lockButton, kTargetLock);
+    drain(bodyGrip,kTargetBody);
     return hits;
   }
   // Locked, the laser presses; unlocked, pressing picks up, and a quick click still presses.
-  void laserHit(vr::IVRSystem *system, const LaserHit &hit, const vr::TrackedDevicePose_t *poses,
+  void laserHit(vr::IVRSystem *system, LaserHit hit, const vr::TrackedDevicePose_t *poses,
                 const vr::HmdMatrix34_t &wristPose, const vr::HmdMatrix34_t &headPose, V3 tipAt) {
+    // VR Link can omit a source device. On an arm, the opposite controller is
+    // the only editing hand; once picked up it stays the owner across facets.
+    if(hit.device==hand)return;
+    if(hit.device>=vr::k_unMaxTrackedDeviceCount || hit.device==vr::k_unTrackedDeviceIndex_Hmd)
+      hit.device=grab!=Grab::None && grabByLaser?grabDevice:other;
+    if(hit.device>=vr::k_unMaxTrackedDeviceCount || !poses[hit.device].bPoseIsValid)return;
     if (hit.type == vr::VREvent_MouseButtonDown) {
+      if(hit.target==kTargetLock && lockShown){lock(system,hit.device);return;}
       if (grab != Grab::None || holding != Hold::None) return;
+      if(hit.target==kTargetBody){if(bodyShown)startGrab(system, Grab::Apparatus,hit.device,true,poses,wristPose,tipAt);return;}
       if (hit.target == kTargetGrip) {
-        if (gripShown) startGrab(Grab::Panel, hit.device, true, poses, wristPose, tipAt);
+        if (gripShown) startGrab(system, Grab::Panel, hit.device, true, poses, wristPose, tipAt);
         return;
       }
       if (hit.target == kTargetLock) {
         if (lockShown) lock(system, hit.device);
         return;
       }
-      if (settings.buttonInput == WristSettings::Touch) return;
+      if (settings.locked && settings.buttonInput == WristSettings::Touch) return;
       if (hit.target == kTargetButton) {
         if (!shown) return;
         if (settings.locked) pressButton(system, hit.device, wristPose, headPose, "laser");
-        else startGrab(Grab::Button, hit.device, true, poses, wristPose, tipAt);
+        else startGrab(system, Grab::Button, hit.device, true, poses, wristPose, tipAt);
       } else if (hit.target >= 0 && size_t(hit.target) < items.size() && items[size_t(hit.target)].shown && railT >= 1) {
         if (settings.locked) pressItem(system, size_t(hit.target), hit.device, "laser");
-        else { grabItem = size_t(hit.target); startGrab(Grab::Rail, hit.device, true, poses, wristPose, tipAt); }
+        else { grabItem = size_t(hit.target); startGrab(system, Grab::Rail, hit.device, true, poses, wristPose, tipAt); }
       }
       return;
     }
     if (grab == Grab::None || !grabByLaser) return;
+    if(hit.device!=grabDevice)return;
     // The laser slipping off what it carries (the arm's buttons swing away from it) doesn't let go.
     if (hit.type == vr::VREvent_FocusLeave) {
       if (!focusLost) { focusLost = true; focusLostAt = uptime.elapsed(); }
       return;
     }
+    if(hit.type!=vr::VREvent_MouseButtonUp)return;
+    // Use the release ray, not the last frame's landing, when crossing a seam.
+    projectDrop(poses[grabDevice].mDeviceToAbsoluteTracking,wristPose,tipAt);
     // Released: a quick click without moving is a press.
     const Grab was = grab;
-    if (hit.type == vr::VREvent_MouseButtonUp && !grabMoved && uptime.elapsed() - grabSince < 400) {
+    if (hit.type == vr::VREvent_MouseButtonUp && !grabMoved && uptime.elapsed() - grabSince < 400 &&
+        (settings.buttonInput != WristSettings::Touch || (was==Grab::Rail && kQuickActions.contains(items[grabItem].page)))) {
       settings = grabUndo; grab = Grab::None;
       if (was == Grab::Button) pressButton(system, grabDevice, wristPose, headPose, "laser");
       else if (was == Grab::Rail) pressItem(system, grabItem, grabDevice, "laser");
@@ -2634,14 +3231,17 @@ class WristMenu {
     state = on;
   }
   void syncLaser() {
-    const bool buttons = settings.on && settings.buttonInput != WristSettings::Touch;
-    setLaser(handle, buttons, buttonLaser);
+    const bool buttons = settings.on && (!settings.locked || settings.buttonInput != WristSettings::Touch);
+    setLaser(handle, buttons && settings.frameworkButton, buttonLaser);
+    setLaser(bodyGrip,settings.on && !settings.locked,bodyLaser);
     for (Item &item : items) setLaser(item.handle, buttons, item.laser);
     const bool anyLaser = settings.on && (buttons || settings.panelInput != WristSettings::Touch);
     setLaser(grip, anyLaser, gripLaser);
     setLaser(lockButton, anyLaser, lockLaser);
   }
   void lock(vr::IVRSystem *system, vr::TrackedDeviceIndex_t by) {
+    if(grab!=Grab::None)drop(system);
+    holding=Hold::None;endTouch();
     settings.locked = true;
     if (by < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(by, 0, 3000);
     if (cue) cue("close");
@@ -2711,11 +3311,11 @@ class WristMenu {
     painter.drawText(QRectF(28, 16, 584, 46), Qt::AlignVCenter | Qt::AlignLeft, "Arrange by hand");
     painter.setFont(body); painter.setPen(QColor(225, 228, 236));
     const QStringList lines{
-        "Hold the puzzle piece: move and turn it",
-        "Hold an arm button: swing the row round",
+        "Unlocked: use the four-arrow handle",
+        "Hold a button; pause on a free slot",
         "Hold the tab on the panel: move the panel",
-        look ? "Hold still to let go (laser: press, drag)" : "Hold still to let go",
-        "Touch Lock when everything is in place"};
+        look ? "Laser: drag and release the trigger" : "Pull away from the cuff to cancel",
+        "Touch Lock when finished"};
     for (int i = 0; i < lines.size(); ++i)
       painter.drawText(QRectF(28, 70 + i * 44, 584, 42), Qt::AlignVCenter | Qt::AlignLeft, lines[i]);
     painter.end();
@@ -2748,11 +3348,13 @@ class WristMenu {
   qint64 focusLostAt = 0;
   vr::HmdMatrix34_t grabRel{};
   WristSettings grabUndo;
-  V3 grabStartAt, stillAt;
-  qint64 grabSince = 0, stillSince = 0;
-  V3 tip;
+  V3 grabStartAt, stillAt,stillAxis;
+  qint64 grabSince = 0, stillSince = 0,settleSince=0,lastGrabTracked=0;
+  std::optional<bracer::Spot> settledSpot;
+  bool settledValid=false;
+  V3 tip,laserTip{},laserForward{0,0,-1};
   bool haveTip = false, shown = false, armed = false, expanded = false;
-  float closest = 1.0f, upSign = 1.0f, railClosest = 1.0f;
+  float closest = 1.0f, railClosest = 1.0f;
   bool railNear = false, railPressed = false;
   qint64 railMissLogged = -100000;
   QElapsedTimer uptime;
@@ -2761,6 +3363,7 @@ class WristMenu {
   // `module`: on the panel (or going down); `wanted`: asked for. `ready`: its page is drawn.
   QString module, wanted;
   bool ready = false, resizePage = false, laserOn = false;
+  float auxRailSign=1;bool auxShown=false;
   float railT = 0.0f, panelT = 0.0f;
   vr::HmdMatrix34_t panelPose{};
   float panelBound = -1.0f;
@@ -2769,6 +3372,22 @@ class WristMenu {
   bool hovering = false;
   QPointF touchStart, touchLast;
   QElapsedTimer sinceDevices, sincePress, sinceMissLog, clock, touchSince, sinceHover, sinceActive, sinceViewed;
+};
+
+struct BracerPageState {
+  std::unique_ptr<QWebEngineView> view;
+  BridgePage *page=nullptr;
+  bool loaded=false,await=false,keyboardNoted=false,laserDown=false,captureQueued=false,viewportReady=false;
+  int layoutEpoch=0;
+  double zoom=1.;
+  QString showing,railJson;
+  QByteArray previousHash;
+  QElapsedTimer dirty,input,upload,show,used,scrollClock;
+  QPointF scroll,scrollAt;
+  QPoint laserAt;
+  std::function<void()> showModule,ensureView,grabNow,flushScroll,pollLaser,refreshRail;
+  std::function<void(bool)> copy;
+  std::unique_ptr<QTimer> timer;
 };
 
 int main(int argc, char **argv) {
@@ -2810,12 +3429,14 @@ int main(int argc, char **argv) {
     overlay->DestroyOverlay(handle); vr::VR_Shutdown(); return 1;
   }
   panelPose.placeFromSaved();
+  overlay->SetOverlaySortOrder(handle,4);
   // A second surface that can show the Command Bar on its own. Without it the bar simply
   // stays on the panel.
   vr::VROverlayHandle_t stripHandle = vr::k_ulOverlayHandleInvalid;
   if (overlay->CreateOverlay(testMode() ? "com.framework.bar.test" : "com.framework.bar",
                              "FrameWork Command Bar", &stripHandle) == vr::VROverlayError_None) {
     overlay->SetOverlayInputMethod(stripHandle, vr::VROverlayInputMethod_Mouse);
+    overlay->SetOverlaySortOrder(stripHandle,5);
     overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_VisibleInDashboard, true);
     overlay->SetOverlayFlag(stripHandle, vr::VROverlayFlags_IsPremultiplied, true);
   } else {
@@ -2825,25 +3446,31 @@ int main(int argc, char **argv) {
   stripPose.placement.up = 0.25f;
   // The Bracer button (the icon sits beside the panel page).
   WristMenu wrist(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
+  WristMenu secondaryWrist(overlay,QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath()+"/framework.svg","secondary");
   LaserGate laserGate(overlay);
-  wrist.gate = &laserGate;
+  wrist.gate = &laserGate;secondaryWrist.gate=&laserGate;
   // `split*`: page rows (pixels) where the bar ends and the panel body begins, reported by
   // the page. `splitActive`: the two surfaces currently show separate bands of the page.
-  bool stripDetached = false, stripShown = false, stripNeedsPlace = false, splitActive = false, sparsePage = false;
+  BarPanelRelease barRelease;
+  bool saveBarRelease=false;
+  bool &stripNeedsPlace=barRelease.pending;
+  bool stripDetached = false, stripShown = false, splitActive = false, sparsePage = false;
   int splitStrip = 0, splitBody = 0;
   // Where a detached bar is docked above the window: -1 free, 0 left, 1 middle, 2 right, or
   // 3 across the window's whole width.
-  int stripDock = -1;
+  BarDockBinding barBinding;
+  int &stripDock=barBinding.position;
   // A detached bar's own width in metres (its end is dragged); 0 keeps the panel's width.
   float stripWidth = 0.0f;
+  QJsonObject &barMonitorTarget=barBinding.target;QElapsedTimer sinceBarMonitor;MonitorFollow barMonitorFollow;
+  bool &barMonitorOn=barBinding.monitor,&barSteamOn=barBinding.steam;
+  auto barMonitorFresh=[&](){return barMonitorOn && sinceBarMonitor.isValid() && sinceBarMonitor.elapsed()<750 && !barMonitorTarget.isEmpty();};
+  bool monitorWasOn=false;
   // `stripPagePx`: the bar's width in page pixels when it is narrower than the page, else 0.
   // `stripFraction`: that width as a part of the page, for the page.
   int stripPagePx = 0;
   double stripFraction = 1.0;
-  // Where the bar was before it went back onto the panel, so detaching it again returns it
-  // there: its pose this session (`lastStripPose`), else its saved place; and its dock.
-  vr::HmdMatrix34_t lastStripPose{};
-  bool haveLastStrip = false, stripSaved = false;
+  bool stripSaved = false;
   int lastStripDock = -1;
   bool pushPanelStateLater = false;
   // `pagePanelW`: the panel's width in page pixels when the page is wider than the panel (a bar
@@ -2876,14 +3503,13 @@ int main(int argc, char **argv) {
   // The wrist's module panel: a second copy of the panel page (`?view=wrist`) showing one module,
   // made when a module is first opened from the arm and let go after 5 minutes unused. Its
   // requests to the service carry ids from kWristRpc up, so their replies come back to it.
-  std::unique_ptr<QWebEngineView> wristView;
-  BridgePage *wristPage = nullptr;
-  bool wristLoaded = false;
-  // The service's latest state: the wrist's page is made later than the state is sent (at
-  // start), so it is given this as soon as it loads.
+  std::array<BracerPageState,2> bracerPages;
+  auto &wristView=bracerPages[0].view;
+  auto &wristPage=bracerPages[0].page;
+  auto &wristLoaded=bracerPages[0].loaded;
   QString lastStateScript;
-  constexpr int kWristRpc = 1000000000;
-  std::function<void()> refreshWristRail, pollWristLaser;
+  constexpr int kWristRpc=600000000;
+  std::function<void()> refreshWristRail,pollWristLaser;
 
   QWebEngineView view;
   view.resize(600, 720);
@@ -2894,12 +3520,15 @@ int main(int argc, char **argv) {
   page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
   view.setPage(page);
   bool open = false, shown = false, leftDown = false, loaded = false;
+  QWebEngineView *pressedView=&view;
   bool stowed = false;  // docked, with its window closed: hidden (PanelPose::away)
   // One of the streaming PC's tabs (Desktop, Library, Settings) is selected (the service says so):
   // the panel and the Command Bar are put away like `stowed`, a free bar too, until the FrameWork
   // button lifts it.
   bool covered = false, coverLifted = false;
-  auto coverHides = [&]() { return covered && !coverLifted; };
+  auto coverHides = [&]() { return covered && !coverLifted && !panelPose.monitorRequested() && !barMonitorOn && !barSteamOn; };
+  auto independentBar=[&](){return stripDetached;};
+  auto barAvailable=[&](){return barBinding.available(barMonitorFresh(),!barSteamOn || panelPose.steamSpan()>0);};
   QPoint lastMouse(300, 360);
   vr::TrackedDeviceIndex_t lastPointer = vr::k_unTrackedDeviceIndexInvalid;
   QByteArray previousImageHash;
@@ -2916,6 +3545,7 @@ int main(int argc, char **argv) {
   sinceInput.start(); sinceUpload.start(); sinceDirty.start();
   // Copies a frame at once (the page just reported a change); set once the frame timer exists.
   std::function<void()> grabNow;
+  bool panelCaptureQueued=false;
   // Matches the page to the panel's physical shape: its pixel size and magnification.
   // While the corner is dragged, re-layout at most every 150 ms; the last size always lands.
   bool pixelsPending = false;
@@ -2931,7 +3561,7 @@ int main(int argc, char **argv) {
   // The widest the detached bar may be: docked above the window, the window's width (Steam's
   // own surface), else the general limit.
   auto barMaxWidth = [&]() {
-    const float span = panelPose.windowSpan();
+    const float span = barMonitorFresh()?float(barMonitorTarget.value("width_m").toDouble()):barSteamOn?panelPose.steamSpan():panelPose.windowSpan();
     return stripDock >= 0 && span > 0 ? std::clamp(span, kMinWidth, kBarFull) : kMaxWidth;
   };
   // A docked bar dragged out to the window's whole width keeps the window's width as it changes.
@@ -2943,7 +3573,7 @@ int main(int argc, char **argv) {
   };
   // The docked bar's width now: its own, or the window's.
   auto dockedBarWidth = [&]() {
-    if (stripDock == 3) return panelPose.windowSpan();
+    if (stripDock == 3) return barMonitorFresh()?float(barMonitorTarget.value("width_m").toDouble()):barSteamOn?panelPose.steamSpan():panelPose.windowSpan();
     return stripWidth > 0 ? std::min(stripWidth, barMaxWidth()) : panelPose.widthMeters();
   };
   // ... in pixels of its own page, the panel's page being `panelPx` wide.
@@ -3064,20 +3694,9 @@ int main(int argc, char **argv) {
   // Where the bar's surface goes and how big it is, from its size in page pixels at the panel's
   // page density (`density`).
   auto placeBar = [&](float barWidth, float barHeight) {
-    if (stripNeedsPlace && haveLastStrip) {
-      // Detached again: back where it was before it went onto the panel.
-      stripPose.placeAt(lastStripPose, barWidth, barHeight);
-      stripNeedsPlace = false;
-    } else if (stripNeedsPlace) {
-      // First detach: leave the bar exactly where it was, on top of the panel.
-      vr::HmdMatrix34_t pose = panelPose.transform();
-      // A docked panel then grows to the window's full height, so the bar goes just above it.
-      const V3 centre = panelPose.attached()
-          ? panelPose.localPoint({0, panelPose.heightMeters() / 2 + 0.012f + barHeight / 2, 0})
-          : panelPose.localPoint({0, panelPose.heightMeters() / 2 - barHeight / 2, 0});
-      pose.m[0][3] = centre.x; pose.m[1][3] = centre.y; pose.m[2][3] = centre.z;
-      stripPose.placeAt(pose, barWidth, barHeight);
-      stripNeedsPlace = false;
+    if (stripNeedsPlace) {
+      barRelease.apply(stripPose,barWidth,barHeight);stripSaved=true;saveBarRelease=true;
+      const V3 centre=stripPose.centre();
       sendLine(QJsonObject{{"type", "log"}, {"text", QString("Command Bar detached at %1 %2 %3, %4 x %5 m")
           .arg(centre.x, 0, 'f', 2).arg(centre.y, 0, 'f', 2).arg(centre.z, 0, 'f', 2)
           .arg(barWidth, 0, 'f', 2).arg(barHeight, 0, 'f', 3)}});
@@ -3151,11 +3770,11 @@ int main(int argc, char **argv) {
         jsValue(QJsonObject{{"attached", panelPose.attached()}, {"stripDetached", stripDetached},
                             {"stripDock", stripDock}, {"panelFraction", panelFraction},
                             {"stripFraction", stripFraction}, {"stripSized", stripWidth > 0},
-                            {"barView", barMode}, {"wrist", wrist.settings.json()},
+                            {"barView", barMode}, {"wrist", wrist.settings.json()}, {"wristSecondary",secondaryWrist.settings.json()},
                             {"zoom", double(panelPose.zoomLevel())}}) + ")";
     page->runJavaScript(script);
     // The wrist's page shows the same Settings (its panel and bar facts only matter there).
-    if (wristLoaded) wristPage->runJavaScript(script);
+    for(auto &p:bracerPages)if(p.loaded)p.page->runJavaScript(script);
   };
   panelPose.resized = applyPixels;
   // Dragging the detached bar's end: the page is laid out again for its new width.
@@ -3173,13 +3792,13 @@ int main(int argc, char **argv) {
   auto savePlacement = [&]() {
     panelPose.remember();
     if (splitActive) stripPose.remember();
-    QJsonObject saved = panelPose.placement.json();
+    QJsonObject saved = panelPose.savedPlacement().json();
     saved.insert("strip", QJsonObject{{"detached", stripDetached}, {"right", stripPose.placement.right},
                                       {"up", stripPose.placement.up}, {"ahead", stripPose.placement.ahead},
                                       {"dock", stripDock}, {"width", stripWidth},
                                       {"lastDock", stripDetached ? stripDock : lastStripDock},
                                       {"placed", stripSaved || splitActive}});
-    saved.insert("wrist", wrist.settings.json());
+    saved.insert("wrist", wrist.settings.json());saved.insert("wristSecondary",secondaryWrist.settings.json());
     sendLine(QJsonObject{{"type", "placement"}, {"placement", saved}});
   };
   auto loadStrip = [&](const QJsonObject &saved) {
@@ -3201,6 +3820,16 @@ int main(int argc, char **argv) {
   auto hideStrip = [&]() {
     if (stripShown) { overlay->HideOverlay(stripHandle); stripShown = false; previousStripHash.clear(); }
   };
+  QString pendingPanelDock,pendingBarDock;QElapsedTimer sincePanelDrop,sinceBarDrop;
+  auto monitorSnap=[&](const QJsonObject &arg){
+    const QString key=arg.value("screen").toString()+"|"+arg.value(arg.value("component").toString()=="panel"?"side":"bar").toString();
+    if(arg.value("component").toString()=="panel"){pendingPanelDock=key;sincePanelDrop.restart();}
+    else{pendingBarDock=key;sinceBarDrop.restart();}
+    sendLine(QJsonObject{{"type","monitor_snap"},{"arg",arg}});};
+  panelPose.monitorSnapped=[&](const QString &id,const QString &position){
+    monitorSnap(QJsonObject{{"component","panel"},{"screen",id.isEmpty()?QJsonValue(QJsonValue::Null):QJsonValue(id)},
+                           {"side",position}});
+  };
   auto endGrabs = [&]() {
     const bool stripMoved = stripPose.moving(), stripResized = stripPose.resizing();
     const bool a = panelPose.endGrab(), b = stripPose.endGrab();
@@ -3209,33 +3838,67 @@ int main(int argc, char **argv) {
       applyPixelsNow();
     }
     if (b && stripMoved) {
-      // Released just above the docked window's left end, middle or right end, the bar docks
-      // there and follows the window; released anywhere else it stays where it was put. A bar
-      // across the window stays across it when dropped back over the middle.
-      const bool across = stripDock == 3;
-      stripDock = -1;
-      float nearest = 0.18f;
-      for (int place : {0, across ? 3 : 1, 2}) {
-        vr::HmdMatrix34_t pose{}; float curvature = 0;
-        if (!panelPose.aboveWindow(place, stripPose.widthMeters(), stripPose.heightMeters(), pose, curvature)) break;
-        const float distance = length(column(pose, 3) - stripPose.centre());
-        if (distance < nearest) { nearest = distance; stripDock = place; }
-      }
-      if (stripDock < 0) stripPose.flatten();
-      // Taken off the window, a bar that had the window's width keeps the width it has now.
-      if (stripDock < 0 && stripWidth >= kBarFull) stripWidth = std::clamp(stripPose.widthMeters(), kMinWidth, kMaxWidth);
+      const auto drop=panelPose.findDrop(stripPose,true,true);
+      if(drop.valid)sendLine(QJsonObject{{"type","log"},{"text",QString("Docked %1").arg(drop.caption(true))}});
+      barMonitorOn=drop.valid && !drop.steam;barSteamOn=drop.valid && drop.steam;
+      barMonitorTarget=barMonitorOn?drop.monitor:QJsonObject{};sinceBarMonitor.restart();
+      stripDock=drop.valid?drop.top:-1;
+      stripNeedsPlace=false;
+      if(drop.valid)stripPose.hold(drop.pose,drop.width,drop.height,drop.curvature);
+      else stripPose.flatten();
+      const QString place=stripDock==0?"left":stripDock==1?"center":stripDock==2?"right":"free";
+      monitorSnap(QJsonObject{{"component","bar"},{"screen",barMonitorOn?drop.monitor.value("id"):QJsonValue(QJsonValue::Null)},
+                             {"bar",barSteamOn?"steam-"+place:place}});
+      if(stripDock<0 && stripWidth>=kBarFull)stripWidth=std::clamp(stripPose.widthMeters(),kMinWidth,kMaxWidth);
       pushPanelStateLater = true;
     }
     return a || b;
   };
-  bool keyboardShown = false;
+  vr::VROverlayHandle_t previewHandle=vr::k_ulOverlayHandleInvalid;
+  QString previewImageKey;bool previewShown=false;QImage previewImage;
+  auto previewDrop=[&](const PanelPose::DockDrop &drop,bool bar) {
+    if(!drop.valid) {if(previewShown){overlay->HideOverlay(previewHandle);previewShown=false;}return;}
+    if(previewHandle==vr::k_ulOverlayHandleInvalid) {
+      if(overlay->CreateOverlay(testMode()?"com.framework.dock-preview.test":"com.framework.dock-preview","Dock here",&previewHandle)!=vr::VROverlayError_None)return;
+      overlay->SetOverlayInputMethod(previewHandle,vr::VROverlayInputMethod_None);
+      overlay->SetOverlayFlag(previewHandle,vr::VROverlayFlags_VisibleInDashboard,true);
+      overlay->SetOverlaySortOrder(previewHandle,7);
+      overlay->SetOverlayFlag(previewHandle,vr::VROverlayFlags_IsPremultiplied,true);
+    }
+    const QString text=drop.caption(bar);
+    const int h=std::clamp(int(640*drop.height/std::max(0.05f,drop.width)),48,1024);
+    const QString key=text+QString::number(h);
+    if(key!=previewImageKey) {
+      previewImage=QImage(640,1024,QImage::Format_ARGB32_Premultiplied);previewImage.fill(Qt::transparent);
+      QPainter painter(&previewImage);painter.setRenderHint(QPainter::Antialiasing);
+      painter.setBrush(QColor(116,72,190,55));painter.setPen(QPen(QColor(186,145,255,240),5));
+      painter.drawRoundedRect(QRectF(4,4,632,h-8),12,12);
+      QFont font=painter.font();font.setPixelSize(std::min(24,h-16));font.setBold(true);painter.setFont(font);
+      painter.setPen(Qt::white);painter.drawText(QRect(10,6,620,std::min(h-12,44)),Qt::AlignCenter,text);painter.end();
+      if(!uploader.upload(overlay,previewHandle,previewImage.constBits(),640,1024,3)) {
+        auto rgba=previewImage.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        if(overlay->SetOverlayRaw(previewHandle,rgba.bits(),640,1024,4)!=vr::VROverlayError_None)return;
+      }
+      previewImageKey=key;
+    }
+    auto pose=drop.pose;for(int r=0;r<3;++r)pose.m[r][3]+=pose.m[r][2]*0.012f;
+    const vr::VRTextureBounds_t bounds{0,0,1,float(h)/1024};
+    overlay->SetOverlayTextureBounds(previewHandle,&bounds);
+    overlay->SetOverlayTexelAspect(previewHandle,drop.width*h/(640*drop.height));
+    overlay->SetOverlayWidthInMeters(previewHandle,drop.width);
+    overlay->SetOverlayCurvature(previewHandle,drop.curvature);
+    overlay->SetOverlayTransformAbsolute(previewHandle,vr::TrackingUniverseStanding,&pose);
+    if(!previewShown){overlay->ShowOverlay(previewHandle);previewShown=true;}
+  };
+  bool keyboardShown = false,desktopKeyboard=false;
   QString keyboardField;
   // The surface the keyboard types into: the panel (`handle`, `page`) or the Bracer panel.
   vr::VROverlayHandle_t keyboardOwner = handle;
   QWebEnginePage *keyboardPage = page;
   // Its surface is still up: the panel open, or the Bracer panel showing a module.
   auto keyboardOwnerUp = [&]() {
-    return keyboardOwner == handle ? open : keyboardOwner == wrist.panelHandle() && wrist.panelWanted();
+    if(desktopKeyboard)return true;
+    return keyboardOwner==handle?open:keyboardOwner==wrist.panelHandle()?wrist.panelWanted():keyboardOwner==secondaryWrist.panelHandle() && secondaryWrist.panelWanted();
   };
   uint64_t keyboardGeneration = 0;
   int keyboardTraceCount = 0;
@@ -3285,9 +3948,24 @@ int main(int argc, char **argv) {
     }
     if (!keyboardOwnerUp() || !keyboardShown || (global && event.data.keyboard.overlayHandle != keyboardOwner) ||
         (event.data.keyboard.uUserValue && event.data.keyboard.uUserValue != keyboardGeneration)) return;
+    if(desktopKeyboard && global && (event.eventType==vr::VREvent_KeyboardDone ||
+        event.eventType==vr::VREvent_KeyboardClosed || event.eventType==vr::VREvent_KeyboardClosed_Global)){
+      // The global queue is drained before the owner's overlay queue. Let its
+      // final characters arrive before a global close clears keyboard state.
+      const auto generation=keyboardGeneration;
+      QTimer::singleShot(0,[&,generation](){if(generation==keyboardGeneration && desktopKeyboard){keyboardShown=false;desktopKeyboard=false;keyboardField.clear();}});
+      return;
+    }
     switch (event.eventType) {
-      case vr::VREvent_KeyboardCharInput: keyboardText(false); break;
-      case vr::VREvent_KeyboardDone: keyboardText(true); break;
+      case vr::VREvent_KeyboardCharInput:
+        if(desktopKeyboard){
+          // Minimal keyboard events are delivered to both queues on some runtimes.
+          // Consume only the owner's overlay queue to avoid typing twice.
+          if(!global){const QString text=QString::fromUtf8(event.data.keyboard.cNewInput,int(strnlen(event.data.keyboard.cNewInput,sizeof(event.data.keyboard.cNewInput))));
+            if(!text.isEmpty())sendLine(QJsonObject{{"type","desktop_key"},{"text",text}});}
+        }else keyboardText(false);
+        break;
+      case vr::VREvent_KeyboardDone: if(desktopKeyboard){keyboardShown=false;desktopKeyboard=false;}else keyboardText(true); break;
       case vr::VREvent_KeyboardClosed:
       case vr::VREvent_KeyboardClosed_Global:
         keyboardShown = false;
@@ -3299,6 +3977,7 @@ int main(int argc, char **argv) {
   };
   // The SteamOS/SteamVR system keyboard for a field on `owner`'s page; text comes back as events.
   auto openKeyboard = [&](vr::VROverlayHandle_t owner, QWebEnginePage *target, const QJsonObject &object) {
+    desktopKeyboard=false;
     const QString field = object.value("id").toString();
     if (field.isEmpty() || field.size() > 240 || !target) return;
     const QByteArray text = object.value("text").toString().left(100).toUtf8();
@@ -3337,6 +4016,20 @@ int main(int argc, char **argv) {
     }
     if (!keyboardShown) std::fprintf(stderr, "ShowKeyboardForOverlay failed: %d\n", int(error));
   };
+  // The arm's shortcut shows SteamVR's keyboard immediately, independently of
+  // a module page or PC capture. Desktop input still uses the authorized bridge.
+  auto showDesktopKeyboard=[&](bool on){
+    if(keyboardShown)overlay->HideKeyboard();
+    if(keyboardPage)keyboardPage->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
+    keyboardShown=false;desktopKeyboard=false;keyboardField.clear();
+    keyboardOwner=handle;keyboardPage=page;
+    if(!on)return;
+    ++keyboardGeneration;
+    const auto result=overlay->ShowKeyboardForOverlay(keyboardOwner,vr::k_EGamepadTextInputModeNormal,
+        vr::k_EGamepadTextInputLineModeSingleLine,vr::KeyboardFlag_Minimal,"SteamVR keyboard",256,"",keyboardGeneration);
+    desktopKeyboard=keyboardShown=result==vr::VROverlayError_None;
+    if(!keyboardShown)sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard failed: %1").arg(int(result))}});
+  };
   // The keyboard goes when its surface does.
   auto closeKeyboardIfGone = [&]() {
     if (keyboardShown && !keyboardOwnerUp()) {
@@ -3348,7 +4041,9 @@ int main(int argc, char **argv) {
     if (next && !open) {
       coverLifted = covered;  // opened on purpose over the PC's tabs: shown there
       panelPose.placeFromSaved();
-      if (stripDetached && !stripNeedsPlace) stripPose.placeFromSaved();
+      // A detached Bar already has a world pose this session. Reopening the
+      // Panel must not replace that pose with its clamped gaze-relative save.
+      if (stripDetached && !stripNeedsPlace && !splitActive) stripPose.placeFromSaved();
       sinceInput.restart();
     }
     if (!next && endGrabs()) savePlacement();
@@ -3389,7 +4084,12 @@ int main(int argc, char **argv) {
         // The page changed (or is animating): copy frames for a moment, the first one now.
         sinceDirty.restart();
         // Outside the console callback: copying renders the view.
-        if (sinceUpload.elapsed() >= 45) QTimer::singleShot(0, [&]() { if (grabNow) grabNow(); });
+        if (!panelCaptureQueued) {
+          panelCaptureQueued=true;
+          QTimer::singleShot(int(std::max<qint64>(0,45-sinceUpload.elapsed())), [&]() {
+            panelCaptureQueued=false;if (grabNow) grabNow();
+          });
+        }
         return;
       }
       panelAction(object);
@@ -3399,13 +4099,17 @@ int main(int argc, char **argv) {
     {
       const QString action = object.value("action").toString();
       if (action == "wristTest") {
-        wrist.test(object);
+        (object.value("bracer").toString()=="secondary"?secondaryWrist:wrist).test(object);
         return;
       }
       if (action == "wrist") {
         // Settings: the Bracer button's hand, size, viewing angle and place on the controller.
-        wrist.settings.load(object);
-        wrist.apply();
+        auto &selected=object.value("bracer").toString()=="secondary"?secondaryWrist:wrist;
+        auto &other=&selected==&wrist?secondaryWrist:wrist;
+        auto next=selected.settings;next.load(object);
+        if(!next.layoutFree()){sendLine(QJsonObject{{"type","log"},{"text","Bracer fit rejected: buttons overlap"}});savePlacement();pushPanelState();return;}
+        selected.settings=next;selected.apply();
+        if(object.contains("hand")){other.settings.left=!selected.settings.left;other.apply();}
         savePlacement(); pushPanelState();
         if (refreshWristRail) refreshWristRail();
         return;
@@ -3420,15 +4124,11 @@ int main(int argc, char **argv) {
       } else if (action == "strip") {
         const bool on = object.value("on").toBool() && stripHandle != vr::k_ulOverlayHandleInvalid;
         if (on != stripDetached) {
-          if (!on && splitActive) {
-            lastStripPose = stripPose.transform(); haveLastStrip = stripSaved = true; lastStripDock = stripDock;
-          }
-          stripDetached = on; stripNeedsPlace = on; if (!on) stripDock = -1;
+          monitorSnap(QJsonObject{{"component","bar"},{"screen",QJsonValue(QJsonValue::Null)},{"bar",on?"free":"panel"}});
+          barBinding.detach();lastStripDock=-1;
+          stripDetached = on;stripNeedsPlace=false;
           if (on) {
-            // Back where it was before it went onto the panel: this session's pose, else its
-            // saved place; docked again if it was docked.
-            stripDock = lastStripDock;
-            if (!haveLastStrip && stripSaved) { stripNeedsPlace = false; stripPose.placeFromSaved(); }
+            barRelease.begin(panelPose);stripWidth=0;
           }
           if (!on) { stripPose.endGrab(); hideStrip(); }
           previousImageHash.clear(); sinceInput.restart();
@@ -3439,8 +4139,16 @@ int main(int argc, char **argv) {
         // across its whole width (3), or leave it free (-1). Docking takes it off the panel first.
         const int place = std::clamp(object.value("place").toInt(-1), -1, 3);
         if (stripHandle == vr::k_ulOverlayHandleInvalid) return;
-        if (!stripDetached) { stripDetached = true; stripNeedsPlace = true; }
+        if (!stripDetached) { stripDetached = true;barRelease.begin(panelPose); }
+        if(barMonitorOn || barSteamOn || panelPose.monitorRequested()) {
+          const QString id=barMonitorOn?barMonitorTarget.value("id").toString():panelPose.monitorId();
+          const QString alignment=place==0?"left":place==1?"center":place==2?"right":"across";
+          monitorSnap(QJsonObject{{"component","bar"},{"screen",place<0||barSteamOn?QJsonValue(QJsonValue::Null):QJsonValue(id)},
+                                 {"bar",place<0?"free":barSteamOn?"steam-"+alignment:alignment}});
+          if(place<0){barMonitorOn=false;barSteamOn=false;barMonitorTarget={};}
+        }
         stripDock = place;
+        if(place>=0)stripNeedsPlace=false;
         stripWidth = 0.0f;  // a width chosen in Settings replaces one dragged by hand
         applyPixels();
         if (place < 0) stripPose.flatten();
@@ -3449,9 +4157,13 @@ int main(int argc, char **argv) {
       } else if (action == "grab" && leftDown && object.value("mode").toString() == "strip") {
         if (splitActive) {
           const Pixels px = stripPose.pixels();
-          stripPose.beginGrab("move", lastPointer,
+          if(barBinding.beginMove(stripPose,lastPointer,
               QPoint(int(double(lastMouse.x()) * px.w / std::max(1, gStripMap.w)),
-                     int(double(lastMouse.y()) * px.h / std::max(1, gStripMap.h))));
+                     int(double(lastMouse.y()) * px.h / std::max(1, gStripMap.h))))){
+            stripNeedsPlace=false;
+            monitorSnap(QJsonObject{{"component","bar"},{"screen",QJsonValue(QJsonValue::Null)},{"bar","free"}});
+            pushPanelStateLater=true;
+          }
         }
       } else if (action == "grab" && leftDown && object.value("mode").toString() == "stripResize") {
         // The detached bar's end: its width alone (a bar across the window keeps the window's).
@@ -3557,14 +4269,16 @@ int main(int argc, char **argv) {
   // The bar takes its own page while it is docked across the window (and that page is up), and
   // is part of the panel's page otherwise.
   auto updateBarMode = [&]() {
-    const bool want = loaded && stripDetached && stripDock >= 0 && stripHandle != vr::k_ulOverlayHandleInvalid;
+    const bool want = loaded && BarDockBinding::ownPage(stripDetached) && stripHandle != vr::k_ulOverlayHandleInvalid;
     if (want) ensureBarView();
     const bool next = want && barLoaded;
     if (next == barMode) return;
     barMode = next;
     if (barView) { if (barMode) barView->show(); else barView->hide(); }
-    if (barMode) barNeedsAll = true;
-    else { barH = 0; splitActive = false; }
+    if (barMode) {
+      barNeedsAll = true;
+      barPage->runJavaScript("window.fwBar&&fwBar.refresh()");
+    } else splitActive = false;
     // The bar shows again once its page has drawn it (or once the panel page split does).
     hideStrip();
     previousImageHash.clear(); sinceInput.restart(); sinceBarInput.restart();
@@ -3574,7 +4288,7 @@ int main(int argc, char **argv) {
   };
   QObject::connect(&view, &QWebEngineView::loadFinished, [&](bool ok) {
     if (!ok) { std::fprintf(stderr, "Panel HTML failed to load\n"); app.quit(); return; }
-    loaded = true; sendLine(QJsonObject{{"type", "ready"}});
+    loaded = true; sendLine(QJsonObject{{"type", "ready"},{"bracerCuff",true},{"bracerSlots",true}});
     applyPixelsNow(); pushPanelState();
   });
   view.load(QUrl::fromLocalFile(QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteFilePath()));
@@ -3597,6 +4311,20 @@ int main(int argc, char **argv) {
     }
     panelPose.setTargets(std::move(keys));
   };
+  const QString monitorFrameSession=QUuid::createUuid().toString(QUuid::Id128);
+  qint64 monitorFrameRevision=0;bool monitorWatch=false;
+  QTimer monitorTrackingTimer;monitorTrackingTimer.setInterval(33);
+  QObject::connect(&monitorTrackingTimer,&QTimer::timeout,[&]{if(monitorWatch){
+    auto tracking=monitorTracking(vr::VRSystem(),monitorFrameSession,monitorFrameRevision);QJsonArray attachments;
+    if(open && shown && panelPose.monitorRequested() && !panelPose.moving())attachments.append(QJsonObject{
+      {"screen",panelPose.monitorId()},{"kind","panel"},{"side",panelPose.placement.top<0?(panelPose.placement.side<0?"left":"right"):"top"},
+      {"extent",panelPose.placement.top<0?panelPose.widthMeters()+panelPose.sideGap():panelPose.heightMeters()+panelPose.aboveGap()}});
+    if(open && stripShown && barMonitorOn && !stripPose.moving() && barMonitorFresh())attachments.append(QJsonObject{
+      {"screen",barMonitorTarget.value("id")},{"kind","bar"},{"side","top"},{"extent",stripPose.heightMeters()+panelPose.aboveGap()}});
+    tracking["attachments"]=attachments;tracking["physical_pointer"]=true;tracking["pointer_distances"]=laserGate.pointerDistances({open && shown?handle:0,open && stripShown?stripHandle:0,wrist.panelWanted()?wrist.panelHandle():0,secondaryWrist.panelWanted()?secondaryWrist.panelHandle():0});tracking["clock_ms"]=qint64(LaserGate::clockMs());
+    sendLine(QJsonObject{{"type","monitor_tracking"},{"tracking",tracking}});
+  }});
+  monitorTrackingTimer.start();
   QByteArray inputBuffer;
   QSocketNotifier inputNotifier(STDIN_FILENO, QSocketNotifier::Read);
   QObject::connect(&inputNotifier, &QSocketNotifier::activated, [&]() {
@@ -3614,7 +4342,48 @@ int main(int argc, char **argv) {
       if (!message.isObject()) continue;
       const QJsonObject object = message.object();
       const QString type = object.value("type").toString();
-      if (type == "state") {
+      if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
+      else if(type=="desktop_keyboard"){
+        showDesktopKeyboard(object.value("on").toBool());
+      }else if(type=="monitor_watch")monitorWatch=object.value("on").toBool();
+      else if(type=="monitor_dock") {
+        const bool requested=object.value("requested").toBool();
+        const bool valid=object.value("frame_session").toString()==monitorFrameSession &&
+            object.value("frame_revision").toDouble(-1)==double(monitorFrameRevision);
+        const QJsonObject target=valid?object.value("target").toObject():QJsonObject{};
+        const QJsonObject barTarget=valid?object.value("bar_target").toObject():QJsonObject{};
+        panelPose.setMonitorCandidates(valid?object.value("targets").toArray():QJsonArray{});
+        const auto selection=object.value("selection").toObject();
+        const QString panelKey=selection.value("screen").toString()+"|"+selection.value("side").toString();
+        const QString barChoice=selection.value("bar").toString();
+        QString barId=selection.value("bar_screen").toString();
+        if(barId.isEmpty() && (barChoice=="left" || barChoice=="center" || barChoice=="right" || barChoice=="across"))barId=selection.value("screen").toString();
+        const QString barKey=barId+"|"+barChoice;
+        const bool panelAck=pendingPanelDock.isEmpty() || pendingPanelDock==panelKey || sincePanelDrop.elapsed()>1500;
+        const bool barAck=pendingBarDock.isEmpty() || pendingBarDock==barKey || sinceBarDrop.elapsed()>1500;
+        if(panelAck)pendingPanelDock.clear();if(barAck)pendingBarDock.clear();
+        if(panelAck && !panelPose.moving()) {
+          panelPose.setMonitor(requested,target);
+          if(requested)panelPose.setDockPosition(object.value("side").toString());
+        }
+        const QString bar=object.value("bar").toString();
+        const bool barRequested=object.value("bar_requested").toBool();
+        if(barAck && !stripPose.moving()) {
+          barSteamOn=bar.startsWith("steam-");
+          barMonitorOn=barRequested;barMonitorTarget=barTarget;barMonitorFollow.receive(barTarget,QDateTime::currentMSecsSinceEpoch());sinceBarMonitor.restart();
+          if(bar=="free"){barBinding.detach();if(!stripNeedsPlace)stripPose.flatten();}
+          if(barRequested || barSteamOn) {
+            stripDetached=stripHandle!=vr::k_ulOverlayHandleInvalid;
+            const QString place=barSteamOn?bar.mid(6):bar;
+            const int next=place=="left"?0:place=="center"?1:place=="right"?2:3;
+            stripNeedsPlace=false;
+            stripDock=next;
+          }else if(monitorWasOn && bar=="panel"){stripDetached=false;stripDock=-1;}
+        }
+        const bool anyRequested=requested||barRequested||barSteamOn;
+        if(anyRequested!=monitorWasOn){previousImageHash.clear();previousStripHash.clear();applyPixels();pushPanelState();}
+        monitorWasOn=anyRequested;
+      }else if (type == "state") {
         setTargetKeys(object.value("state").toObject().value("active_window_keys"));
         const QJsonObject dockConfig = object.value("state").toObject().value("config").toObject()
             .value("modules").toObject().value("dock_folders").toObject();
@@ -3624,14 +4393,17 @@ int main(int argc, char **argv) {
         const QString script = "window.FrameWorkUI&&FrameWorkUI.receiveState(" + jsValue(object.value("state")) + ");";
         lastStateScript = script;
         page->runJavaScript(script);
-        if (wristLoaded) wristPage->runJavaScript(script);
+        for(auto &p:bracerPages)if(p.loaded)p.page->runJavaScript(script);
       } else if (type == "target") {
         setTargetKeys(object.value("keys"));
-      } else if (type == "reply" && object.value("id").toInt() > kWristRpc) {
-        if (wristLoaded)
-          wristPage->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive(" +
-                                   QString::number(object.value("id").toInt() - kWristRpc) + "," +
-                                   jsValue(object.value("reply")) + ");");
+      } else if(type=="cue" && loaded){
+        const auto kind=object.value("kind").toString();
+        if(kind=="tab" || kind=="close" || kind=="tap")page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue("+jsString(kind)+")");
+      } else if(type=="reply" && object.value("id").toInt()>kWristRpc){
+        const int id=object.value("id").toInt(),slot=id/kWristRpc-1;
+        if(slot>=0 && slot<2 && bracerPages[size_t(slot)].loaded)
+          bracerPages[size_t(slot)].page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive("+
+            QString::number(id-kWristRpc*(slot+1))+","+jsValue(object.value("reply"))+");");
       } else if (type == "reply") {
         page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive(" +
                             QString::number(object.value("id").toInt()) + "," +
@@ -3643,6 +4415,8 @@ int main(int argc, char **argv) {
           loadStrip(saved);
           if (saved.value("wrist").isObject()) {
             wrist.settings.load(saved.value("wrist").toObject()); wrist.apply();
+            if(saved.value("wristSecondary").isObject()){secondaryWrist.settings.load(saved.value("wristSecondary").toObject());secondaryWrist.apply();}
+            if(secondaryWrist.settings.on && secondaryWrist.settings.left==wrist.settings.left)secondaryWrist.settings.left=!wrist.settings.left;
             if (refreshWristRail) refreshWristRail();
           }
           if (loaded) pushPanelState();
@@ -3667,12 +4441,20 @@ int main(int argc, char **argv) {
       } else if (type == "covered") {
         const bool on = object.value("on").toBool();
         if (on != covered) { covered = on; coverLifted = false; }
+      } else if (type == "toggle" && loaded && object.value("dashboard").toBool() && panelPose.summonDashboard()) {
+        coverLifted=covered;
+        savePlacement();
+        if(open)setOpen(true);
+        else page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false",
+            [&](const QVariant &result) { setOpen(result.toBool()); });
       } else if (type == "toggle" && loaded && open && coverHides()) {
         // Put away over the PC's tabs: the FrameWork button brings it back there.
         coverLifted = true;
+        setOpen(true);
       } else if (type == "toggle" && loaded && open && stowed) {
         // Put away with its window closed: the FrameWork button brings it back on the taskbar.
         panelPose.standOnTaskbar();
+        savePlacement();setOpen(true);
       } else if (type == "toggle" && loaded) {
         page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false",
             [&](const QVariant &result) { setOpen(result.toBool()); });
@@ -3725,7 +4507,7 @@ int main(int argc, char **argv) {
   // after a tap or the laser moving on it, or a change it reported; otherwise every 2 s.
   QImage panelCanvasImage, barCanvasImage;
   auto copyBar = [&](bool immediate) {
-    if (!open || !barMode || barH <= 0 || !shown) return;
+    if (!open || !barMode || barH <= 0 || (!shown && !independentBar()) || !barAvailable()) return;
     SlowLog slow("bar copy");
     const bool active = !stripShown || sinceBarInput.elapsed() < 200 || sinceBarDirty.elapsed() < 150 ||
         stripPose.grabbing() || stripPose.sizing() || barFollowing;
@@ -3783,7 +4565,7 @@ int main(int argc, char **argv) {
     if (!open || !loaded) return;
     SlowLog slow("panel copy");
     // Put away (its window closed), only a free bar is still drawn.
-    if (stowed && (coverHides() || !(stripDetached && stripDock < 0 && splitActive && !barMode))) return;
+    if (stowed && !independentBar() && (coverHides() || !(stripDetached && stripDock < 0 && splitActive && !barMode))) return;
     copyBar(false);
     if (awaitLayout && sinceResize.elapsed() < 400) return;
     awaitLayout = false;
@@ -3793,6 +4575,7 @@ int main(int argc, char **argv) {
     const bool active = moving() || (!shown && !stowed) || sinceInput.elapsed() < 200 || sinceDirty.elapsed() < 150 ||
         panelPose.sizing() || stripPose.sizing() || resizeHeld();
     if (!immediate && !active && sinceUpload.elapsed() < 2000) return;
+    if (sinceUpload.elapsed() < (moving()?16:45)) return;
     sinceUpload.restart();
     const int pw = view.width(), ph = view.height();
     // Only the panel's own columns are copied (a bar across the window makes the page wider; the
@@ -3915,7 +4698,7 @@ int main(int argc, char **argv) {
   heartbeatTimer.setInterval(4000);
   QObject::connect(&heartbeatTimer, &QTimer::timeout, [&]() {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
-    if (wristLoaded) wristPage->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
+    for(auto &p:bracerPages)if(p.loaded)p.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
   });
   heartbeatTimer.start();
 
@@ -3950,25 +4733,25 @@ int main(int argc, char **argv) {
     wheelPending = {};
   };
   // ---- the wrist's module panel --------------------------------------------------------
-  QString wristShowing;     // the module its page was last asked to show
-  bool wristAwait = false;  // waiting for the page to draw the module asked for
-  bool wristKeyboardNoted = false;
-  double wristZoom = 1.0;
-  QByteArray previousWristHash;
-  QElapsedTimer sinceWristDirty, sinceWristInput, sinceWristUpload, sinceWristShow, sinceWristUsed, sinceWristScroll;
-  for (QElapsedTimer *t : {&sinceWristDirty, &sinceWristInput, &sinceWristUpload, &sinceWristShow, &sinceWristUsed,
-                           &sinceWristScroll}) t->start();
-  QPointF wristScroll;
-  QPointF wristScrollAt;
-  std::function<void()> grabWristNow;
-  const QString panelHtml = QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteFilePath();
-  auto showWristModule = [&]() {
+  const QString panelHtml=QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteFilePath();
+  auto setupBracerPage=[&](WristMenu &menu,BracerPageState &state,int rpcBase){
+    auto &wrist=menu;auto &wristView=state.view;auto &wristPage=state.page;auto &wristLoaded=state.loaded;
+    auto &wristShowing=state.showing;auto &wristAwait=state.await;auto &wristKeyboardNoted=state.keyboardNoted;
+    auto &wristZoom=state.zoom;auto &previousWristHash=state.previousHash;
+    auto &sinceWristDirty=state.dirty;auto &sinceWristInput=state.input;auto &sinceWristUpload=state.upload;
+    auto &sinceWristShow=state.show;auto &sinceWristUsed=state.used;auto &sinceWristScroll=state.scrollClock;
+    for(auto *t:{&sinceWristDirty,&sinceWristInput,&sinceWristUpload,&sinceWristShow,&sinceWristUsed,&sinceWristScroll})t->start();
+    auto &wristScroll=state.scroll;auto &wristScrollAt=state.scrollAt;auto &wristLaserDown=state.laserDown;auto &wristLaserAt=state.laserAt;
+    auto &showWristModule=state.showModule;auto &ensureWristView=state.ensureView;auto &copyWrist=state.copy;
+    auto &grabWristNow=state.grabNow;auto &flushWristScroll=state.flushScroll;auto &pollWristLaser=state.pollLaser;
+    auto &refreshWristRail=state.refreshRail;auto &wristRailJson=state.railJson;
+  showWristModule = [&]() {
     if (!wristLoaded) return;
     wristPage->runJavaScript("window.FrameWorkUI&&FrameWorkUI.wristShow&&FrameWorkUI.wristShow(" +
-                             jsString(wristShowing) + ")");
+                             jsString(wristShowing) + ");window.frameworkPanel&&frameworkPanel.wristLayout&&frameworkPanel.wristLayout("+QString::number(state.layoutEpoch)+")");
     sinceWristShow.restart();
   };
-  auto ensureWristView = [&]() {
+  ensureWristView = [&,rpcBase]() {
     if (wristView) return;
     wristView = std::make_unique<QWebEngineView>();
     wristView->resize(640, 460);
@@ -3978,7 +4761,7 @@ int main(int argc, char **argv) {
     // Its tap sounds play although its taps are not the page's own (see the panel page).
     wristPage->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
     wristView->setPage(wristPage);
-    wristPage->onConsole = [&](const QString &message) {
+    wristPage->onConsole = [&,rpcBase](const QString &message) {
       if (message.startsWith("FW_RPC:")) {
         QJsonObject object = QJsonDocument::fromJson(message.mid(7).toUtf8()).object();
         const int id = object.value("id").toInt();
@@ -3988,20 +4771,30 @@ int main(int argc, char **argv) {
           wristPage->runJavaScript(QString("window.FrameWorkUI&&FrameWorkUI.receive(%1,{ok:true,value:null})").arg(id));
           return;
         }
-        object.insert("id", kWristRpc + id);
+        object.insert("id", rpcBase + id);
         sendLine(QJsonObject{{"type", "rpc"}, {"request", object}});
       } else if (message.startsWith("FW_PANEL:")) {
         const QJsonObject object = QJsonDocument::fromJson(message.mid(9).toUtf8()).object();
         const QString action = object.value("action").toString();
-        if (action == "dirty") {
+        if(action=="wristLayout"){
+          const double width=object.value("width").toDouble(-1)*wristZoom,height=object.value("height").toDouble(-1)*wristZoom;
+          if(object.value("epoch").toInt(-1)==state.layoutEpoch && wristView &&
+              std::abs(width-wristView->width())<=3 && std::abs(height-wristView->height())<=3)state.viewportReady=true;
+        }else if (action == "dirty") {
           sinceWristDirty.restart();
-          if (sinceWristUpload.elapsed() >= 45) QTimer::singleShot(0, [&]() { if (grabWristNow) grabWristNow(); });
+          if (!state.captureQueued) {
+            state.captureQueued=true;
+            QTimer::singleShot(int(std::max<qint64>(0,45-sinceWristUpload.elapsed())), [&]() {
+              state.captureQueued=false;if (grabWristNow) grabWristNow();
+            });
+          }
         } else if (action == "wristClose") {
           wrist.closeModule();
         } else if (action == "wrist" || action == "zoomTo" || action == "attach" || action == "strip" ||
                    action == "stripPlace" || action == "reset") {
           // Settings in the wrist's window: the same settings as on the dashboard panel.
-          panelAction(object);
+          auto command=object;if(action=="wrist" && !command.contains("bracer"))command["bracer"]=wrist.id;
+          panelAction(command);
           pushPanelState();
           savePlacement();
         } else if (action == "keyboard") {
@@ -4025,7 +4818,7 @@ int main(int argc, char **argv) {
       if (!wristShowing.isEmpty()) showWristModule();
     });
     QUrl url = QUrl::fromLocalFile(panelHtml);
-    url.setQuery("view=wrist");
+    url.setQuery("view=wrist&bracer="+wrist.id);
     wristView->load(url);
     wristView->show();
   };
@@ -4044,15 +4837,18 @@ int main(int argc, char **argv) {
     wristZoom = wrist.settings.panelZoom * fit;
     if (std::abs(wristView->zoomFactor() - wristZoom) > 0.001) wristView->setZoomFactor(wristZoom);
     wristAwait = true; previousWristHash.clear();
+    state.viewportReady=false;++state.layoutEpoch;
     showWristModule();
   };
-  auto copyWrist = [&](bool immediate) {
+  copyWrist = [&](bool immediate) {
     if (!wristView || !wristLoaded || !wrist.panelWanted()) return;
     sinceWristUsed.restart();
     const bool active = wristAwait || sinceWristInput.elapsed() < 250 || sinceWristDirty.elapsed() < 150;
     if (!immediate && !active && sinceWristUpload.elapsed() < 2000) return;
+    if (sinceWristUpload.elapsed() < 45) return;
     // A module just asked for: copied once it has had a moment to lay out.
     if (wristAwait && sinceWristShow.elapsed() < 180) return;
+    if(wristAwait && !state.viewportReady)return;
     SlowLog slow("wrist copy");
     sinceWristUpload.restart();
     const int w = wristView->width(), h = wristView->height();
@@ -4060,9 +4856,10 @@ int main(int argc, char **argv) {
     if (image.width() != w || image.height() != h || image.bytesPerLine() != w * 4) return;
     const QByteArray hash = frameHash(image.constBits(), size_t(image.sizeInBytes())) + QByteArray::number(w);
     if (hash == previousWristHash && !wristAwait) return;
-    if (!uploader.upload(overlay, wrist.panelHandle(), image.constBits(), w, h, 2) &&
+    if (!uploader.upload(overlay, wrist.panelHandle(), image.constBits(), w, h, wrist.id=="secondary"?4:2) &&
         !rawUpload(wrist.panelHandle(), image)) return;
     previousWristHash = hash;
+    overlay->SetOverlayTexelAspect(wrist.panelHandle(),wrist.settings.panelWidth*h/(wrist.settings.panelHeight*w));
     // The laser's coordinates are the texture's pixels.
     const vr::HmdVector2_t scale = {{float(w), float(h)}};
     overlay->SetOverlayMouseScale(wrist.panelHandle(), &scale);
@@ -4070,7 +4867,7 @@ int main(int argc, char **argv) {
   };
   grabWristNow = [&]() { copyWrist(true); };
   // Touch scrolling: the page scrolls what is under the finger by as much as it moved.
-  auto flushWristScroll = [&]() {
+  flushWristScroll = [&]() {
     if (wristScroll.isNull() || !wristLoaded) return;
     sinceWristScroll.restart();
     wristPage->runJavaScript(QString("window.frameworkPanel&&frameworkPanel.touchScroll&&"
@@ -4109,15 +4906,23 @@ int main(int argc, char **argv) {
     }
   };
   // The Bracer button's and arm buttons' sounds: the panel's own tap cues, played by its page.
-  wrist.report = [&](const QJsonObject &now) { sendLine(QJsonObject{{"type", "bracer"}, {"state", now}}); };
+  wrist.report = [&](const QJsonObject &now) { sendLine(QJsonObject{{"type", "bracer"}, {"bracer",wrist.id}, {"state", now}}); };
   wrist.cue = [&](const QString &kind) {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
   };
+  wrist.showKeyboard=[&](){showDesktopKeyboard(true);};
   // Moved by hand, or locked from the panel's handle: kept, and Settings shows the new values.
   wrist.changed = [&]() { savePlacement(); pushPanelState(); };
+  wrist.togglePanel=[&](){
+    if(!loaded)return;
+    const auto sound=[&](){page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue("+jsString(open?"tab":"close")+")");};
+    if(open && coverHides()){coverLifted=true;setOpen(true);sound();}
+    else if(open && stowed){panelPose.standOnTaskbar();savePlacement();setOpen(true);sound();}
+    else page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false",[&](const QVariant &result){
+      setOpen(result.toBool());page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue("+jsString(open?"tab":"close")+")");
+    });
+  };
   // SteamVR's laser on the Bracer panel (Panel Input: Laser or Both): its events go to the page.
-  bool wristLaserDown = false;
-  QPoint wristLaserAt;
   pollWristLaser = [&]() {
     const vr::VROverlayHandle_t surface = wrist.panelHandle();
     if (surface == vr::k_ulOverlayHandleInvalid) return;
@@ -4172,15 +4977,14 @@ int main(int argc, char **argv) {
       wheelAngle(*wristView, wristLaserAt, QPoint(int(std::lround(wheel.x())), int(std::lround(wheel.y()))));
     }
   };
-  QTimer wristTimer;
-  wristTimer.setInterval(50);
-  QObject::connect(&wristTimer, &QTimer::timeout, [&]() {
+  state.timer=std::make_unique<QTimer>();
+  state.timer->setInterval(50);
+  QObject::connect(state.timer.get(), &QTimer::timeout, [&]() {
     if (sinceWristScroll.elapsed() >= 33) flushWristScroll();
     copyWrist(false);
   });
-  wristTimer.start();
+  state.timer->start();
   // The arm's module buttons: the rail's icons, from the panel page in the theme's colours.
-  QString wristRailJson;
   refreshWristRail = [&]() {
     if (!loaded) return;
     page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.wristRail?FrameWorkUI.wristRail(" +
@@ -4192,42 +4996,38 @@ int main(int argc, char **argv) {
       wrist.setRail(QJsonDocument::fromJson(text.toUtf8()).array());
     });
   };
-  // The Bracer button takes the theme's colours from the panel page (checked every 2 s).
-  QTimer themeTimer;
-  themeTimer.setInterval(2000);
-  QObject::connect(&themeTimer, &QTimer::timeout, [&]() {
-    if (!loaded) return;
-    refreshWristRail();
-    // The wrist's page goes once unused for 5 minutes (it costs memory, not time, while idle).
-    if (wristView && !wrist.panelWanted() && sinceWristUsed.elapsed() > 300000) {
-      if (keyboardPage == wristPage) { closeKeyboardIfGone(); keyboardOwner = handle; keyboardPage = page; }
-      wristView.reset(); wristPage = nullptr; wristLoaded = false; previousWristHash.clear();
-      sendLine(QJsonObject{{"type", "log"}, {"text", "Bracer panel page let go after 5 unused minutes"}});
+  };
+  setupBracerPage(wrist,bracerPages[0],kWristRpc);
+  setupBracerPage(secondaryWrist,bracerPages[1],2*kWristRpc);
+  refreshWristRail=[&](){for(auto &p:bracerPages)if(p.refreshRail)p.refreshRail();};
+  pollWristLaser=[&](){for(auto &p:bracerPages)if(p.pollLaser)p.pollLaser();};
+  QTimer themeTimer;themeTimer.setInterval(2000);
+  QObject::connect(&themeTimer,&QTimer::timeout,[&](){
+    if(!loaded)return;refreshWristRail();
+    for(size_t i=0;i<bracerPages.size();++i){auto &p=bracerPages[i];auto &menu=i?secondaryWrist:wrist;
+      if(p.view && !menu.panelWanted() && p.used.elapsed()>(menu.settings.on?300000:0)){
+        if(keyboardPage==p.page){closeKeyboardIfGone();keyboardOwner=handle;keyboardPage=page;}
+        p.view.reset();p.page=nullptr;p.loaded=false;p.previousHash.clear();
+      }
     }
-    page->runJavaScript("(() => { const host = document.getElementById('framework-main'); if (!host) return '';"
-        " const style = getComputedStyle(host);"
-        " return ['--fw-surface', '--fw-accent', '--fw-accent-blue', '--fw-accent-soft']"
-        ".map(name => style.getPropertyValue(name).trim()).join('|'); })()",
-        [&](const QVariant &result) {
-      const QStringList parts = result.toString().split('|');
-      if (parts.size() != 4) return;
-      QColor c[4];
-      for (int i = 0; i < 4; ++i) { c[i] = QColor::fromString(parts[i]); if (!c[i].isValid()) return; }
-      wrist.setColors(c[0], c[1], c[2], c[3]);
+    page->runJavaScript("(() => { const host=document.getElementById('framework-main');if(!host)return '';const style=getComputedStyle(host);return ['--fw-surface','--fw-accent','--fw-accent-blue','--fw-accent-soft'].map(name=>style.getPropertyValue(name).trim()).join('|'); })()",[&](const QVariant &result){
+      const auto parts=result.toString().split('|');if(parts.size()!=4)return;QColor c[4];for(int i=0;i<4;++i){c[i]=QColor::fromString(parts[i]);if(!c[i].isValid())return;}
+      wrist.setColors(c[0],c[1],c[2],c[3]);secondaryWrist.setColors(c[0],c[1],c[2],c[3]);
     });
-  });
-  themeTimer.start();
+  });themeTimer.start();
   QElapsedTimer sinceTick; sinceTick.start();
+  QElapsedTimer syntheticClock;syntheticClock.start();qint64 lastSynthetic=-1000;
+  vr::TrackedDeviceIndex_t syntheticOwner=vr::k_unTrackedDeviceIndexInvalid;
   QObject::connect(&eventTimer, &QTimer::timeout, [&]() {
-    wrist.update();  // every frame, open or closed: it shows and is pressed without the panel
+    wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
     if (pollWristLaser) pollWristLaser();
     {
       // SteamVR's laser, only while it is aimed at a visible FrameWork surface or in use on one.
       std::vector<LaserGate::Surface> surfaces;
       if (open && shown) surfaces.push_back({handle, "the panel"});
       if (stripShown && stripHandle != vr::k_ulOverlayHandleInvalid) surfaces.push_back({stripHandle, "the Command Bar"});
-      wrist.laserSurfaces(surfaces);
-      laserGate.update(surfaces, wrist.laserBusy() || keyboardShown);
+      wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces);
+      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || panelPose.grabbing() || stripPose.grabbing() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
     }
     // Closed, nothing follows the window or the controller: check events ~10 times a second.
     if (!open && ++closedTicks % 6) return;
@@ -4238,6 +5038,13 @@ int main(int argc, char **argv) {
     vr::VREvent_t event;
     if (vr::IVRSystem *system = vr::VRSystem()) {
       while (system->PollNextEvent(&event, sizeof(event))) {
+        if(event.eventType==vr::VREvent_StandingZeroPoseReset || event.eventType==vr::VREvent_SeatedZeroPoseReset ||
+            // OpenVR renamed RoomSetupFinished to RoomSetupCommitted; both are event 807.
+            event.eventType==vr::VREvent_ChaperoneUniverseHasChanged || event.eventType==807) {
+          ++monitorFrameRevision;panelPose.setMonitorCandidates({});panelPose.invalidateSteamCandidates();
+          barMonitorTarget={};sinceBarMonitor.invalidate();
+          if(panelPose.monitorRequested())panelPose.setMonitor(true,{});
+        }
         if (event.eventType == vr::VREvent_Quit) {
           system->AcknowledgeQuit_Exiting();
           app.quit();
@@ -4257,16 +5064,26 @@ int main(int argc, char **argv) {
         keyboardEvent(event, true);
       }
     }
+    const auto rays=laserGate.triggerRays(open && stripShown?stripHandle:0,gStripMap);
     for (const auto surface : {handle, stripHandle}) {
     if (surface == vr::k_ulOverlayHandleInvalid) continue;
     gMap = surface == handle ? &gMainMap : &gStripMap;
     QWebEngineView &target = pageView(surface);
     while (overlay->PollNextOverlayEvent(surface, &event, sizeof(event))) {
       laserGate.note(surface, event);
+      if(event.eventType==vr::VREvent_KeyboardCharInput || event.eventType==vr::VREvent_KeyboardDone ||
+          event.eventType==vr::VREvent_KeyboardClosed || event.eventType==vr::VREvent_KeyboardClosed_Global){
+        keyboardEvent(event,false);continue;
+      }
       if (!open) continue;  // Discard input queued while hidden.
       const bool mouse = event.eventType == vr::VREvent_MouseMove ||
           event.eventType == vr::VREvent_MouseButtonDown || event.eventType == vr::VREvent_MouseButtonUp;
       if (mouse) {
+        if(surface==stripHandle || (surface==handle && panelPose.monitorRequested())){
+          const auto hits=laserGate.hitPoints(surface,event.trackedDeviceIndex);vr::VRTextureBounds_t bounds{};
+          if(hits.size()==1 && overlay->GetOverlayTextureBounds(surface,&bounds)==vr::VROverlayError_None)
+            (surface==stripHandle?stripPose:panelPose).mousePoint(hits.front(),surface==stripHandle?gStripMap:gMainMap,bounds,event.data.mouse);
+        }
         // (Hover changes from the laser moving are reported by the page itself.)
         if (event.eventType != vr::VREvent_MouseMove) (&target != &view ? sinceBarInput : sinceInput).restart();
         panelPose.touch(); stripPose.touch();
@@ -4280,17 +5097,22 @@ int main(int argc, char **argv) {
           break;
         case vr::VREvent_MouseButtonDown:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
+          if(surface==stripHandle && syntheticClock.elapsed()-lastSynthetic<250)break;
           flushMove();
           if (endGrabs()) savePlacement();  // A lost release ends a stuck grab.
-          leftDown = true;
+          leftDown = true;pressedView=&target;
           lastPointer = event.trackedDeviceIndex;
           mouseEvent(target, QEvent::MouseButtonPress, event.data.mouse,
                      Qt::LeftButton, Qt::LeftButton);
           break;
         case vr::VREvent_MouseButtonUp:
           if (event.data.mouse.button != vr::VRMouseButton_Left) break;
+          if(syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid)break; // raw owner releases below
           flushMove();
+          if((panelPose.grabbing() && event.trackedDeviceIndex!=panelPose.grabOwner()) ||
+             (stripPose.grabbing() && event.trackedDeviceIndex!=stripPose.grabOwner()))break;
           leftDown = false;
+          syntheticOwner=vr::k_unTrackedDeviceIndexInvalid;
           if (endGrabs()) savePlacement();
           mouseEvent(target, QEvent::MouseButtonRelease, event.data.mouse,
                      Qt::LeftButton, Qt::NoButton);
@@ -4299,12 +5121,6 @@ int main(int argc, char **argv) {
           // The laser crosses from one surface to the other while a grip is held (the panel's
           // grip sits right under a detached bar): the release, or four quiet seconds, ends it.
           if (!leftDown && endGrabs()) savePlacement();
-          break;
-        case vr::VREvent_KeyboardCharInput:
-        case vr::VREvent_KeyboardDone:
-        case vr::VREvent_KeyboardClosed:
-        case vr::VREvent_KeyboardClosed_Global:
-          keyboardEvent(event, false);
           break;
         case vr::VREvent_ScrollSmooth:
           sinceInput.restart();
@@ -4330,30 +5146,60 @@ int main(int argc, char **argv) {
       }
     }
     }
+    if(syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid && std::none_of(rays.begin(),rays.end(),[&](const auto &r){return r.device==syntheticOwner && r.known && r.pressed;})){
+      gMap=&gStripMap;leftDown=false;if(endGrabs())savePlacement();
+      pageMouse(*pressedView,QEvent::MouseButtonRelease,lastMouse,Qt::LeftButton,Qt::NoButton);
+      syntheticOwner=vr::k_unTrackedDeviceIndexInvalid;
+    }
+    for(auto ray:rays){
+      if(ray.surface){vr::VRTextureBounds_t bounds{};if(overlay->GetOverlayTextureBounds(ray.surface,&bounds)==vr::VROverlayError_None)stripPose.mousePoint(ray.point,gStripMap,bounds,ray.mouse);}
+      if(!ray.surface || !ray.known)continue;
+      if(ray.rising && !leftDown){
+        flushMove();gMap=&gStripMap;auto &target=pageView(stripHandle);
+        lastMouse=viewPointOf(ray.mouse,target.size());lastPointer=ray.device;
+        leftDown=true;pressedView=&target;syntheticOwner=ray.device;lastSynthetic=syntheticClock.elapsed();sinceBarInput.restart();
+        mouseEvent(target,QEvent::MouseMove,ray.mouse,Qt::NoButton,Qt::NoButton);
+        mouseEvent(target,QEvent::MouseButtonPress,ray.mouse,Qt::LeftButton,Qt::LeftButton);
+      }else if(syntheticOwner==ray.device && ray.pressed){
+        gMap=&gStripMap;auto &target=pageView(stripHandle);lastMouse=viewPointOf(ray.mouse,target.size());
+        mouseEvent(target,QEvent::MouseMove,ray.mouse,Qt::NoButton,Qt::LeftButton);
+      }
+    }
     gMap = &gMainMap;
     if (movePending && (leftDown || sinceMoveSent.elapsed() >= 33)) flushMove();
     if (!wheelPending.isNull() && sinceWheelSent.elapsed() >= 50) flushWheel();
+    // A release can occur over a PC monitor or Steam, where this process will
+    // receive no overlay MouseButtonUp. Finalize through the same drop path.
+    if(panelPose.grabReleased() || stripPose.grabReleased()) {
+      if(endGrabs())savePlacement();
+      if(leftDown){leftDown=false;pageMouse(*pressedView,QEvent::MouseButtonRelease,lastMouse,Qt::LeftButton,Qt::NoButton);}
+    }
     panelPose.update(open);
     if (splitActive) stripPose.update(open);
+    if(panelPose.moving())previewDrop(panelPose.findDrop(panelPose,false,true),false);
+    else if(stripPose.moving())previewDrop(panelPose.findDrop(stripPose,true,true),true);
+    else previewDrop({},false);
     // A docked panel whose window closed is put away, with a bar docked to the window; a free
     // bar stays. Both come back when the window does.
     if ((open && (panelPose.away() || coverHides())) != stowed) {
       stowed = !stowed;
       if (stowed) {
-        endGrabs();
+        if(!independentBar())endGrabs();
         if (shown) { overlay->HideOverlay(handle); shown = false; }
-        if (stripDock >= 0 || !stripDetached || coverHides()) hideStrip();
+        if (!independentBar() && (stripDock >= 0 || !stripDetached || coverHides())) hideStrip();
         sendLine(QJsonObject{{"type", "log"}, {"text", coverHides() ? "Panel and Command Bar hidden over the PC's tabs" :
                                                                   "Docked panel hidden: its window closed"}});
       }
       previousImageHash.clear(); previousStripHash.clear();
       if (!stowed && grabNow) grabNow();
     }
+    if(independentBar() && !barAvailable())hideStrip();
     if (panelTex.w > 0 || barTex.w > 0) applySizingBounds();
     updateBarMode();  // also while closed, so the bar's page is ready when the panel opens
     stripPose.maxWidth = barMaxWidth();
     stripPose.growth = stripDock == 1 ? 1 : stripDock == 2 ? -1 : 0;
     if (pushPanelStateLater) { pushPanelStateLater = false; pushPanelState(); }
+    if(saveBarRelease){saveBarRelease=false;savePlacement();}
     // A docked bar with the window's width follows the window's size: at once on a canvas
     // (below), and its page is laid out again for the new width.
     const bool relayBar = open && barMode && barView && !stripPose.resizing() && !stripPose.sizing() &&
@@ -4375,7 +5221,13 @@ int main(int argc, char **argv) {
         else if (barFollowing && want > 0 && barTex.w > 0 && want <= barTex.w / barTex.d + 0.002f) w = want;
       }
       vr::HmdMatrix34_t pose{}; float curvature = 0;
-      if (panelPose.aboveWindow(stripDock, w, h, pose, curvature)) {
+      const bool above=barMonitorOn?
+          (barMonitorFresh() && panelPose.monitorAbove(barMonitorFollow.sample(QDateTime::currentMSecsSinceEpoch()),stripDock,w,h,pose,curvature)):
+          barSteamOn?panelPose.steamAbove(stripDock,w,h,pose,curvature):panelPose.aboveWindow(stripDock,w,h,pose,curvature);
+      if (above) {
+        if(barMonitorOn && panelPose.monitorRequested() && panelPose.placement.top>=0 && panelPose.monitorId()==barMonitorTarget.value("id").toString()){
+          for(int r=0;r<3;++r)pose.m[r][3]+=pose.m[r][1]*(panelPose.heightMeters()+0.03f);
+        }
         stripPose.hold(pose, w, h, curvature);
         if (barTex.w > 0) applySizingBounds();
       }
@@ -4390,11 +5242,12 @@ int main(int argc, char **argv) {
   keyboardTimer.setInterval(100);
   QObject::connect(&keyboardTimer, &QTimer::timeout, [&]() {
     closeKeyboardIfGone();
-    if (keyboardShown) keyboardText(false);
+    if (keyboardShown && !desktopKeyboard) keyboardText(false);
   });
   keyboardTimer.start();
 
   const int result = app.exec();
+  if(previewHandle!=vr::k_ulOverlayHandleInvalid)overlay->DestroyOverlay(previewHandle);
   if (shown) overlay->HideOverlay(handle);
   overlay->DestroyOverlay(handle);
   if (stripHandle != vr::k_ulOverlayHandleInvalid) overlay->DestroyOverlay(stripHandle);

@@ -100,7 +100,10 @@
         }
         requestAnimationFrame(measure);
       }
-      window.fwBar = {show};
+      // The native surface may have been returned to the Panel since our last
+      // measurement. Re-announce even an unchanged height when it is released.
+      function refresh() { reported = 0; requestAnimationFrame(measure); }
+      window.fwBar = {show, refresh};
       // Taps and slider moves go to the panel page's own bar, which acts on them.
       document.addEventListener('click', event => {
         const button = event.target.closest?.('#framework-main button');

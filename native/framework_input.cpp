@@ -312,12 +312,16 @@ class PoseThread {
       if (now >= refresh && system) {
         index[1] = system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_LeftHand);
         index[2] = system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_RightHand);
-        worn = system->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd) == vr::k_EDeviceActivityLevel_UserInteraction;
+        const auto activity = system->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+        // SteamVR still considers Interaction_Timeout in use. Waiting for fresh head
+        // movement here misses the first knocks after entering VR or standing still.
+        worn = activity == vr::k_EDeviceActivityLevel_UserInteraction ||
+               activity == vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
         int count = 0;
         for (vr::TrackedDeviceIndex_t i = 1; i < vr::k_unMaxTrackedDeviceCount; ++i)
           if (system->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller && system->IsTrackedDeviceConnected(i)) ++count;
         controllers = count;
-        refresh = now + std::chrono::seconds(1);
+        refresh = now + std::chrono::milliseconds(100);
       }
       // Knocks need a controller; taps and recordings only the headset.
       const bool listen = ((knocks && controllers > 0) || taps || fast) && worn && system;
@@ -329,7 +333,9 @@ class PoseThread {
       }
       uint32_t count = 0;
       for (const auto i : index) if (i < vr::k_unMaxTrackedDeviceCount) count = std::max(count, i + 1);
-      system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses.data(), count);
+      // Gestures use relative motion, never the playspace. Raw poses remain independent
+      // of room setup/recentering, including when starting outside the boundary.
+      system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseRawAndUncalibrated, 0, poses.data(), count);
       const double t = std::chrono::duration<double>(now.time_since_epoch()).count();
       std::array<PoseSample, 3> read;
       std::size_t n = 0;

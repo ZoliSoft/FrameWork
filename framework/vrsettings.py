@@ -452,6 +452,7 @@ FRAME_SETTINGS = {
 APPEARANCE_SETTINGS = {
     'passthrough_auto_tint': ('steamvr', 'contentAwareRoomviewMonochromeTint', 'bool', True, None, None),
     'passthrough_hue': ('camera', 'monochromeTintHue', 'float', 0.67, 0.0, 1.0),
+    'passthrough_style': ('camera', 'roomViewStyle', 'int', 4, 0, 4),
     'chaperone_style': ('collisionBounds', 'CollisionBoundsStyle', 'int', 0, 0, 4),
     'chaperone_red': ('collisionBounds', 'CollisionBoundsColorGammaR', 'int', 0, 0, 255),
     'chaperone_green': ('collisionBounds', 'CollisionBoundsColorGammaG', 'int', 255, 0, 255),
@@ -463,12 +464,12 @@ APPEARANCE_SETTINGS = {
 }
 # Settings the PC companion owns (VR Link on the PC); the Frame only forwards these names.
 PC_SETTING_NAMES = ('multilink', 'foveated_angle', 'encode_sharpening', 'encode_sharpening_strength',
-                    'share_eye_tracking', 'osc', 'osc_face')
+                    'share_eye_tracking', 'osc', 'osc_face', 'floor_reflections')
 # Settings that only act on a PC stream: shown as configured at all times, changeable only while
 # streaming. The Frame's own eye-tracking settings (eye_tracking, dominant_eye...) are not here.
 STREAMING_SETTINGS = frozenset(('multilink', 'foveated_angle', 'foveated_sharpening', 'encode_sharpening',
                                 'encode_sharpening_strength', 'highlight_foveated', 'share_eye_tracking',
-                                'osc', 'osc_face'))
+                                'osc', 'osc_face', 'floor_reflections'))
 
 
 class Catalog:

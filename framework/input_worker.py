@@ -27,7 +27,7 @@ QUICK_EXIT = 10.0      # a helper that ends this soon after starting...
 RETRY_AFTER = 30.0     # ...is started again only after this long
 ROOM_VIEW_CONFIRM = 1.2
 # The helper's calibration (native/gestures.hpp Calibrator) and check (its trial).
-CALIBRATION_KNOCKS, CALIBRATION_GET_READY, CALIBRATION_SECONDS, CHECK_SECONDS = 10, 3.0, 90, 30
+CALIBRATION_KNOCKS, CALIBRATION_GET_READY, CALIBRATION_SECONDS, CALIBRATION_CHECK_SECONDS = 10, 3.0, 90, 30
 
 
 class InputWorker:
@@ -92,6 +92,10 @@ class InputWorker:
             return False
         self.started_at = time.monotonic()
         self.ready, self.sent_config = {}, None
+        self.room_view = None
+        self.room_view_changed.clear()
+        self.scene = {'key': '', 'name': ''}
+        self.peeking = False
         self.queue = asyncio.Queue(maxsize=64)
         self.reader = asyncio.create_task(self._read(self.process))
         self.consumer = asyncio.create_task(self._act(self.queue))
@@ -382,6 +386,9 @@ class InputWorker:
         """Whether passthrough (Room View) is on. In a game SteamVR reports each change as an
         event; in SteamVR Home it sends none, and its setting follows a change within 50 ms
         (measured on the Frame). The Command Bar's copy of Steam's button can lag, so it is not used."""
+        visible = await self.visible_room_view()
+        if visible is not None:
+            return visible
         if self.scene['key'] and self.room_view is not None:
             return self.room_view
         reply = (await asyncio.to_thread(vrsettings.call, [['camera', 'enableConstructRoomView', 'bool', None]]))[0]
@@ -391,7 +398,31 @@ class InputWorker:
             raise ValueError('SteamVR did not say whether passthrough is on')
         return bool(reply['value'])
 
+    async def visible_room_view(self):
+        ui = getattr(self.app, 'room_view_ui', None)
+        if ui is not None:
+            try:
+                state = await asyncio.wait_for(ui.state(), 1)
+                if isinstance(state, dict) and type(state.get('showing')) is bool:
+                    return state['showing']
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                pass
+        return None
+
+    async def set_room_view(self, want):
+        ui = getattr(self.app, 'room_view_ui', None)
+        if ui is not None:
+            try:
+                if await asyncio.wait_for(ui.set(want), 1):
+                    return
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                pass
+        await controls.set_room_view(want)
+
     async def _room_view_is(self, want):
+        visible = await self.visible_room_view()
+        if visible is not None:
+            return visible is want
         if self.room_view_changed.is_set() and self.room_view == want:
             return True
         try:
@@ -415,7 +446,7 @@ class InputWorker:
                 return word
             self.room_view_changed.clear()
             try:
-                await controls.set_room_view(want)
+                await self.set_room_view(want)
             except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
                 LOG.info('Room View message could not be sent: %s', exc)
                 if await self.room_view_now() != before:
@@ -424,13 +455,25 @@ class InputWorker:
                                               require_truthy=True):
                     raise ValueError('SteamVR did not switch passthrough') from None
                 word += " (Steam's button)"
-            deadline = time.monotonic() + ROOM_VIEW_CONFIRM
+            started = time.monotonic()
+            deadline = started + ROOM_VIEW_CONFIRM
+            retried = False
             while True:
                 if await self._room_view_is(want):
                     self.room_view = want
                     return word
                 if time.monotonic() >= deadline:
                     break
+                # The system-layer mailbox may not have a receiver during VR startup.
+                # Repeating a desired state is safe even if the first message is late.
+                # Never follow an unconfirmed message with Steam's toggle button.
+                if not retried and time.monotonic() - started >= ROOM_VIEW_CONFIRM / 2:
+                    retried = True
+                    try:
+                        await self.set_room_view(want)
+                    except (OSError, ConnectionError, TimeoutError, ValueError):
+                        pass
+                self.room_view_changed.clear()
                 try:
                     await asyncio.wait_for(self.room_view_changed.wait(), 0.1)
                 except TimeoutError:
@@ -536,7 +579,7 @@ class InputWorker:
         out['ready_in'] = round(max(0.0, cal['_started'] + CALIBRATION_GET_READY - now), 1)
         out['time_left'] = round(max(0.0, cal['_started'] + CALIBRATION_SECONDS - now))
         if cal['state'] == 'checking':
-            out['time_left'] = round(max(0.0, cal['_check_started'] + CHECK_SECONDS - now))
+            out['time_left'] = round(max(0.0, cal['_check_started'] + CALIBRATION_CHECK_SECONDS - now))
         return out
 
     async def record(self, folder):

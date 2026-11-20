@@ -59,6 +59,9 @@ class AuxButtonPromiseTest(unittest.TestCase):
     def test_poses_are_read_only_while_worn_and_wanted(self):
         loop = HELPER[HELPER.index('void loop() {'):HELPER.index('class Helper {')]
         self.assertIn('((knocks && controllers > 0) || taps || fast) && worn', loop)
+        self.assertIn('vr::k_EDeviceActivityLevel_UserInteraction_Timeout', loop)
+        self.assertIn('vr::TrackingUniverseRawAndUncalibrated', loop)
+        self.assertIn('!poses[index[k]].bPoseIsValid', loop)
         self.assertEqual(len(re.findall(r'GetDeviceToAbsoluteTrackingPose', loop)), 1)
 
 

@@ -119,11 +119,13 @@ mkdir -p "$STAGE/modules/control_strip"
 cp "$SOURCE_DIR/modules/control_strip/manifest.json" "$STAGE/modules/control_strip/"
 mkdir -p "$STAGE/modules/controls"
 cp "$SOURCE_DIR/modules/controls/manifest.json" "$STAGE/modules/controls/"
+mkdir -p "$STAGE/modules/screens"
+cp "$SOURCE_DIR/modules/screens/manifest.json" "$STAGE/modules/screens/"
 mkdir -p "$STAGE/modules/customization"
 cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
-   "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" \
+   "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \
    "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/bar.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \

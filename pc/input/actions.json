@@ -1,0 +1,74 @@
+{
+  "action_sets": [
+    {
+      "name": "/actions/monitors",
+      "usage": "leftright"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/monitors/in/trigger",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/monitors/in/trigger_value",
+      "type": "vector1",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/monitors/in/rotate",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/monitors/in/squeeze",
+      "type": "vector1",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/monitors/in/stick",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/monitors/in/bumper",
+      "type": "boolean",
+      "requirement": "optional"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "frame_controller",
+      "binding_url": "bindings_frame_controller.json"
+    },
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "bindings_oculus_touch.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings_knuckles.json"
+    },
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "bindings_vive_controller.json"
+    },
+    {
+      "controller_type": "holographic_controller",
+      "binding_url": "bindings_holographic_controller.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/monitors": "Monitors",
+      "/actions/monitors/in/trigger": "Grab / click",
+      "/actions/monitors/in/trigger_value": "Trigger pull",
+      "/actions/monitors/in/rotate": "Rotate while grabbing",
+      "/actions/monitors/in/squeeze": "Grip squeeze",
+      "/actions/monitors/in/stick": "Push / pull and scroll",
+      "/actions/monitors/in/bumper": "Rotate with bumper"
+    }
+  ]
+}

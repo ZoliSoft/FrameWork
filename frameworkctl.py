@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from framework import __version__
 from framework.cdp import WebSocket, overlay_key, overlay_pages, pages
 from framework.config import Store
 from framework.fan_probe import sample as fan_sample
@@ -117,7 +118,7 @@ def _running(binary):
 
 
 async def diagnose():
-    print('FrameWork v1.0.22 diagnostics')
+    print(f'FrameWork v{__version__} diagnostics')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
     config = Store()
     folders = config.state['modules']['dock_folders']['folders']

@@ -53,8 +53,8 @@ class BracerRetractTests(unittest.TestCase):
         self.assertIn('bool retractAway = false;', SOURCE)
         self.assertIn('float retractAfter = 0.0f;', SOURCE)
         self.assertIn('{"retractAfter", &WristSettings::retractAfter, 0, 600}', SOURCE)
-        self.assertIn('settings.retractAway && sinceViewed.elapsed() > 1500', SOURCE)
-        self.assertIn('settings.retractAfter > 0 && sinceActive.elapsed()', SOURCE)
+        self.assertIn('settings.retractAway && unseen>1500', SOURCE)
+        self.assertIn('settings.retractAfter>0 && idle>', SOURCE)
         # The timer waits while a module is open or something is held or touched.
         self.assertIn("grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear) sinceActive.restart();",
                       SOURCE)

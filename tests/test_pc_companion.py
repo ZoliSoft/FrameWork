@@ -101,6 +101,50 @@ class RuleTests(unittest.TestCase):
 
 
 class ApiTests(unittest.TestCase):
+    def test_transport_uses_validated_fresh_links_and_expires_capacity(self):
+        self.service.monitor_capacity = 250
+        with patch.object(pc.time, 'time', return_value=1000), \
+                patch.object(pc.stream_budget.time, 'time', return_value=1000), \
+                patch.object(pc.screensctl, 'state_dir', return_value=self.tmp):
+            self.service.monitor_capacity_at = 999
+            body = {'links': [{'name': 'Adapter', 'connected': True, 'quality': 'Excellent',
+                               'packet_loss_percent': 0, 'ping_ms': 3}]}
+            result = self.client.call('POST', '/screens/transport', body)
+            self.assertTrue(result['measured'])
+            self.assertEqual(result['usable_mbps'], 200)
+            self.assertEqual(json.loads((self.tmp/'screens_transport.json').read_text()), result)
+            with self.assertRaisesRegex(ValueError, 'Invalid'):
+                self.client.call('POST', '/screens/transport', {'links': [{'connected': True, 'name': 'Adapter', 'ping_ms': -1}]})
+            self.assertEqual(self.client.call('GET', '/screens/transport')['active_links'], 1)
+            self.service.monitor_capacity_at = 980
+            self.assertFalse(self.client.call('GET', '/screens/transport')['measured'])
+
+    def test_monitor_service_switch_accepts_only_a_boolean(self):
+        with patch.object(pc.screensctl, 'service_status', return_value={'enabled': False}) as status, \
+                patch.object(pc.screensctl, 'set_service_enabled', return_value={'enabled': False}) as change:
+            self.assertFalse(self.service.handle('GET', '/screens/service', {})['enabled'])
+            status.assert_called_once_with()
+            self.service.handle('POST', '/screens/service', {'enabled': False})
+            change.assert_called_once_with(False)
+            for body in ({}, {'enabled': 0}, {'enabled': 'off'}, {'enabled': False, 'launch': True}):
+                with self.subTest(body=body), self.assertRaises(ValueError):
+                    self.service.handle('POST', '/screens/service', body)
+
+    def test_screens_controls_are_validated_and_never_open_an_openvr_client(self):
+        receipt={'connected':True,'features':{'curvature':True}}
+        settings={'schema_version':1,'screens':[]}
+        with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value=receipt), \
+                patch.object(pc.screensctl,'configure',return_value=settings) as configure:
+            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget()})
+            body={'action':'set','screen':'monitor-1','settings':{'curvature':0.15}}
+            self.assertEqual(self.service.handle('POST','/screens/control',body)['settings'],settings)
+            configure.assert_called_once_with('set',screen='monitor-1',value=None,settings={'curvature':0.15})
+            for action in ('pause','resume','link','unlink'):
+                self.service.handle('POST','/screens/control',{'action':action,'screen':'monitor-0'} if action in ('link','unlink') else {'action':action})
+            for action in ('enable','disable','register','launch','quit','arbitrary'):
+                with self.subTest(action=action),self.assertRaises(ValueError):
+                    self.service.handle('POST','/screens/control',{'action':action})
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
@@ -147,6 +191,19 @@ class ApiTests(unittest.TestCase):
         status = self.client.call('GET', '/status')
         self.assertEqual(status['capture']['state'], 'stuck')
 
+    def test_screens_status_uses_private_socket_adapter_only(self):
+        receipt = {'ok': True, 'connected': True, 'phase': 'capturing'}
+        with patch.object(pc.screensctl, 'status', return_value=receipt) as status:
+            self.assertEqual(self.client.call('GET', '/screens'), receipt)
+            status.assert_called_once_with()
+
+    def test_screens_docking_endpoint_handles_an_older_helper(self):
+        with patch.object(pc.screensctl, 'status', return_value={'connected': True}):
+            receipt = self.client.call('GET', '/screens/docking')
+        self.assertFalse(receipt['available'])
+        self.assertFalse(receipt['frame_attachment_ready'])
+        self.assertIsNone(receipt['snapshot'])
+
     def test_wrong_token_refused(self):
         self.pairing.write_text(json.dumps({'token': 'x' * 30, 'port': self.port, 'hosts': ['127.0.0.1']}))
         with self.assertRaisesRegex(ValueError, 'Not paired'):
@@ -180,6 +237,10 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(values['multilink'])
         self.assertEqual(values['foveated_angle'], 0, 'unset settings report their default')
         self.assertEqual(values['encode_sharpening_strength'], 0.45)
+        self.assertTrue(values['floor_reflections'], 'floor reflections default on')
+        status = self.client.call('POST', '/vr-setting', {'name': 'floor_reflections', 'value': False})
+        self.assertFalse(status['vr']['values']['floor_reflections'])
+        self.assertIn([['dashboard', 'enableLTCReflections', 'bool', False]], self.vr['calls'])
         status = self.client.call('POST', '/vr-setting', {'name': 'foveated_angle', 'value': -6})
         self.assertEqual(status['vr']['values']['foveated_angle'], -6)
         self.assertIn([['steamvr', 'preferredFoveatedAngle', 'int', -6]], self.vr['calls'])
@@ -566,6 +627,18 @@ class ClientTests(unittest.TestCase):
 
 
 class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pc_capture_switch_remains_available_with_frame_monitors_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            app.store.mutate(lambda c: c['modules']['screens'].update(enabled=False))
+            calls = []
+            app.pc.call = lambda *args: calls.append(args) or {'enabled': False}
+            self.assertFalse((await app.rpc('main', {'action': 'screens_service_status'}))['enabled'])
+            await app.rpc('main', {'action': 'screens_service_enabled', 'arg': {'enabled': False}})
+            self.assertEqual(calls, [('GET', '/screens/service'), ('POST', '/screens/service', {'enabled': False})])
+            with self.assertRaises(ValueError):
+                await app.rpc('main', {'action': 'screens_service_enabled', 'arg': {'enabled': 1}})
+
     async def test_stop_pc_game_requires_confirmation_and_passes_exact_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))
@@ -604,6 +677,10 @@ class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):
             await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'tweaks', 'enabled': False}})
             with self.assertRaisesRegex(ValueError, 'disabled'):
                 await app.rpc('main', {'action': 'tweaks_status'})
+            self.assertEqual((await app.rpc('main', {'action': 'settings_status'}))['streaming'],{'active':False,'links':0})
+            writes=[];app.frame_vr.write=lambda name,value:writes.append((name,value))
+            await app.rpc('main',{'action':'set_vr_setting','arg':{'name':'eye_tracking','value':False}})
+            self.assertEqual(writes,[('eye_tracking',False)],'Settings remain usable when the Tweaks module is off')
             self.assertFalse(app.state()['pc_desktop']['stuck'])
 
 

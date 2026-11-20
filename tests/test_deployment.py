@@ -1,6 +1,8 @@
 """Deployment gates and rollback behavior without touching a real user service."""
 import asyncio
+import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -184,6 +186,7 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertTrue((root / 'current/frameworkd.py').is_file())
             self.assertTrue((home / '.config/systemd/user/framework.service').is_file())
             self.assertTrue((root / 'current/modules/tweaks/manifest.json').is_file())
+            self.assertTrue((root / 'current/modules/screens/manifest.json').is_file())
             self.assertTrue((root / 'current/native/framework.svg').is_file())
             launcher = (home / '.local/share/applications/framework.desktop').read_text()
             self.assertIn('Exec=systemctl --user start framework.service', launcher)
@@ -202,6 +205,22 @@ class InstallerRollbackTests(unittest.TestCase):
             subprocess.run(['bash', str(source / 'install.sh')], cwd=source,
                            env=env, text=True, capture_output=True, timeout=20)
             self.assertFalse((home / '.local/share/applications/framework.desktop').exists())
+
+
+class VersionTests(unittest.TestCase):
+    def test_every_version_declaration_matches_the_release(self):
+        """The PC app's update check compares these, and the Frame's About page shows one of them."""
+        import framework
+        root = Path(__file__).resolve().parents[1]
+        release = json.loads((root / 'release.json').read_text())
+        frame, pc = release['frame_version'], release['pc_version']
+        self.assertEqual(release['tag'], 'v' + frame)
+        self.assertEqual(framework.__version__, frame)
+        self.assertIn(f"VERSION='v{frame}'", (root / 'install.sh').read_text())
+        for manifest in sorted((root / 'modules').glob('*/manifest.json')):
+            self.assertEqual(json.loads(manifest.read_text())['version'], frame, manifest.parent.name)
+        self.assertRegex((root / 'pc/framework_pc.py').read_text(), rf"\nVERSION = '{re.escape(pc)}'\n")
+        self.assertRegex((root / 'pc/frame_install.py').read_text(), rf"\nSOURCE_VERSION = '{re.escape(pc)}'\n")
 
 
 if __name__ == '__main__':

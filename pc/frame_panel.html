@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-role="__FRAMEWORK_ROLE__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -17,14 +17,21 @@
     #framework-main .fw-rail { padding-top:18px!important; }
     #framework-main.fw-with-strip .fw-content { padding-top:16px!important; }
     #framework-main.fw-with-strip .fw-rail { padding-top:14px!important; }
+    html[data-role="controls"] #framework-main .fw-rail,
+    html[data-role="controls"] #framework-main .fw-strip { display:none!important; }
+    html[data-role="controls"] #framework-main .fw-content { max-width:none!important; }
   </style>
   <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script>
     window.FrameWorkDesktop = true;
+    window.FrameWorkDesktopRole = document.documentElement.dataset.role;
+    window.FrameWorkDesktopView = '__FRAMEWORK_VIEW__';
     window.FrameWorkDesktopReady = false;
     new QWebChannel(qt.webChannelTransport, channel => {
       const bridge = channel.objects.frameBridge;
       window.frameworkCall = payload => bridge.request(payload);
+      window.frameworkPreviewMirror = enabled => bridge.previewMirror(enabled);
+      window.frameworkSelectBracer = which => bridge.selectBracer(which);
       const previews = new Map();
       window.frameworkPreview = (movie, callback) => {
         previews.set(movie.id, callback);
@@ -60,8 +67,9 @@
       script.src = '__FRAMEWORK_SCRIPT__';
       script.onload = () => {
         window.FrameWorkDesktopReady = true;
-        window.FrameWorkUI?.toggleMenu();
         setInterval(() => window.FrameWorkUI?.heartbeat(), 5000);
+        window.FrameWorkUI?.toggleMenu();
+        window.FrameWorkUI?.setView?.(window.FrameWorkDesktopView);
       };
       document.head.appendChild(script);
     });

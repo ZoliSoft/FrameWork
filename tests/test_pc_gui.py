@@ -15,11 +15,77 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status, frame_state_serial,
-                           parse_frame_theme, read_settings, themed_svg, vr_link_state, controls_widget,
-                           DASHBOARD_MODULES)  # noqa: E402
+                           parse_frame_theme, read_settings, themed_svg, controls_widget, set_color,
+                           DASHBOARD_MODULES, FrameBridge)  # noqa: E402
 
 
 class PcGuiTests(unittest.TestCase):
+    def test_frame_reply_before_javascript_load_does_not_prevent_recovery(self):
+        from unittest.mock import Mock
+        page=Mock();view=Mock();view.page.return_value=page
+        window=SimpleNamespace(frame_view=view,preview_view=None,_set_frame_status=Mock(),_battery=None,_theme_from_state=Mock())
+        bridge=SimpleNamespace(window=window,view=view,_state_loaded=False)
+        reply={'ok':True,'value':{'config':{'modules':{}}}}
+        FrameBridge._deliver(bridge,2147483647,reply)
+        callback=page.runJavaScript.call_args.args[1]
+        callback(False);self.assertFalse(bridge._state_loaded)
+        callback(True);self.assertTrue(bridge._state_loaded)
+        self.assertIn('FrameWorkUI.receiveState(',page.runJavaScript.call_args.args[0])
+
+    def test_initial_frame_state_retries_until_loaded_without_overlapping_refreshes(self):
+        from unittest.mock import Mock
+        bridge=SimpleNamespace(_state_loaded=False,_refresh_pending=False,_run=Mock())
+        bridge.refresh=lambda:FrameBridge.refresh(bridge)
+        fake=SimpleNamespace(_frame_online=True,_pairing_checked='steamos@frame',frame_host='steamos@frame',
+                             frame_view=Mock(),preview_view=None,_frame_view_ready=True,_frame_serial=7,frame_bridge=bridge)
+        Window._frame_state_changed(fake,7)
+        Window._frame_state_changed(fake,7)
+        self.assertEqual(bridge._run.call_count,1)
+        # A failed refresh clears the in-flight guard; unchanged status can retry.
+        bridge._refresh_pending=False
+        Window._frame_state_changed(fake,7)
+        self.assertEqual(bridge._run.call_count,2)
+        bridge._state_loaded=True;bridge._refresh_pending=False
+        Window._frame_state_changed(fake,7)
+        self.assertEqual(bridge._run.call_count,2)
+        Window._frame_state_changed(fake,8)
+        self.assertEqual(bridge._run.call_count,3)
+
+    def test_monitor_rate_refresh_is_read_only_and_changes_target_one_monitor(self):
+        from unittest.mock import Mock
+        from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        app = QApplication.instance() or QApplication([])
+        fake = SimpleNamespace(monitor_rate_target=QComboBox(), monitor_rate_picker=QComboBox(),
+            monitor_secondary_limit=QComboBox(), monitor_primary_button=QPushButton(),
+            monitor_rate_note=QLabel(), _request=Mock())
+        for n in (0,15,30,60,90,120,144):fake.monitor_rate_picker.addItem(str(n),n)
+        for n in (15,30,45,60):fake.monitor_secondary_limit.addItem(str(n),n)
+        fake._monitor_rate_selected=lambda *args: Window._monitor_rate_selected(fake,*args)
+        fake._show_monitor_rates=lambda data: Window._show_monitor_rates(fake,data)
+        fake.monitor_rate_target.currentIndexChanged.connect(fake._monitor_rate_selected)
+        fake.monitor_rate_picker.currentIndexChanged.connect(lambda n: fake._request('unexpected write'))
+        fake.monitor_secondary_limit.currentIndexChanged.connect(lambda n: fake._request('unexpected write'))
+        data={'settings':{'fps':30,'secondary_fps':30,'primary_screen':'monitor-0',
+             'screens':[{'id':'monitor-0','source_id':'DP-3','fps':120},{'id':'monitor-1','fps':15}]},
+             'status':{'connected':True,'features':{'per_monitor_fps':True,'monitor_budget':True},
+             'screens':[{'id':'monitor-0','fps_cap':120,'source_fps':120,'observed_upload_fps':118.5}]}}
+        Window._show_monitor_rates(fake,data)
+        fake._request.assert_not_called()
+        self.assertEqual(fake.monitor_rate_picker.currentData(),120)
+        self.assertIn('118.5',fake.monitor_rate_note.text())
+        self.assertFalse(fake.monitor_primary_button.isEnabled())
+        fake.monitor_rate_target.setCurrentIndex(1)
+        fake._request.assert_not_called()
+        self.assertEqual(fake.monitor_rate_picker.currentData(),15)
+        Window._set_monitor_rate(fake,fake.monitor_rate_picker.findData(60))
+        self.assertEqual(fake._request.call_args.args[:3],('POST','/screens/control',
+            {'action':'set','screen':'monitor-1','settings':{'fps':60}}))
+        data['status']['features']={}
+        Window._show_monitor_rates(fake,data)
+        self.assertFalse(fake.monitor_rate_picker.isEnabled())
+        self.assertFalse(fake.monitor_secondary_limit.isEnabled())
+
     def _board(self, titles, saved=None, width=1104):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication
@@ -30,6 +96,36 @@ class PcGuiTests(unittest.TestCase):
         board.show()
         app.processEvents()
         return board, cards
+
+    def test_offline_startup_check_does_not_open_installer(self):
+        from unittest.mock import Mock
+        fake = SimpleNamespace(isVisible=lambda: True, message=Mock(), show_installation=Mock())
+        fake._ssh = lambda _command, _callback, **options: options['on_error'](ConnectionError('offline'))
+        Window._check_frame_installation(fake)
+        fake.show_installation.assert_not_called()
+        self.assertIn('Frame unavailable', fake.message.setText.call_args.args[0])
+
+    def test_cooling_dropdown_includes_saved_profiles_without_writing_on_refresh(self):
+        from unittest.mock import Mock
+        from PySide6.QtWidgets import QApplication, QPushButton
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        app = QApplication.instance() or QApplication([])
+        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={},
+                               _remove_widget_button=lambda _name: QPushButton("Remove"),
+                               _widget_rpc=Mock(), _choose_fan_profile=lambda *_args: None)
+        item = Window._dashboard_card(fake, 'cooling')
+        fake.frame_config = {'modules': {'cooling': {'enabled': True, 'profile': 'custom',
+            'active_profile': 'night', 'saved_profiles': [{'id': 'night', 'name': 'Night'}]}}}
+        fake.dashboard_live = {}
+        fake.colors = {}
+        fake.theme_name = 'Classic'
+        Window._update_dashboard_widgets(fake)
+        self.assertEqual(item.profile_picker.currentText(), 'Night')
+        self.assertNotEqual(item.profile_picker.findData('full'), -1)
+        fake._widget_rpc.assert_not_called()
+        Window._choose_fan_profile(fake, item, item.profile_picker.currentIndex())
+        fake._widget_rpc.assert_called_once_with('use_cooling_profile', {'id': 'night'})
+        item.close()
 
     def test_controls_widget_says_what_controls_is_doing(self):
         self.assertIn('controls', DASHBOARD_MODULES)
@@ -326,19 +422,28 @@ class PcGuiTests(unittest.TestCase):
             path.write_text(json.dumps({'dismissed_update': 'v1.0.14'}))
             self.assertEqual(read_settings(path)['dismissed_update'], {'frame': 'v1.0.14', 'pc': 'v1.0.14'})
 
-    def test_vr_link_settings_change_only_while_the_frame_streams(self):
-        vr = {'values': {'multilink': True, 'foveated_angle': 4}}
-        values, editable, note = vr_link_state(vr, True)
-        self.assertEqual(values, vr['values'])
-        self.assertTrue(editable)
-        for streaming in (False, None):
-            values, editable, note = vr_link_state(vr, streaming)
-            self.assertEqual(values, vr['values'], 'still shown as configured')
-            self.assertFalse(editable)
-        self.assertIn('Not streaming', vr_link_state(vr, False)[2])
-        values, editable, note = vr_link_state({'values': None, 'reason': 'SteamVR is not running'}, True)
-        self.assertEqual((values, editable, note), ({}, False, 'SteamVR is not running'))
-        self.assertFalse(vr_link_state(None, True)[1])
+    def test_unchanged_theme_is_not_restyled(self):
+        # Every Frame state reply re-applies the theme; restyling then repolished the whole window
+        # (up to 16% of a core while idle on the Bracer view).
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        colors = {'accent': '#ff9f43', 'text': '#ffffff'}
+        fake = SimpleNamespace(_applied_theme=('Classic', tuple(sorted(colors.items()))), setStyleSheet=Mock(),
+                               _apply_icon=Mock(), message=Mock())
+        Window.apply_theme(fake, 'Classic', dict(colors), persist_icon=True)
+        fake.setStyleSheet.assert_not_called()
+        fake._apply_icon.assert_called_once_with(colors, True)
+
+    def test_label_colour_is_set_only_when_it_changes(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QLabel
+        from unittest.mock import patch
+        QApplication.instance() or QApplication([])
+        label = QLabel('97%')
+        with patch.object(label, 'setStyleSheet', wraps=label.setStyleSheet) as restyle:
+            for color in ('#ff9f43', '#ff9f43', '#30b9ff', '#30b9ff'):
+                set_color(label, color)
+        self.assertEqual([c.args[0] for c in restyle.call_args_list], ['color: #ff9f43;', 'color: #30b9ff;'])
 
     def test_icon_uses_active_frame_palette(self):
         template = ICON_TEMPLATE.read_text('utf-8')

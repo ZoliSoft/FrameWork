@@ -7,7 +7,7 @@ an **installable user-space service, built-in module registry, and Panel and Fol
 prototype**. It is not affiliated with Valve or Framey.
 
 **Status: v1.0.22 development source, deployed on the reviewed Frame and PC; hardware acceptance remains open.**
-The newest local release tag is v1.0.21. See the [November 12 state review](docs/STATE_REVIEW_2026-11-12.md)
+The newest local release tag is v1.0.21. See the [November 12 state review](docs/history/STATE_REVIEW_2026-11-12.md)
 for live configuration, deployment gaps and validation results.
 
 The sixth build installed on the Frame; its native panel appeared and drag and drop
@@ -35,7 +35,19 @@ The Dashboard page shows capture, Steam and SteamVR state and offers a confirmed
 Steam + SteamVR restart. Its cards, and those in Utilities and Settings, can be
 reordered from the centered bar grip; a placement marker shows where each card
 will land. **Frame Controls** embeds the headset
-configuration UI in the same window. It is prepared before the window appears so
+configuration UI in the same window. Panel and Bracer controls stay in the primary
+interface, with their interactive VR representations in a resizable area on the right.
+The former Monitors tab is removed. **Settings → FrameWork** contains the headset's
+complete Settings module; **Settings → PC Companion** holds desktop connection,
+installation, folders and combined backups. **Tweaks** has a top-level tab.
+Bracer controls now fit a transparent octagonal apparatus, place buttons on any of
+its eight faces, and optionally enable a separately configured apparatus on the
+other arm. **Fit**, **Buttons**, **Panel** and **Behavior** keep those controls together.
+Monitors support independent requested rates up to 144 FPS, primary-display priority
+and secondary caps backed by local work and measured Steam connection budgets.
+See [bracer controls and monitor limits](docs/history/BRACER_AND_MONITOR_LIMITS_2026-11-19.md)
+for the 120 FPS ultrawide path, Multi-Link behavior and hardware acceptance limits.
+The shared UI is prepared before the window appears so
 opening its tab does not recreate the window on Wayland. Commands travel over SSH to a private socket in the
 FrameWork service; VR Link settings are there. The **Utilities** tab sends text
 clipboard content in either direction, browses PC and Frame transfer folders side
@@ -55,9 +67,10 @@ browser memory. The hidden tray does not load Frame controls until the window op
 
 The desktop Dashboard cards can be dragged by their centered top bars and resized
 independently in width and height from the lower right corner. They wrap when the
-window is narrow. Settings → Frame Connection opens the guided Frame
-installer at any time. It also runs on window startup when the Frame service is
-absent or unhealthy. Enable Developer Mode on the Frame, set the `steamos` password,
+window is narrow. Cooling uses one fan-profile dropdown, including named profiles
+saved on the Frame. Settings → PC Companion → Frame Connection opens the guided Frame
+installer only when selected. An unreachable Frame or stopped service reports an inline
+connection message. Enable Developer Mode on the Frame, set the `steamos` password,
 enable SSH, and authorize this PC's SSH key first. The readiness check verifies
 the session, build dependencies and Steam UI before enabling Install. The PC
 installer fetches the latest numbered GitHub release for a first Frame installation,
@@ -65,9 +78,18 @@ then sends that source to the Frame and pairs the PC companion. At every desktop
 launch, FrameWork checks GitHub release metadata against the installed Frame and PC
 versions separately. Each available update has its own dismissible banner and guided
 dialog. The dialogs show step progress; the PC dialog prompts for an application
-restart after it stages the files. Settings → Frame Connection → Check for updates
+restart after it stages the files. Settings → PC Companion → Frame Connection → Check for updates
 repeats the check and restores any dismissed offer. The Dashboard cards' lower-right
 resize grips use the same two diagonal strokes as the Frame panel.
+
+To disable Monitors completely, open **Settings → FrameWork → General → Monitors**
+and turn off both **Frame Integration** and **PC Capture Service**. The same controls
+are in the Frame's Settings module. The PC capture switch is also under
+**Settings → PC Companion → Monitors**, where it works with the Frame offline.
+Capture and uploads stop while monitor layouts remain saved. Quit SteamVR normally
+to release the remaining monitor resources; the disabled helper exits before opening
+OpenVR on subsequent sessions. Frame Integration off stops its monitor tracking and
+controller subscription. See [resource costs and validation](docs/history/COMPANION_POLISH_2026-11-19.md).
 Settings → Directories sets the PC and Frame roots for Transfer, Logs,
 Boot_Videos, and Splash Images. Both installers create the default tree under
 `~/Documents/FrameWork`; splash PNGs reside in `Splash_Images`. Custom boot videos and splash images use their matching
@@ -80,6 +102,29 @@ another application automatically.
 `systemctl --user status framework-pc.service framework-pc-gui.service` checks both
 workstation services. Frame theme/configuration control needs working SSH to the
 address in Settings; the PC capture and restart page remains local if SSH is down.
+
+Multi-monitor Screens starts with an on-demand environment check. In the PC desktop
+terminal, run `python3 pc/screens_probe.py` from this checkout (`--json` prints the
+full receipt). M0 passed in the user's desktop session. The first single-monitor
+helper is now implemented in source, with an opt-in native build, local controls
+and SteamVR session lifecycle. See [Screens M1](docs/history/MULTI_MONITOR_M1.md) for build,
+enable and headset acceptance steps. The user confirmed visibility and controller
+Arrange. [Multiple physical monitors](docs/history/MULTI_MONITOR_M2_PHYSICAL.md) now add PC
+Screens controls, per-monitor locks, saved placement, show/hide and scaling.
+[Revision 10](docs/history/MONITORS_REVISION_10_2026-11-17.md) fixes monitor GPU-device switching, adds bend grips and more direct placement/pointer control, simplifies Monitors, and adds module ordering in Settings → Buttons.
+The [Monitors interaction update](docs/history/MULTI_MONITOR_INTERACTION.md) adds a standalone
+Panel/Bracer module, controller mouse input and joystick scrolling, dynamic virtual
+displays (eight active displays total), curvature and Panel/Command Bar docking.
+The new input/docking paths need headset acceptance. Named layouts, virtual-output
+removal/resolution presets and DMA-BUF remain future work.
+
+[Monitor revision 25](docs/history/MONITORS_REVISION_25_2026-11-19.md) gives virtual displays
+distinct portal identities and current input-region mappings, corrects joystick
+scroll direction, and adds **Keep Visible in Games** and
+**Enable Monitors with Passthrough** controls. Approve the renamed FrameWork sharing
+requests after the update loads. Coordinate-safe virtual input uses libei 1.6 and
+a compatible RemoteDesktop portal; unsupported input is reported in Monitors.
+
 The older Frame-to-PC HTTP channel still uses a bearer token without encryption,
 so private clipboard, log and general file transfer are not exposed through it.
 
@@ -87,21 +132,20 @@ so private clipboard, log and general file transfer are not exposed through it.
 
 0. Developer Mode must be enabled; use the `steamos` user. Remove other fan controllers
    before installing the optional Cooling controller. Do not expose the debugger on the LAN.
-1. Transfer the v1.0.13 ZIP to the Frame (older archive example from your desktop), or use
-   the PC companion's guided installer for the latest tagged release:
+1. Use the PC companion's guided installer (Settings → PC Companion) for the latest tagged release,
+   or copy a source tree from your desktop:
 
    ```sh
-   scp /mnt/Data/FrameWork/FrameWork_v1.0.13.zip steamos@frame:/home/steamos/Downloads/
+   git ls-files -z | tar --null -T - -czf /tmp/framework.tgz
+   scp /tmp/framework.tgz steamos@frame:/home/steamos/Downloads/
    ```
 
 2. SSH into the Frame and install (all commands work when the interactive shell is fish):
 
    ```sh
    ssh steamos@frame
-   cd ~/Downloads
-   unzip -o FrameWork_v1.0.13.zip
-   cd FrameWork_v1.0.13
-   sha256sum -c SHA256SUMS.txt
+   mkdir -p ~/Downloads/FrameWork && cd ~/Downloads/FrameWork
+   tar -xzf ../framework.tgz
    python3 frameworkctl.py preflight
    bash ./install.sh
    ```
@@ -264,7 +308,7 @@ If Steam has removed or replaced its DOM, restoring the page resets injected sta
 To completely remove FrameWork code and service while **retaining the saved layout**:
 
 ```sh
-   cd ~/Downloads/FrameWork_v1.0.13
+cd ~/Downloads/FrameWork   # the folder you installed from
 bash ./uninstall.sh
 ```
 
@@ -331,3 +375,15 @@ bash -n uninstall.sh
 
 FrameWork is independently written for this first prototype and does not incorporate
 Framey GPL source files. No Valve binary or copyrighted proprietary resource is bundled.
+
+[Monitors revision 11](docs/history/MONITORS_REVISION_11_2026-11-17.md) adds reliable padlocks, movement without automatic rotation, Grip rotation/ceiling tilt, persistent monitor pictures and responsive pull/push bending.
+
+[Monitors revision 12](docs/history/MONITORS_REVISION_12_2026-11-17.md) restores handles/input during Dashboard visibility, adds independent drag docking and monitor height snapping, simplifies menus, and restores PC Apps consolidation with a headset-library startup default.
+
+[Monitors revision 13](docs/history/MONITORS_REVISION_13_2026-11-18.md) adds trigger-based padlocks, immediate drag release outside Framework, docking previews, and independent Panel/Command Bar transfers between monitors and Steam Dashboard.
+
+[Monitors revision 14](docs/history/MONITORS_REVISION_14_2026-11-18.md) adds linked screen edges with shared curvature, wrist rotation, theme-aware controls, smooth attachment following, quick hide, and Stop/Resume Desktop Sharing.
+
+[Monitors revision 15](docs/history/MONITORS_REVISION_15_2026-11-18.md) routes buttons through the top grip, makes rotation Grip-only, speeds up push/pull, retains the Command Bar during undocking, and moves handles outside attached content.
+
+[Monitors revision 16](docs/history/MONITORS_REVISION_16_2026-11-18.md) supports analog Grip, removes the header card, adds curved centered group controls, makes linking explicit, and corrects top-mounted Panel pointer mapping.

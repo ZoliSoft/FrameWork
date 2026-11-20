@@ -6,4 +6,5 @@ __pycache__/
 .codex/
 HANDOFF_CLAUDE.md
 native/frame_overlay
+pc/native/framework_screens
 tests/data/knocks/

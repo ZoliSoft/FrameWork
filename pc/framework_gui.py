@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, QSignalBlocker, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QProcess, QProcessEnvironment, QRect, QRectF, QSize, QSignalBlocker, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QAction, QColor, QCloseEvent, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebChannel import QWebChannel
@@ -28,7 +28,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QCheckBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QDialog, QPlainTextEdit,
-                               QMainWindow, QMenu, QMessageBox,
+                               QMainWindow, QMenu, QMessageBox, QComboBox, QSplitter,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSystemTrayIcon, QTabBar, QTabWidget,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -80,15 +80,14 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 # Labelled readings per widget: (key, caption, has a meter).
 DASHBOARD_READINGS = {
     'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
-    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest sensor', True), ('fan', 'Fan', True)),
+    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest', True), ('fan', 'Fan', True)),
     'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
-                    ('memory', 'Memory Used', True), ('system_disk', 'System Disk Free', True),
-                    ('user_disk', 'User Disk Free', True), ('cpu_temp', 'CPU Temp', True),
+                    ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
+                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
                     ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
     'devices': (('connected', 'Connected devices', False),),
-    'controls': (('aux', 'Aux button', False), ('knocks', 'Knocks', False), ('last', 'Last action', False)),
+    'controls': (('aux', 'Aux button', False), ('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
     'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
-    'tweaks': (('protection', 'Capture Protection', False),),
     'clipboard': (('preview', 'PC clipboard', False),),
     'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
     'frame_connection': (('host', 'Address', False), ('battery', 'Battery', True)),
@@ -527,23 +526,6 @@ class ThemedSwitch(QCheckBox):
         painter.end()
 
 
-def vr_link_state(vr, streaming):
-    """Which VR Link settings can change now, and the note to show.
-
-    Like the headset's Tweaks page, the settings always show as configured but change only
-    while the Frame is streaming from this PC. streaming is True, False, or None (Frame unknown).
-    """
-    values = vr.get('values') if isinstance(vr, dict) else None
-    if not isinstance(values, dict):
-        reason = vr.get('reason') if isinstance(vr, dict) else None
-        return {}, False, str(reason or 'Start SteamVR to edit these settings.')
-    if streaming is True:
-        return values, True, 'Streaming to the Frame. Changes apply to the running PC SteamVR.'
-    if streaming is False:
-        return values, False, 'Not streaming. Showing your current settings; start streaming to the Frame to change them.'
-    return values, False, 'Checking whether the Frame is streaming. Settings can change only while it is.'
-
-
 class ResizeGrip(QWidget):
     """The two diagonal corner strokes used by the Frame panel."""
     def __init__(self):
@@ -958,6 +940,13 @@ class OverviewBoard(QWidget):
         self.commit(item)
 
 
+def set_color(widget, color):
+    """Text colour by stylesheet, set only when it changes: each setStyleSheet repolishes."""
+    if widget.property('fw_color') != color:
+        widget.setProperty('fw_color', color)
+        widget.setStyleSheet('color: ' + color + ';')
+
+
 def row(*widgets):
     line = QHBoxLayout()
     line.setSpacing(12)
@@ -1101,6 +1090,22 @@ class FrameBridge(QObject):
         super().__init__(view)
         self.window, self.view = window, view
         self.pending = set()
+        self._state_loaded = False
+        self._refresh_pending = False
+
+    @Slot(bool)
+    def previewMirror(self, enabled):
+        view = self.window.preview_view
+        if view:
+            view.page().runJavaScript('window.FrameWorkUI?.setPreviewMirror?.(' + json.dumps(enabled) + ')')
+
+    @Slot(str)
+    def selectBracer(self, which):
+        if which not in ('primary', 'secondary'):
+            return
+        for view in (self.window.frame_view, self.window.preview_view):
+            if view:
+                view.page().runJavaScript('window.FrameWorkUI?.selectBracer?.(' + json.dumps(which) + ')')
 
     @Slot(str)
     def request(self, raw):
@@ -1111,9 +1116,6 @@ class FrameBridge(QObject):
                 raise ValueError('Invalid Frame request')
             if request.get('action') == 'menu_state':
                 self._deliver(ident, {'ok': True, 'value': {'open': True}})
-                return
-            if request.get('action') == 'exit_framework':
-                self._deliver(ident, {'ok': False, 'error': 'Use the Frame to exit its service'})
                 return
             self._run(request, ident)
         except (ValueError, KeyError, TypeError) as exc:
@@ -1140,6 +1142,8 @@ class FrameBridge(QObject):
 
     def _failed(self, process, ident):
         if process in self.pending and process.state() == QProcess.ProcessState.NotRunning:
+            if ident == 2147483647:
+                self._refresh_pending = False
             self.pending.remove(process)
             self._deliver(ident, {'ok': False, 'error': 'Could not start SSH to the Frame'})
             process.deleteLater()
@@ -1148,6 +1152,8 @@ class FrameBridge(QObject):
         if process not in self.pending:
             return
         self.pending.remove(process)
+        if ident == 2147483647:
+            self._refresh_pending = False
         try:
             if code != 0:
                 raise RuntimeError('Frame connection unavailable or control service is not installed')
@@ -1262,18 +1268,31 @@ class FrameBridge(QObject):
         watchdog.start(60000)
 
     def _deliver(self, ident, reply):
-        script = ('window.FrameWorkUI&&FrameWorkUI.receive(' + str(ident) + ',' +
-                  json.dumps(reply, ensure_ascii=True) + ')')
-        self.view.page().runJavaScript(script)
-        if reply.get('ok') and isinstance(reply.get('value'), dict) and 'config' in reply['value']:
+        state_reply = reply.get('ok') and isinstance(reply.get('value'), dict) and 'config' in reply['value']
+        script = ('(()=>{if(!window.FrameWorkUI)return false;FrameWorkUI.receive(' + str(ident) + ',' +
+                  json.dumps(reply, ensure_ascii=True) + ');')
+        if state_reply and ident == 2147483647:
+            script += 'FrameWorkUI.receiveState(' + json.dumps(reply['value'], ensure_ascii=True) + ');'
+        script += 'return true;})()'
+        if state_reply:
+            # Refresh can answer before WebEngine has loaded the UI. Only count
+            # a state as loaded after JavaScript actually accepted the delivery.
+            self.view.page().runJavaScript(script, lambda delivered: setattr(self, '_state_loaded', True) if delivered else None)
+        else:
+            self.view.page().runJavaScript(script)
+        if state_reply:
             self.window.frame_config = reply['value']['config']
-            if ident == 2147483647:
-                self.view.page().runJavaScript('window.FrameWorkUI&&FrameWorkUI.receiveState(' +
+            for other in (self.window.frame_view, self.window.preview_view):
+                if other is not None and other is not self.view:
+                    other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' +
                                                json.dumps(reply['value'], ensure_ascii=True) + ')')
             self.window._set_frame_status(True, self.window._battery)
             self.window._theme_from_state(reply['value'])
 
     def refresh(self):
+        if self._refresh_pending:
+            return
+        self._refresh_pending = True
         self._run({'id': 2147483647, 'action': 'get_state', 'arg': {}}, 2147483647)
 
     def stop(self):
@@ -1282,6 +1301,7 @@ class FrameBridge(QObject):
             process.kill()
             process.waitForFinished(500)
         self.pending.clear()
+        self._refresh_pending = False
 
     @Slot(str, str, int)
     def preview(self, movie_id, file_url, size=0):
@@ -1687,13 +1707,11 @@ class Window(QMainWindow):
         self.card_sizes = settings['card_sizes']
         self.card_rows = settings['card_rows']
         self.card_grid = settings['card_grid']
-        self.boards = {}
         self.collapsed_cards = settings['collapsed_cards']
         self.dashboard_widgets = settings['dashboard_widgets']
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
         self.dashboard_refreshing = False
-        self._pending_frame_page = None
         self.dismissed_update = settings['dismissed_update']
         if not isinstance(self.dismissed_update, dict):
             self.dismissed_update = {'frame': '', 'pc': ''}
@@ -1820,11 +1838,31 @@ class Window(QMainWindow):
         shell_layout = QVBoxLayout(navigation_shell)
         shell_layout.setContentsMargins(8, 8, 8, 8)
         shell_layout.addWidget(self.tabs, 1)
-        outer.addWidget(navigation_shell, 1)
+        self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.addWidget(navigation_shell)
+        self.preview_area = QFrame(objectName='navigationShell')
+        preview_layout = QVBoxLayout(self.preview_area)
+        self.preview_title = QLabel('VR Preview', objectName='cardHeading')
+        preview_layout.addWidget(self.preview_title)
+        self.preview_surface = QWidget()
+        self.preview_surface.setMinimumSize(360, 360)
+        preview_layout.addWidget(self.preview_surface, 1)
+        self.preview_view = None
+        self.preview_bridge = None
+        self.workspace_splitter.addWidget(self.preview_area)
+        self.workspace_splitter.setStretchFactor(0, 3)
+        self.workspace_splitter.setStretchFactor(1, 2)
+        self.workspace_splitter.setSizes([720, 480])
+        self.preview_area.hide()
+        outer.addWidget(self.workspace_splitter, 1)
+        self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tabs.addTab(self._overview(), 'Dashboard')
         self.tabs.addTab(self._utilities(), 'Utilities')
         self.tabs.addTab(self._frame_panel(), 'Frame Controls')
         self.tabs.addTab(self._settings(), 'Settings')
+        self.tweaks_surface = QWidget()
+        self.tabs.addTab(self.tweaks_surface, 'Tweaks')
         navigation_actions = QWidget()
         action_row = QHBoxLayout(navigation_actions)
         action_row.setContentsMargins(0, 0, 4, 0)
@@ -1864,31 +1902,16 @@ class Window(QMainWindow):
         scroll.setWidget(page)
         return scroll, layout
 
-    def _enable_card_reorder(self, layout, section):
-        cards = [layout.itemAt(i).widget() for i in range(layout.count())]
-        cards = [item for item in cards if isinstance(item, MovableCard)]
-        for item in cards:
-            item.collapse_changed = lambda place=section, target=item: self._save_collapsed(place, target)
-            item.set_collapsed(bool(self.collapsed_cards.get(section, {}).get(item.card_id)), save=False)
-            layout.removeWidget(item)
-        board = OverviewBoard(cards, lambda place=section: self._save_board_layout(place),
-                              self.card_grid.get(section), default_span=GRID_COLUMNS)
-        self.boards[section] = board
-        layout.insertWidget(0, board)
-
-    def _save_board_layout(self, section):
-        board = self.overview_board if section == 'overview' else self.boards[section]
-        self.card_order[section] = [item.card_id for item in board.cards]
-        self.card_grid[section] = board.grid()
-        self.collapsed_cards[section] = {item.card_id: item.collapsed for item in board.cards}
+    def _save_overview_layout(self):
+        board = self.overview_board
+        self.card_order['overview'] = [item.card_id for item in board.cards]
+        self.card_grid['overview'] = board.grid()
+        self.collapsed_cards['overview'] = {item.card_id: item.collapsed for item in board.cards}
         self._save_settings()
 
     def _save_collapsed(self, section, card):
         self.collapsed_cards.setdefault(section, {})[card.card_id] = card.collapsed
         self._save_settings()
-
-    def _save_overview_layout(self):
-        self._save_board_layout('overview')
 
     def _save_settings(self):
         if getattr(self, '_settings_restored', False):
@@ -1935,13 +1958,13 @@ class Window(QMainWindow):
         self.capture_reason = QLabel('', objectName='muted')
         self.capture_reason.setWordWrap(True)
         self.hangs_label = QLabel('Stuck captures: —', objectName='muted')
+        self.hangs_label.setWordWrap(True)
         col.addWidget(self.capture_label)
         col.addWidget(self.capture_reason)
         col.addWidget(self.hangs_label)
-        self.repair_button = QPushButton('Restart', objectName='danger')
+        self.repair_button = QPushButton('Restart Steam and SteamVR', objectName='danger')
         self.repair_button.setToolTip('Closes Steam and SteamVR, then starts both again. Running PC games may be interrupted.')
         self.repair_button.clicked.connect(self.confirm_repair)
-        box.set_header_action(self.repair_button)
         self.repair_label = QLabel('', objectName='muted')
         self.repair_label.setWordWrap(True)
         col.addWidget(self.repair_label)
@@ -1954,6 +1977,11 @@ class Window(QMainWindow):
         self.auto_repair_label.setWordWrap(True)
         self.auto_repair_label.hide()
         col.addWidget(self.auto_repair_label)
+        col.addStretch(1)
+        repair_row = row(self.repair_button)
+        repair_row.addStretch()
+        col.addLayout(repair_row)
+        box._finished = True  # the stretch above keeps the button on the bottom edge
         self.fixed_cards['desktop_capture'] = box
         # Their readings keep updating while removed, so they are built once and only hidden.
         for name, item in self.fixed_cards.items():
@@ -2024,10 +2052,18 @@ class Window(QMainWindow):
             item.clicked.connect(lambda _checked=False: callback())
             buttons.append(item)
             return item
+        def switch(label, apply, tip=''):
+            # Something that is on or off is a switch, as on the Frame. Only a click acts: the
+            # readings set its position without sending anything back.
+            item = ThemedSwitch(label)
+            item.setToolTip(tip)
+            item.clicked.connect(lambda checked: apply(checked))
+            buttons.append(item)
+            return item
         box.toggle = None
         if name == 'clipboard':
-            button('Send to Frame', self.send_clipboard_to_frame)
-            button('Get from Frame', self.receive_clipboard_from_frame)
+            button('To Frame', self.send_clipboard_to_frame, "Send this PC's clipboard text to the Frame")
+            button('From Frame', self.receive_clipboard_from_frame, "Copy the Frame's clipboard text to this PC")
         elif name == 'files':
             button('Open PC Folder', lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.pc_folder)))
         elif name == 'compatibility':
@@ -2035,39 +2071,21 @@ class Window(QMainWindow):
         elif name == 'frame_connection':
             button('Refresh', self.refresh_all)
         elif name == 'devices':
-            box.toggle = button('Turn Bluetooth On', lambda: self._widget_rpc(
-                'set_bluetooth', {'enabled': not self.dashboard_live.get('devices', {}).get('enabled')}))
+            box.toggle = switch('Bluetooth', lambda on: self._widget_rpc('set_bluetooth', {'enabled': on}))
         elif name == 'controls':
-            box.toggle = button('Turn Knocks Off', lambda: self._widget_rpc('set_controls', {'changes': [
-                [['knocks', 'enabled'], not self.dashboard_live.get('controls', {}).get('knocks')]]}),
-                'Knocks on the headset or a surface: on or off')
+            box.toggle = switch('Knocks', lambda on: self._widget_rpc('set_controls', {'changes': [
+                [['knocks', 'enabled'], on]]}), 'Knocks on the headset or a surface')
         elif name == 'cooling':
-            for profile, label in (('stock', 'Stock'), ('quiet', 'Quiet'), ('balanced', 'Balanced'),
-                                   ('performance', 'Performance')):
-                button(label, lambda chosen=profile: self._widget_rpc('set_cooling_profile', {'profile': chosen}),
-                       'Use the ' + label + ' Cooling profile').setProperty('profile', profile)
+            box.profile_picker = QComboBox()
+            box.profile_picker.setAccessibleName('Fan profile')
+            box.profile_picker.setMinimumContentsLength(16)
+            box.profile_picker.activated.connect(lambda index: self._choose_fan_profile(box, index))
+            col.addWidget(box.profile_picker)
         elif name == 'tweaks':
-            box.toggle = button('Turn Protection On', lambda: self.set_prevention(
-                not (self.status or {}).get('prevention', {}).get('installed')),
-                'Capture Protection keeps the PC desktop capture from hanging')
+            box.toggle = switch('Capture Protection', self.set_prevention,
+                                'Keeps SteamVR Status from taking focus, which hangs the PC desktop capture')
         box.buttons = buttons
-        choices = [item for item in buttons if item.property('profile')]
-        if choices:
-            # Profile choices share one full-width line; other actions sit below it.
-            box.default_units = 6
-            picker = row(*choices)
-            picker.setSpacing(6)
-            for item in choices:
-                item.setObjectName('choice')
-            col.addLayout(picker)
-        if name == 'cooling':
-            # The profiles saved on the Frame (Cooling → Save Profile), one button each, rebuilt
-            # when the Frame's list changes.
-            box.saved_row = row()
-            box.saved_row.setSpacing(6)
-            box.saved_ids = None
-            col.addLayout(box.saved_row)
-        actions = row(*[item for item in buttons if item not in choices])
+        actions = row(*buttons)
         actions.setSpacing(8)
         actions.addStretch()
         col.addLayout(actions)
@@ -2075,6 +2093,15 @@ class Window(QMainWindow):
         box.set_header_action(self._remove_widget_button(name))
         self.dashboard_widget_cards[name] = box
         return box
+
+    def _choose_fan_profile(self, box, index):
+        selected = box.profile_picker.itemData(index)
+        if not isinstance(selected, str):
+            return
+        if selected.startswith('saved:'):
+            self._widget_rpc('use_cooling_profile', {'id': selected[6:]})
+        else:
+            self._widget_rpc('set_cooling_profile', {'profile': selected})
 
     def _widget_rpc(self, action, arg):
         """Run a Frame action from a widget, then show the new readings."""
@@ -2123,9 +2150,10 @@ class Window(QMainWindow):
         for name, item in self.dashboard_widget_cards.items():
             if name in self.fixed_cards:
                 continue  # Connections and Desktop Capture update with the PC status
-            def show(key, text, percent=None, card=item):
+            def show(key, text, percent=None, card=item, tip=''):
                 value, bar = card.readings[key]
                 value.setText(text)
+                value.setToolTip(tip)
                 if bar is not None:
                     bar.setVisible(percent is not None)
                     if percent is not None:
@@ -2133,10 +2161,17 @@ class Window(QMainWindow):
             note = ''
             config = modules.get('dock_folders' if name == 'apps' else name, {})
             frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'tweaks', 'controls')
-            if frame_module and not config:
+            if frame_module:
+                available = bool(config) and config.get('enabled') is not False and getattr(self, '_frame_online', True)
+                for control in item.buttons + ([item.profile_picker] if name == 'cooling' else []):
+                    control.setEnabled(available)
+                if not available:
+                    for key in item.readings:
+                        show(key, '—')
+            if frame_module and (not config or not getattr(self, '_frame_online', True)):
                 headline, note = 'Frame unavailable', 'Readings appear when the Frame is reachable.'
             elif frame_module and config.get('enabled') is False:
-                headline, note = 'Disabled', 'This module is turned off in Frame Controls → Settings.'
+                headline, note = 'Disabled', 'This module is turned off in Settings → FrameWork.'
             elif name == 'clipboard':
                 text = QApplication.clipboard().text()
                 headline = f'{len(text):,} characters' if text else 'Clipboard empty'
@@ -2161,7 +2196,8 @@ class Window(QMainWindow):
                 battery = self._battery.get('percent') if isinstance(self._battery, dict) else None
                 show('battery', f'{battery}%' if battery is not None else 'Unavailable', battery)
             elif name == 'apps':
-                headline = f"{len(config.get('root_members', []))} apps"
+                apps = len(config.get('root_members', []))
+                headline = f"{apps} app" + ('' if apps == 1 else 's')
                 show('folders', str(len(config.get('folders', []))))
                 show('hidden', str(len(config.get('ignored_apps', []))))
             elif name == 'cooling':
@@ -2179,33 +2215,21 @@ class Window(QMainWindow):
                          if isinstance(entry, dict) and isinstance(entry.get('id'), str)]
                 active_saved = config.get('active_profile', '') if profile == 'custom' else ''
                 ids = [(entry['id'], str(entry.get('name', ''))[:40]) for entry in saved]
-                if ids != item.saved_ids:
-                    item.saved_ids = ids
-                    while item.saved_row.count():
-                        old = item.saved_row.takeAt(0).widget()
-                        if old:
-                            old.deleteLater()
-                    for ident, label in ids:
-                        control = QPushButton(label or 'Custom', objectName='choice')
-                        control.setProperty('saved_profile', ident)
-                        control.setToolTip('Use your ' + (label or 'custom') + ' fan curve')
-                        control.clicked.connect(lambda _checked=False, chosen=ident: self._widget_rpc(
-                            'use_cooling_profile', {'id': chosen}))
-                        item.saved_row.addWidget(control)
-                    item.saved_row.addStretch()
+                selected = 'saved:' + active_saved if active_saved else profile
+                choices = [('Stock', 'stock'), ('Quiet', 'quiet'), ('Balanced', 'balanced'),
+                           ('Performance', 'performance'), ('Full', 'full'), ('Custom (unsaved)', 'custom')]
+                choices += [(label or 'Custom', 'saved:' + ident) for ident, label in ids]
+                with QSignalBlocker(item.profile_picker):
+                    current = [(item.profile_picker.itemText(i), item.profile_picker.itemData(i))
+                               for i in range(item.profile_picker.count())]
+                    if current != choices:
+                        item.profile_picker.clear()
+                        for label, ident in choices:
+                            item.profile_picker.addItem(label, ident)
+                    item.profile_picker.setCurrentIndex(item.profile_picker.findData(selected))
                 saved_name = next((label for ident, label in ids if ident == active_saved), '')
-                if saved_name:
-                    show('profile', saved_name)
-                elif profile == 'custom':
-                    show('profile', 'Custom (unsaved)')
-                controls = [*item.buttons, *(item.saved_row.itemAt(index).widget()
-                                             for index in range(item.saved_row.count()))]
-                for control in filter(None, controls):
-                    if control.property('profile') or control.property('saved_profile'):
-                        control.setProperty('active', control.property('profile') == profile if control.property('profile')
-                                            else control.property('saved_profile') == active_saved)
-                        control.style().unpolish(control)
-                        control.style().polish(control)
+                if saved_name or profile == 'custom':
+                    show('profile', saved_name or 'Custom (unsaved)')
             elif name == 'customization':
                 data = live.get('customization', {})
                 headline = self.theme_name.replace('_', ' ').title()
@@ -2224,14 +2248,17 @@ class Window(QMainWindow):
                     show(key, f'{value:.0f}%' if number(value) else '—', value if number(value) else None)
                 memory = data.get('memory') or {}
                 used, total = memory.get('used_mib'), memory.get('total_mib')
-                show('memory', f'{used / 1024:.1f} / {total / 1024:.1f} GiB' if number(used) and total else '—',
-                     100 * used / total if number(used) and total else None)
+                show('memory', f'{used / 1024:.1f} GiB used' if number(used) and total else '—',
+                     100 * used / total if number(used) and total else None,
+                     tip=f'{used / 1024:.1f} GiB used of {total / 1024:.1f} GiB' if number(used) and total else '')
                 for key, field in (('system_disk', 'system_storage'), ('user_disk', 'storage')):
                     disk = data.get(field) or {}
                     free, size = disk.get('free_gib'), disk.get('total_gib')
-                    # Labelled "Free": the meter fills with free space.
-                    show(key, f'{free:.1f} / {size:.0f} GiB' if number(free) and size else '—',
-                         100 * free / size if number(free) and size else None)
+                    # The meter fills with free space.
+                    show(key, f'{free:.0f} GiB free' if number(free) and free >= 10 else
+                         f'{free:.1f} GiB free' if number(free) and size else '—',
+                         100 * free / size if number(free) and size else None,
+                         tip=f'{free:.1f} GiB free of {size:.0f} GiB' if number(free) and size else '')
                 for key, field in (('cpu_temp', 'cpu_temp_c'), ('gpu_temp', 'gpu_temp_c')):
                     value = data.get(field)  # the meter runs to 100 °C
                     show(key, f'{value:.1f} °C' if number(value) else '—', value if number(value) else None)
@@ -2246,29 +2273,29 @@ class Window(QMainWindow):
                 show('connected', str(bt.get('connected', 0)) if bt.get('available') else '—')
                 if item.toggle:
                     item.toggle.setEnabled(bool(bt.get('available')))
-                    item.toggle.setText('Turn Bluetooth Off' if bt.get('enabled') else 'Turn Bluetooth On')
+                    with QSignalBlocker(item.toggle):
+                        item.toggle.setChecked(bt.get('enabled') is True)
             elif name == 'controls':
                 data = live.get('controls', {})
                 headline, note = controls_widget(data)
                 show('aux', 'Frame Aux Shortcuts has it' if data.get('aux_conflict') else
                      'On' if data.get('aux') else 'Off' if data else '—')
-                calibrated = len(data.get('calibrated', []))
-                show('knocks', ('On' + (f' · {calibrated} calibrated' if calibrated else '')) if data.get('knocks') else
-                     'Off' if data else '—')
+                show('calibrated', f"{len(data.get('calibrated', []))} knock types" if data else '—')
                 last = data.get('last') or {}
                 show('last', (('' if last.get('ok') else 'Failed: ') + str(last.get('text', ''))[:60]) if last else '—')
                 if item.toggle:
                     item.toggle.setEnabled(bool(data))
-                    item.toggle.setText('Turn Knocks Off' if data.get('knocks') else 'Turn Knocks On')
+                    with QSignalBlocker(item.toggle):
+                        item.toggle.setChecked(data.get('knocks') is True)
             elif name == 'tweaks':
                 capture = (self.status or {}).get('capture', {})
                 protection = (self.status or {}).get('prevention', {}).get('installed')
                 headline = {'idle': 'Capture ready', 'starting': 'Capture starting', 'streaming': 'Capture running',
                             'stuck': 'Capture stuck'}.get(capture.get('state'), 'Checking')
-                show('protection', 'On' if protection else 'Off' if protection is False else 'Checking')
                 if item.toggle:
                     item.toggle.setEnabled(protection is not None)
-                    item.toggle.setText('Turn Protection Off' if protection else 'Turn Protection On')
+                    with QSignalBlocker(item.toggle):
+                        item.toggle.setChecked(protection is True)
             else:
                 headline = '—'
             item.headline.setText(headline)
@@ -2293,20 +2320,6 @@ class Window(QMainWindow):
         def failed(_error):
             self.dashboard_refreshing = False
         self._frame_rpc('dashboard_status', {'widgets': requested}, finished, failed)
-
-    def open_frame_module(self, page):
-        if page not in {target for _title, target in DASHBOARD_MODULES.values()}:
-            return
-        if page in ('utilities', 'settings'):
-            self.tabs.setCurrentIndex(1 if page == 'utilities' else 3)
-            return
-        self._pending_frame_page = page
-        self.frame_switch.setCurrentIndex(0)
-        self.tabs.setCurrentIndex(2)
-        self.open_frame_controls()
-        if self._frame_view_ready:
-            self.frame_view.page().runJavaScript('window.FrameWorkUI?.openPage(' + json.dumps(page) + ')')
-            self._pending_frame_page = None
 
     def _utilities(self):
         page, layout = self._scroll_page()
@@ -2464,41 +2477,102 @@ class Window(QMainWindow):
         return 'bracer' if self.frame_switch.currentIndex() == 1 else 'panel'
 
     def _frame_view_switched(self, _index):
-        if self.frame_view and self._frame_view_ready:
-            self.frame_view.page().runJavaScript(
-                'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')')
-        QTimer.singleShot(0, self._position_frame_view)
+        self._activate_shared_page()
 
     def eventFilter(self, watched, event):
         if watched is self.tabs and event.type() == QEvent.Type.Resize and self.frame_view:
             QTimer.singleShot(0, self._position_frame_view)
         return super().eventFilter(watched, event)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'frame_view'):
+            QTimer.singleShot(0, self._position_frame_view)
+
+    def _shared_surface(self):
+        index = self.tabs.currentIndex()
+        if index == 2:
+            return self.frame_surface
+        if index == 3 and self.settings_tabs.currentIndex() == 0:
+            return self.settings_surface
+        if index == 4:
+            return self.tweaks_surface
+        return None
+
     def _position_frame_view(self):
         if self.frame_view:
-            if self.tabs.currentIndex() == 2:
-                point = self.frame_surface.mapTo(self.tabs, QPoint(0, 0))
-                self.frame_view.move(point)
-                self.frame_view.resize(self.frame_surface.size())
+            surface = self._shared_surface()
+            if surface is not None:
+                self.frame_view.setGeometry(QRect(surface.mapTo(self.tabs, QPoint()), surface.size()))
             else:
-                # Keep Chromium mapped but outside the pane until its tab is open.
-                # Hidden tab geometry can be stale after a window resize.
                 self.frame_view.setGeometry(0, 0, 1, 1)
+        if self.preview_view:
+            self.preview_view.resize(self.preview_surface.size())
+
+    def _activate_shared_page(self):
+        self.preview_area.setVisible(self.tabs.currentIndex() == 2)
+        if self.preview_view:
+            self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
+                json.dumps(self.tabs.currentIndex() == 2) + ')')
+        if self.frame_view:
+            self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
+                json.dumps(self._shared_surface() is not None) + ')')
+        if self.tabs.currentIndex() == 3 and self.settings_tabs.currentIndex() == 1:
+            self._request('GET', '/screens/service', callback=self._show_monitor_service)
+            self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
+        if self._shared_surface() is None:
+            if self.frame_view:
+                self.frame_view.lower()
+            self._position_frame_view()
+            return
+        self._create_frame_view()
+        index = self.tabs.currentIndex()
+        if index == 2:
+            view = self._frame_view_name()
+            command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
+            self._create_preview_view()
+            self.preview_title.setText('Panel · VR Preview' if view == 'panel' else 'Bracer · VR Preview')
+            self.preview_view.page().runJavaScript(command)
+        else:
+            page = 'manage' if index == 3 else 'tweaks'
+            command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
+        if self._frame_view_ready:
+            self.frame_view.page().runJavaScript(command)
+        self._position_frame_view()
+        self.frame_view.raise_()
+        QTimer.singleShot(0, self._position_frame_view)
 
     def _tab_changed(self, index):
-        self.frame_refresh_button.setVisible(index == 2)
+        self.frame_refresh_button.setVisible(index in (2, 3, 4))
         self.add_widget_button.setVisible(index == 0)
         if index == 0 and self.isVisible():
             self.refresh_dashboard_widgets()
         if index == 1 and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
-        if index == 2 and self.isVisible():
-            # Keep page activation outside currentChanged; the view is normally preloaded.
-            QTimer.singleShot(0, lambda: self.open_frame_controls() if self.tabs.currentIndex() == 2 else None)
-        elif self.frame_view:
-            self.frame_view.lower()
-            self._position_frame_view()
+        QTimer.singleShot(0, self._activate_shared_page)
+
+    def _create_preview_view(self):
+        if self.preview_view:
+            return
+        self.preview_view = QWebEngineView(self.preview_surface)
+        self.preview_view.page().setBackgroundColor(QColor(self.colors['surface']))
+        channel = QWebChannel(self.preview_view.page())
+        self.preview_bridge = FrameBridge(self, self.preview_view)
+        channel.registerObject('frameBridge', self.preview_bridge)
+        self.preview_view.page().setWebChannel(channel)
+        self.preview_channel = channel
+        html = self._frame_html('preview')
+        self.preview_view.loadFinished.connect(lambda ok: self.preview_view.page().runJavaScript(
+            'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')') if ok else None)
+        self.preview_view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
+        self.preview_view.show()
+
+    def _frame_html(self, role):
+        script = HERE / 'main_ui.js' if (HERE / 'main_ui.js').exists() else HERE.parent / 'modules/dock_folders/main_ui.js'
+        return (HERE / 'frame_panel.html').read_text('utf-8').replace('__FRAMEWORK_SCRIPT__',
+            QUrl.fromLocalFile(str(script)).toString()).replace('__FRAMEWORK_ROLE__', role).replace(
+                '__FRAMEWORK_VIEW__', self._frame_view_name())
 
     def _create_frame_view(self):
         if self.frame_view:
@@ -2512,9 +2586,7 @@ class Window(QMainWindow):
         self.frame_bridge = FrameBridge(self, self.frame_view)
         self.frame_channel.registerObject('frameBridge', self.frame_bridge)
         self.frame_view.page().setWebChannel(self.frame_channel)
-        script = HERE / 'main_ui.js' if (HERE / 'main_ui.js').exists() else HERE.parent / 'modules/dock_folders/main_ui.js'
-        html = (HERE / 'frame_panel.html').read_text('utf-8').replace('__FRAMEWORK_SCRIPT__',
-                                                                  QUrl.fromLocalFile(str(script)).toString())
+        html = self._frame_html('controls')
         self._position_frame_view()
         self.frame_view.show()
         self.frame_view.lower()
@@ -2528,14 +2600,7 @@ class Window(QMainWindow):
         self._frame_view_ready = ok
         if ok:
             self.frame_placeholder.hide()
-            if self._frame_view_name() == 'bracer':
-                QTimer.singleShot(500, lambda: view.page().runJavaScript(
-                    "window.FrameWorkUI?.setView?.('bracer')") if view is self.frame_view else None)
-            if self._pending_frame_page:
-                page = self._pending_frame_page
-                self._pending_frame_page = None
-                QTimer.singleShot(500, lambda: view.page().runJavaScript(
-                    'window.FrameWorkUI?.openPage(' + json.dumps(page) + ')') if view is self.frame_view else None)
+            QTimer.singleShot(500, self._activate_shared_page)
         else:
             self.frame_placeholder.setText('Frame controls could not load. Select Refresh to try again.')
         if self._waiting_to_show:
@@ -2550,6 +2615,12 @@ class Window(QMainWindow):
             QTimer.singleShot(100, self._show_window)
 
     def _dispose_frame_view(self):
+        if self.preview_view:
+            self.preview_bridge.stop()
+            self.preview_view.page().runJavaScript('window.FrameWorkUI?.dispose?.()')
+            self.preview_view.deleteLater()
+            self.preview_view = None
+            self.preview_bridge = None
         if not self.frame_view:
             return
         self.frame_bridge.stop()
@@ -2562,20 +2633,25 @@ class Window(QMainWindow):
         self.frame_placeholder.show()
 
     def open_frame_controls(self):
-        created = not self.frame_view
-        self._create_frame_view()
-        self._position_frame_view()
-        self.frame_view.raise_()
-        # Back on the tab: anything changed in the headset meanwhile is shown at once.
-        if not created and self._frame_view_ready and self.frame_bridge:
+        self._activate_shared_page()
+        if self._frame_view_ready and self.frame_bridge:
             self.frame_bridge.refresh()
-        self.frame_view.page().runJavaScript("if(window.FrameWorkUI&&document.getElementById('framework-main')?.style.display==='none')FrameWorkUI.toggleMenu()")
 
     def refresh_frame(self):
         self._create_frame_view()
         if not self._frame_view_ready:
             self.frame_view.reload()
         self.frame_bridge.refresh()
+        if self.preview_bridge:
+            self.preview_bridge.refresh()
+
+    def _settings(self):
+        self.settings_tabs = QTabWidget()
+        self.settings_surface = QWidget()
+        self.settings_tabs.addTab(self.settings_surface, 'FrameWork')
+        self.settings_tabs.addTab(self._pc_settings(), 'PC Companion')
+        self.settings_tabs.currentChanged.connect(lambda _index: self._activate_shared_page())
+        return self.settings_tabs
 
     def _settings_column(self):
         """A scroll page whose content is a centred column, like the Frame's settings pages."""
@@ -2593,7 +2669,7 @@ class Window(QMainWindow):
         outer.addStretch()
         return page, layout
 
-    def _settings(self):
+    def _pc_settings(self):
         page, layout = self._settings_column()
         group = SettingsGroup('Frame Connection')
         self.host_edit = QLineEdit(self.frame_host)
@@ -2623,6 +2699,42 @@ class Window(QMainWindow):
         self.pairing_label = QLabel(pairing_summary(), objectName='rowHint')
         self.pairing_label.setWordWrap(True)
         group.add(setting_row('Pairing', self.pairing_label, renew))
+        layout.addWidget(group)
+
+        group = SettingsGroup('Monitors')
+        self.monitor_service_switch = ThemedSwitch('')  # the row already names it
+        self.monitor_service_switch.setAccessibleName('PC Capture Service')
+        self.monitor_service_switch.setEnabled(False)
+        self.monitor_service_switch.toggled.connect(self._set_monitor_service)
+        self.monitor_service_note = QLabel('Checking PC capture service…', objectName='rowHint')
+        self.monitor_service_note.setWordWrap(True)
+        group.add(setting_row('PC Capture Service', self.monitor_service_note, self.monitor_service_switch))
+        self.monitor_rate_state = None
+        self.monitor_rate_target = QComboBox()
+        self.monitor_rate_target.setAccessibleName('Monitor for frame rate')
+        self.monitor_rate_target.currentIndexChanged.connect(self._monitor_rate_selected)
+        self.monitor_rate_picker = QComboBox()
+        self.monitor_rate_picker.setAccessibleName('Monitor frame rate')
+        for value in (0, 15, 30, 45, 60, 72, 90, 120, 144):
+            self.monitor_rate_picker.addItem('Use default' if value == 0 else str(value) + ' FPS', value)
+        self.monitor_rate_picker.setEnabled(False)
+        self.monitor_rate_picker.activated.connect(self._set_monitor_rate)
+        self.monitor_rate_note = QLabel('', objectName='rowHint')
+        self.monitor_rate_note.setWordWrap(True)
+        group.add(setting_row('Monitor', 'Choose a monitor or the default for monitors without their own cap.', self.monitor_rate_target))
+        self.monitor_primary_button = QPushButton('Use as Primary')
+        self.monitor_primary_button.clicked.connect(self._set_primary_monitor)
+        group.add(setting_row('Frame Rate', self.monitor_rate_note, self.monitor_rate_picker, self.monitor_primary_button))
+        self.monitor_secondary_limit = QComboBox()
+        self.monitor_secondary_limit.setAccessibleName('Secondary monitor FPS limit')
+        for fps in (15, 30, 45, 60):
+            self.monitor_secondary_limit.addItem(str(fps) + ' FPS', fps)
+        self.monitor_secondary_limit.setEnabled(False)
+        self.monitor_secondary_limit.activated.connect(self._set_secondary_limit)
+        group.add(setting_row('Secondary Limit',
+            'Maximum for each additional monitor after connection capacity is measured; the shared budget can lower it further.', self.monitor_secondary_limit))
+        group.add(setting_row('Frame Integration',
+                              'Turn off Frame Integration in Settings → FrameWork → System to stop monitor docking, input and tracking on the Frame.'))
         layout.addWidget(group)
 
         group = SettingsGroup('Folders', 'Applied to both devices')
@@ -2679,6 +2791,86 @@ class Window(QMainWindow):
         group.add(setting_row('Conflicting Tools', self.conflicts_label, conflicts))
         layout.addWidget(group)
         return page
+
+    def _show_monitor_rates(self, data):
+        previous = self.monitor_rate_target.currentData()
+        self.monitor_rate_state = data
+        settings = data.get('settings', {})
+        with QSignalBlocker(self.monitor_rate_target):
+            self.monitor_rate_target.clear()
+            for monitor in settings.get('screens', []):
+                self.monitor_rate_target.addItem(monitor.get('source_id') or monitor['id'], monitor['id'])
+            self.monitor_rate_target.addItem('Default frame rate', None)
+            found = self.monitor_rate_target.findData(previous) if previous else 0
+            self.monitor_rate_target.setCurrentIndex(max(0, found))
+        with QSignalBlocker(self.monitor_secondary_limit):
+            self.monitor_secondary_limit.setCurrentIndex(self.monitor_secondary_limit.findData(settings.get('secondary_fps', 30)))
+        live = data.get('status', {})
+        self.monitor_secondary_limit.setEnabled(not live.get('connected') or bool(live.get('features', {}).get('monitor_budget')))
+        self._monitor_rate_selected()
+
+    def _set_secondary_limit(self, index):
+        value = self.monitor_secondary_limit.itemData(index)
+        self._request('POST', '/screens/control', {'action': 'budget', 'settings': {'secondary_fps': value}}, self._show_monitor_rates)
+
+    def _monitor_rate_selected(self, _index=0):
+        if not self.monitor_rate_state:
+            return
+        identity = self.monitor_rate_target.currentData()
+        settings = self.monitor_rate_state.get('settings', {})
+        live = self.monitor_rate_state.get('status', {})
+        saved = next((m for m in settings.get('screens', []) if m['id'] == identity), {})
+        value = saved.get('fps', 0) if identity else settings.get('fps', 30)
+        with QSignalBlocker(self.monitor_rate_picker):
+            self.monitor_rate_picker.setCurrentIndex(self.monitor_rate_picker.findData(value))
+        compatible = not live.get('connected') or live.get('features', {}).get('per_monitor_fps')
+        self.monitor_rate_picker.setEnabled(bool(compatible))
+        report = next((m for m in live.get('screens', []) if m['id'] == identity), {})
+        note = ('Restart SteamVR normally to load individual frame-rate controls.' if not compatible else
+                'Applies to this monitor; other monitors keep their own frame rates.' if identity else
+                'Used by monitors without an individual cap.')
+        if report:
+            note += f" Capture/upload cap: {report.get('fps_cap', '—')} FPS; source: {report.get('source_fps') or 'pending'} FPS."
+            if isinstance(report.get('observed_upload_fps'), (int, float)):
+                note += f" Observed uploads: {report['observed_upload_fps']:.1f} FPS."
+        note += ' The headset refresh rate and Steam streaming settings can limit the displayed rate.'
+        primary = settings.get('primary_screen') or next((m['id'] for m in settings.get('screens', [])), None)
+        self.monitor_primary_button.setEnabled(bool(identity) and identity != primary and bool(compatible))
+        budget = live.get('rate_budget', {})
+        transport = budget.get('transport') or self.monitor_rate_state.get('budget', {})
+        note += f" Secondary cap: {budget.get('secondary_fps_cap', 15)} FPS; shared capture budget: {budget.get('pixel_budget_mpps', 800)} MP/s."
+        if transport.get('measured'):
+            note += f" Measured connection: {transport['measured_mbps']} Mbit/s; stream ceiling: {budget.get('stream_limit_mbps') or transport['usable_mbps']} Mbit/s."
+        else:
+            note += ' No measured connection capacity yet.'
+        self.monitor_rate_note.setText(note)
+
+    def _set_primary_monitor(self):
+        identity = self.monitor_rate_target.currentData()
+        if identity:
+            self._request('POST', '/screens/control', {'action': 'primary', 'screen': identity}, self._show_monitor_rates)
+
+    def _set_monitor_rate(self, index):
+        identity = self.monitor_rate_target.currentData()
+        fps = self.monitor_rate_picker.itemData(index)
+        if fps == 0 and identity is None:
+            self._monitor_rate_selected()
+            return
+        self.monitor_rate_picker.setEnabled(False)
+        payload = {'action': 'set', 'settings': {'fps': fps}}
+        if identity:
+            payload['screen'] = identity
+        self._request('POST', '/screens/control', payload, self._show_monitor_rates)
+
+    def _set_monitor_service(self, enabled):
+        self.monitor_service_switch.setEnabled(False)
+        self._request('POST', '/screens/service', {'enabled': enabled}, self._show_monitor_service)
+
+    def _show_monitor_service(self, data):
+        with QSignalBlocker(self.monitor_service_switch):
+            self.monitor_service_switch.setChecked(data.get('enabled') is True)
+        self.monitor_service_switch.setEnabled(True)
+        self.monitor_service_note.setText(data.get('error') or data.get('note', ''))
 
     def backup_configuration(self):
         """One zip with the Frame's settings (when reachable) and this app's settings."""
@@ -2870,7 +3062,9 @@ class Window(QMainWindow):
         command = ('test -x /home/steamos/.local/share/framework/current/frameworkctl.py '
                    '&& systemctl --user is-active --quiet framework.service && echo installed')
         self._ssh(command, lambda _raw: None, timeout=12000,
-                  on_error=lambda _exc: self.show_installation())
+                  on_error=lambda _exc: self.message.setText(
+                      'Frame unavailable or FrameWork is stopped. Connect the Frame and retry. '
+                      'Installation is available in Settings → PC Companion.'))
 
     def show_installation(self):
         if self.install_dialog and self.install_dialog.isVisible():
@@ -3050,6 +3244,8 @@ class Window(QMainWindow):
             self.manifest_process = None
         if self.frame_bridge:
             self.frame_bridge.stop()
+        if self.preview_bridge:
+            self.preview_bridge.stop()
         for process in tuple(self.utility_processes):
             process.blockSignals(True)
             process.kill()
@@ -3084,14 +3280,26 @@ class Window(QMainWindow):
                 temp.unlink(missing_ok=True)
 
     def apply_theme(self, name, colors, persist_icon=False):
+        # Called on every Frame state reply (every few seconds; more on the Bracer view). Restyling
+        # repolishes every widget, which cost up to 16% of a core with nothing changing.
+        applied = (name, tuple(sorted(colors.items())))
+        if applied == getattr(self, '_applied_theme', None):
+            if persist_icon:  # the first Frame reply saves the icon even if the palette matched
+                try:
+                    self._apply_icon(colors, True)
+                except (OSError, ValueError) as exc:
+                    self.message.setText('Could not update the FrameWork icon: ' + str(exc))
+            return
+        self._applied_theme = applied
         self.theme_name, self.colors = name, dict(colors)
         c = colors
         if self.frame_view:
             self.frame_view.page().setBackgroundColor(QColor(colors['surface']))
-        for board in [getattr(self, 'overview_board', None), *self.boards.values()]:
-            if board:
-                board.setProperty('marker_color', colors['selected'])
-                board.setProperty('marker_edge', colors['focus'])
+        if self.preview_view:
+            self.preview_view.page().setBackgroundColor(QColor(colors['surface']))
+        if getattr(self, 'overview_board', None):
+            self.overview_board.setProperty('marker_color', colors['selected'])
+            self.overview_board.setProperty('marker_edge', colors['focus'])
         self.setStyleSheet('''
             QWidget#root, QWidget#framePage, QWidget#scrollPage, QScrollArea {
                 background: %(surface)s; color: %(text)s; }
@@ -3120,9 +3328,9 @@ class Window(QMainWindow):
                 background: %(control)s; color: %(text)s; alternate-background-color: %(surface-raised)s;
                 border: 1px solid %(border)s; selection-background-color: %(selected)s;
                 selection-color: %(text)s; }
-            QFileDialog QComboBox { background: %(control)s; color: %(text)s;
+            QComboBox { background: %(control)s; color: %(text)s;
                 border: 1px solid %(border)s; border-radius: 7px; padding: 7px; }
-            QFileDialog QComboBox QAbstractItemView { background: %(surface-raised)s;
+            QComboBox QAbstractItemView { background: %(surface-raised)s;
                 color: %(text)s; selection-background-color: %(selected)s; }
             QFileDialog QToolButton { background: %(control)s; color: %(text)s;
                 border: 1px solid %(border)s; border-radius: 7px; padding: 5px; }
@@ -3163,8 +3371,8 @@ class Window(QMainWindow):
             QPushButton#cardChevron:hover { background: %(control-hover)s; }
             QPushButton#transferArrow { font-size: 22px; font-weight: 700; color: %(accent)s;
                                         padding: 0; border-color: %(accent)s; }
-            QPushButton:focus, QLineEdit:focus { border: 2px solid %(focus)s; }
-            QLineEdit { background: %(control)s; border: 1px solid %(border)s;
+            QPushButton:focus, QLineEdit:focus, QDoubleSpinBox:focus { border: 2px solid %(focus)s; }
+            QLineEdit, QDoubleSpinBox { background: %(control)s; border: 1px solid %(border)s;
                         border-radius: 7px; padding: 7px; }
             QTabWidget::pane { background: %(surface)s; border: 0; }
             QTabBar::tab { background: transparent; color: %(inactive)s; padding: 9px 22px;
@@ -3200,9 +3408,8 @@ class Window(QMainWindow):
         QApplication.instance().setStyleSheet(self.styleSheet())
         self.overview_board.setProperty('marker_color', colors['selected'])
         self.overview_board.setProperty('marker_edge', colors['focus'])
-        for board in [self.overview_board, *self.boards.values()]:
-            for item in board.cards:
-                item.resize_handle.update()
+        for item in self.overview_board.cards:
+            item.resize_handle.update()
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
@@ -3974,7 +4181,7 @@ class Window(QMainWindow):
         reason = str(capture.get('reason') or ('Desktop capture is stuck.' if state == 'stuck' else ''))
         self.capture_reason.setText(reason)
         self.capture_reason.setVisible(bool(reason))
-        self.hangs_label.setText("Stuck captures in Steam's current log: " + str(capture.get('hangs_detected', 0)))
+        self.hangs_label.setText("Stuck captures in Steam's log: " + str(capture.get('hangs_detected', 0)))
         repair = data.get('repair', {})
         repair_message = str(repair.get('message') or '')
         self.repair_label.setText(repair_message)
@@ -4029,8 +4236,7 @@ class Window(QMainWindow):
         self.connection_label.setText('Connected' if connected else 'Disconnected')
         self.connection_label.setToolTip(('FrameWork is responding on ' if connected else
                                           'FrameWork is not responding on ') + self.frame_host)
-        self.connection_dot.setStyleSheet('color: ' +
-                                          (self.colors['accent'] if connected else self.colors['inactive']) + ';')
+        set_color(self.connection_dot, self.colors['accent'] if connected else self.colors['inactive'])
         percent = battery.get('percent') if isinstance(battery, dict) else None
         self.battery_bar.set_reading(percent if isinstance(percent, int) and not isinstance(percent, bool) else None,
                                      self.colors)
@@ -4038,7 +4244,7 @@ class Window(QMainWindow):
         plugged = isinstance(battery, dict) and (battery.get('plugged') is True or charging)
         self.power_mark.set_state(charging, plugged, self.colors)
         battery_color = self.colors['blue'] if percent is not None and percent <= 20 and not charging else self.colors['accent']
-        self.battery_label.setStyleSheet('color: ' + battery_color + ';')
+        set_color(self.battery_label, battery_color)
         if percent is None:
             self.battery_label.setText('—')
             self.battery_label.setToolTip('Frame battery reading unavailable' if connected else 'Connect to see Frame battery')
@@ -4126,11 +4332,14 @@ class Window(QMainWindow):
             return
         if was_online is not None and was_online != online:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.connection?.(' + json.dumps(online) + ')')
+            if self.preview_view:
+                self.preview_view.page().runJavaScript('window.FrameWorkUI?.connection?.(' + json.dumps(online) + ')')
         if not online:
             return
         previous = getattr(self, '_frame_serial', None)
         self._frame_serial = serial
-        if (was_online is False or (serial is not None and previous is not None and serial != previous)) and self.frame_bridge:
+        if (was_online is False or (serial is not None and previous is not None and serial != previous) or
+                not getattr(self.frame_bridge, '_state_loaded', True)) and self.frame_bridge:
             self.frame_bridge.refresh()
 
     def renew_pairing(self):

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from framework.config import Store
-from framework.overlay import OverlayWorker
+from framework.overlay import OverlayWorker, steamvr_running
 from framework.server import FrameWork
 
 
@@ -175,12 +175,30 @@ class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))
 
-            async def toggle():
+            async def toggle(*, dashboard=False):
+                self.assertTrue(dashboard)
                 return True
 
             app.overlay.toggle = toggle
             result = await app.rpc('bar', {'action': 'toggle_menu', 'arg': {}})
             self.assertEqual(result, {'ok': True, 'open': True})
+
+    async def test_dashboard_summon_message_preserves_ordinary_scene_toggles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            worker = app.overlay
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+                worker.toggle_reply.set_result(True)
+                return True
+
+            with patch.object(worker, 'start', new=AsyncMock(return_value=True)), \
+                    patch.object(worker, 'send', side_effect=send):
+                self.assertTrue(await worker.toggle(dashboard=True))
+                self.assertTrue(await worker.toggle())
+            self.assertEqual(sent, [{'type': 'toggle', 'dashboard': True}, {'type': 'toggle'}])
 
 
 if __name__ == '__main__':
@@ -241,10 +259,27 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(valid_placement({**base, 'wrist': turned})['wrist'],
                          {'side': -0.02, 'tilt': -30.0, 'roll': 170.0, 'spin': -180.0, 'touch': 0.03})
         for bad in ({'hand': 'middle'}, {'on': 1}, {'size': 0.5}, {'angle': 90}, {'along': float('inf')}, {'extra': 1},
-                    {'side': 0.2}, {'tilt': 95}, {'spin': 181}, {'touch': 0.001}, {'touch': 0.1},
-                    {'rail': []}, {'rail': ['home', 'home']}, {'rail': ['games']}, {'rail': 'home'},
+                    {'side': 0.4}, {'tilt': 95}, {'spin': 181}, {'touch': 0.001}, {'touch': 0.1},
+                    {'rail': ['home', 'home']}, {'rail': ['games']}, {'rail': 'home'},
                     {'panelWidth': 0.9}, {'anim': -1}, {'panelInput': 'gaze'}, {'place': 'ankle'},
                     {'otherSide': {'size': 0.04}}, {'otherSide': {'roll': 200}}, {'otherSide': []},
                     {'buttonInput': 'gaze'}, {'locked': 'no'}, {'homes': {'ankle': {}}}, {'homes': {'inner': {'size': 1}}},
                     {'homes': []}):
             self.assertIsNone(valid_placement({**base, 'wrist': {**wrist, **bad}}), bad)
+
+
+class SteamVRRunningTests(unittest.TestCase):
+    def test_remembers_the_compositor_and_notices_it_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            for pid, name in (('100', 'bash'), ('200', 'vrcompositor'), ('self', 'python3')):
+                (proc / pid).mkdir(); (proc / pid / 'comm').write_text(name + '\n')
+            self.assertTrue(steamvr_running(proc))
+            # Found again from its PID alone: the other processes are not read.
+            with patch.object(Path, 'iterdir', side_effect=AssertionError('scanned every process')):
+                self.assertTrue(steamvr_running(proc))
+            (proc / '200' / 'comm').write_text('bash\n')  # ended; its PID reused
+            self.assertFalse(steamvr_running(proc))
+            (proc / '300').mkdir(); (proc / '300' / 'comm').write_text('vrcompositor\n')
+            self.assertTrue(steamvr_running(proc))
+

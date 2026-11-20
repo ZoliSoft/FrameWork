@@ -13,8 +13,9 @@ import time
 import uuid
 from pathlib import Path
 
+from . import __version__ as VERSION
 from .cdp import WebSocket, overlay_pages, pages
-from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS, STRIP_ITEMS, CLOCK_SIZES
+from .config import Store, ID, MAX_FOLDERS, MAX_MEMBERS, STRIP_ITEMS, CLOCK_SIZES, validate_module_order
 from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
@@ -28,6 +29,7 @@ from .connection import Health
 from . import notifications
 from .stream_indicator import SOURCE as STREAM_SOURCE, read_indicator, press_stop, read_hosts, start_stream
 from .steam_frame import read_active_frame
+from .monitor_input import MonitorGripInput
 from .modules import ModuleRegistry
 from .overlay import OverlayWorker
 from . import controls as controls_settings
@@ -35,6 +37,8 @@ from .input_worker import InputWorker
 from .programs import PREFIX as PROGRAM, Programs
 from .devices import Devices
 from .radios import Radios
+from .steam_audio import SteamAudio
+from .steam_room_view import RoomView
 from . import vrsettings
 from .customization import (theme_catalog, theme_colors, save_theme, delete_theme, reset_theme, passthrough_hue, movie_catalog,
                             import_movie, importable_movies, remove_movie, save_movie_folder, DEFAULT_MOVIE_FOLDER)
@@ -44,6 +48,8 @@ from . import splash
 from . import backup
 from .config import validate as validate_config
 from .overlay import valid_placement
+from .screen_docking import validate_snapshot as validate_screen_docking
+from .screen_docking import validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target, validate_attachments, detach_removed
 from . import desktop_rpc
 from .desktop_utilities import (CONTENT_SUBFOLDERS, content_folders, list_files as list_transfer_files,
                                 transfer_folder, validate_pc_folder,
@@ -88,7 +94,7 @@ CLEAN = {
 }
 
 
-PANEL_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'tweaks', 'manage')
+PANEL_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage')
 
 
 class FrameWork:
@@ -104,6 +110,7 @@ class FrameWork:
         self.activation_attempts = set()
         self.verified_keys = set()
         self.reports = 0
+        self._library_sessions = {}
         self.started = time.monotonic()
         self._diagnostic_cpu = None
         self._stream_last = None
@@ -118,8 +125,13 @@ class FrameWork:
         self.registry = ModuleRegistry(ROOT / 'modules')
         self.source = {ctx: self.registry.context('dock_folders', ctx) for ctx in TARGETS}
         self.overlay = OverlayWorker(self)
+        self.monitor_alignment = RuntimeAlignment()
+        self.monitor_header_request = None
+        self.monitor_dock_status = {'ready':False,'reason':''}
         self.controls = InputWorker(self)  # the aux button, knocks and headset taps (Controls)
         self.programs = Programs()
+        self.steam_audio = SteamAudio(lambda expression: self.programs._evaluate(expression))
+        self.room_view_ui = RoomView()
         self.devices = Devices(self.programs._evaluate, sources=[
             ('frame', self.frame_tracked),
             ('pc', self.pc_tracked)])
@@ -178,7 +190,7 @@ class FrameWork:
 
     def state(self):
         placement = self.overlay.load_placement() or {}
-        return {'version': '1.0.22', 'config': self.store.snapshot(),
+        return {'version': VERSION, 'config': self.store.snapshot(),
                 'panel_attachment': {'attached': bool(placement.get('attached')),
                                      'available': self.overlay.native_available()},
                 'panel_state': self.overlay.panel_summary(placement),
@@ -475,8 +487,15 @@ class FrameWork:
         if items['wifi'] and out['radios'].get('wifi'):
             out['wifi_signal'] = await asyncio.to_thread(wifi_signal)
         if items['audio']:
-            out['audio'] = await asyncio.to_thread(audio.status)
-            out['microphone'] = await asyncio.to_thread(audio.status, target=audio.SOURCE)
+            current_audio = await self.steam_audio.status()
+            if current_audio is not None:
+                out['audio'] = {**current_audio['main'], 'backend': 'steam_vr'}
+                out['microphone'] = current_audio['microphone']
+                if current_audio['mirror']['available']:
+                    out['audio_mirror'] = current_audio['mirror']
+            else:
+                out['audio'] = await asyncio.to_thread(audio.status)
+                out['microphone'] = await asyncio.to_thread(audio.status, target=audio.SOURCE)
         if items['notifications']:
             # Steam's notifications, read from Steam at most every few seconds.
             if not self._notes or time.monotonic() - self._notes[0] > 4:
@@ -706,12 +725,74 @@ class FrameWork:
             if which == 'main':
                 asyncio.create_task(self.refresh_programs())
             return self.state()
+        if action in ('screens_service_status', 'screens_service_enabled') and which == 'main':
+            if action == 'screens_service_enabled':
+                if set(arg) != {'enabled'} or type(arg['enabled']) is not bool:
+                    raise ValueError('Invalid monitor service toggle')
+                return await asyncio.to_thread(self.pc.call, 'POST', '/screens/service', arg)
+            return await asyncio.to_thread(self.pc.call, 'GET', '/screens/service')
+        if action=='desktop_keyboard' and which=='main':
+            if not isinstance(arg,dict) or set(arg)!={'on'} or type(arg['on']) is not bool:raise ValueError('Invalid keyboard request')
+            if arg['on']:
+                live=await asyncio.to_thread(self.pc.call,'GET','/screens')
+                if not live.get('input',{}).get('desktop_keyboard'):raise ValueError('Restart SteamVR and approve desktop keyboard access in the sharing dialog')
+            await self.overlay.send({'type':'desktop_keyboard','on':arg['on']})
+            return None
+        if action=='desktop_key' and which=='main':
+            return await asyncio.to_thread(self.pc.call,'POST','/screens/keyboard',arg)
         if action == 'desktop_status' and which == 'main':
             # One small read-only reply for the PC header and theme sync. Avoid the
             # broader state refresh and Control Strip's radio/device probes.
             battery = frame_battery(Path('/sys'))
-            return {'version': '1.0.22', 'config': self.store.snapshot(), 'state_serial': self.state_serial,
+            return {'version': VERSION, 'config': self.store.snapshot(), 'state_serial': self.state_serial,
                     'battery': {key: battery[key] for key in ('percent', 'state', 'charging', 'plugged')}}
+        if action == 'screens_docking' and which == 'main':
+            # Keep PC-world geometry out of the Frame's native target-key list:
+            # its standing universe and OpenVR handles belong to another runtime.
+            reply = await asyncio.to_thread(self.pc.call, 'GET', '/screens/docking')
+            if not isinstance(reply, dict) or type(reply.get('available')) is not bool:
+                raise ValueError('Invalid PC monitor docking response')
+            snapshot = validate_screen_docking(reply['snapshot']) if reply.get('snapshot') is not None else None
+            if reply['available'] and (snapshot is None or not snapshot['targets']):
+                raise ValueError('Available PC monitors require valid geometry')
+            return {'available': reply['available'], 'snapshot': snapshot, 'frame_attachment_ready': False,
+                    'reason': 'Choose a target in Monitors to establish a PC-to-Frame mapping.'}
+        if action in ('screens_status','screens_action') and which=='main':
+            if not self.store.state['modules'].get('screens',{'enabled':True})['enabled']:
+                raise ValueError('Monitors is turned off')
+            if action=='screens_status':
+                reply=await asyncio.to_thread(self.pc.call,'GET','/screens/controls')
+                grip=getattr(self,'monitor_grip',None)
+                return {**reply,'dock':validate_dock(self.store.state['modules'].get('screens',{}).get('dock',{})),
+                        'dock_status':self.monitor_dock_status,
+                        'headset_input':grip.status(self.overlay.monitor_tracking or {}) if grip else None}
+            if (not isinstance(arg,dict) or set(arg)-{'action','screen','value','settings'} or
+                    arg.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget')):
+                raise ValueError('Invalid monitor control')
+            return await asyncio.to_thread(self.pc.call,'POST','/screens/control',arg)
+        if action == 'screens_snap' and which == 'main':
+            dock=validate_dock(self.store.state['modules'].get('screens',{}).get('dock',{}))
+            if arg.get('component') == 'panel':
+                if dock['bar_screen'] is None and dock['screen'] and dock['bar'] in ('left','center','right','across'):
+                    dock['bar_screen']=dock['screen']
+                elif dock['screen'] is None and dock['bar_screen'] is None and not dock['bar'].startswith('steam-'):
+                    dock['bar']='free'
+                dock.update(screen=arg.get('screen'),side=arg.get('side',dock['side']))
+            elif arg.get('component') == 'bar':
+                dock.update(bar_screen=arg.get('screen'),bar=arg.get('bar','free'))
+            else:raise ValueError('Invalid monitor attachment component')
+            return await self.rpc('main',{'action':'screens_dock','arg':dock})
+        if action == 'screens_dock' and which == 'main':
+            if not self.store.state['modules'].get('screens',{'enabled':True})['enabled']:
+                raise ValueError('Monitors is turned off')
+            dock=validate_dock(arg)
+            self.store.mutate(lambda conf:conf['modules'].setdefault('screens',{'enabled':True}).update(dock=dock))
+            # A drag changes selection without invalidating the session's measured alignment.
+            self.monitor_dock_status={'ready':False,'reason':'Aligning monitors…' if dock['screen'] else ''}
+            # The watcher sends fresh, calibrated targets without blanking an existing attachment.
+            if dock['screen']:await self.overlay.scene(opened=True)
+            await self.publish()
+            return {'dock':dock,'dock_status':self.monitor_dock_status}
         if action == 'panel_action' and which == 'main':
             # The PC companion's equivalents of the headset panel's own Settings: text size,
             # Command Bar detach/return and width, and Reset Panel. Validated here and again by
@@ -863,9 +944,9 @@ class FrameWork:
             if action == 'backup_status':
                 return await asyncio.to_thread(status)
             if action == 'backup_export':
-                return await asyncio.to_thread(backup.collect, directory, '1.0.22')
+                return await asyncio.to_thread(backup.collect, directory, VERSION)
             if action == 'backup_save':
-                bundle = await asyncio.to_thread(backup.collect, directory, '1.0.22')
+                bundle = await asyncio.to_thread(backup.collect, directory, VERSION)
                 await asyncio.to_thread(transfer_folder, root + '/Backups', True)
                 await asyncio.to_thread(backup.save, folder, bundle)
                 return await asyncio.to_thread(status)
@@ -885,7 +966,7 @@ class FrameWork:
                 raise ValueError('The backup holds an invalid panel placement')
             # Keep what is being replaced, so a restore can itself be undone.
             await asyncio.to_thread(transfer_folder, root + '/Backups', True)
-            await asyncio.to_thread(backup.save, folder, backup.collect(directory, '1.0.22'))
+            await asyncio.to_thread(backup.save, folder, backup.collect(directory, VERSION))
             async with self.lock:
                 if 'layout.json' in files:
                     self.store.write(files['layout.json'])
@@ -1097,19 +1178,23 @@ class FrameWork:
                         raise ValueError('Already streaming')
                     await start_stream(arg.get('host'))
                     self._hosts = None
-                elif name == 'volume':
-                    await asyncio.to_thread(audio.set_volume, arg.get('value'))
-                    if arg.get('live') is True:
-                        # Sent while the slider is still moving: no need to reread the whole bar.
+                elif name in ('volume', 'mic_volume', 'mirror_volume', 'mute', 'mic_mute', 'mirror_mute'):
+                    channel = 'microphone' if name.startswith('mic_') else 'mirror' if name.startswith('mirror_') else 'main'
+                    is_volume = name.endswith('volume')
+                    if is_volume:
+                        handled = await self.steam_audio.change(channel, volume=arg.get('value'))
+                    else:
+                        handled = await self.steam_audio.change(channel, muted=arg.get('enabled'))
+                    if not handled:
+                        if channel == 'mirror':
+                            raise ValueError('Audio mirroring is unavailable on this Steam build')
+                        target = audio.SOURCE if channel == 'microphone' else audio.SINK
+                        if is_volume:
+                            await asyncio.to_thread(audio.set_volume, arg.get('value'), **({'target': target} if channel == 'microphone' else {}))
+                        else:
+                            await asyncio.to_thread(audio.set_muted, arg.get('enabled'), **({'target': target} if channel == 'microphone' else {}))
+                    if is_volume and arg.get('live') is True:
                         return {'volume': round(arg['value'])}
-                elif name == 'mute':
-                    await asyncio.to_thread(audio.set_muted, arg.get('enabled'))
-                elif name == 'mic_volume':
-                    await asyncio.to_thread(audio.set_volume, arg.get('value'), target=audio.SOURCE)
-                    if arg.get('live') is True:
-                        return {'volume': round(arg['value'])}
-                elif name == 'mic_mute':
-                    await asyncio.to_thread(audio.set_muted, arg.get('enabled'), target=audio.SOURCE)
                 elif name == 'notification':
                     # Open one (its page in Steam), mark one read, dismiss it, mark all read, or mark the list viewed.
                     await notifications.act(arg.get('do'), arg.get('id'))
@@ -1173,9 +1258,9 @@ class FrameWork:
                 return await self.devices.state()
             except (OSError, ConnectionError, RuntimeError, TimeoutError) as exc:
                 raise ValueError('Steam Bluetooth is not reachable') from exc
-        if action in ('tweaks_status', 'set_desktop_fix', 'set_vr_setting',
+        if action in ('settings_status', 'tweaks_status', 'set_desktop_fix', 'set_vr_setting',
                       'repair_pc_desktop', 'stop_pc_game') and which == 'main':
-            if not self.tweaks_enabled():
+            if action not in ('settings_status', 'set_vr_setting') and not self.tweaks_enabled():
                 raise ValueError('Tweaks is disabled')
             if action == 'set_desktop_fix':
                 enabled = arg.get('enabled')
@@ -1303,7 +1388,7 @@ class FrameWork:
             started = time.monotonic()
             if not self.overlay.open:
                 await self.refresh_active_frame()
-            native_open = await self.overlay.toggle()
+            native_open = await self.overlay.toggle(dashboard=True)
             LOG.info('Panel toggle answered in %.0f ms (open=%s)', (time.monotonic() - started) * 1000, native_open)
             if native_open is not None:
                 # Never leave the dashboard fallback panel open beside the native one.
@@ -1657,12 +1742,13 @@ class FrameWork:
             elif action == 'set_module_enabled':
                 module_id, enabled = arg.get('module_id'), arg.get('enabled')
                 if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices',
-                                     'control_strip', 'customization', 'controls') or not isinstance(enabled, bool):
+                                     'control_strip', 'customization', 'controls','screens') or not isinstance(enabled, bool):
                     raise ValueError('Invalid module toggle')
                 def toggle_module(conf):
                     conf['modules'].setdefault('diagnostics', {'enabled': True})
                     conf['modules'].setdefault('tweaks', {'enabled': True})
                     conf['modules'].setdefault('devices', {'enabled': True})
+                    conf['modules'].setdefault('screens', {'enabled':True})
                     conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
                     conf['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
                     conf['modules']['controls'] = controls_settings.merged(conf['modules'].get('controls'))
@@ -1741,6 +1827,9 @@ class FrameWork:
                         # The fan never keeps running a curve that no longer has a name.
                         cooling.update(active_profile='', profile='stock')
                 self.store.mutate(delete_profile)
+            elif action == 'set_module_order':
+                order=validate_module_order(arg.get('order'))
+                self.store.mutate(lambda c:c['modules']['dock_folders'].update(module_order=list(order)))
             elif action == 'set_panel_sides':
                 # Which edge of the active window the panel docks to, and which side of the
                 # panel its navigation bar is on.
@@ -1849,6 +1938,11 @@ class FrameWork:
         self.health.observe_links(links)  # only readings that succeeded; [] means no PC stream
         if links:
             self._stream_last = {'links': links, 'observed_at': int(time.time())}
+        if self.module_enabled('screens') and self.pc.paired():
+            try:
+                await asyncio.to_thread(self.pc.call, 'POST', '/screens/transport', {'links': links})
+            except (OSError, ValueError, RuntimeError, ConnectionError):
+                pass
         return links
 
     def frame_tracked(self):
@@ -1910,6 +2004,16 @@ class FrameWork:
         except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
             LOG.debug('Steam active frame unavailable: %s', exc)
             view = {'keys': [], 'pc_tab': False}
+        session=view.get('stream_session')
+        if session:
+            deadline=self._library_sessions.setdefault(session,time.monotonic()+12)
+            if time.monotonic()<deadline and view.get('pc_tab') and view.get('visible') and view.get('headset_tab') is not None:
+                selected=await self.send_js('bar','Boolean(window.FrameWorkBar&&FrameWorkBar.preferHeadsetLibrary('+
+                                            json.dumps(view['headset_tab'])+'))',True)
+                if selected:
+                    self._library_sessions[session]=0
+                    LOG.info('Selected the headset library for the new PC streaming session')
+            if len(self._library_sessions)>32:self._library_sessions={session:self._library_sessions[session]}
         keys = view['keys']
         if keys != self.active_window_keys:
             self.active_window_keys = keys
@@ -1922,9 +2026,173 @@ class FrameWork:
             LOG.info('Panel %s the PC tabs', 'hidden over' if covered else 'shown again after')
             await self.overlay.send({'type': 'covered', 'on': covered})
 
+    async def watch_monitors(self):
+        grip=MonitorGripInput()
+        self.monitor_grip=grip
+        grip_task=asyncio.create_task(grip.run())
+        # True while the PC has no monitors to offer (no monitor helper running, or no answer at
+        # all). Being paired keeps this watcher active, so without it the Frame would make a new
+        # TLS connection to the PC ten times a second, all day (3.6 ms of CPU each on the Frame).
+        idle=False
+        async def relay_frame():
+            while True:
+                local=self.overlay.monitor_tracking or {}
+                if grip.enabled and local.get('physical_pointer') is True and time.monotonic()-self.overlay.monitor_tracking_at<=0.3:
+                    await self.overlay.send({'type':'controller_input','frame_session':local['session'],
+                        'frame_clock_ms':local.get('clock_ms'),**grip.snapshot(local,pointer=True)})
+                await asyncio.sleep(1/60 if grip.enabled and not idle else 0.5)
+        frame_input_task=asyncio.create_task(relay_frame())
+        was_active=False
+        # Keep at most one blocking PC request in flight. A timed-out thread
+        # cannot be cancelled; starting replacements would exhaust the executor.
+        pending=None
+        started=0
+        sent_theme=None
+        moving=False
+        sharing=True
+        grip_needed=True
+        control_request=None
+        def sample_monitors(palette,controls):
+            nonlocal sent_theme
+            reply=self.pc.call('POST','/screens/docking',controls) if controls is not None else self.pc.call('GET','/screens/docking')
+            identity=(reply.get('snapshot',{}).get('runtime_session_id'),tuple(sorted(palette.items()))) if isinstance(reply.get('snapshot'),dict) else None
+            if reply.get('features',{}).get('chrome_theme') and identity!=sent_theme:
+                try:self.pc.call('POST','/screens/theme',palette if reply.get('features',{}).get('chrome_palette') else {k:v for k,v in palette.items() if k!='blue'});sent_theme=identity
+                except (OSError,RuntimeError,ValueError):pass
+            return reply
+        try:
+            while not self.stop.is_set():
+                module=self.store.state['modules'].get('screens',{})
+                dock=validate_dock(module.get('dock',{}))
+                active=module.get('enabled',True) and (bool(dock['screen'] or dock['bar_screen']) or self.pc.paired())
+                grip.set_enabled(active)
+                if active:
+                    message={'type':'monitor_dock','requested':bool(dock['screen']),'target':None,'bar_target':None,
+                             'targets':[],'selection':dock,'side':dock['side'],'bar':dock['bar'],
+                             'bar_requested':dock['bar'] in ('left','center','right','across') and bool(dock['bar_screen'] or dock['screen'])}
+                    reply=None
+                    try:
+                        await self.overlay.send({'type':'monitor_watch','on':True})
+                        if pending is None:
+                            started=time.monotonic()
+                            outgoing=control_request
+                            if outgoing is not None and 'controller_input' in outgoing:
+                                latest=self.overlay.monitor_tracking or {}
+                                tracked=latest if started-self.overlay.monitor_tracking_at<=0.3 else {}
+                                outgoing={**outgoing,'controller_input':{**outgoing['controller_input'],
+                                    **grip.snapshot(tracked, pointer="trigger_known" in outgoing["controller_input"]["hands"]["left"], distances=tracked.get('pointer_distances') if "ui_distance" in outgoing["controller_input"]["hands"]["left"] else None)}}
+                            customization=self.store.state['modules'].get('customization',{})
+                            palette=theme_colors(customization if customization.get('enabled',True) else {})
+                            pending=asyncio.create_task(asyncio.to_thread(sample_monitors,{'inactive':palette.get('text','#f4f8ff'),'accent':palette.get('accent','#a675ff'),'blue':palette.get('blue','#30b9ff')},outgoing))
+                        try:
+                            reply=await asyncio.wait_for(asyncio.shield(pending),0.5)
+                        finally:
+                            if pending.done():pending=None
+                        idle=reply.get('snapshot') is None  # the PC's monitor helper is not running
+                        local=self.overlay.monitor_tracking
+                        if time.monotonic()-self.overlay.monitor_tracking_at>0.3 or time.monotonic()-started>0.25:
+                            raise ValueError('Waiting for fresh monitor tracking.')
+                        remote=reply.get('tracking')
+                        if not isinstance(remote,dict) or remote.get('age_ms',1000)>250:
+                            raise ValueError('Waiting for fresh monitor tracking.')
+                        snapshot=validate_screen_docking(reply.get('snapshot'))
+                        if reply.get('features',{}).get('monitor_remove') is True:
+                            released=detach_removed(dock,reply.get('screen_ids'))
+                            if released!=dock:
+                                await self.rpc('main',{'action':'screens_dock','arg':released})
+                                dock=released
+                        header=reply.get('framework_request')
+                        if isinstance(header,dict) and type(header.get('id')) is int and header['id']>=0:
+                            identity=(snapshot['runtime_session_id'],header['id'])
+                            at,clock=header.get('at_ms'),reply.get('input_clock_ms')
+                            fresh=type(at) is int and type(clock) is int and 0<=clock-at<=1500
+                            if self.monitor_header_request is None or self.monitor_header_request[0]!=identity[0]:
+                                self.monitor_header_request=(identity[0],0) if fresh else identity
+                            elif 'at_ms' in header and not fresh:
+                                self.monitor_header_request=identity
+                        if isinstance(header,dict) and type(header.get('id')) is int and header['id']>0:
+                            key=(snapshot['runtime_session_id'],header['id'])
+                            if key!=self.monitor_header_request and any(t['id']==header.get('screen') for t in snapshot['targets']):
+                                self.monitor_header_request=key
+                                group={header['screen']}
+                                for _ in range(32):
+                                    for target in snapshot['targets']:
+                                        if target['id'] in group:
+                                            group.update(target[key] for key in ('linked_left','linked_right','linked_above','linked_below') if target.get(key))
+                                if dock['screen'] in group:
+                                    panel_result=await self.overlay.scene(opened=not self.overlay.open)
+                                else:
+                                    await self.rpc('main',{'action':'screens_snap','arg':{'component':'panel','screen':header['screen'],'side':'right'}})
+                                    panel_result=await self.overlay.scene(opened=True)
+                                await self.overlay.send({'type':'cue','kind':'tab' if panel_result['open'] else 'close'})
+                                dock=validate_dock(self.store.state['modules'].get('screens',{}).get('dock',{}))
+                                message.update(requested=bool(dock['screen']),selection=dock,side=dock['side'])
+                        grip_needed=any(t['visible'] for t in snapshot['targets'])
+                        moving=any(t.get('dragging',False) for t in snapshot['targets'])
+                        sharing=reply.get('streaming') is not False
+                        if (remote.get('session'),remote.get('revision')) != (snapshot['runtime_session_id'],snapshot['space_revision']):
+                            raise ValueError('Waiting for the monitor tracking origin.')
+                        transform=self.monitor_alignment.update(local,remote)
+                        external=reply.get('features',{}).get('external_controls') is True
+                        relay=reply.get('features',{}).get('headset_grip') is True
+                        controls={'runtime_session_id':snapshot['runtime_session_id'],'space_revision':snapshot['space_revision'],
+                                  'attachments':local.get('attachments',[]) if transform is not None and external else []}
+                        if reply.get('features',{}).get('framework_feedback') is True:
+                            controls['panel']={'open':self.overlay.open,'screen':dock['screen']}
+                        if relay:
+                            controls['controller_input']={'frame_session':local['session'],'pc_clock_ms':reply.get('input_clock_ms'),**grip.snapshot(local, pointer=reply.get('features',{}).get('headset_pointer') is True, distances=local.get('pointer_distances',{}) if reply.get('features',{}).get('headset_occlusion') else None)}
+                        control_request=validate_attachments(controls) if relay or (external and transform is not None) else None
+                        message.update(frame_session=local['session'],frame_revision=local['revision'],requested=bool(dock['screen']),selection=dock,
+                            side=dock['side'],bar=dock['bar'],bar_requested=dock['bar'] in ('left','center','right','across') and bool(dock['bar_screen'] or dock['screen']))
+                        all_targets=[{**t,'external_controls':external,'pose':compose_monitor_pose(transform,t['pose'])} for t in snapshot['targets']] if transform is not None else []
+                        targets=[t for t in all_targets if t['visible']]
+                        message['targets']=targets
+                        # Stopping capture keeps its already-docked utilities
+                        # usable, so Resume remains reachable from the Panel.
+                        attachments=[{**t,'visible':True} for t in all_targets] if reply.get('streaming') is False else targets
+                        target=panel_target(attachments,dock['screen'],dock['side'])
+                        bar_id=(dock['bar_screen'] or dock['screen']) if message['bar_requested'] else None
+                        message['target']=target
+                        message['bar_target']=next((t for t in attachments if t['id']==bar_id),None)
+                        expected=[message['target']] if dock['screen'] else []
+                        if message['bar_requested']:expected.append(message['bar_target'])
+                        ready=transform is not None and all(t is not None for t in expected)
+                        self.monitor_dock_status={'ready':ready,'candidate_count':len(targets),'reason':self.monitor_alignment.reason if transform is None else
+                            '' if ready else 'Show the selected monitor to dock to it.'}
+                    except (OSError,RuntimeError,ValueError,LookupError,TimeoutError,TypeError) as exc:
+                        # No answer (unpaired, unreachable, refused); a slow answer is still awaited.
+                        if reply is None and not isinstance(exc,TimeoutError):idle=True
+                        grip_needed=False
+                        control_request=None
+                        self.monitor_alignment=RuntimeAlignment()
+                        self.monitor_dock_status={'ready':False,'reason':str(exc) or 'Monitors unavailable.'}
+                    if dock==validate_dock(self.store.state['modules'].get('screens',{}).get('dock',{})):
+                        await self.overlay.send(message)
+                elif was_active:
+                    await self.overlay.send({'type':'monitor_dock','requested':False,'bar':'free','targets':[]})
+                    await self.overlay.send({'type':'monitor_watch','on':False})
+                    self.monitor_alignment=RuntimeAlignment()
+                    self.monitor_dock_status={'ready':False,'reason':''}
+                if not active and pending is not None:
+                    pending.cancel()
+                    await asyncio.gather(pending,return_exceptions=True)
+                    pending=None
+                was_active=active
+                try:await asyncio.wait_for(self.stop.wait(),timeout=(1 if idle else 1/30 if moving else 0.1 if sharing else 0.25) if active else 1)
+                except TimeoutError:pass
+        finally:
+            grip.set_enabled(False)
+            grip_task.cancel()
+            frame_input_task.cancel()
+            await asyncio.gather(grip_task,frame_input_task,return_exceptions=True)
+            if pending is not None:
+                pending.cancel()
+                await asyncio.gather(pending,return_exceptions=True)
+
     async def watch_active_frame(self):
         while not self.stop.is_set():
-            if self.overlay.open:
+            # Startup selection also runs when the Framework Panel is closed.
+            if self.overlay.open or self.pc.paired():
                 await self.refresh_active_frame()
             try:
                 await asyncio.wait_for(self.stop.wait(), timeout=0.7 if self.overlay.open else 1.5)
@@ -1944,6 +2212,7 @@ class FrameWork:
         tasks.append(asyncio.create_task(self.watch_programs()))
         tasks.append(asyncio.create_task(self.watch_stream_indicator()))
         tasks.append(asyncio.create_task(self.watch_active_frame()))
+        tasks.append(asyncio.create_task(self.watch_monitors()))
         tasks.append(asyncio.create_task(self.overlay.keep_warm(self.stop)))
         tasks.append(asyncio.create_task(self.controls.keep_running(self.stop)))
         tasks.append(asyncio.create_task(self.watch_pc()))

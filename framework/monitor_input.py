@@ -1,0 +1,190 @@
+"""Physical headset Grip state for monitors whose PC input is masked by streaming.
+
+Uses the same loopback input-server subscription as SteamVR's controller
+visualizer. This is a websocket reader, not an OpenVR client. Physical controller state leaves
+this reader; it never injects buttons or changes SteamVR bindings.
+"""
+import asyncio
+import base64
+import hashlib
+import os
+import time
+import uuid
+
+from .cdp import WebSocket
+
+READ_CHECK_SECONDS = 0.5
+SUBSCRIPTION_STALE_SECONDS = 2.0
+RETRY_SECONDS = 1.0
+
+
+class MonitorGripInput:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.enabled = False
+        self.connected = False
+        self.socket = None
+        self.wake = asyncio.Event()
+        self.sequence = 0
+        self.last_message = float('-inf')
+        self.error = ''
+        self.hands = {}
+        self.required_roles = set()
+
+    def set_enabled(self, enabled):
+        if self.enabled == enabled:
+            return
+        self.enabled = enabled
+        self.hands.clear()
+        self.required_roles.clear()
+        self.last_message = float('-inf')
+        self.wake.set()
+        if not enabled and self.socket:
+            self.socket.writer.close()
+
+    def ingest(self, message):
+        if not isinstance(message, dict) or message.get('type') != 'update_component_states':
+            return
+        device = message.get('device')
+        role = {'/user/hand/left': 'left', '/user/hand/right': 'right'}.get(device) if isinstance(device, str) else None
+        components = message.get('components')
+        if role is None or not isinstance(components, dict) or not components:
+            return
+        self.last_message = self.clock()
+        hand = self.hands.setdefault(role, {'known': False, 'click': False, 'value': 0.0, 'grip': False})
+        for path, kind in (('/input/grip/click', 'click'), ('/input/grip/value', 'value')):
+            if path not in components:
+                continue
+            value = components[path]
+            valid = type(value) is bool if kind == 'click' else type(value) in (int, float) and 0 <= value <= 1
+            if not valid:
+                self.hands.pop(role, None)
+                return
+            hand[kind] = value
+            hand['known'] = True
+        hand['grip'] = hand['click'] or hand['value'] >= (0.05 if hand['grip'] else 0.10)
+        for path, key in (('/input/trigger/click', 'trigger_click'), ('/input/trigger/value', 'trigger_value')):
+            if path in components:
+                value = components[path]
+                if not (type(value) is bool if key.endswith('click') else type(value) in (int, float) and 0 <= value <= 1):
+                    self.hands.pop(role, None)
+                    return
+                hand[key] = value
+                hand['trigger_known'] = True
+        hand['trigger'] = hand.get('trigger_click', False) or hand.get('trigger_value', 0) >= (0.45 if hand.get('trigger') else 0.5)
+        for axis in ('x', 'y'):
+            path='/input/thumbstick/' + axis
+            if path not in components:continue
+            value=components[path]
+            if type(value) not in (int,float) or not -1<=value<=1:
+                self.hands.pop(role,None)
+                return
+            hand['stick_' + axis]=value
+
+    def snapshot(self, tracked, pointer=False, distances=None):
+        self.sequence += 1
+        live = self.enabled and self.connected and self.clock() - self.last_message <= 0.5
+        self.required_roles = {role for role in ('left', 'right') if role in tracked}
+        hands = {}
+        for role in ('left', 'right'):
+            if role not in tracked:
+                self.hands.pop(role, None)
+            state = self.hands.get(role, {})
+            known = live and role in tracked and state.get('known', False)
+            hands[role] = {'known': bool(known), 'grip': bool(known and state.get('grip'))}
+            if pointer:
+                trigger_known = bool(live and role in tracked and state.get('trigger_known'))
+                hands[role].update(trigger_known=trigger_known, trigger=bool(trigger_known and state.get('trigger')),
+                                   stick=[state['stick_x'], state['stick_y']] if live and role in tracked and 'stick_x' in state and 'stick_y' in state else None)
+            if pointer and distances is not None:
+                distance=distances.get(role)
+                hands[role]['ui_distance']=distance if live and role in tracked and type(distance) in (int,float) and 0<distance<=6 else None
+        return {'sample_id': self.sequence, 'hands': hands}
+
+    def status(self, tracked=()):
+        age = self.clock() - self.last_message
+        return {'connected': self.connected, 'enabled': self.enabled, 'error': self.error,
+                'feed_live': self.enabled and self.connected and age <= 0.5,
+                'age_ms': round(max(0, age) * 1000) if age != float('inf') else None,
+                **self.snapshot(tracked)}
+
+    async def connect(self):
+        reader, writer = await asyncio.wait_for(asyncio.open_connection('127.0.0.1', 27062), 3)
+        key = base64.b64encode(os.urandom(16)).decode('ascii')
+        request = ('GET / HTTP/1.1\r\nHost: 127.0.0.1:27062\r\n'
+                   'Origin: http://127.0.0.1:27062\r\nUpgrade: websocket\r\n'
+                   'Connection: Upgrade\r\nSec-WebSocket-Key: ' + key +
+                   '\r\nSec-WebSocket-Version: 13\r\n\r\n')
+        try:
+            writer.write(request.encode('ascii'))
+            await writer.drain()
+            header = await asyncio.wait_for(reader.readuntil(b'\r\n\r\n'), 3)
+            expected = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest())
+            accepts = [line.split(b':', 1)[1].strip() for line in header.split(b'\r\n')
+                       if line.lower().startswith(b'sec-websocket-accept:')]
+            if len(header) > 32768 or b' 101 ' not in header.split(b'\r\n')[0] or accepts != [expected]:
+                raise ConnectionError('SteamVR input websocket handshake rejected')
+            return WebSocket(reader, writer)
+        except BaseException:
+            writer.close()
+            await writer.wait_closed()
+            raise
+
+    async def run(self):
+        import json
+        name = 'framework_monitor_grip/' + uuid.uuid4().hex
+        try:
+            while True:
+                if not self.enabled:
+                    self.wake.clear()
+                    await self.wake.wait()
+                    continue
+                socket = None
+                receive = None
+                try:
+                    socket = await self.connect()
+                    self.socket = socket
+                    await socket._frame(1, ('mailbox_open ' + name).encode())
+                    for role in ('left', 'right'):
+                        message = {'type': 'request_input_state_updates', 'device_path': '/user/hand/' + role,
+                                   'returnAddress': name}
+                        await socket._frame(1, ('mailbox_send input_server ' + json.dumps(message)).encode())
+                    self.connected = True
+                    self.error = ''
+                    subscribed_at = self.clock()
+                    receive = asyncio.create_task(socket.recv())
+                    while self.enabled:
+                        done, _ = await asyncio.wait({receive}, timeout=READ_CHECK_SECONDS)
+                        if done:
+                            message = receive.result()
+                            if message is None:
+                                raise ConnectionError('SteamVR input subscription closed')
+                            self.ingest(message)
+                            receive = asyncio.create_task(socket.recv())
+                        # The input_server mailbox can restart before the websocket
+                        # does. Reopen a silent subscription, or request a full
+                        # state again after tracking loss cleared a held modifier.
+                        # Keep one read pending: cancelling recv on every timeout
+                        # can split a websocket frame and corrupt the connection.
+                        now = self.clock()
+                        missing = any(not self.hands.get(role, {}).get('known') for role in self.required_roles)
+                        if now - subscribed_at >= SUBSCRIPTION_STALE_SECONDS and (
+                                now - self.last_message >= SUBSCRIPTION_STALE_SECONDS or missing):
+                            raise ConnectionError('SteamVR controller subscription stalled; reconnecting')
+                except (OSError, ValueError, ConnectionError, TimeoutError, asyncio.IncompleteReadError) as exc:
+                    self.error = str(exc)[:200] or type(exc).__name__
+                finally:
+                    if receive:
+                        receive.cancel()
+                        await asyncio.gather(receive, return_exceptions=True)
+                    self.connected = False
+                    self.hands.clear()
+                    self.last_message = float('-inf')
+                    self.socket = None
+                    if socket:
+                        await socket.close()  # Closing also cancels the server's subscriptions.
+                if self.enabled:
+                    await asyncio.sleep(RETRY_SECONDS)
+        finally:
+            self.connected = False
+            self.hands.clear()

@@ -6,6 +6,7 @@ import re
 import tempfile
 from pathlib import Path
 from . import controls
+from .screen_docking import validate_dock
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
@@ -22,11 +23,18 @@ MAX_MEMBERS = 64
 CLOCK_SIZES = ('small', 'medium', 'large')
 STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
                'notifications', 'battery')
+MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','customization','tweaks')
+
+
+def validate_module_order(order):
+    if not isinstance(order,list) or len(order)!=len(MODULE_PAGES) or any(not isinstance(p,str) for p in order) or set(order)!=set(MODULE_PAGES):
+        raise ValueError('Choose each Panel module once')
+    return order
 
 
 def default():
     return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
-        'devices': {'enabled': True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
+        'devices': {'enabled': True}, 'screens':{'enabled':True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
         'movie_folder': DEFAULT_MOVIE_FOLDER, 'splash_folder': DEFAULT_SPLASH_FOLDER,
         'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'logs_folder': DEFAULT_CONTENT_ROOT + '/Logs',
         'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
@@ -34,6 +42,7 @@ def default():
         'controls': controls.default(), 'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True, 'icon_size': 'medium',
+        'module_order':list(MODULE_PAGES),
         'ignored_apps': [],
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]
@@ -79,6 +88,10 @@ def validate(data):
     devices = mods.get('devices', {'enabled': True})  # Older layouts predate Devices.
     if not isinstance(devices, dict) or not isinstance(devices.get('enabled'), bool):
         raise ValueError('Invalid Devices module toggle')
+    screens=mods.get('screens',{'enabled':True})
+    if not isinstance(screens,dict) or set(screens)-{'enabled','dock'} or type(screens.get('enabled')) is not bool:
+        raise ValueError('Invalid Screens module toggle')
+    if 'dock' in screens:validate_dock(screens['dock'])
     customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
     if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'overrides', 'passthrough_theme', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
             not isinstance(customization.get('enabled'), bool) or
@@ -123,6 +136,7 @@ def validate(data):
         raise ValueError('Invalid Control Strip settings')
     if dock.get('dock_side', 'right') not in ('left', 'right') or dock.get('nav_side', 'right') not in ('left', 'right'):
         raise ValueError('Invalid panel side')
+    if 'module_order' in dock:validate_module_order(dock['module_order'])
     for key in ('dock_gap', 'bar_gap'):  # centimetres between the window and the panel / the bar above
         gap = dock.get(key, 3.0)
         if type(gap) not in (int, float) or not 0 <= gap <= 15:
@@ -182,10 +196,21 @@ class Store:
                 value['modules']['dock_folders'].setdefault('sound_enabled', True)
                 value['modules']['dock_folders'].setdefault('icon_size', 'medium')
                 value['modules']['dock_folders'].setdefault('ignored_apps', [])
+                # Remote Steam and Library are one stable PC Library identity.
+                dock=value['modules']['dock_folders']
+                groups=[dock['root_members'],*[f['members'] for f in dock['folders']],dock['ignored_apps']]
+                already=any(m['key']=='stream:library' for group in groups for m in group)
+                for group in groups:
+                    for member in list(group):
+                        if member['key']!='stream:steam':continue
+                        if already:group.remove(member)
+                        else:
+                            member.update(key='stream:library',label='PC Library');already=True
                 value['modules'].setdefault('cooling', {'enabled': True})
                 value['modules'].setdefault('diagnostics', {'enabled': True})
                 value['modules'].setdefault('tweaks', {'enabled': True})
                 value['modules'].setdefault('devices', {'enabled': True})
+                value['modules'].setdefault('screens', {'enabled':True})
                 value['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
                 value['modules']['customization'].setdefault('theme', 'classic')
                 value['modules']['customization'].setdefault('profiles', [])
