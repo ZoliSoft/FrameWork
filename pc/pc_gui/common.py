@@ -96,7 +96,6 @@ DASHBOARD_READINGS = {
     'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
     'clipboard': (('preview', 'PC clipboard', False),),
     'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
-    'frame_connection': (('host', 'Address', False), ('battery', 'Battery', True)),
 }
 
 
@@ -112,10 +111,12 @@ DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_captur
                      'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'controls': ('Controls', 'controls'),
-                     'customization': ('Customization', 'customization'), 'tweaks': ('Tweaks', 'tweaks'),
+                     'customization': ('Customization', 'customization'),
                      'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
-                     'compatibility': ('Compatibility', 'settings'),
-                     'frame_connection': ('Frame Connection', 'settings')}
+                     'compatibility': ('Compatibility', 'settings')}
+# Widgets folded into another (v1.0.24): Frame Connection's address is a row of Connections, and
+# Tweaks' Capture Protection switch is on Desktop Capture. A saved Dashboard keeps its place.
+DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}
 
 
 def read_settings(path=GUI_FILE):
@@ -147,6 +148,12 @@ def read_settings(path=GUI_FILE):
     collapsed = {section: values for section, values in collapsed.items()
                  if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}
     dashboard_widgets = data.get('dashboard_widgets', []) if isinstance(data, dict) else []
+    dashboard_widgets = [DASHBOARD_MERGED.get(name, name) for name in dashboard_widgets] if isinstance(dashboard_widgets, list) else []
+    for cards in [*grid.values(), *collapsed.values()]:
+        for old, new in DASHBOARD_MERGED.items():
+            if old in cards and new not in cards:
+                cards[new] = cards[old]
+            cards.pop(old, None)
     dashboard_widgets = [name for name in dashboard_widgets if isinstance(name, str) and name in DASHBOARD_MODULES] if isinstance(dashboard_widgets, list) else []
     if not isinstance(data, dict) or data.get('dashboard_version', 1) < DASHBOARD_VERSION:
         dashboard_widgets = [*DASHBOARD_DEFAULTS, *dashboard_widgets]

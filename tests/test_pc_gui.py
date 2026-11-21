@@ -414,6 +414,18 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['connections', 'desktop_capture', 'cooling'])
             path.write_text(json.dumps({'dashboard_widgets': ['cooling'], 'dashboard_version': 2}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
+            # Frame Connection and Tweaks were folded into Connections and Desktop Capture: a saved
+            # Dashboard shows those in their place (and size), once each.
+            path.write_text(json.dumps({'dashboard_version': 2, 'dashboard_widgets': ['frame_connection', 'cooling', 'tweaks'],
+                                        'card_grid': {'overview': {'tweaks': [0, 4, 2, 3], 'cooling': [2, 0, 2, 3]}},
+                                        'collapsed_cards': {'overview': {'frame_connection': True}}}))
+            saved = read_settings(path)
+            self.assertEqual(saved['dashboard_widgets'], ['connections', 'cooling', 'desktop_capture'])
+            self.assertEqual(saved['card_grid']['overview'], {'desktop_capture': [0, 4, 2, 3], 'cooling': [2, 0, 2, 3]})
+            self.assertEqual(saved['collapsed_cards']['overview'], {'connections': True})
+            path.write_text(json.dumps({'dashboard_version': 2, 'dashboard_widgets': ['connections', 'frame_connection',
+                                                                                       'desktop_capture', 'tweaks']}))
+            self.assertEqual(read_settings(path)['dashboard_widgets'], ['connections', 'desktop_capture'])
             path.write_text(json.dumps({'dashboard_widgets': ['cooling', 'cooling', 'invalid'],
                                         'pc_content_folders': {'logs': '/tmp/my-logs'},
                                         'frame_content_folders': {'boot_videos': '~/Videos/Custom'}}))

@@ -360,8 +360,11 @@
   #framework-main .fw-section-row .fw-system-wide{margin:0;white-space:nowrap;font-size:14px}
   #framework-main button.fw-icon-size{width:52px;height:52px;min-height:52px;padding:0;border:0;background:transparent;
     display:grid;place-items:center;clip-path:polygon(27% 0,73% 0,100% 27%,100% 73%,73% 100%,27% 100%,0 73%,0 27%)}
-  #framework-main button.fw-icon-size:hover,#framework-main button.fw-icon-size:focus-visible{background:var(--fw-control-hover)}
-  #framework-main button.fw-icon-size[aria-pressed=true]{background:var(--fw-selected)}
+  /* Hover, focus and the chosen size fill the octagon itself: behind it they would hide under the
+     larger sizes (L fills all but a sliver of its button). */
+  #framework-main button.fw-icon-size:hover .fw-size-example-label,
+  #framework-main button.fw-icon-size:focus-visible .fw-size-example-label{background:var(--fw-control-hover)}
+  #framework-main button.fw-icon-size[aria-pressed=true] .fw-size-example-label{background:var(--fw-selected)}
   #framework-main .fw-size-example{display:grid;place-items:center;font-weight:800;color:var(--fw-text);line-height:1;
     background:linear-gradient(135deg,var(--fw-accent-blue),var(--fw-accent));
     clip-path:polygon(27% 0,73% 0,100% 27%,100% 73%,73% 100%,27% 100%,0 73%,0 27%)}

@@ -1,6 +1,6 @@
 """The Dashboard tab: its cards, their readings and the widget menu."""
 import itertools
-from PySide6.QtCore import QPoint, QSignalBlocker, QUrl
+from PySide6.QtCore import QPoint, QSignalBlocker, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QLabel, QMenu, QProgressBar, QPushButton
 from pathlib import Path
@@ -28,12 +28,16 @@ class DashboardMixin:
         # One line each, with the same status pills the Frame's Tweaks page uses.
         self.service_label, self.frame_label = pill('off', 'Connecting'), pill('off', 'Connecting')
         self.steam_label, self.steamvr_label = pill(), pill()
+        # The Frame's SSH address (Settings → PC Companion changes it); selectable, to copy.
+        self.address_label = QLabel(self.frame_host)
+        self.address_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(9)
         grid.setColumnStretch(2, 1)
         for index, (caption, label) in enumerate((('PC service', self.service_label), ('Frame', self.frame_label),
-                                                  ('Steam', self.steam_label), ('SteamVR', self.steamvr_label))):
+                                                  ('Address', self.address_label), ('Steam', self.steam_label),
+                                                  ('SteamVR', self.steamvr_label))):
             grid.addWidget(QLabel(caption, objectName='muted'), index, 0)
             grid.addWidget(label, index, 1)
         col.addLayout(grid)
@@ -58,7 +62,13 @@ class DashboardMixin:
         self.repair_label = QLabel('', objectName='muted')
         self.repair_label.setWordWrap(True)
         col.addWidget(self.repair_label)
-        self.auto_repair_switch = ThemedSwitch('Restart Automatically When Stuck')
+        # Prevention first, then recovery. Off until the PC service reports whether it is installed.
+        self.protection_switch = ThemedSwitch('Capture Protection')
+        self.protection_switch.setToolTip('Keeps SteamVR Status from taking focus, which hangs the PC desktop capture.')
+        self.protection_switch.setEnabled(False)
+        self.protection_switch.toggled.connect(self.set_prevention)
+        col.addWidget(self.protection_switch)
+        self.auto_repair_switch = ThemedSwitch('Auto-Restart When Stuck')
         self.auto_repair_switch.setToolTip('Restarts Steam and SteamVR when desktop capture stays stuck, never while a '
                                            'game is running, at most 3 times a day and 30 minutes apart.')
         self.auto_repair_switch.toggled.connect(lambda on: self._post('/auto-repair', {'enabled': on}))
@@ -158,8 +168,6 @@ class DashboardMixin:
             button('Open PC Folder', lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.pc_folder)))
         elif name == 'compatibility':
             button('Check Conflicts', self.check_conflicts)
-        elif name == 'frame_connection':
-            button('Refresh', self.refresh_all)
         elif name == 'devices':
             box.toggle = switch('Bluetooth', lambda on: self._widget_rpc('set_bluetooth', {'enabled': on}))
         elif name == 'controls':
@@ -171,9 +179,6 @@ class DashboardMixin:
             box.profile_picker.setMinimumContentsLength(16)
             box.profile_picker.activated.connect(lambda index: self._choose_fan_profile(box, index))
             col.addWidget(box.profile_picker)
-        elif name == 'tweaks':
-            box.toggle = switch('Capture Protection', self.set_prevention,
-                                'Keeps SteamVR Status from taking focus, which hangs the PC desktop capture')
         box.buttons = buttons
         actions = row(*buttons)
         actions.setSpacing(8)
@@ -250,7 +255,7 @@ class DashboardMixin:
                         bar.setValue(max(0, min(100, round(percent))))
             note = ''
             config = modules.get('dock_folders' if name == 'apps' else name, {})
-            frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'tweaks', 'controls')
+            frame_module = name in ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'controls')
             if frame_module:
                 available = bool(config) and config.get('enabled') is not False and getattr(self, '_frame_online', True)
                 for control in item.buttons + ([item.profile_picker] if name == 'cooling' else []):
@@ -280,11 +285,6 @@ class DashboardMixin:
                 text = self.conflicts_label.text()
                 headline = 'No conflicts' if 'none' in text.lower() or 'no conflict' in text.lower() else 'Review'
                 note = text
-            elif name == 'frame_connection':
-                headline = self.connection_label.text()
-                show('host', self.frame_host)
-                battery = self._battery.get('percent') if isinstance(self._battery, dict) else None
-                show('battery', f'{battery}%' if battery is not None else 'Unavailable', battery)
             elif name == 'apps':
                 apps = len(config.get('root_members', []))
                 headline = f"{apps} app" + ('' if apps == 1 else 's')
@@ -377,15 +377,6 @@ class DashboardMixin:
                     item.toggle.setEnabled(bool(data))
                     with QSignalBlocker(item.toggle):
                         item.toggle.setChecked(data.get('knocks') is True)
-            elif name == 'tweaks':
-                capture = (self.status or {}).get('capture', {})
-                protection = (self.status or {}).get('prevention', {}).get('installed')
-                headline = {'idle': 'Capture ready', 'starting': 'Capture starting', 'streaming': 'Capture running',
-                            'stuck': 'Capture stuck'}.get(capture.get('state'), 'Checking')
-                if item.toggle:
-                    item.toggle.setEnabled(protection is not None)
-                    with QSignalBlocker(item.toggle):
-                        item.toggle.setChecked(protection is True)
             else:
                 headline = '—'
             item.headline.setText(headline)

@@ -139,6 +139,10 @@ class ServiceMixin:
         self.repair_label.setText(repair_message)
         self.repair_label.setVisible(bool(repair_message))
         self.repair_button.setEnabled(repair.get('state') != 'running')
+        protection = (data.get('prevention') or {}).get('installed')
+        self.protection_switch.setEnabled(protection is not None)
+        with QSignalBlocker(self.protection_switch):
+            self.protection_switch.setChecked(protection is True)
         auto = data.get('auto_repair') or {}
         with QSignalBlocker(self.auto_repair_switch):
             self.auto_repair_switch.setChecked(auto.get('enabled') is True)
@@ -205,8 +209,8 @@ class ServiceMixin:
             self.battery_label.setToolTip('Frame battery: ' + str(battery.get('state', '')) +
                                           (' · plugged in' if plugged and not charging else ''))
         self.battery_bar.setToolTip(self.battery_label.toolTip())
-        set_pill(self.frame_label, 'good' if connected else 'bad', ('Connected' if connected else 'Unavailable') +
-                 ' · ' + self.frame_host)
+        set_pill(self.frame_label, 'good' if connected else 'bad', 'Connected' if connected else 'Unavailable')
+        self.address_label.setText(self.frame_host)
         self._update_dashboard_widgets()
 
     def renew_pairing(self):

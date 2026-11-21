@@ -1,7 +1,19 @@
+# FrameWork v1.0.24 (development) — A tidier PC Dashboard, visible size choices
+
+Tagged on `dev` (November 20), the second update installed from the PC app; hardware acceptance
+remains open.
+
+- **A tidier PC Dashboard.** Frame Connection repeated Connections, so its address is now a row
+  of Connections (the Frame's status no longer runs the address into its pill) and the widget is
+  gone. Tweaks only held Capture Protection, which is a switch on Desktop Capture now, beside
+  Auto-Restart When Stuck. A saved Dashboard shows Connections and Desktop Capture in their place.
+- **Size choices:** the chosen size (S, M or L) fills its octagon. The highlight was drawn behind
+  it, where L's octagon covered it.
+
 # FrameWork v1.0.23 (development) — Command Bar settings of its own, upright layout icons
 
-Tagged on `dev` (November 20) to test updating the Frame and the PC from the PC app; hardware
-acceptance remains open.
+Tagged on `dev` (November 20) to test updating the Frame and the PC from the PC app (both updated
+from the app); hardware acceptance remains open.
 
 - **Command Bar settings of their own.** The PC app's Frame Controls has three parts: **Panel**,
   **Command Bar** and **Bracer**. Command Bar holds the bar's switch, Hide Migrated System Tools,
