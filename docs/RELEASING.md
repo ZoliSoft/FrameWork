@@ -5,28 +5,30 @@ The PC app offers updates from this repository's tags (Settings → PC Companion
 | Channel | Offers | Tag | Cut from |
 |---|---|---|---|
 | **Stable** (default) | Stable releases only | `vX.Y.Z` | `main` |
-| **Test** | Stable and test releases, whichever is newer | `vX.Y.Z-test.N` | `dev` |
+| **Beta** | Stable and beta releases, whichever is newer | `vX.Y.Z-beta.N` | `dev` |
 
-A test release sorts before its stable release (`1.0.29-test.1` < `1.0.29-test.2` < `1.0.29`), so
-someone on Test moves to the stable release when it ships. PC apps before v1.0.29 read plain tags
-only: they never see test releases.
+A beta sorts before its stable release (`1.0.30-beta.1` < `1.0.30-beta.2` < `1.0.30`), so someone
+on Beta moves to the stable release when it ships. PC apps before v1.0.29 read plain tags only and
+never see betas. v1.0.29 called the channel Test and reads only `-test.N` tags, so
+`v1.0.30-test.1` bridges it: v1.0.29 on Test installs it, and from then on the channel is Beta.
+Newer apps still read `-test.N` tags; new betas are always `-beta.N`.
 
 Each tag's `release.json` names its tag and the Frame and PC versions it carries; the app offers
 only the installs older than those. What's New shows the tag's `docs/RELEASE_NOTES.md` sections
 newer than the installed version, so every release needs its section there.
 
-## A test release
+## A beta release
 
-1. On `dev`: `python3 tools/bump_version.py 1.0.30-test.1` (the next number for that version).
-2. Add `# FrameWork v1.0.30-test.1 (test) — title` at the top of `docs/RELEASE_NOTES.md`.
+1. On `dev`: `python3 tools/bump_version.py 1.0.30-beta.1` (the next number for that version).
+2. Add `# FrameWork v1.0.30-beta.1 (beta) — title` at the top of `docs/RELEASE_NOTES.md`.
 3. `python3 tools/run_tests.py`, commit, push `dev`.
 4. Wait for CI to pass for that commit (`gh run watch`), then tag and push the tag:
-   `git tag -a v1.0.30-test.1 -m "FrameWork v1.0.30-test.1" && git push origin v1.0.30-test.1`.
+   `git tag -a v1.0.30-beta.1 -m "FrameWork v1.0.30-beta.1" && git push origin v1.0.30-beta.1`.
 
 ## A stable release
 
 1. On `dev`: `python3 tools/bump_version.py 1.0.30`, then its release notes section (it may
-   summarize the test releases before it), tests, commit, push, CI green.
+   summarize the betas before it), tests, commit, push, CI green.
 2. Bring `main` to that commit: `git checkout main && git merge --ff-only dev && git push origin main`
    (`main` only ever moves forward to a tested `dev` commit). CI runs again for `main`.
 3. Tag on `main` and push the tag: `git tag -a v1.0.30 -m "FrameWork v1.0.30" && git push origin v1.0.30`.

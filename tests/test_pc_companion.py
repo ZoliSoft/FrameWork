@@ -355,6 +355,60 @@ class EncryptedTransportTests(unittest.TestCase):
     def test_plain_http_on_this_pc_still_works_for_the_gui(self):
         self.assertIn('capture', self._client().call('GET', '/status'))
 
+    def _pinned(self):
+        pairing = pc.write_pairing('secret-token-0123456789abcdef', self.tmp / 'pairing.json', self.cert)
+        client = self._client(fingerprint=pairing['fingerprint'])
+        self.addCleanup(client.close)
+        return client
+
+    def test_one_tls_connection_serves_many_requests(self):
+        import framework.pc_companion as companion
+        client = self._pinned()
+        with patch.object(companion, '_connect', wraps=companion._connect) as connect:
+            for _ in range(5):
+                self.assertIn('capture', client.call('GET', '/status'))
+            client.call('POST', '/prevention', {'enabled': False})
+        self.assertEqual(connect.call_count, 1, 'a handshake (and certificate check) once, not per request')
+        self.assertEqual(self.seen, ['/status'] * 5 + ['/prevention'])
+        # Past IDLE_SECONDS a kept connection is closed and a new one made.
+        later = companion.time.monotonic() + companion.IDLE_SECONDS + 1
+        with patch.object(companion, '_connect', wraps=companion._connect) as connect, \
+                patch.object(companion.time, 'monotonic', return_value=later):
+            client.call('GET', '/status')
+        self.assertEqual(connect.call_count, 1)
+
+    def test_an_error_reply_ends_its_connection(self):
+        client = self._pinned()
+        client.call('GET', '/status')
+        self.assertEqual(len(client._kept), 1)
+        with self.assertRaises(ValueError):
+            client.call('POST', '/repair', {})  # refused without confirmation: 400 and Connection: close
+        self.assertEqual(client._kept, [])
+        self.assertIn('capture', client.call('GET', '/status'))
+
+    def test_a_dropped_connection_is_retried_only_when_safe(self):
+        import http.client
+        import framework.pc_companion as companion
+        client = self._pinned()
+        client.call('GET', '/status')
+        # The PC restarted: its end of the kept connection is gone and the reply never comes.
+        stale = lambda: SimpleNamespace(request=lambda *a, **k: None, close=lambda: None,
+                                        getresponse=lambda: (_ for _ in ()).throw(http.client.RemoteDisconnected('closed')))
+        key = client._kept[0][0]
+        client._kept = [(key, stale(), companion.time.monotonic())]
+        self.seen.clear()
+        self.assertIn('capture', client.call('GET', '/status'), 'a read is asked again on a new connection')
+        self.assertEqual(self.seen, ['/status'])
+        client._kept = [(key, stale(), companion.time.monotonic())]
+        with self.assertRaises(ConnectionError):
+            client.call('POST', '/prevention', {'enabled': False})
+        self.assertEqual(self.seen, ['/status'], 'a change that may have arrived is never sent twice')
+        # A request that could not even be written is safe to send on a new connection.
+        unsent = SimpleNamespace(request=lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError()), close=lambda: None)
+        client._kept = [(key, unsent, companion.time.monotonic())]
+        client.call('POST', '/prevention', {'enabled': False})
+        self.assertEqual(self.seen, ['/status', '/prevention'])
+
     def test_malformed_fingerprint_is_not_a_pairing(self):
         client = self._client(fingerprint='not-hex')
         self.assertFalse(client.paired())

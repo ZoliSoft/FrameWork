@@ -193,6 +193,39 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertIn('Icon=%s/current/native/framework.svg' % root, launcher)
             self.assertIn('X-FrameWork-Managed=true', launcher)
 
+    def test_unchanged_native_helpers_are_reused_without_a_compiler(self):
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            fake_bin = Path(tmp) / 'bin'
+            fake_bin.mkdir()
+            self.fake_commands(fake_bin, doctor_ok=True)
+            env = dict(os.environ, HOME=str(home), PATH=str(fake_bin) + ':' + os.environ['PATH'],
+                       FRAMEWORK_NATIVE_OVERLAY='skip')
+            install = lambda: subprocess.run(['bash', str(source / 'install.sh')], cwd=source,
+                                             env=env, text=True, capture_output=True, timeout=60)
+            first = install()
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertIn('Building the clipboard helper', first.stdout)
+            root = home / '.local/share/framework'
+            built = (root / 'current/native/framework_clipboard').read_bytes()
+            key = (root / 'current/native/build-key').read_text()
+            # A SteamOS update removed the compiler: unchanged helpers still install.
+            (fake_bin / 'g++').write_text('#!/bin/sh\necho no compiler >&2\nexit 1\n')
+            (fake_bin / 'g++').chmod(0o755)
+            second = install()
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertIn('Reusing the native helpers', second.stdout)
+            self.assertNotIn('Building the clipboard helper', second.stdout)
+            self.assertEqual((root / 'current/native/framework_clipboard').read_bytes(), built)
+            self.assertEqual((root / 'current/native/build-key').read_text(), key)
+            # Anything they are built from changed (here, the recorded key): built again, which
+            # now needs the compiler.
+            (root / 'current/native/build-key').write_text('changed\n')
+            third = install()
+            self.assertNotEqual(third.returncode, 0)
+            self.assertIn('no compiler', third.stderr)
+
     def test_failed_install_writes_no_launcher(self):
         source = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:

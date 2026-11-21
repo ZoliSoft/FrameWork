@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 from frame_install import (SOURCE_VERSION, available_updates, install_archive_name, installation_script,
-                           is_test_release, latest_release_tag, newer_release, parse_release_manifest,
+                           is_prerelease, latest_release_tag, newer_release, parse_release_manifest,
                            release_notes, version_tuple,
                            preflight_script)  # noqa: E402
 
@@ -13,52 +13,56 @@ from frame_install import (SOURCE_VERSION, available_updates, install_archive_na
 class FrameInstallTests(unittest.TestCase):
     def test_releases_are_strict_semantic_versions(self):
         # Relative to this source's own version, so a version bump needs no edit here.
-        major, minor, patch_level = map(int, SOURCE_VERSION.split('.'))
+        major, minor, patch_level = map(int, SOURCE_VERSION.split('-')[0].split('.'))
         self.assertTrue(newer_release(f'v{major}.{minor}.{patch_level + 1}'))
         self.assertTrue(newer_release(f'v{major}.{minor + 1}.0'))
         self.assertTrue(newer_release(f'v{major + 1}.0.0'))
         self.assertFalse(newer_release('v' + SOURCE_VERSION))
+        # A beta of this version is the stable release's predecessor: the stable one is newer.
+        self.assertEqual(newer_release(f'v{major}.{minor}.{patch_level}'), SOURCE_VERSION != f'{major}.{minor}.{patch_level}')
         for older in range(max(0, patch_level - 6), patch_level):
             self.assertFalse(newer_release(f'v{major}.{minor}.{older}'))
         self.assertFalse(newer_release('v1.0.12'))
         self.assertFalse(newer_release(f'v{major}.{minor}.{patch_level + 1}-dev'))
         self.assertFalse(newer_release('v1.0.18; echo unsafe'))
 
-    def test_test_releases_sort_before_their_stable_release(self):
-        order = ['1.0.28', '1.0.29-test.1', '1.0.29-test.2', '1.0.29-test.10', '1.0.29', '1.0.30-test.1', '1.0.30']
+    def test_betas_sort_before_their_stable_release(self):
+        order = ['1.0.28', '1.0.29-beta.1', '1.0.29-beta.2', '1.0.29-beta.10', '1.0.29', '1.0.30-beta.1', '1.0.30']
         self.assertEqual(sorted(reversed(order), key=version_tuple), order)
-        self.assertTrue(is_test_release('v1.0.29-test.1'))
-        self.assertFalse(is_test_release('v1.0.29'))
-        for bad in ('v1.0.29-test', 'v1.0.29-beta.1', 'v1.0.29-test.1; rm', '1.0'):
+        self.assertTrue(is_prerelease('v1.0.29-beta.1'))
+        self.assertTrue(is_prerelease('v1.0.29-test.1'), 'the Beta channel\'s first name still reads')
+        self.assertFalse(is_prerelease('v1.0.29'))
+        self.assertLess(version_tuple('1.0.30-test.1'), version_tuple('1.0.30'))
+        for bad in ('v1.0.29-beta', 'v1.0.29-rc.1', 'v1.0.29-beta.1; rm', '1.0'):
             self.assertIsNone(version_tuple(bad))
-        # Moving from a test release to its stable one is an update; back to an older stable is not.
-        self.assertTrue(newer_release('v1.0.29', '1.0.29-test.3'))
-        self.assertFalse(newer_release('v1.0.28', '1.0.29-test.3'))
-        self.assertFalse(newer_release('v1.0.29-test.3', '1.0.29'))
+        # Moving from a beta to its stable release is an update; back to an older stable is not.
+        self.assertTrue(newer_release('v1.0.29', '1.0.29-beta.3'))
+        self.assertFalse(newer_release('v1.0.28', '1.0.29-beta.3'))
+        self.assertFalse(newer_release('v1.0.29-beta.3', '1.0.29'))
 
     def test_channels_choose_the_newest_tag_they_offer(self):
         refs = b''.join(b'abc\trefs/tags/' + tag + b'\n' for tag in
-                        (b'v1.0.28', b'v1.0.29-test.2', b'v1.0.29-test.10', b'v1.0.27', b'not-a-release'))
-        self.assertEqual(latest_release_tag(refs), 'v1.0.28', 'Stable never offers a test release')
+                        (b'v1.0.28', b'v1.0.29-beta.2', b'v1.0.29-beta.10', b'v1.0.29-test.1', b'v1.0.27', b'not-a-release'))
+        self.assertEqual(latest_release_tag(refs), 'v1.0.28', 'Stable never offers a beta')
         self.assertEqual(latest_release_tag(refs, 'stable'), 'v1.0.28')
-        self.assertEqual(latest_release_tag(refs, 'test'), 'v1.0.29-test.10')
+        self.assertEqual(latest_release_tag(refs, 'beta'), 'v1.0.29-beta.10')
         refs += b'abc\trefs/tags/v1.0.29\n'
-        self.assertEqual(latest_release_tag(refs, 'test'), 'v1.0.29', 'the stable release supersedes its tests')
-        # Apps before channels read only plain tags (their pattern), so test tags stay invisible to them.
+        self.assertEqual(latest_release_tag(refs, 'beta'), 'v1.0.29', 'the stable release supersedes its betas')
+        # Apps before channels read only plain tags (their pattern), so betas stay invisible to them.
         import re
         old = re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+)\s*$', refs, re.MULTILINE)
-        self.assertNotIn(b'v1.0.29-test.10', old)
+        self.assertNotIn(b'v1.0.29-beta.10', old)
 
     def test_release_notes_cover_what_changed_since_the_installed_version(self):
         notes = 'Intro\n\n' + '\n\n'.join(f'# FrameWork v{v} (development) — title {v}\n\nBody {v}.'
-                                           for v in ('1.0.30-test.1', '1.0.29', '1.0.29-test.2', '1.0.28', '1.0.27'))
+                                           for v in ('1.0.30-beta.1', '1.0.29', '1.0.29-beta.2', '1.0.28', '1.0.27'))
         headings = lambda text: [line.split(' (')[0] for line in text.splitlines() if line.startswith('# ')]
         self.assertEqual(headings(release_notes(notes, 'v1.0.29', '1.0.27')),
-                         ['# FrameWork v1.0.29', '# FrameWork v1.0.29-test.2', '# FrameWork v1.0.28'])
+                         ['# FrameWork v1.0.29', '# FrameWork v1.0.29-beta.2', '# FrameWork v1.0.28'])
         self.assertEqual(headings(release_notes(notes, 'v1.0.29')), ['# FrameWork v1.0.29'])
         self.assertIn('Body 1.0.29.', release_notes(notes, 'v1.0.29'))
-        self.assertNotIn('Intro', release_notes(notes, 'v1.0.30-test.1', '1.0.20'))
-        self.assertEqual(len(headings(release_notes(notes, 'v1.0.30-test.1', '1.0.20', limit=2))), 2)
+        self.assertNotIn('Intro', release_notes(notes, 'v1.0.30-beta.1', '1.0.20'))
+        self.assertEqual(len(headings(release_notes(notes, 'v1.0.30-beta.1', '1.0.20', limit=2))), 2)
         self.assertEqual(release_notes(notes, 'v1.0.31'), '')
         self.assertEqual(release_notes(None, 'v1.0.29'), '')
 

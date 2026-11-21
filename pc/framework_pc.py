@@ -35,7 +35,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = '1.0.29'
+VERSION = '1.0.30-test.1'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
@@ -913,6 +913,10 @@ def make_handler(service, tls=None):
     """With `tls`, the network gets TLS only; plain HTTP is answered only from this PC."""
     class Handler(BaseHTTPRequestHandler):
         server_version = 'FrameWorkPC/' + VERSION
+        # HTTP/1.1 keeps a connection open between requests: the Frame asks every few seconds, and
+        # a new TLS connection each time was most of the link's idle cost. An idle connection
+        # closes after `timeout` seconds (the Frame stops reusing its own sooner).
+        protocol_version = 'HTTP/1.1'
         timeout = 15
         refused = None
 
@@ -958,6 +962,9 @@ def make_handler(service, tls=None):
             self.send_response(code)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(data)))
+            if code >= 400:
+                # An unread request body may still be on the connection: end it.
+                self.send_header('Connection', 'close')
             self.end_headers()
             self.wfile.write(data)
 

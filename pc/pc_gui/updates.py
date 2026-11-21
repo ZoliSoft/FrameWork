@@ -6,7 +6,7 @@ import time
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
 from frame_install import (CHANNELS, GITHUB_REPO, available_updates, latest_release_tag,
-                           parse_release_manifest, release_notes, version_tuple)
+                           is_prerelease, parse_release_manifest, release_notes, version_tuple)
 from .common import HERE
 from .install_dialog import FrameInstallDialog
 
@@ -177,7 +177,7 @@ class UpdatesMixin:
                                          if self.dismissed_update.get(name) == tag}
         self.offered_targets = frozenset(offered)
         both = offered == {'frame', 'pc'}
-        channel = ' test release' if self.update_channel == 'test' and '-test.' in str(tag) else ''
+        channel = ' beta' if is_prerelease(tag) else ''
         for target, (notice, label) in self.update_rows.items():
             label.setText({'frame': 'Frame update ', 'pc': 'PC Companion update ',
                            'both': 'FrameWork '}[target] + str(tag) + channel +

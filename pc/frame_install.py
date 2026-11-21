@@ -7,25 +7,27 @@ import sys
 import tempfile
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.29'
-# Releases: vX.Y.Z is a stable release (from `main`); vX.Y.Z-test.N is a test release (from
-# `dev`), offered only on the Test channel. Apps from before update channels read plain tags only, so they never
-# see test releases.
-TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?$')
-CHANNELS = ('stable', 'test')
+SOURCE_VERSION = '1.0.30-test.1'
+# Releases: vX.Y.Z is a stable release (from `main`); vX.Y.Z-beta.N is a beta release (from
+# `dev`), offered only on the Beta channel. `-test.N` is the same kind of release under its first
+# name (v1.0.29 knew only that one). Apps from before update channels read plain tags only, so
+# they never see beta releases.
+PRERELEASE = r'(?:-(beta|test)\.(\d+))?'
+TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)' + PRERELEASE + '$')
+CHANNELS = ('stable', 'beta')
 
 
 def version_tuple(value):
-    """A comparable key, or None. A test release sorts before its stable one:
-    1.0.29-test.1 < 1.0.29-test.2 < 1.0.29 < 1.0.30-test.1."""
+    """A comparable key, or None. A beta sorts before its stable release:
+    2.4.7-beta.1 < 2.4.7-beta.2 < 2.4.7 < 2.4.8-beta.1."""
     match = TAG.fullmatch(value) if isinstance(value, str) else None
     if not match:
         return None
-    major, minor, patch, test = match.groups()
-    return (int(major), int(minor), int(patch), 0 if test else 1, int(test or 0))
+    major, minor, patch, kind, number = match.groups()
+    return (int(major), int(minor), int(patch), 0 if kind else 1, int(number or 0), 1 if kind == 'beta' else 0)
 
 
-def is_test_release(value):
+def is_prerelease(value):
     match = TAG.fullmatch(value) if isinstance(value, str) else None
     return bool(match and match.group(4))
 
@@ -117,13 +119,13 @@ def available_updates(tag, frame_version, pc_version, release_versions=None):
 
 def latest_release_tag(raw, channel='stable'):
     """Choose the newest release tag from GitHub's refs response: stable releases only, or on the
-    Test channel test releases too (whichever is newer)."""
+    Beta channel beta releases too (whichever is newer)."""
     if not isinstance(raw, bytes) or len(raw) > 128 * 1024:
         raise ValueError('Tag list is too large')
     tags = [item.decode('ascii') for item in
-            re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+(?:-test\.\d+)?)\s*$', raw, re.MULTILINE)]
-    if channel != 'test':
-        tags = [tag for tag in tags if not is_test_release(tag)]
+            re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)\s*$', raw, re.MULTILINE)]
+    if channel != 'beta':
+        tags = [tag for tag in tags if not is_prerelease(tag)]
     return max(tags, key=version_tuple, default=None)
 
 

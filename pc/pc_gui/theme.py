@@ -24,8 +24,6 @@ class ThemeMixin:
         self.setWindowIcon(icon)
         QApplication.instance().setWindowIcon(icon)
         self.logo.setPixmap(icon.pixmap(48, 48))
-        if self.tray:
-            self.tray.setIcon(icon)
         self._icon_palette = palette
         if persist and ICON_TEMPLATE.parent == HERE and ICON.parent == HERE:
             try:
@@ -177,8 +175,6 @@ class ThemeMixin:
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
-        if self.refresh_tray_action:
-            self.refresh_tray_action.setIcon(action_icon('refresh', colors['accent']))
         try:
             self._apply_icon(colors, persist_icon)
         except (OSError, ValueError) as exc:

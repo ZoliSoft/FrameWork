@@ -106,9 +106,6 @@ class ServiceMixin:
         set_pill(self.service_label, 'bad', 'Unavailable')
         self.message.setText('PC service: ' + reason[:150])
         self.repair_button.setEnabled(False)
-        if self.tray:
-            self.tray_status.setText('FrameWork PC: service unavailable')
-            self.tray.setToolTip('FrameWork PC companion · service unavailable')
 
     def refresh_status(self):
         if self.request_busy:
@@ -149,10 +146,6 @@ class ServiceMixin:
         last = auto_repair_summary(auto.get('history') or [])
         self.auto_repair_label.setText(last)
         self.auto_repair_label.setVisible(bool(last))
-        label = 'Capture needs recovery' if state == 'stuck' else ('Desktop streaming' if state == 'streaming' else 'Ready')
-        if self.tray:
-            self.tray_status.setText('FrameWork PC: ' + label)
-            self.tray.setToolTip('FrameWork PC companion · ' + label)
         self._update_dashboard_widgets()
 
     def _post(self, path, payload):

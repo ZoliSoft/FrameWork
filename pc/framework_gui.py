@@ -1,27 +1,32 @@
-"""FrameWork PC: the desktop app and tray (window, tabs, tray icon). Its parts are in pc_gui/."""
+"""FrameWork PC: the desktop app (window and tabs). Its parts are in pc_gui/.
+
+Started without --window this is the tray (pc_gui/tray.py), which loads no web engine and starts
+the window as `framework_gui.py --window` when asked."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pc_gui  # noqa: E402,F401  (sets the import path for the Frame's shared modules)
-import argparse
-import json
-import os
-import shutil
-import subprocess
-import time
-import uuid
-from PySide6.QtCore import QEvent, QSize, QTimer, Qt
-from PySide6.QtGui import QAction, QCloseEvent, QIcon
-from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton,
-                               QScrollArea, QSizePolicy, QSplitter, QSystemTrayIcon, QTabWidget, QVBoxLayout,
+from pc_gui import tray  # noqa: E402
+
+if __name__ == '__main__' and '--window' not in sys.argv[1:]:
+    sys.exit(tray.run(sys.argv[1:]))
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import uuid  # noqa: E402
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt  # noqa: E402
+from PySide6.QtGui import QCloseEvent, QIcon  # noqa: E402
+from PySide6.QtNetwork import QLocalServer, QNetworkAccessManager  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,  # noqa: E402
+                               QScrollArea, QSizePolicy, QSplitter, QTabWidget, QVBoxLayout,
                                QWidget)
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
 from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS,  # noqa: E402
-                           TAB_UTILITIES, take_reopen)
+                           TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST, FRAME_RPC_COMMAND,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
@@ -49,8 +54,10 @@ from pc_gui.service import ServiceMixin
 
 
 class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, UpdatesMixin, ThemeMixin, ServiceMixin, QMainWindow):
-    def __init__(self, tray_start=False, start_polling=True):
+    def __init__(self, in_tray=False, start_polling=True):
         super().__init__()
+        # Started by the tray (pc_gui/tray.py), which keeps running after this window closes.
+        self.in_tray = in_tray
         self.setWindowTitle('FrameWork · PC companion')
         self.setWindowIcon(QIcon(str(ICON)))
         self.resize(1080, 780)
@@ -99,7 +106,6 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_config = None
         self._battery = None
         self._symbol_buttons = []
-        self.refresh_tray_action = None
         self._frame_view_ready = False
         self._waiting_to_show = False
         self.utility_processes = set()
@@ -111,7 +117,6 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_listing = None
         self._build()
         self._refresh_pc_files()
-        self._build_tray()
         self.apply_theme('Classic', self.colors)
         self.status_timer = QTimer(self)
         self.status_timer.timeout.connect(self.refresh_status)
@@ -125,8 +130,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         if start_polling:
             self.refresh_status()
         self.refresh_theme()
-        if not tray_start or not self.tray:
-            self.open_window()
+        self.open_window()
         QApplication.instance().aboutToQuit.connect(self._shutdown)
 
     def _build(self):
@@ -312,46 +316,12 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)
 
-    def _build_tray(self):
-        self.tray = None
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            return
-        tray = QSystemTrayIcon(QIcon(str(ICON)), self)
-        menu = QMenu()
-        self.tray_status = QAction('FrameWork PC: connecting', self)
-        self.tray_status.setEnabled(False)
-        menu.addAction(self.tray_status)
-        menu.addSeparator()
-        menu.addAction('Open FrameWork', self.open_window)
-        self.refresh_tray_action = menu.addAction('Refresh', self.refresh_all)
-        menu.addAction('Restart Steam + SteamVR', self.confirm_repair)
-        menu.addSeparator()
-        menu.addAction('Quit FrameWork PC', QApplication.instance().quit)
-        tray.setContextMenu(menu)
-        tray.activated.connect(lambda reason: self.open_window() if reason in
-                               (QSystemTrayIcon.ActivationReason.Trigger,
-                                QSystemTrayIcon.ActivationReason.DoubleClick) else None)
-        tray.setToolTip('FrameWork PC companion')
-        tray.show()
-        self.tray = tray
-
     def closeEvent(self, event: QCloseEvent):
-        # Settings → PC Companion → Keep Running in the Tray: closing hides the window (the tray stays),
-        # or with it off quits FrameWork PC (the companion service keeps running either way).
-        if self.close_to_tray and self.tray and self.tray.isVisible():
-            browser_open = self.frame_view is not None
-            self._dispose_frame_view()
-            self.hide()
-            event.ignore()
-            if browser_open and os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') == '1':
-                # Qt WebEngine keeps its browser process resident after deleting a view.
-                # framework-pc-gui.service restarts the lightweight tray after this window closes
-                # (exit status 42: an expected restart). Only that service may do this: KDE runs a
-                # menu-launched app in a systemd unit of its own too, which would not restart it.
-                QApplication.instance().exit(42)
-        else:
-            event.accept()
-            QApplication.instance().quit()
+        # The window is its own process: closing it ends the process, which gives back the web
+        # views' memory, and the tray stays. With Settings → PC Companion → Keep Running in the Tray
+        # off, or no tray, it ends FrameWork PC (the companion service keeps running either way).
+        event.accept()
+        QApplication.instance().exit(0 if self.close_to_tray and self.in_tray else tray.QUIT_ALL)
 
     def open_window(self):
         if not self.isVisible() and not self._frame_view_ready:
@@ -405,75 +375,31 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='FrameWork PC companion GUI and tray')
-    parser.add_argument('--tray', action='store_true', help='start hidden in the system tray')
+    """The window process (--window, started by the tray); anything else runs the tray."""
+    argv = sys.argv[1:] if argv is None else argv
+    if '--window' not in argv:
+        return tray.run(argv)
+    parser = argparse.ArgumentParser(description='FrameWork PC companion window')
+    parser.add_argument('--window', action='store_true')
+    parser.add_argument('--in-tray', action='store_true', help='the tray keeps running after it closes')
+    parser.add_argument('--reopened', action='store_true', help='reopened after a PC companion update')
     args = parser.parse_args(argv)
     # The embedded Frame Controls page is a local file. Keep Chromium from probing the
     # network on its own (device discovery multicast, background requests).
     os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS',
                           '--disable-features=MediaRouter,DialMediaRouteProvider --disable-background-networking')
-    app = QApplication(sys.argv[:1])
-    app.setApplicationName('FrameWork PC')
-    app.setDesktopFileName('org.framework.PCCompanion')
-    app.setQuitOnLastWindowClosed(False)
-    app.setWindowIcon(QIcon(str(ICON)))
+    app = tray.application()
+    # The tray brings this window forward, or asks it to quit, through this socket.
     server = QLocalServer(app)
-    socket_name = f'framework-pc-gui-{os.getuid()}'
-    if not server.listen(socket_name):
-        if show_running(socket_name):
-            return 0
-        QLocalServer.removeServer(socket_name)
-        if not server.listen(socket_name):
-            raise RuntimeError('Cannot start the FrameWork GUI socket')
-    if not args.tray and os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') != '1':
-        # Opened from the app menu with nothing running: start the tray service with its window
-        # open, so closing the window leaves FrameWork PC in the tray as usual.
-        server.close()
-        if start_tray_service(socket_name):
-            return 0
-        QLocalServer.removeServer(socket_name)
-        if not server.listen(socket_name):
-            raise RuntimeError('Cannot start the FrameWork GUI socket')
-    # After a PC companion update the restarted service starts in the tray; the updater asks for
-    # the window to come back.
-    reopened = take_reopen()
-    window = Window(tray_start=args.tray and not reopened)
-    if reopened:
+    name = tray.window_socket_name()
+    if not server.listen(name):
+        QLocalServer.removeServer(name)
+        server.listen(name)
+    window = Window(in_tray=args.in_tray)
+    if args.reopened:
         window.message.setText(f'FrameWork PC {SOURCE_VERSION} is installed and running.')
     server.newConnection.connect(lambda: _activate(server, window))
     return app.exec()
-
-
-def show_running(socket_name, wait_ms=500):
-    """Asks the running FrameWork PC to show its window; False if none answers."""
-    existing = QLocalSocket()
-    existing.connectToServer(socket_name)
-    if not existing.waitForConnected(wait_ms):
-        return False
-    existing.write(b'show')
-    existing.flush()
-    existing.waitForBytesWritten(500)
-    return True
-
-
-def start_tray_service(socket_name, seconds=15):
-    """Starts framework-pc-gui.service and shows its window; False if it is not installed or
-    does not answer, and this process opens the window itself."""
-    unit = Path.home() / '.config/systemd/user/framework-pc-gui.service'
-    if not unit.is_file() or not shutil.which('systemctl'):
-        return False
-    try:
-        if subprocess.run(['systemctl', '--user', 'start', 'framework-pc-gui.service'],
-                          capture_output=True, timeout=20, check=False).returncode:
-            return False
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if show_running(socket_name, 250):
-            return True
-        time.sleep(0.25)
-    return False
 
 
 def _activate(server, window):

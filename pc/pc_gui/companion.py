@@ -76,11 +76,11 @@ class CompanionMixin:
         self.channel_picker = QComboBox()
         self.channel_picker.setAccessibleName('Update channel')
         self.channel_picker.addItem('Stable', 'stable')
-        self.channel_picker.addItem('Test', 'test')
+        self.channel_picker.addItem('Beta', 'beta')
         self.channel_picker.setCurrentIndex(max(0, self.channel_picker.findData(self.update_channel)))
         self.channel_picker.currentIndexChanged.connect(
             lambda _index: self.set_update_channel(self.channel_picker.currentData()))
-        group.add(setting_row('Update Channel', 'Stable: finished releases. Test: also test releases, which come '
+        group.add(setting_row('Update Channel', 'Stable: finished releases. Beta: also beta releases, which come '
                               'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
         renew = QPushButton('Pair Again')
         renew.setToolTip('Make a new pairing token and certificate; the old pairing stops working')

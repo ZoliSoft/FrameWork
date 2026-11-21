@@ -331,10 +331,10 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual(fake.update_targets, {'pc'})
         self.assertFalse(fake.update_rows['frame'][0].visible)
         self.assertTrue(fake.update_rows['pc'][0].visible)
-        # The Test channel names a test release as one.
-        fake = window(latest_release='v1.0.30-test.2', frame_version='1.0.29', pc_version='1.0.29', update_channel='test')
+        # The Beta channel names a beta as one.
+        fake = window(latest_release='v1.0.30-beta.2', frame_version='1.0.29', pc_version='1.0.29', update_channel='beta')
         Window._refresh_update_offer(fake)
-        self.assertIn('v1.0.30-test.2 test release is available', fake.update_rows['both'][1].text)
+        self.assertIn('v1.0.30-beta.2 beta is available', fake.update_rows['both'][1].text)
         # What's New covers everything since the older of the two installs.
         notes = '\n\n'.join(f'# FrameWork v1.0.{n} — release {n}\n\nChanged {n}.' for n in (31, 30, 29, 28))
         fake = SimpleNamespace(latest_release='v1.0.31', latest_release_notes=notes, update_targets=frozenset({'frame', 'pc'}),
@@ -479,58 +479,81 @@ class PcGuiTests(unittest.TestCase):
             dialog.reject()
         self.assertIsNotNone(app)
 
-    def test_closing_the_window_keeps_the_tray_or_quits(self):
-        for keep in (True, False):
-            with self.subTest(keep=keep):
-                event = SimpleNamespace(accepted=None)
-                event.ignore = lambda: setattr(event, 'accepted', False)
-                event.accept = lambda: setattr(event, 'accepted', True)
-                hidden = []
-                fake = SimpleNamespace(close_to_tray=keep, tray=SimpleNamespace(isVisible=lambda: True), frame_view=None,
-                                       _dispose_frame_view=lambda: None, hide=lambda: hidden.append(True))
+    def test_closing_the_window_ends_its_process_and_maybe_frameworks(self):
+        from pc_gui.tray import QUIT_ALL
+        for keep, in_tray, status in ((True, True, 0), (False, True, QUIT_ALL), (True, False, QUIT_ALL)):
+            with self.subTest(keep=keep, in_tray=in_tray):
+                event = SimpleNamespace(accept=lambda: setattr(event, 'accepted', True))
+                fake = SimpleNamespace(close_to_tray=keep, in_tray=in_tray)
                 with patch('framework_gui.QApplication') as application:
                     Window.closeEvent(fake, event)
-                self.assertEqual(event.accepted, not keep)
-                self.assertEqual(bool(hidden), keep)
-                self.assertEqual(application.instance.return_value.quit.called, not keep)
+                self.assertTrue(event.accepted)
+                application.instance.return_value.exit.assert_called_once_with(status)
 
-    def test_only_the_tray_service_restarts_itself_after_closing(self):
-        # KDE runs a menu-launched app in a systemd unit too (INVOCATION_ID is set), but nothing
-        # restarts it: only framework-pc-gui.service may exit 42 to come back lighter.
-        unit = (Path(__file__).resolve().parents[1] / 'pc/framework-pc-gui.service').read_text()
+    def test_the_tray_loads_no_web_engine_and_the_service_never_exits_42(self):
+        import subprocess
+        pc = Path(__file__).resolve().parents[1] / 'pc'
+        probe = ('import sys; sys.path.insert(0, %r); import pc_gui.tray; '
+                 'print(any(name.startswith("PySide6.QtWebEngine") for name in sys.modules))' % str(pc))
+        result = subprocess.run([sys.executable, '-c', probe], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), 'False')
+        unit = (pc / 'framework-pc-gui.service').read_text()
         self.assertIn('Environment=FRAMEWORK_PC_TRAY_SERVICE=1', unit)
-        self.assertIn('RestartForceExitStatus=42', unit)
-        for env, restarts in (({'INVOCATION_ID': 'app-unit'}, False),
-                              ({'INVOCATION_ID': 'x', 'FRAMEWORK_PC_TRAY_SERVICE': '1'}, True)):
-            with self.subTest(env=env), patch.dict(os.environ, env, clear=False):
-                if 'FRAMEWORK_PC_TRAY_SERVICE' not in env:
-                    os.environ.pop('FRAMEWORK_PC_TRAY_SERVICE', None)
-                event = SimpleNamespace(ignore=lambda: None, accept=lambda: None)
-                fake = SimpleNamespace(close_to_tray=True, tray=SimpleNamespace(isVisible=lambda: True),
-                                       frame_view=object(), _dispose_frame_view=lambda: None, hide=lambda: None)
-                with patch('framework_gui.QApplication') as application:
-                    Window.closeEvent(fake, event)
-                app = application.instance.return_value
-                self.assertEqual(app.exit.call_args_list == [((42,),)], restarts)
-                app.quit.assert_not_called()
+        self.assertNotIn('42', unit)
+        # framework_gui.py hands every launch but --window to the tray before loading the window.
+        source = (pc / 'framework_gui.py').read_text()
+        self.assertLess(source.index("sys.exit(tray.run(sys.argv[1:]))"), source.index('from pc_gui.frame_view'))
+
+    def test_the_tray_starts_the_window_process_and_follows_its_exit(self):
+        from pc_gui import tray
+        program, arguments = tray.window_command(True, reopened=True)
+        self.assertEqual(program, sys.executable)
+        self.assertEqual(arguments[-4:], [str(tray.GUI), '--window', '--in-tray', '--reopened'])
+        self.assertNotIn('--in-tray', tray.window_command(False)[1])
+        self.assertEqual(tray.status_label({'capture': {'state': 'stuck'}}), 'Capture needs recovery')
+        self.assertEqual(tray.status_label({'capture': {'state': 'streaming'}}), 'Desktop streaming')
+        self.assertEqual(tray.status_label({}), 'Ready')
+        for code, icon, quits in ((0, True, False), (1, True, False), (tray.QUIT_ALL, True, True), (0, False, True)):
+            with self.subTest(code=code, icon=icon):
+                process = SimpleNamespace(deleteLater=lambda: None)
+                fake = SimpleNamespace(window=process, icon=object() if icon else None)
+                with patch('pc_gui.tray.QApplication') as application:
+                    tray.Tray._window_finished(fake, process, code)
+                self.assertIsNone(fake.window)
+                self.assertEqual(application.instance.return_value.quit.called, quits)
+        # A finished window that is no longer the current one changes nothing.
+        current = object()
+        fake = SimpleNamespace(window=current, icon=None)
+        with patch('pc_gui.tray.QApplication') as application:
+            tray.Tray._window_finished(fake, SimpleNamespace(), tray.QUIT_ALL)
+        self.assertIs(fake.window, current)
+        application.instance.return_value.quit.assert_not_called()
+
+    def test_open_window_shows_the_running_window_instead_of_starting_another(self):
+        from pc_gui import tray
+        fake = SimpleNamespace(window_running=lambda: True)
+        with patch('pc_gui.tray.send') as send, patch('pc_gui.tray.QProcess') as process:
+            tray.Tray.open_window(fake)
+        send.assert_called_once_with(tray.window_socket_name(), b'show')
+        process.assert_not_called()
 
     def test_menu_launch_starts_the_tray_service_and_shows_it(self):
-        import framework_gui
+        from pc_gui import tray
         with tempfile.TemporaryDirectory() as root:
             unit = Path(root) / '.config/systemd/user/framework-pc-gui.service'
             with patch('pathlib.Path.home', return_value=Path(root)):
-                self.assertFalse(framework_gui.start_tray_service('sock'), 'no service installed: run in-process')
+                self.assertFalse(tray.start_tray_service('sock'), 'no service installed: this launch is the tray')
                 unit.parent.mkdir(parents=True)
                 unit.write_text('[Service]\n')
                 answers = iter([False, False, True])
-                with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=0)) as run, \
-                        patch('framework_gui.show_running', side_effect=lambda *a: next(answers)) as show, \
-                        patch('framework_gui.time.sleep'):
-                    self.assertTrue(framework_gui.start_tray_service('sock'))
+                with patch('pc_gui.tray.subprocess.run', return_value=SimpleNamespace(returncode=0)) as run, \
+                        patch('pc_gui.tray.show_running', side_effect=lambda *a: next(answers)) as show, \
+                        patch('pc_gui.tray.time.sleep'):
+                    self.assertTrue(tray.start_tray_service('sock'))
                 self.assertEqual(run.call_args.args[0], ['systemctl', '--user', 'start', 'framework-pc-gui.service'])
                 self.assertEqual(show.call_count, 3, 'waits for the service to answer, then shows its window')
-                with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=1)):
-                    self.assertFalse(framework_gui.start_tray_service('sock'))
+                with patch('pc_gui.tray.subprocess.run', return_value=SimpleNamespace(returncode=1)):
+                    self.assertFalse(tray.start_tray_service('sock'))
 
     def test_four_battery_sections_keep_exact_fraction(self):
         self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
@@ -602,9 +625,11 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
             self.assertTrue(read_settings(path)['close_to_tray'], 'closing keeps the tray by default')
             self.assertEqual(read_settings(path)['update_channel'], 'stable', 'stable releases unless chosen')
-            path.write_text(json.dumps({'close_to_tray': False, 'update_channel': 'test'}))
+            path.write_text(json.dumps({'close_to_tray': False, 'update_channel': 'beta'}))
             self.assertFalse(read_settings(path)['close_to_tray'])
-            self.assertEqual(read_settings(path)['update_channel'], 'test')
+            self.assertEqual(read_settings(path)['update_channel'], 'beta')
+            path.write_text(json.dumps({'update_channel': 'test'}))
+            self.assertEqual(read_settings(path)['update_channel'], 'beta', 'the first name of the Beta channel')
             path.write_text(json.dumps({'update_channel': 'nightly'}))
             self.assertEqual(read_settings(path)['update_channel'], 'stable')
             # Frame Connection and Tweaks were folded into Connections and Desktop Capture: a saved

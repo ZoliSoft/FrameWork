@@ -1,3 +1,27 @@
+# FrameWork v1.0.30-test.1 (beta) — Beta channel, a lighter tray, kept connections
+
+A beta, tagged on `dev`. It is the bridge release: v1.0.29 still calls the channel **Test** and
+sees only `-test` tags, so this one carries that name. Choose Test in Settings → PC Companion →
+Update Channel on v1.0.29 to get it; afterwards the setting reads **Beta** and later betas are
+`vX.Y.Z-beta.N`. Hardware acceptance remains open.
+
+- **The Test channel is now called Beta.** A saved Test choice becomes Beta.
+- **The tray is its own small process.** FrameWork PC's tray no longer loads the web engine (about
+  60 MB instead of about 500 MB); the window runs as a separate process that ends when you close
+  it, giving its memory back. The tray icon no longer blinks when the window closes. With Keep
+  Running in the Tray off, closing the window still ends FrameWork PC.
+- **The Frame keeps its connection to the PC.** Requests to the PC companion reuse one encrypted
+  connection instead of a new one (with its certificate check) every few seconds, which was
+  most of the link's idle cost on both devices. If the PC restarts, the next read reconnects; a
+  change that may already have arrived is never sent twice.
+- **Frame updates skip the native build when nothing changed.** The Frame install reuses the
+  installed release's panel, Controls and clipboard helpers when their sources and the Frame's Qt
+  libraries are unchanged, saving about 20 seconds; they are built only when needed. This
+  update builds them once and records what they were built from.
+- The tray menu's Refresh is gone (the tray refreshes its status by itself); Open FrameWork,
+  Restart Steam + SteamVR and Quit remain. The tray icon follows the Frame's theme as the window
+  last saw it.
+
 # FrameWork v1.0.29 (stable) — Update channels, Update Both, What's New
 
 The first stable release, cut from `main` (see [RELEASING.md](RELEASING.md)); hardware acceptance

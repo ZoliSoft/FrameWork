@@ -31,8 +31,8 @@ class VersionTests(unittest.TestCase):
                 self.assertEqual(set(bump_version.versions().values()), {'9.8.7'})
                 with self.assertRaises(ValueError):
                     bump_version.bump('9.8')
-                bump_version.bump('9.8.8-test.2')
-                self.assertEqual(set(bump_version.versions().values()), {'9.8.8-test.2'})
+                bump_version.bump('9.8.8-beta.2')
+                self.assertEqual(set(bump_version.versions().values()), {'9.8.8-beta.2'})
                 bump_version.bump('9.8.7')
             for path in files:
                 # Putting the old version back where the bump wrote restores the file exactly.

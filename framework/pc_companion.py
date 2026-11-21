@@ -12,6 +12,8 @@ import json
 import re
 import socket
 import ssl
+import threading
+import time
 from pathlib import Path
 
 from .config import ROOT
@@ -19,6 +21,11 @@ from .config import ROOT
 PAIRING = ROOT / 'pc_companion.json'
 STEAM_PORTS = (27036, 27037)  # Steam's streaming ports; newer clients connect on 27037
 TIMEOUT = 2.5
+# Connections are kept for the next request (the Frame asks every few seconds; a TLS handshake
+# each time was most of the link's idle cost). A kept connection is used again only within
+# IDLE_SECONDS, below the PC server's 15-second idle timeout, so it is not one the PC is closing.
+IDLE_SECONDS = 10
+KEPT = 4
 
 
 def load_pairing(path=PAIRING):
@@ -58,6 +65,25 @@ def _connect(host, pairing):
     return connection
 
 
+class _NotSent(OSError):
+    """The request could not be written, so the PC never received it."""
+    def __init__(self, cause):
+        super().__init__(str(cause))
+        self.cause = cause
+
+
+def _exchange(connection, method, path, data, headers):
+    """(status, body, reusable) for one request on `connection`."""
+    try:
+        connection.request(method, path, body=data, headers=headers)
+    except (OSError, http.client.HTTPException) as exc:
+        raise _NotSent(exc) from exc
+    reply = connection.getresponse()
+    raw = reply.read(65536)
+    # Reusable when the reply was read to its end and the PC keeps the connection open.
+    return reply.status, raw, reply.isclosed() and not reply.will_close
+
+
 def _ipv4(hex_addr):
     return socket.inet_ntoa(bytes.fromhex(hex_addr)[::-1])
 
@@ -86,6 +112,38 @@ class Companion:
         self.pairing_path = pairing_path
         self.tcp_table = tcp_table
         self.host = None  # last host that answered
+        self._kept = []  # (host, port, fingerprint), connection, last used; checked out while in use
+        self._lock = threading.Lock()
+
+    def _take(self, key):
+        """A kept connection to `key`, or None. Expired ones are closed."""
+        now, found, expired = time.monotonic(), None, []
+        with self._lock:
+            kept = []
+            for item in self._kept:
+                if now - item[2] > IDLE_SECONDS:
+                    expired.append(item[1])
+                elif found is None and item[0] == key:
+                    found = item[1]
+                else:
+                    kept.append(item)
+            self._kept = kept
+        for connection in expired:
+            connection.close()
+        return found
+
+    def _keep(self, key, connection):
+        with self._lock:
+            if len(self._kept) < KEPT:
+                self._kept.append((key, connection, time.monotonic()))
+                return
+        connection.close()
+
+    def close(self):
+        with self._lock:
+            kept, self._kept = self._kept, []
+        for _key, connection, _used in kept:
+            connection.close()
 
     def paired(self):
         return load_pairing(self.pairing_path) is not None
@@ -103,22 +161,36 @@ class Companion:
         if not pairing:
             raise LookupError('PC companion is not paired')
         last = 'No streaming PC is connected'
+        data = json.dumps(body or {}).encode() if method == 'POST' else None
+        headers = {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/json'}
         for host in self._candidates(pairing):
-            data = json.dumps(body or {}).encode() if method == 'POST' else None
-            headers = {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/json'}
-            connection = None
+            key = (host, pairing['port'], pairing['fingerprint'])
+            connection = self._take(key)
             try:
-                connection = _connect(host, pairing)
-                connection.request(method, path, body=data, headers=headers)
-                reply = connection.getresponse()
-                raw = reply.read(65536)
-                status = reply.status
+                if connection is not None:
+                    try:
+                        status, raw, reusable = _exchange(connection, method, path, data, headers)
+                    except _NotSent:
+                        # The PC closed the kept connection (it restarted): nothing was sent.
+                        connection.close()
+                        connection = None
+                    except (OSError, http.client.HTTPException):
+                        connection.close()
+                        connection = None
+                        if method != 'GET':
+                            raise  # it may have arrived: never send a change twice
+                if connection is None:
+                    connection = _connect(host, pairing)
+                    status, raw, reusable = _exchange(connection, method, path, data, headers)
             except (OSError, http.client.HTTPException) as exc:
-                last = str(exc) or type(exc).__name__
-                continue
-            finally:
                 if connection is not None:
                     connection.close()
+                last = str(getattr(exc, 'cause', None) or exc) or type(exc).__name__
+                continue
+            if reusable:
+                self._keep(key, connection)
+            else:
+                connection.close()
             if status >= 400:
                 try:
                     message = json.loads(raw).get('error')

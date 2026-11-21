@@ -27,8 +27,72 @@ stage 'Checking Steam access on the Frame'
 echo 'Checking Steam UI and debugger exposure before changing files...'
 python3 "$SOURCE_DIR/frameworkctl.py" preflight
 OPENVR_HEADERS='/opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers'
+
+# The native helpers. $1: build (the OpenVR panel, Controls helper and timing probe as well) or
+# skip (the clipboard helper only); $2: the release being staged.
+build_native() {
+  if [[ "$1" != skip ]]; then
+    stage 'Building the native panel (about 20 seconds)'
+    read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets Qt6Svg vulkan)"
+    # -Wno-subobject-linkage: the parts in native/overlay/ use the file's anonymous-namespace types.
+    g++ -std=c++17 -O2 -fPIC -no-pie -Wno-subobject-linkage -I"$OPENVR_HEADERS" "$2/native/frame_overlay.cpp" \
+      -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$2/native/frame_overlay"
+    stage 'Building the Controls helper'
+    # Controls: the aux button, knocks and headset taps (no Qt).
+    g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$2/native/framework_input.cpp" \
+      -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$2/native/framework_input"
+    # The performance suite's read-only SteamVR frame-timing probe.
+    g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$2/tools/perf_timing.cpp" \
+      -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$2/tools/perf_timing"
+  fi
+  stage 'Building the clipboard helper'
+  read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
+  g++ -std=c++17 -O2 -fPIC -no-pie "$2/native/framework_clipboard.cpp" \
+    "${CLIP_FLAGS[@]}" -o "$2/native/framework_clipboard"
+}
+native_binaries() {
+  if [[ "$1" != skip ]]; then
+    printf '%s\n' native/frame_overlay native/framework_input tools/perf_timing
+  fi
+  printf '%s\n' native/framework_clipboard
+}
+# What the helpers are built from: their sources, the build commands and the Qt libraries they
+# run against. While it is unchanged, the installed release's helpers are reused instead of built,
+# so most updates skip the compile and need no g++ or Qt development files.
+native_key() {
+  {
+    printf 'mode %s\n' "$1"
+    declare -f build_native
+    readlink -f /usr/lib/libQt6Core.so.6 /usr/lib/libQt6WebEngineCore.so.6 2>/dev/null || true
+    cat "$SOURCE_DIR"/native/*.cpp "$SOURCE_DIR"/native/*.hpp "$SOURCE_DIR"/native/overlay/*.hpp \
+      "$SOURCE_DIR/tools/perf_timing.cpp"
+  } | sha256sum | cut -d' ' -f1
+}
+native_reusable() {
+  local previous="$ROOT/current" binary links
+  [[ -r "$previous/native/build-key" && "$(cat "$previous/native/build-key")" == "$(native_key "$1")" ]] || return 1
+  while read -r binary; do
+    [[ -x "$previous/$binary" ]] || return 1
+    # Every library it links must still be on the Frame.
+    links="$(ldd "$previous/$binary" 2>/dev/null)" || return 1
+    [[ "$links" != *'not found'* ]] || return 1
+  done < <(native_binaries "$1")
+}
+NATIVE_REUSE=0
+if [[ -n "${FRAMEWORK_NATIVE_OVERLAY:-}" && "$FRAMEWORK_NATIVE_OVERLAY" != skip ]]; then
+  FRAMEWORK_NATIVE_OVERLAY=build
+fi
+if native_reusable "${FRAMEWORK_NATIVE_OVERLAY:-build}"; then
+  FRAMEWORK_NATIVE_OVERLAY="${FRAMEWORK_NATIVE_OVERLAY:-build}"
+  NATIVE_REUSE=1
+elif [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]] && native_reusable skip &&
+     ! pkg-config --exists Qt6WebEngineWidgets Qt6Gui Qt6Svg vulkan 2>/dev/null; then
+  FRAMEWORK_NATIVE_OVERLAY=skip
+  NATIVE_REUSE=1
+fi
+if [[ "$NATIVE_REUSE" == 0 ]]; then
 for program in g++ pkg-config; do
-  command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
+  command -v "$program" >/dev/null || { echo "ERROR: Missing $program (needed to build the native helpers)" >&2; exit 1; }
 done
 if ! pkg-config --exists Qt6Gui; then
   echo 'ERROR: Qt GUI build dependencies are missing.' >&2
@@ -52,6 +116,7 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
     exit 1
   fi
 fi
+fi
 
 mkdir -p "$RELEASES" "$USER_UNITS"
 CONTENT_ROOT="$HOME/Documents/FrameWork"
@@ -63,7 +128,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.29'
+VERSION='v1.0.30-test.1'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -137,28 +202,15 @@ cp "$SOURCE_DIR/native/overlay/"*.hpp "$STAGE/native/overlay/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
    "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
-if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
-  stage 'Building the native panel (about 20 seconds)'
-  read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets Qt6Svg vulkan)"
-  # -Wno-subobject-linkage: the parts in native/overlay/ use the file's anonymous-namespace types.
-  g++ -std=c++17 -O2 -fPIC -no-pie -Wno-subobject-linkage -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
-    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
+if [[ "$NATIVE_REUSE" == 1 ]]; then
+  stage 'Reusing the native helpers (unchanged since the installed release)'
+  while read -r binary; do
+    cp -p -- "$ROOT/current/$binary" "$STAGE/$binary"
+  done < <(native_binaries "$FRAMEWORK_NATIVE_OVERLAY")
+else
+  build_native "${FRAMEWORK_NATIVE_OVERLAY:-skip}" "$STAGE"
 fi
-if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
-  stage 'Building the Controls helper'
-  # Controls: the aux button, knocks and headset taps (no Qt).
-  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/framework_input.cpp" \
-    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/native/framework_input"
-fi
-if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
-  # The performance suite's read-only SteamVR frame-timing probe.
-  g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/tools/perf_timing.cpp" \
-    -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/tools/perf_timing"
-fi
-stage 'Building the clipboard helper'
-read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
-g++ -std=c++17 -O2 -fPIC -no-pie "$STAGE/native/framework_clipboard.cpp" \
-  "${CLIP_FLAGS[@]}" -o "$STAGE/native/framework_clipboard"
+native_key "${FRAMEWORK_NATIVE_OVERLAY:-skip}" > "$STAGE/native/build-key"
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
 # Compile every runtime module so a syntax error fails the install, not the service.
 stage 'Checking the service code'

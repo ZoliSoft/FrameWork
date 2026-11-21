@@ -52,7 +52,7 @@ Catch regressions before a tag reaches the devices.
 
 | Item | Status |
 |---|---|
-| **Release channels (D-032):** stable releases are `vX.Y.Z` tags on `main`, test releases `vX.Y.Z-test.N` on `dev`; Settings → PC Companion → Update Channel (Stable by default, or Test). A test release sorts before its stable release. Apps before v1.0.29 read plain tags only, so they never see test releases. See [RELEASING.md](RELEASING.md). | Implemented; reaches installs with the first stable release that carries it (v1.0.29, from `main`). |
+| **Release channels (D-032):** stable releases are `vX.Y.Z` tags on `main`, betas `vX.Y.Z-beta.N` on `dev`; Settings → PC Companion → Update Channel (Stable by default, or Beta; named Test in v1.0.29). A beta sorts before its stable release. Apps before v1.0.29 read plain tags only, so they never see betas. See [RELEASING.md](RELEASING.md). | Implemented; reaches installs with the first stable release that carries it (v1.0.29, from `main`). |
 | **PC install with rollback:** `install-pc.sh` copies the installed files, service units and launcher entry first, and puts them back if any step fails (including the new tray not starting); the copy stays as `framework-pc.previous`. A snapshot rather than a `releases/` layout, because systemd, the launcher and SteamVR hold paths into the install folder. | Implemented. |
 | **Update Both:** when both are out of date, one offer and one button: the Frame first, then the PC companion, whose restart comes last. If the PC part fails, Try Again redoes only it. | Implemented. |
 | **What's New:** the update offer and Settings show the release notes sections newer than the installed version, read from the tag's `docs/RELEASE_NOTES.md` in the same fetch as its `release.json`. | Implemented. |
@@ -61,9 +61,9 @@ Catch regressions before a tag reaches the devices.
 
 | Item | Notes |
 |---|---|
-| **Tray in its own process:** the tray stays running and the window (with its Qt WebEngine views) runs in a child process that exits when closed. | Removes the exit-42 restart that frees WebEngine memory, the tray icon blinking on every close, and the class of bug fixed in v1.0.27. |
-| **Keep-alive between Frame and PC:** reuse TLS connections instead of opening one every 3–5 s. | The largest remaining idle cost ([cleanup pass](history/CLEANUP_PASS_2026-11-20.md)); the PC server speaks HTTP/1.0 today. |
-| **Prebuilt native binaries (D-033):** ARM64 builds of the overlay, Controls and clipboard helpers attached to each GitHub release, checked by SHA-256; the on-Frame build stays as the fallback. | The install compiles for about 20 s and needs g++ and Qt development files on SteamOS, which a system update could remove. |
+| **Tray in its own process:** the tray stays running and the window (with its Qt WebEngine views) runs in a child process that exits when closed. | Implemented: `pc/pc_gui/tray.py` loads no web engine (62 MB against 528 MB for the old single-process tray, measured from source); `framework_gui.py --window` is the window. Closing it ends that process; with Keep Running in the Tray off, or no tray, it ends FrameWork PC. The exit-42 restart and the icon blinking on close are gone. |
+| **Keep-alive between Frame and PC:** reuse TLS connections instead of opening one every 3–5 s. | Implemented: the PC server speaks HTTP/1.1 (error replies close their connection); the Frame keeps up to four pinned connections and reuses one within 10 s (the server closes idle ones at 15 s). A dropped kept connection is retried for reads, and for changes only when nothing was sent. Device measurement pending. |
+| **Native helpers without a compile each update (D-033, revised by D-034):** the Frame install reuses the installed release's overlay, Controls, timing and clipboard helpers while what they are built from is unchanged (sources, build commands, the Qt libraries they run against, recorded as `native/build-key`) and every library they link is present; otherwise it builds them as before. | Implemented: saves the ~20 s build on most updates and keeps installing after a SteamOS update removes g++, until native code changes. CI-built binaries wait for the repository going public (D-034). |
 
 ### Phase I-4: Structure and UX
 
@@ -111,7 +111,13 @@ D-016–D-030 are in [v0.5](history/FrameWork_Master_Roadmap_v0.5.md) and still 
 - **D-031 (November 20, user direction):** The improvement roadmap above is adopted, Phase I-1
   (safety net) first. Product work continues alongside it.
 - **D-032 (November 20, user direction):** Release channels: `main` is the stable channel, tags
-  on `dev` are test releases, and the PC app lets the user choose. Until I-2 is built, every
+  on `dev` are betas (first named test releases), and the PC app lets the user choose. Until I-2 is built, every
   numbered tag is offered to every install.
 - **D-033 (November 20, user direction):** Native helpers are built for ARM64 and attached to
   GitHub releases, verified by hash, with the on-Frame build kept as the fallback.
+- **D-034 (November 20, user direction):** While the repository is private, D-033 is replaced by
+  reusing unchanged helpers on the Frame: release assets would need a GitHub API token the PC app
+  does not hold (it fetches with git), and GitHub's ARM runners do not match SteamOS ARM's Qt
+  6.10 WebEngine. Revisit CI-built binaries when the repository is made public.
+- **D-035 (November 20, user direction):** The pre-release channel is named Beta (`-beta.N`);
+  `v1.0.30-test.1` is the one bridge tag under its first name, Test.
