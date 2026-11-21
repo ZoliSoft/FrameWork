@@ -260,7 +260,9 @@ class ConfigTests(unittest.TestCase):
                 self.assertNotIn('arrange', json.loads((state / 'screens.json').read_text()))
 
 
-@unittest.skipUnless(shutil.which('g++'), 'needs g++')
+@unittest.skipUnless(shutil.which('g++') and shutil.which('pkg-config') and
+                     subprocess.run(['pkg-config', '--exists', 'Qt6Core'], check=False).returncode == 0,
+                     'needs g++ and Qt 6 development files')
 class FrameTests(unittest.TestCase):
     def test_outside_controls_follow_attached_content_and_expire(self):
         flags=subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core'],text=True).split()

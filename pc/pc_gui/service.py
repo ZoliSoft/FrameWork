@@ -11,7 +11,7 @@ from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QMessageBox
 from frame_install import SOURCE_VERSION, version_tuple
 from . import common
-from .common import HERE, FRAME_RPC_COMMAND, HOST, PORT, SSH_SHARED, auto_repair_summary, pairing_summary
+from .common import HERE, FRAME_RPC_COMMAND, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
 from .widgets import set_color, set_pill
 
 
@@ -168,7 +168,7 @@ class ServiceMixin:
 
     def _prevention_done(self, data):
         self._post_done(data)
-        if self.frame_view and self.tabs.currentIndex() == 2:
+        if self.frame_view and self.tabs.currentIndex() == TAB_FRAME:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.refreshTweaks?.()')
 
     def confirm_repair(self):

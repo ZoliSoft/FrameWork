@@ -6,7 +6,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
 from .bridge import FrameBridge
-from .common import HERE
+from .common import HERE, SETTINGS_FRAMEWORK, SETTINGS_PC, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
 
 class FrameViewMixin:
@@ -53,11 +53,11 @@ class FrameViewMixin:
 
     def _shared_surface(self):
         index = self.tabs.currentIndex()
-        if index == 2:
+        if index == TAB_FRAME:
             return self.frame_surface
-        if index == 3 and self.settings_tabs.currentIndex() == 0:
+        if index == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
-        if index == 4:
+        if index == TAB_TWEAKS:
             return self.tweaks_surface
         return None
 
@@ -72,14 +72,14 @@ class FrameViewMixin:
             self.preview_view.resize(self.preview_surface.size())
 
     def _activate_shared_page(self):
-        self.preview_area.setVisible(self.tabs.currentIndex() == 2)
+        self.preview_area.setVisible(self.tabs.currentIndex() == TAB_FRAME)
         if self.preview_view:
             self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
-                json.dumps(self.tabs.currentIndex() == 2) + ')')
+                json.dumps(self.tabs.currentIndex() == TAB_FRAME) + ')')
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
-        if self.tabs.currentIndex() == 3 and self.settings_tabs.currentIndex() == 1:
+        if self.tabs.currentIndex() == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_PC:
             self._request('GET', '/screens/service', callback=self._show_monitor_service)
             self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
         if self._shared_surface() is None:
@@ -89,14 +89,14 @@ class FrameViewMixin:
             return
         self._create_frame_view()
         index = self.tabs.currentIndex()
-        if index == 2:
+        if index == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
             self._create_preview_view()
             self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
             self.preview_view.page().runJavaScript(command)
         else:
-            page = 'manage' if index == 3 else 'tweaks'
+            page = 'manage' if index == TAB_SETTINGS else 'tweaks'
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
         if self._frame_view_ready:
             self.frame_view.page().runJavaScript(command)
@@ -161,7 +161,7 @@ class FrameViewMixin:
             # Wayland window is mapped. First activation otherwise remaps it.
             if ok:
                 selected = self.tabs.currentIndex()
-                self.tabs.setCurrentIndex(2)
+                self.tabs.setCurrentIndex(TAB_FRAME)
                 QApplication.processEvents()
                 self.tabs.setCurrentIndex(selected)
             QTimer.singleShot(100, self._show_window)

@@ -1,0 +1,117 @@
+# FrameWork master roadmap v0.6
+
+**Updated:** 2026-11-20 (Pacific). Adopted by the user the same day (D-031–D-033).
+
+**Baseline:** `dev` at v1.0.28, installed on the Frame and the PC through the PC app's updater.
+Tests: 56 suites (Python modules, JavaScript pages, static checks), all passing locally.
+
+**Supersedes:** [v0.5](history/FrameWork_Master_Roadmap_v0.5.md), which records the November
+12–16 performance pass, the Phase 0–5 implementation pass and decisions D-016–D-030 in detail.
+Those decisions stand; the Phase 0–6 product plan is carried forward below with its current status.
+
+## How to read this roadmap
+
+The words keep v0.5's meanings. **Implemented**: the source provides it, with tests. **Device
+checked**: exercised on the Frame or PC. **Accepted**: the end-to-end headset check in
+[ACCEPTANCE_TESTS.md](ACCEPTANCE_TESTS.md) passed and was recorded. Most of FrameWork is
+implemented and device checked; little is accepted (see Phase I-5).
+
+FrameWork is an unprivileged headset service with a native OpenVR panel, runtime Steam UI
+integration, built-in modules and an optional PC companion. Module manifests are an allowlist,
+not a sandbox: there is no third-party permission isolation, worker supervisor or marketplace,
+and nothing here should imply one.
+
+## Where FrameWork is now (v1.0.28)
+
+| Area | State |
+|---|---|
+| Surfaces | Panel (docked or free), Command Bar (detachable, its own settings), two Bracers (primary and secondary arm) with touch or laser input, edit-by-hand, and a 3D preview on the PC. |
+| Modules | Apps and folders, Cooling, Diagnostics, Devices, Customization, Tweaks, Controls (aux button, knocks, taps; replaced Frame Aux Shortcuts and KnockThru), Monitors (PC monitors and virtual displays while streaming), Command Bar items. |
+| PC companion | Dashboard widgets, Utilities (files, clipboard, logs), Frame Controls (Panel, Command Bar and Bracer with a live VR preview), Settings, Tweaks; tray with Keep Running in the Tray. TLS with a pinned certificate between Frame and PC; rsync transfers with checksums, progress, cancel and resume. |
+| Updates | The PC app offers the newest numbered tag. Frame and PC updates are one press each, show their stages live, and the PC window reopens after its restart. The Frame install is staged with rollback; the PC install is not (I-2). |
+| Code | `framework/server.py` with RPC areas in `framework/rpc/`; the PC window assembled from `pc/pc_gui/`; the panel script built from `modules/dock_folders/ui/` parts; the native overlay in `native/frame_overlay.cpp` plus `native/overlay/` parts. |
+
+## Improvement roadmap (adopted November 20)
+
+From the November 20 review of the application and codebase. Each phase finishes before the next
+starts, except that acceptance sessions (I-5) can run whenever the headset is free.
+
+### Phase I-1: Safety net
+
+Catch regressions before a tag reaches the devices.
+
+| Item | Status |
+|---|---|
+| **CI** on every push to `dev`/`main` and every pull request: static checks, all Python suites (offscreen Qt, Python 3.14 as on both devices), all JavaScript suites. `.github/workflows/tests.yml` runs `tools/run_tests.py`, which is also how to run everything locally. Rule: tag a release only once CI is green for its commit. | Implemented; first CI run pending the next push. |
+| **One command for versions:** `tools/bump_version.py X.Y.Z` writes all 16 copies (service, installer, PC companion, `release.json`, README, nine manifests); `tests/test_versions.py` fails if any disagree. The install tests no longer name versions. | Implemented. |
+| **Static checks without new dependencies:** `tools/check_code.py` finds undefined names (from bytecode, so inside every function and lambda), unused imports (re-exports marked `# noqa: F401`) and scripts that do not parse. Run as `tests/test_code_checks.py`. It replaced ad hoc review scripts and removed 13 unused imports. | Implemented. |
+| **Named tabs in the PC app:** `TAB_DASHBOARD` … `TAB_TWEAKS` and `SETTINGS_FRAMEWORK`/`SETTINGS_PC` replace 14 bare tab numbers; building the window fails loudly if a tab is not where its name says. | Implemented. |
+| Optional later: OpenVR headers fetched in CI so the native overlay checks (`test_bracer`, `test_monitor_budget`) run there too; today they run only where the headers exist. | Open. |
+
+### Phase I-2: Release and update
+
+| Item | Notes |
+|---|---|
+| **Release channels (D-032):** `main` is the stable channel and `dev` tags are test releases; the PC app gets an Update Channel setting (Stable / Test). | Today every numbered tag is offered to every install and `main` is at v1.0.21. The tag scheme (for example `v1.0.29` on `main`, `v1.0.29-test.1` on `dev`) is decided when this is built; `newer_release` already rejects suffixed tags, so older apps never see test tags. |
+| **Staged PC install with rollback:** install into `releases/<version>` and switch a `current` link, as the Frame does, so a failed install leaves the running version intact. | `install-pc.sh` copies over live files today. |
+| **Update Both:** one flow updates the Frame, then the PC companion, restarting the PC last. | Today one dialog per target. |
+| **What's new:** the update offer shows that tag's release notes section. | Read from `docs/RELEASE_NOTES.md` at the tag. |
+
+### Phase I-3: Systems
+
+| Item | Notes |
+|---|---|
+| **Tray in its own process:** the tray stays running and the window (with its Qt WebEngine views) runs in a child process that exits when closed. | Removes the exit-42 restart that frees WebEngine memory, the tray icon blinking on every close, and the class of bug fixed in v1.0.27. |
+| **Keep-alive between Frame and PC:** reuse TLS connections instead of opening one every 3–5 s. | The largest remaining idle cost ([cleanup pass](history/CLEANUP_PASS_2026-11-20.md)); the PC server speaks HTTP/1.0 today. |
+| **Prebuilt native binaries (D-033):** ARM64 builds of the overlay, Controls and clipboard helpers attached to each GitHub release, checked by SHA-256; the on-Frame build stays as the fallback. | The install compiles for about 20 s and needs g++ and Qt development files on SteamOS, which a system update could remove. |
+
+### Phase I-4: Structure and UX
+
+| Item | Notes |
+|---|---|
+| **Visual checks in the repository:** the offscreen and on-display screenshot harness used in reviews moves to `tools/`, with a documented scratch configuration. | The fake DOM in the JavaScript tests has no layout; the Bracer camera bug (v1.0.28) needed geometry assertions to be caught. |
+| **Split `tests/test_main_ui.mjs`** (2,556 lines) by area, with the fake DOM and fixtures in a shared helper. | |
+| **Readable panel script:** reformat each `ui/` part when it is next edited (lines up to 230 characters today); no repository-wide reformat. | |
+| **Flatten Bracer settings:** remove the third tab level (Fit → Body Fit / Handle / Saved Position; Buttons → Placement / Modules / Quick Actions) once the layout is accepted. | |
+
+### Phase I-5: Acceptance and documentation
+
+| Item | Notes |
+|---|---|
+| **Headset acceptance sessions:** short scheduled sessions through [ACCEPTANCE_TESTS.md](ACCEPTANCE_TESTS.md), each result recorded with its date and build, so "hardware acceptance remains open" can be closed item by item. | The open list below comes from v0.5 and the release notes. |
+| **Keep this roadmap current:** update the status columns with each tagged release. | |
+
+Open acceptance carried from v0.5: native panel and docked/detached Command Bar resizing on the
+window's curve; module switching and dropdown responsiveness; Boot Splash preview at each text
+size; root Cooling install (needs the user's sudo) with stock restore, fault fallback and reboot;
+cold boot, startup video and splash; first install, each update, interrupted update and rollback;
+Bracer touch and laser input with the panel open, measured cost folded and open; Controls in the
+headset; Monitors acceptance per [MULTI_MONITOR_DESIGN.md](MULTI_MONITOR_DESIGN.md).
+
+## Product phases (from v0.5, status November 20)
+
+| Phase | Deliverable | Status |
+|---|---|---|
+| 0 | Stabilization: performance receipts, native panel and bar, root Cooling update, backups, cold boot, update and recovery. | Implemented; acceptance open (Phase I-5). |
+| 1 | Bracer (wrist menu, D-025–D-027): buttons down the arm, module panel, text entry, two arms, edit by hand. | Implemented and in daily use; cost receipts and acceptance open. |
+| 2 | PC companion and secure bridge: TLS with pinned certificate, verified resumable transfers, revocation, opt-in automatic repair. | Implemented (November 15); reconnect and degraded-link acceptance open. |
+| 3 | Opt-in incident capture with review, redaction, export and a PC/Frame timeline. | Implemented; acceptance open. |
+| 4 | Stock-limit performance profiles. | Implemented in the root controller; needs the root install, then per-profile benchmarks and a thermal soak. |
+| 5 | Feature updates (D-028/D-029): knock passthrough and aux remapping (Controls), screenshot sync, multi-monitor while streaming (Monitors). | Controls and Monitors implemented and device checked; screenshot sync not started. |
+| 6 | Overclocking: a written feasibility report only; any prototype needs a separate decision. | Not started. |
+
+Parked, unchanged from v0.5: workspace snapshots, advanced audio profiles, general media
+management, broader environment customization, a module marketplace, MP4 conversion and immersive
+startup playback.
+
+## Decision record
+
+D-016–D-030 are in [v0.5](history/FrameWork_Master_Roadmap_v0.5.md) and still apply.
+
+- **D-031 (November 20, user direction):** The improvement roadmap above is adopted, Phase I-1
+  (safety net) first. Product work continues alongside it.
+- **D-032 (November 20, user direction):** Release channels: `main` is the stable channel, tags
+  on `dev` are test releases, and the PC app lets the user choose. Until I-2 is built, every
+  numbered tag is offered to every install.
+- **D-033 (November 20, user direction):** Native helpers are built for ARM64 and attached to
+  GitHub releases, verified by hash, with the on-Frame build kept as the fallback.

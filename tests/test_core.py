@@ -1,7 +1,6 @@
 """Local tests: persistence, validation, RPC, recovery, failure isolation."""
 import asyncio
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path

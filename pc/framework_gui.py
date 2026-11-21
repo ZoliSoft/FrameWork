@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import take_reopen  # noqa: E402
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS,  # noqa: E402
+                           TAB_UTILITIES, take_reopen)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST, FRAME_RPC_COMMAND,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
@@ -218,12 +219,14 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.preview_area.hide()
         outer.addWidget(self.workspace_splitter, 1)
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
-        self.tabs.addTab(self._overview(), 'Dashboard')
-        self.tabs.addTab(self._utilities(), 'Utilities')
-        self.tabs.addTab(self._frame_panel(), 'Frame Controls')
-        self.tabs.addTab(self._settings(), 'Settings')
         self.tweaks_surface = QWidget()
-        self.tabs.addTab(self.tweaks_surface, 'Tweaks')
+        for index, page, name in ((TAB_DASHBOARD, self._overview(), 'Dashboard'),
+                                  (TAB_UTILITIES, self._utilities(), 'Utilities'),
+                                  (TAB_FRAME, self._frame_panel(), 'Frame Controls'),
+                                  (TAB_SETTINGS, self._settings(), 'Settings'),
+                                  (TAB_TWEAKS, self.tweaks_surface, 'Tweaks')):
+            if self.tabs.addTab(page, name) != index:
+                raise RuntimeError(f'Tab {name} is not at TAB index {index}')
         navigation_actions = QWidget()
         action_row = QHBoxLayout(navigation_actions)
         action_row.setContentsMargins(0, 0, 4, 0)
@@ -294,11 +297,11 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             QTimer.singleShot(0, self._position_frame_view)
 
     def _tab_changed(self, index):
-        self.frame_refresh_button.setVisible(index in (2, 3, 4))
-        self.add_widget_button.setVisible(index == 0)
-        if index == 0 and self.isVisible():
+        self.frame_refresh_button.setVisible(index in SHARED_PAGE_TABS)
+        self.add_widget_button.setVisible(index == TAB_DASHBOARD)
+        if index == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
-        if index == 1 and self.isVisible():
+        if index == TAB_UTILITIES and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)
@@ -356,7 +359,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
     def _show_window(self):
         self.show()
         self.refresh_theme()
-        if self.tabs.currentIndex() == 2:
+        if self.tabs.currentIndex() == TAB_FRAME:
             self.open_frame_controls()
         self.raise_()
         self.activateWindow()

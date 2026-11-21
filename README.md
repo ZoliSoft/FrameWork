@@ -1,6 +1,6 @@
 # FrameWork v1.0.28
 
-Current development priorities and implementation status: [master roadmap v0.5](docs/FrameWork_Master_Roadmap_v0.5.md).
+Current development priorities and implementation status: [master roadmap v0.6](docs/FrameWork_Master_Roadmap_v0.6.md).
 
 FrameWork is an independent Steam Frame customization platform. This release provides
 an **installable user-space service, built-in module registry, and Panel and Folders

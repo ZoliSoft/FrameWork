@@ -3,7 +3,7 @@
 Implemented in source on November 16, 2026. **User reported `gate: pass` with no query
 failures; proceeding to M1.** The full receipt was not copied into the repository.
 This is the first milestone of [the multi-monitor design](../MULTI_MONITOR_DESIGN.md),
-under Phase 5 / D-030 of [the roadmap](../FrameWork_Master_Roadmap_v0.5.md).
+under Phase 5 / D-030 of [the roadmap](FrameWork_Master_Roadmap_v0.5.md).
 The [M1 helper is now implemented in source](MULTI_MONITOR_M1.md), pending hardware
 acceptance. Virtual outputs and the Screens UI are still planned.
 

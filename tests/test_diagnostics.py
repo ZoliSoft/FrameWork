@@ -1,5 +1,4 @@
 """Diagnostics readings have explicit sources and do not infer stream health."""
-import asyncio
 import tempfile
 import unittest
 from collections import namedtuple

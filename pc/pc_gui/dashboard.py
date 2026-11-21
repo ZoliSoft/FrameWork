@@ -4,7 +4,7 @@ from PySide6.QtCore import QPoint, QSignalBlocker, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QLabel, QMenu, QProgressBar, QPushButton
 from pathlib import Path
-from .common import DASHBOARD_MODULES, DASHBOARD_READINGS
+from .common import DASHBOARD_MODULES, DASHBOARD_READINGS, TAB_DASHBOARD
 from .widgets import card, OverviewBoard, ThemedSwitch, controls_widget, pill, row
 
 
@@ -384,7 +384,7 @@ class DashboardMixin:
             item.summary.setVisible(bool(note))
 
     def refresh_dashboard_widgets(self):
-        if (self.dashboard_refreshing or not self.isVisible() or self.tabs.currentIndex() != 0 or
+        if (self.dashboard_refreshing or not self.isVisible() or self.tabs.currentIndex() != TAB_DASHBOARD or
                 not self.dashboard_widgets or not self.frame_config):
             return
         requested = [name for name in self.dashboard_widgets

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
 from pathlib import Path
 from frame_install import SOURCE_VERSION
 from . import common
-from .common import pairing_summary, read_backup, write_backup
+from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
 from .widgets import SettingsGroup, ThemedSwitch, row, setting_row
 
 
@@ -19,8 +19,9 @@ class CompanionMixin:
     def _settings(self):
         self.settings_tabs = QTabWidget()
         self.settings_surface = QWidget()
-        self.settings_tabs.addTab(self.settings_surface, 'FrameWork')
-        self.settings_tabs.addTab(self._pc_settings(), 'PC Companion')
+        if (self.settings_tabs.addTab(self.settings_surface, 'FrameWork') != SETTINGS_FRAMEWORK or
+                self.settings_tabs.addTab(self._pc_settings(), 'PC Companion') != SETTINGS_PC):
+            raise RuntimeError('Settings tabs are out of order')
         self.settings_tabs.currentChanged.connect(lambda _index: self._activate_shared_page())
         return self.settings_tabs
 

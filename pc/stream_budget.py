@@ -5,10 +5,8 @@ Mbps from raw monitor pixels. A Multi-Link session uses the driver's own result;
 link PHY rates/counts are never summed.
 """
 import asyncio
-import json
 import math
 import time
-from pathlib import Path
 
 try:
     import cdp

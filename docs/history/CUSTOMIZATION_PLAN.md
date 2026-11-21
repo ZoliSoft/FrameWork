@@ -1,7 +1,7 @@
 # Customization work
 
 Current source baseline: **v1.0.22 development**, reviewed November 12. See the
-[master roadmap](../FrameWork_Master_Roadmap_v0.5.md) and [live-state receipt](STATE_REVIEW_2026-11-12.md)
+[master roadmap](FrameWork_Master_Roadmap_v0.5.md) and [live-state receipt](STATE_REVIEW_2026-11-12.md)
 for enabled settings, deployment evidence and open acceptance gates.
 
 ## Implemented

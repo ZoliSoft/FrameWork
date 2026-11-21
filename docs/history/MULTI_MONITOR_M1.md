@@ -5,7 +5,7 @@ failures). The complete environment receipt was not copied into the repository.
 
 **M1 is implemented in source and locally compiled; headset and performance
 acceptance remain open.** This follows [the design](../MULTI_MONITOR_DESIGN.md) and
-[the roadmap](../FrameWork_Master_Roadmap_v0.5.md). This document records the initial
+[the roadmap](FrameWork_Master_Roadmap_v0.5.md). This document records the initial
 single-monitor milestone. Current development has proceeded, at the user's request,
 to the [physical multi-monitor increment](MULTI_MONITOR_M2_PHYSICAL.md); its newer
 selection and per-monitor controls supersede the single-monitor instructions below.

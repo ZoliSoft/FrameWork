@@ -2,7 +2,8 @@
 
 Current documents:
 
-- [Master roadmap v0.5](FrameWork_Master_Roadmap_v0.5.md): priorities, decisions and status.
+- [Master roadmap v0.6](FrameWork_Master_Roadmap_v0.6.md): priorities, decisions and status, including
+  the improvement roadmap adopted on November 20.
 - [Release notes](RELEASE_NOTES.md): what changed in each build.
 - Latest pass: [desktop app and Bracer](history/DESKTOP_AND_BRACER_PASS_2026-11-20.md).
 - [Acceptance tests](ACCEPTANCE_TESTS.md): the hardware checklist for a release.

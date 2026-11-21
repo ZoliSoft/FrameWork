@@ -4,26 +4,23 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
-from frame_install import (available_updates, install_archive_name, installation_script,
+from frame_install import (SOURCE_VERSION, available_updates, install_archive_name, installation_script,
                            latest_release_tag, newer_release, parse_release_manifest,
                            preflight_script)  # noqa: E402
 
 
 class FrameInstallTests(unittest.TestCase):
     def test_releases_are_strict_semantic_versions(self):
-        self.assertTrue(newer_release('v1.0.29'))
-        self.assertFalse(newer_release('v1.0.28'))
-        self.assertFalse(newer_release('v1.0.27'))
-        self.assertFalse(newer_release('v1.0.26'))
-        self.assertFalse(newer_release('v1.0.25'))
-        self.assertFalse(newer_release('v1.0.24'))
-        self.assertFalse(newer_release('v1.0.23'))
-        self.assertFalse(newer_release('v1.0.22'))
-        self.assertFalse(newer_release('v1.0.16'))
-        self.assertFalse(newer_release('v1.0.15'))
-        self.assertFalse(newer_release('v1.0.14'))
-        self.assertFalse(newer_release('v1.0.13'))
+        # Relative to this source's own version, so a version bump needs no edit here.
+        major, minor, patch_level = map(int, SOURCE_VERSION.split('.'))
+        self.assertTrue(newer_release(f'v{major}.{minor}.{patch_level + 1}'))
+        self.assertTrue(newer_release(f'v{major}.{minor + 1}.0'))
+        self.assertTrue(newer_release(f'v{major + 1}.0.0'))
+        self.assertFalse(newer_release('v' + SOURCE_VERSION))
+        for older in range(max(0, patch_level - 6), patch_level):
+            self.assertFalse(newer_release(f'v{major}.{minor}.{older}'))
         self.assertFalse(newer_release('v1.0.12'))
+        self.assertFalse(newer_release(f'v{major}.{minor}.{patch_level + 1}-dev'))
         self.assertFalse(newer_release('v1.0.18; echo unsafe'))
 
     def test_update_targets_are_checked_independently(self):

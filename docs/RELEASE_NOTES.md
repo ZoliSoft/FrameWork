@@ -82,7 +82,7 @@ from the app); hardware acceptance remains open.
 # FrameWork v1.0.22 (development) — Quiet networking, backups, passthrough and Chaperone
 
 November 12 review: deployed development source; hardware acceptance remains open.
-See the [current roadmap](FrameWork_Master_Roadmap_v0.5.md) and [state receipt](history/STATE_REVIEW_2026-11-12.md).
+See the [roadmap of the time](history/FrameWork_Master_Roadmap_v0.5.md) and [state receipt](history/STATE_REVIEW_2026-11-12.md).
 
 - **Names: FrameWork Panel, FrameWork Bracer and FrameWork Command Bar.** The wrist menu is now
   the Bracer and the Control Bar the Command Bar everywhere they are named (settings, SteamVR's

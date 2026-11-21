@@ -120,6 +120,14 @@ DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_captur
 DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}
 
 
+# The window's tabs, in order (Window._build checks each lands where its name says), and
+# Settings' own two tabs.
+TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS = range(5)
+SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
+# Tabs that show the shared Frame page (and its Refresh button).
+SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS)
+
+
 # A restart after a PC companion update brings the window back: the tray service starts hidden
 # (--tray), so the updater leaves this note and the next start opens the window (and removes it).
 REOPEN_SECONDS = 120

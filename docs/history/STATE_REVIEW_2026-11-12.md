@@ -1,6 +1,6 @@
 # Application state review — 2026-11-12 (Pacific)
 
-This receipt supports the [current roadmap](../FrameWork_Master_Roadmap_v0.5.md). Review included source inspection, local automated tests, local PC installation checks and read-only SSH inspection of the booted Frame. No device settings, services, fan profile or installed code were changed. No headset visual/input test, cold-boot playback observation, sustained thermal test or performance benchmark was performed.
+This receipt supports the [current roadmap](FrameWork_Master_Roadmap_v0.5.md). Review included source inspection, local automated tests, local PC installation checks and read-only SSH inspection of the booted Frame. No device settings, services, fan profile or installed code were changed. No headset visual/input test, cold-boot playback observation, sustained thermal test or performance benchmark was performed.
 
 ## Source and release state
 
