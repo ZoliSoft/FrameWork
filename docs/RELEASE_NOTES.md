@@ -1,3 +1,24 @@
+# FrameWork v1.0.29 (stable) — Update channels, Update Both, What's New
+
+The first stable release, cut from `main` (see [RELEASING.md](RELEASING.md)); hardware acceptance
+remains open. It also carries everything from v1.0.22 to v1.0.28 below.
+
+- **Update channels.** Settings → PC Companion → Update Channel: **Stable** (the default) offers
+  stable releases (`vX.Y.Z`, from `main`); **Test** also offers test releases (`vX.Y.Z-test.N`, from
+  `dev`), whichever is newer. A test release comes before its stable release, so Test moves on to
+  the stable release when it ships. Earlier apps never see test releases.
+- **Update Both.** When the Frame and the PC companion are both out of date, the offer is one
+  button: the Frame first, then the PC companion, whose restart comes last. If the PC part fails,
+  Try Again redoes only it.
+- **What's New.** The update offer and Settings show the release notes since the installed
+  version, read with the release's own details.
+- **A failed PC companion update leaves the installed version.** The installer copies the files,
+  service units and launcher entry it replaces, and puts them back if any step fails (including
+  the new tray not starting). The copy stays as `framework-pc.previous`.
+- Behind the scenes: tests run on GitHub for every push (CI), one command moves the version
+  everywhere, static checks run with the tests, and the PC app names its tabs instead of numbering
+  them. [Roadmap v0.6](FrameWork_Master_Roadmap_v0.6.md) has the improvement plan.
+
 # FrameWork v1.0.28 (development) — The PC Bracer preview keeps facing the Bracer
 
 Tagged on `dev` (November 20); hardware acceptance remains open.

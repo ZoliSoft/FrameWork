@@ -10,6 +10,49 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/framework-pc"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
+# A failed update leaves the version that was installed: the files, service units and launcher
+# entry this script replaces are copied first and put back if any step fails. The copy stays as
+# framework-pc.previous until the next install.
+previous="$dest.previous"
+desktop_file="${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.framework.PCCompanion.desktop"
+committed=false
+restarted=false
+had_install=false
+if [[ -f "$dest/framework_gui.py" ]]; then
+  had_install=true
+  rm -rf -- "$previous.tmp"
+  mkdir -p "$previous.tmp/files" "$previous.tmp/units"
+  cp -a "$dest/." "$previous.tmp/files/"
+  for unit in framework-pc.service framework-pc-gui.service; do
+    if [[ -f "$units/$unit" ]]; then cp -a "$units/$unit" "$previous.tmp/units/"; fi
+  done
+  if [[ -f "$desktop_file" ]]; then cp -a "$desktop_file" "$previous.tmp/"; fi
+  rm -rf -- "$previous"
+  mv -- "$previous.tmp" "$previous"
+fi
+rollback() {
+  local status=$?
+  trap - EXIT
+  if [[ "$committed" != true ]]; then
+    if [[ "$had_install" == true ]]; then
+      echo 'The PC companion update stopped; restoring the version that was installed.' >&2
+      rm -rf -- "$dest"
+      cp -a "$previous/files" "$dest"
+      for unit in "$previous"/units/*.service; do
+        if [[ -e "$unit" ]]; then cp -a "$unit" "$units/"; fi
+      done
+      if [[ -f "$previous/${desktop_file##*/}" ]]; then cp -a "$previous/${desktop_file##*/}" "$desktop_file"; fi
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+      if [[ "$restarted" == true ]]; then
+        systemctl --user restart framework-pc.service framework-pc-gui.service >/dev/null 2>&1 || true
+      fi
+    else
+      echo 'The PC companion install stopped before it finished.' >&2
+    fi
+  fi
+  exit "$status"
+}
+trap rollback EXIT
 bash "$here/install-screens-identities.sh"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
@@ -65,6 +108,7 @@ systemctl --user daemon-reload
 systemctl --user enable framework-pc.service
 systemctl --user enable framework-pc-gui.service
 if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" != 1 ]]; then
+  restarted=true
   systemctl --user restart framework-pc.service
   # Ask any launcher-started GUI to quit before taking over its single-instance socket.
   # Then wait until it has gone: a new window started while the old one is still closing hands
@@ -102,6 +146,7 @@ Terminal=false
 Categories=Utility;Settings;
 StartupWMClass=org.framework.PCCompanion
 DESKTOP
+committed=true
 if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" == 1 ]]; then
   echo 'PC companion files installed. Application Restart is required to apply the update.'
 else

@@ -205,6 +205,7 @@ def read_settings(path=GUI_FILE):
             'collapsed_cards': collapsed,
             'dashboard_widgets': dashboard_widgets,
             'close_to_tray': data.get('close_to_tray') is not False if isinstance(data, dict) else True,
+            'update_channel': 'test' if isinstance(data, dict) and data.get('update_channel') == 'test' else 'stable',
             'dismissed_update': dismissed}
 
 

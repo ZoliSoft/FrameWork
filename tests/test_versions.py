@@ -31,10 +31,13 @@ class VersionTests(unittest.TestCase):
                 self.assertEqual(set(bump_version.versions().values()), {'9.8.7'})
                 with self.assertRaises(ValueError):
                     bump_version.bump('9.8')
+                bump_version.bump('9.8.8-test.2')
+                self.assertEqual(set(bump_version.versions().values()), {'9.8.8-test.2'})
+                bump_version.bump('9.8.7')
             for path in files:
-                before = (ROOT / path).read_text('utf-8').replace(__version__, '')
-                after = (copy / path).read_text('utf-8').replace('9.8.7', '')
-                self.assertEqual(after, before, path + ': only the version changes')
+                # Putting the old version back where the bump wrote restores the file exactly.
+                after = (copy / path).read_text('utf-8').replace('9.8.7', __version__)
+                self.assertEqual(after, (ROOT / path).read_text('utf-8'), path + ': only the version changes')
 
 
 if __name__ == '__main__':

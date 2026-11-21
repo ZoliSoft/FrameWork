@@ -21,18 +21,23 @@ class FrameInstallDialog(QDialog):
     """Guided, nonblocking install from the desktop's packaged Frame source.
 
     A first install asks for Developer Mode and runs the readiness check before installing. An
-    update (FrameWork is already on the Frame, or it is the PC companion) is one button: every
-    step runs in turn, showing what it is doing and for how long."""
+    update (FrameWork is already on the Frame, or it is the PC companion, or both) is one button:
+    every step runs in turn, showing what it is doing and for how long. Both: the Frame first,
+    then the PC companion, whose restart comes last."""
     def __init__(self, window, update_tag=None, targets=None):
         super().__init__(window)
         self.window = window
         self.update_tag = update_tag
         self.release_tag = update_tag
         self.targets = set(targets or ('frame',))
-        if len(self.targets) != 1 or not self.targets <= {'frame', 'pc'}:
-            raise ValueError('Choose one application to update')
+        if not self.targets or not self.targets <= {'frame', 'pc'} or (len(self.targets) == 2 and not update_tag):
+            raise ValueError('Choose what to update')
         self.frame_target = 'frame' in self.targets
         self.pc_target = 'pc' in self.targets
+        self.both = self.frame_target and self.pc_target
+        # The PC companion's steps follow the Frame's six when both are updated.
+        self.pc_offset = 5 if self.both else 0
+        self.frame_done = False
         self.one_step = bool(update_tag) or self.pc_target
         self.archive = install_archive_name(uuid.uuid4().hex)
         self.bundle = INSTALL_BUNDLE
@@ -52,7 +57,11 @@ class FrameInstallDialog(QDialog):
         layout.setContentsMargins(22, 20, 22, 20)
         heading = QLabel('Update FrameWork' if update_tag else 'Frame installation', objectName='dialogHeading')
         layout.addWidget(heading)
-        if self.pc_target:
+        if self.both:
+            guidance_text = ('Updates FrameWork on the Frame, then the PC companion. It takes about a minute and a '
+                             'half. FrameWork restarts on the Frame, so its panel closes and comes back (SteamVR keeps '
+                             'running); FrameWork PC restarts last and opens again on its own.')
+        elif self.pc_target:
             guidance_text = ('Updates the PC companion: downloads this release, installs it and restarts FrameWork PC, '
                              'which opens again on its own.')
         elif update_tag:
@@ -70,13 +79,13 @@ class FrameInstallDialog(QDialog):
         self.developer_mode.toggled.connect(self._update_buttons)
         if self.frame_target and not update_tag:
             layout.addWidget(self.developer_mode)
+        start = 'Update Both' if self.both else 'Update PC Companion' if self.pc_target else 'Update Frame'
         self.state = QLabel('Run the readiness check before installing.' if not self.one_step else
-                            'Select ' + ('Update PC Companion' if self.pc_target else 'Update Frame') + ' to start.',
-                            objectName='muted')
+                            'Select ' + start + ' to start.', objectName='muted')
         self.state.setWordWrap(True)
         layout.addWidget(self.state)
         self.progress = QProgressBar()
-        self.progress.setRange(0, 6 if self.frame_target else 3)
+        self.progress.setRange(0, 8 if self.both else 6 if self.frame_target else 3)
         self.progress.setValue(0)
         self.progress.setFormat('Step %v of %m')
         self.progress.setAccessibleName('Update progress')
@@ -85,8 +94,7 @@ class FrameInstallDialog(QDialog):
         self.log.setReadOnly(True)
         layout.addWidget(self.log, 1)
         buttons = QHBoxLayout()
-        self.check_button = QPushButton('Update PC Companion' if self.pc_target else
-                                        'Update Frame' if update_tag else 'Check readiness')
+        self.check_button = QPushButton(start if self.one_step else 'Check readiness')
         self.check_button.clicked.connect(self.check)
         buttons.addWidget(self.check_button)
         self.install_button = QPushButton('Install on Frame')
@@ -208,7 +216,8 @@ class FrameInstallDialog(QDialog):
                            'says why.')
                 self.check_button.setText('Try Again')
             elif self.install_phase == 'pc':
-                self._done('The PC companion update stopped; this PC keeps the version it had. The log above says why.')
+                self._done(('FrameWork is updated on the Frame, but the ' if self.frame_done else 'The ') +
+                           'PC companion update stopped; this PC keeps the version it had. The log above says why.')
                 self.check_button.setText('Try Again')
             elif process.program() == 'git':
                 self._done('GitHub download failed. Check the connection and try again.')
@@ -228,6 +237,10 @@ class FrameInstallDialog(QDialog):
     def check(self):
         if self.frame_installed:
             self._pair_companion()
+            return
+        if self.frame_done and self.pc_target:
+            # Both: the Frame is done; trying again redoes only the PC companion.
+            self.update_pc()
             return
         self.ready = False
         self.progress.setValue(0)
@@ -346,6 +359,10 @@ class FrameInstallDialog(QDialog):
 
     def _paired(self):
         self.frame_installed = False
+        self.frame_done = True
+        if self.pc_target:
+            self.update_pc()
+            return
         self.install_phase = 'done'
         self.progress.setValue(self.progress.maximum())
         self.progress.setFormat('Done')
@@ -363,7 +380,7 @@ class FrameInstallDialog(QDialog):
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pc'
-        self._step(2, 'Installing the PC companion…')
+        self._step(2 + self.pc_offset, 'Installing the PC companion…')
         self._run('bash', [str(source / 'pc/install-pc.sh')], self._pc_installed,
                   timeout=120000, env_vars={'FRAMEWORK_PC_DEFER_RESTART': '1'}, live=True)
 
@@ -375,16 +392,23 @@ class FrameInstallDialog(QDialog):
         self.check_button.hide()
         # Restarting the companion ends its SteamVR connection, which can take a running PC game
         # with it (VR Link): while SteamVR runs on this PC, the restart waits for the user.
+        frame = self._frame_summary()
         if ((getattr(self.window, 'status', None) or {}).get('steamvr') or {}).get('running'):
-            self.progress.setValue(2)
-            self._done('PC companion installed. SteamVR is running on this PC, and restarting FrameWork PC '
+            self.progress.setValue(2 + self.pc_offset)
+            self._done(frame + 'PC companion installed. SteamVR is running on this PC, and restarting FrameWork PC '
                        'now can interrupt it. Restart when you are ready; until then this version keeps running.')
             self.restart_button.show()
             self.restart_button.setEnabled(True)
             return
-        self.progress.setValue(3)
-        self._done('PC companion installed. Restarting FrameWork PC; its window opens again in a few seconds…')
+        self.progress.setValue(3 + self.pc_offset)
+        self._done(frame + 'PC companion installed. Restarting FrameWork PC; its window opens again in a few seconds…')
         QTimer.singleShot(1500, self.restart_application)
+
+    def _frame_summary(self):
+        if not self.frame_done:
+            return ''
+        version = (' ' + self.release_tag.lstrip('v')) if self.release_tag else ''
+        return f'FrameWork{version} is running on the Frame. '
 
     def restart_application(self):
         self.restart_button.setEnabled(False)

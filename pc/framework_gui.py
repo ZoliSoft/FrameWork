@@ -71,6 +71,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.collapsed_cards = settings['collapsed_cards']
         self.dashboard_widgets = settings['dashboard_widgets']
         self.close_to_tray = settings['close_to_tray']
+        self.update_channel = settings['update_channel']
+        self.latest_release_notes = ''
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
         self.dashboard_refreshing = False
@@ -176,11 +178,14 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         banner_layout.setContentsMargins(0, 0, 0, 0)
         banner_layout.setSpacing(6)
         self.update_rows = {}
-        for target, label in (('frame', 'Frame'), ('pc', 'PC Companion')):
+        for target, label in (('both', 'Both'), ('frame', 'Frame'), ('pc', 'PC Companion')):
             notice = QFrame(objectName='updateBanner')
             banner_row = QHBoxLayout(notice)
             notice_text = QLabel('', objectName='updateText')
             banner_row.addWidget(notice_text, 1)
+            notes = QPushButton("What's New")
+            notes.clicked.connect(self.show_release_notes)
+            banner_row.addWidget(notes)
             update = QPushButton('Update ' + label)
             update.clicked.connect(lambda _checked=False, name=target: self.show_updates(name))
             banner_row.addWidget(update)
@@ -282,6 +287,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dashboard_version': DASHBOARD_VERSION,
                                     'close_to_tray': self.close_to_tray,
+                                    'update_channel': self.update_channel,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)

@@ -1,9 +1,12 @@
 """Conflicts, the Frame installation and update checks."""
+import json
+import re
 import sys
 import time
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
-from frame_install import (GITHUB_REPO, available_updates, latest_release_tag, parse_release_manifest,
-                           version_tuple)
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
+from frame_install import (CHANNELS, GITHUB_REPO, available_updates, latest_release_tag,
+                           parse_release_manifest, release_notes, version_tuple)
 from .common import HERE
 from .install_dialog import FrameInstallDialog
 
@@ -49,13 +52,15 @@ class UpdatesMixin:
         self.install_dialog.show()
 
     def show_updates(self, target):
-        if target not in ('frame', 'pc') or not self.latest_release or target not in self.update_targets:
+        """Updates the Frame, the PC companion, or 'both' (the Frame first, the PC's restart last)."""
+        targets = {'frame', 'pc'} if target == 'both' else {target}
+        if target not in ('frame', 'pc', 'both') or not self.latest_release or not targets <= self.update_targets:
             return
         if self.install_dialog and self.install_dialog.isVisible():
             self.install_dialog.raise_()
             self.install_dialog.activateWindow()
             return
-        self.install_dialog = FrameInstallDialog(self, self.latest_release, {target})
+        self.install_dialog = FrameInstallDialog(self, self.latest_release, targets)
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
         # Choosing Update is the go-ahead: the update starts at once and shows each step.
@@ -112,7 +117,7 @@ class UpdatesMixin:
         try:
             if code:
                 raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or 'GitHub is unavailable')
-            tag = latest_release_tag(bytes(process.readAllStandardOutput()))
+            tag = latest_release_tag(bytes(process.readAllStandardOutput()), self.update_channel)
             self.latest_release = tag
             if tag and version_tuple(tag) >= (1, 0, 19):
                 manifest = QProcess(self)
@@ -121,7 +126,7 @@ class UpdatesMixin:
                 environment.insert('GIT_TERMINAL_PROMPT', '0')
                 manifest.setProcessEnvironment(environment)
                 manifest.setProgram(sys.executable)
-                manifest.setArguments([str(HERE / 'frame_install.py'), '--manifest', tag])
+                manifest.setArguments([str(HERE / 'frame_install.py'), '--release', tag])
                 manifest.finished.connect(lambda result, _status: self._manifest_checked(manifest, result, tag, manual))
                 manifest.errorOccurred.connect(lambda _error: self._manifest_checked(manifest, -1, tag, manual)
                                                if manifest.state() == QProcess.ProcessState.NotRunning else None)
@@ -146,11 +151,16 @@ class UpdatesMixin:
             if code:
                 raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or
                                  'Could not read release details')
-            self.latest_release_versions = parse_release_manifest(bytes(process.readAllStandardOutput()), tag)
+            reply = json.loads(bytes(process.readAllStandardOutput()))
+            if not isinstance(reply, dict) or not isinstance(reply.get('manifest'), str):
+                raise ValueError('Could not read release details')
+            self.latest_release_versions = parse_release_manifest(reply['manifest'].encode('utf-8'), tag)
+            self.latest_release_notes = reply.get('notes') if isinstance(reply.get('notes'), str) else ''
             self._refresh_update_offer(manual=manual)
         except (ValueError, OSError, TypeError) as exc:
             self.latest_release = None
             self.latest_release_versions = None
+            self.latest_release_notes = ''
             self._refresh_update_offer()
             if manual:
                 self.message.setText('Could not verify application versions: ' + str(exc)[:150])
@@ -166,13 +176,20 @@ class UpdatesMixin:
         offered = self.update_targets - {name for name in self.update_targets
                                          if self.dismissed_update.get(name) == tag}
         self.offered_targets = frozenset(offered)
+        both = offered == {'frame', 'pc'}
+        channel = ' test release' if self.update_channel == 'test' and '-test.' in str(tag) else ''
         for target, (notice, label) in self.update_rows.items():
-            label.setText(('Frame' if target == 'frame' else 'PC Companion') +
-                          ' update ' + str(tag) + ' is available from GitHub.')
-            notice.setVisible(target in offered)
+            label.setText({'frame': 'Frame update ', 'pc': 'PC Companion update ',
+                           'both': 'FrameWork '}[target] + str(tag) + channel +
+                          (' is available for the Frame and this PC.' if target == 'both' else ' is available from GitHub.'))
+            notice.setVisible(both if target == 'both' else target in offered and not both)
         self.update_banner.setVisible(bool(offered))
-        self.frame_update_button.setVisible('frame' in self.update_targets)
-        self.pc_update_button.setVisible('pc' in self.update_targets)
+        # Both out of date: one Update Both (the Frame first, the PC companion's restart last).
+        all_targets = self.update_targets == {'frame', 'pc'}
+        self.both_update_button.setVisible(all_targets)
+        self.frame_update_button.setVisible('frame' in self.update_targets and not all_targets)
+        self.pc_update_button.setVisible('pc' in self.update_targets and not all_targets)
+        self.notes_button.setVisible(bool(self.update_targets and self.latest_release_notes))
         if manual:
             if self.update_targets:
                 names = 'Frame and PC companion' if len(self.update_targets) == 2 else (
@@ -193,6 +210,41 @@ class UpdatesMixin:
 
     def dismiss_update(self, target):
         if self.latest_release:
-            self.dismissed_update[target] = self.latest_release
+            for name in (('frame', 'pc') if target == 'both' else (target,)):
+                self.dismissed_update[name] = self.latest_release
             self._save_settings()
         self._refresh_update_offer()
+
+    def update_notes(self):
+        """What changed since the oldest of the installs being offered this release."""
+        installed = [version for target, version in (('frame', self.frame_version), ('pc', self.pc_version))
+                     if target in self.update_targets and version_tuple(version)]
+        oldest = min(installed, key=version_tuple) if installed else None
+        return release_notes(self.latest_release_notes or '', self.latest_release or '', oldest)
+
+    def show_release_notes(self):
+        text = self.update_notes()
+        if not text:
+            self.message.setText('No release notes were found for ' + str(self.latest_release) + '.')
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("What's new in FrameWork " + str(self.latest_release))
+        dialog.resize(680, 560)
+        layout = QVBoxLayout(dialog)
+        notes = QTextBrowser()
+        notes.setOpenExternalLinks(False)
+        # Each release's title as a modest heading, not a page title.
+        notes.setMarkdown(re.sub(r'^# ', '### ', text, flags=re.MULTILINE))
+        layout.addWidget(notes, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.show()
+        self.notes_dialog = dialog
+
+    def set_update_channel(self, channel):
+        if channel not in CHANNELS or channel == self.update_channel:
+            return
+        self.update_channel = channel
+        self._save_settings()
+        self.check_for_updates(manual=True)

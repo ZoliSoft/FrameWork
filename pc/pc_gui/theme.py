@@ -100,7 +100,7 @@ class ThemeMixin:
                 border: 1px solid %(border)s; border-radius: 7px; padding: 5px; }
             QFileDialog QToolButton:hover { background: %(control-hover)s; }
             QFileDialog QSplitter::handle { background: %(border)s; }
-            QPlainTextEdit { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
+            QPlainTextEdit, QTextBrowser { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                              border-radius: 8px; padding: 8px; }
             QLabel#filePaneTitle { font-weight: 700; color: %(text)s; }
             QTreeWidget#fileTree, QTreeWidget#transferQueue {

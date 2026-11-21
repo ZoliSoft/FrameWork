@@ -289,34 +289,59 @@ class PcGuiTests(unittest.TestCase):
             def setVisible(self, value):
                 self.visible = value
 
+        def window(**values):
+            rows = {'both': (Widget(), Widget()), 'frame': (Widget(), Widget()), 'pc': (Widget(), Widget())}
+            return SimpleNamespace(**{'latest_release_versions': None, 'dismissed_update': {}, 'update_rows': rows,
+                                      'update_banner': Widget(), 'update_channel': 'stable', 'latest_release_notes': 'notes',
+                                      'frame_update_button': Widget(), 'pc_update_button': Widget(),
+                                      'both_update_button': Widget(), 'notes_button': Widget(), 'message': Widget(),
+                                      **values})
+
         for frame, pc, label in ((None, '1.0.12', 'PC companion'),
                                  ('1.0.12', '1.0.13', 'Frame'),
                                  ('1.0.12', '1.0.12', 'Frame and PC companion')):
             with self.subTest(frame=frame, pc=pc):
-                rows = {'frame': (Widget(), Widget()), 'pc': (Widget(), Widget())}
-                fake = SimpleNamespace(latest_release='v1.0.13', frame_version=frame, pc_version=pc,
-                                       latest_release_versions=None, dismissed_update={},
-                                       update_rows=rows, update_banner=Widget(),
-                                       frame_update_button=Widget(), pc_update_button=Widget(), message=Widget())
+                fake = window(latest_release='v1.0.13', frame_version=frame, pc_version=pc)
+                rows = fake.update_rows
                 Window._refresh_update_offer(fake)
                 self.assertTrue(fake.update_banner.visible)
-                self.assertEqual(fake.update_targets, {'frame', 'pc'} if label == 'Frame and PC companion'
-                                 else {label.lower().split()[0]})
-                for target in fake.update_targets:
-                    self.assertTrue(rows[target][0].visible)
-                    self.assertTrue(rows[target][1].text.startswith(('Frame' if target == 'frame' else 'PC Companion') + ' update'))
-                fake.dismissed_update = {target: 'v1.0.13' for target in fake.update_targets}
-                Window._refresh_update_offer(fake)
+                self.assertTrue(fake.notes_button.visible)
+                both = label == 'Frame and PC companion'
+                self.assertEqual(fake.update_targets, {'frame', 'pc'} if both else {label.lower().split()[0]})
+                if both:
+                    # One offer, one button: the Frame first, the PC companion's restart last.
+                    self.assertTrue(rows['both'][0].visible)
+                    self.assertEqual(rows['both'][1].text, 'FrameWork v1.0.13 is available for the Frame and this PC.')
+                    self.assertFalse(rows['frame'][0].visible or rows['pc'][0].visible)
+                    self.assertTrue(fake.both_update_button.visible)
+                    self.assertFalse(fake.frame_update_button.visible or fake.pc_update_button.visible)
+                else:
+                    self.assertFalse(rows['both'][0].visible or fake.both_update_button.visible)
+                    for target in fake.update_targets:
+                        self.assertTrue(rows[target][0].visible)
+                        self.assertTrue(rows[target][1].text.startswith(('Frame' if target == 'frame' else 'PC Companion') + ' update'))
+                Window.dismiss_update(SimpleNamespace(latest_release=fake.latest_release, dismissed_update=fake.dismissed_update,
+                                                      _save_settings=lambda: None,
+                                                      _refresh_update_offer=lambda: Window._refresh_update_offer(fake)),
+                                      'both' if both else next(iter(fake.update_targets)))
                 self.assertFalse(fake.update_banner.visible)
-        rows = {'frame': (Widget(), Widget()), 'pc': (Widget(), Widget())}
-        fake = SimpleNamespace(latest_release='v1.0.20', frame_version='1.0.19', pc_version='1.0.19',
-                               latest_release_versions={'frame': '1.0.19', 'pc': '1.0.20'},
-                               dismissed_update={}, update_rows=rows, update_banner=Widget(),
-                               frame_update_button=Widget(), pc_update_button=Widget(), message=Widget())
+        fake = window(latest_release='v1.0.20', frame_version='1.0.19', pc_version='1.0.19',
+                      latest_release_versions={'frame': '1.0.19', 'pc': '1.0.20'})
         Window._refresh_update_offer(fake)
         self.assertEqual(fake.update_targets, {'pc'})
-        self.assertFalse(rows['frame'][0].visible)
-        self.assertTrue(rows['pc'][0].visible)
+        self.assertFalse(fake.update_rows['frame'][0].visible)
+        self.assertTrue(fake.update_rows['pc'][0].visible)
+        # The Test channel names a test release as one.
+        fake = window(latest_release='v1.0.30-test.2', frame_version='1.0.29', pc_version='1.0.29', update_channel='test')
+        Window._refresh_update_offer(fake)
+        self.assertIn('v1.0.30-test.2 test release is available', fake.update_rows['both'][1].text)
+        # What's New covers everything since the older of the two installs.
+        notes = '\n\n'.join(f'# FrameWork v1.0.{n} — release {n}\n\nChanged {n}.' for n in (31, 30, 29, 28))
+        fake = SimpleNamespace(latest_release='v1.0.31', latest_release_notes=notes, update_targets=frozenset({'frame', 'pc'}),
+                               frame_version='1.0.29', pc_version='1.0.28')
+        text = Window.update_notes(fake)
+        self.assertEqual([line for line in text.splitlines() if line.startswith('# ')],
+                         ['# FrameWork v1.0.31 — release 31', '# FrameWork v1.0.30 — release 30', '# FrameWork v1.0.29 — release 29'])
 
     def test_pc_update_installs_then_restarts_and_reopens_on_its_own(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -403,6 +428,55 @@ class PcGuiTests(unittest.TestCase):
         self.assertIn('SteamVR did not need restarting', dialog.state.text())
         self.assertEqual(dialog.progress.value(), dialog.progress.maximum())
         dialog.reject()
+        self.assertIsNotNone(app)
+
+    def test_update_both_does_the_frame_then_the_pc_and_retries_only_what_failed(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        with self.assertRaises(ValueError):
+            FrameInstallDialog(QWidget(), None, {'frame', 'pc'})  # a first install is the Frame alone
+        with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root) / 'state'):
+            (Path(root) / 'state').mkdir()
+            (Path(root) / 'state/pairing.json').write_text('{}')
+            (Path(root) / 'source/pc').mkdir(parents=True)
+            (Path(root) / 'source/pc/install-pc.sh').write_text('#!/bin/bash\n')
+            parent = QWidget()
+            parent.frame_host = 'steamos@frame'
+            parent.status = {'steamvr': {'running': False}}
+            parent.refresh_theme = parent.refresh_status = lambda: None
+            parent._update_installed_target = lambda *_args: None
+            dialog = FrameInstallDialog(parent, 'v1.0.29', {'frame', 'pc'})
+            self.assertEqual(dialog.check_button.text(), 'Update Both')
+            self.assertEqual(dialog.progress.maximum(), 8)
+            dialog.workdir = Path(root)
+            calls = []
+            dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
+            dialog._ready()                      # the Frame's readiness passed: install
+            self.assertEqual(dialog.progress.value(), 5)
+            calls[-1][2]()                       # installed; pairing follows
+            self.assertEqual(dialog.progress.value(), 6)
+            calls[-1][2](); calls[-1][2](); calls[-1][2]()   # pairing: folder, copy, permissions
+            self.assertTrue(dialog.frame_done)
+            self.assertEqual(calls[-1][0], 'bash', 'the PC companion follows the Frame')
+            self.assertEqual(dialog.progress.value(), 7)
+            # The PC step fails: the message says the Frame is done, and Try Again redoes only the PC.
+            process = SimpleNamespace(program=lambda: 'bash', deleteLater=lambda: None,
+                                      readAllStandardOutput=lambda: b'')
+            dialog.process = process
+            dialog._finished(process, 1, None, live=True)
+            self.assertIn('FrameWork is updated on the Frame, but the PC companion update stopped', dialog.state.text())
+            before = len(calls)
+            dialog.check()
+            self.assertEqual(calls[before][0], 'bash')
+            self.assertEqual(len(calls), before + 1, 'no Frame step runs again')
+            timers = []
+            with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
+                calls[-1][2]()
+            self.assertEqual(dialog.progress.value(), 8)
+            self.assertIn('FrameWork 1.0.29 is running on the Frame. PC companion installed.', dialog.state.text())
+            self.assertEqual(timers, [dialog.restart_application])
+            dialog.reject()
         self.assertIsNotNone(app)
 
     def test_closing_the_window_keeps_the_tray_or_quits(self):
@@ -527,8 +601,12 @@ class PcGuiTests(unittest.TestCase):
             path.write_text(json.dumps({'dashboard_widgets': ['cooling'], 'dashboard_version': 2}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
             self.assertTrue(read_settings(path)['close_to_tray'], 'closing keeps the tray by default')
-            path.write_text(json.dumps({'close_to_tray': False}))
+            self.assertEqual(read_settings(path)['update_channel'], 'stable', 'stable releases unless chosen')
+            path.write_text(json.dumps({'close_to_tray': False, 'update_channel': 'test'}))
             self.assertFalse(read_settings(path)['close_to_tray'])
+            self.assertEqual(read_settings(path)['update_channel'], 'test')
+            path.write_text(json.dumps({'update_channel': 'nightly'}))
+            self.assertEqual(read_settings(path)['update_channel'], 'stable')
             # Frame Connection and Tweaks were folded into Connections and Desktop Capture: a saved
             # Dashboard shows those in their place (and size), once each.
             path.write_text(json.dumps({'dashboard_version': 2, 'dashboard_widgets': ['frame_connection', 'cooling', 'tweaks'],

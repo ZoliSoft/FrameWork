@@ -42,7 +42,7 @@ Catch regressions before a tag reaches the devices.
 
 | Item | Status |
 |---|---|
-| **CI** on every push to `dev`/`main` and every pull request: static checks, all Python suites (offscreen Qt, Python 3.14 as on both devices), all JavaScript suites. `.github/workflows/tests.yml` runs `tools/run_tests.py`, which is also how to run everything locally. Rule: tag a release only once CI is green for its commit. | Implemented; first CI run pending the next push. |
+| **CI** on every push to `dev`/`main` and every pull request: static checks, all Python suites (offscreen Qt, Python 3.14 as on both devices), all JavaScript suites. `.github/workflows/tests.yml` runs `tools/run_tests.py`, which is also how to run everything locally. Rule: tag a release only once CI is green for its commit. | Done: first run green on GitHub (November 20, 56 of 56). |
 | **One command for versions:** `tools/bump_version.py X.Y.Z` writes all 16 copies (service, installer, PC companion, `release.json`, README, nine manifests); `tests/test_versions.py` fails if any disagree. The install tests no longer name versions. | Implemented. |
 | **Static checks without new dependencies:** `tools/check_code.py` finds undefined names (from bytecode, so inside every function and lambda), unused imports (re-exports marked `# noqa: F401`) and scripts that do not parse. Run as `tests/test_code_checks.py`. It replaced ad hoc review scripts and removed 13 unused imports. | Implemented. |
 | **Named tabs in the PC app:** `TAB_DASHBOARD` … `TAB_TWEAKS` and `SETTINGS_FRAMEWORK`/`SETTINGS_PC` replace 14 bare tab numbers; building the window fails loudly if a tab is not where its name says. | Implemented. |
@@ -50,12 +50,12 @@ Catch regressions before a tag reaches the devices.
 
 ### Phase I-2: Release and update
 
-| Item | Notes |
+| Item | Status |
 |---|---|
-| **Release channels (D-032):** `main` is the stable channel and `dev` tags are test releases; the PC app gets an Update Channel setting (Stable / Test). | Today every numbered tag is offered to every install and `main` is at v1.0.21. The tag scheme (for example `v1.0.29` on `main`, `v1.0.29-test.1` on `dev`) is decided when this is built; `newer_release` already rejects suffixed tags, so older apps never see test tags. |
-| **Staged PC install with rollback:** install into `releases/<version>` and switch a `current` link, as the Frame does, so a failed install leaves the running version intact. | `install-pc.sh` copies over live files today. |
-| **Update Both:** one flow updates the Frame, then the PC companion, restarting the PC last. | Today one dialog per target. |
-| **What's new:** the update offer shows that tag's release notes section. | Read from `docs/RELEASE_NOTES.md` at the tag. |
+| **Release channels (D-032):** stable releases are `vX.Y.Z` tags on `main`, test releases `vX.Y.Z-test.N` on `dev`; Settings → PC Companion → Update Channel (Stable by default, or Test). A test release sorts before its stable release. Apps before v1.0.29 read plain tags only, so they never see test releases. See [RELEASING.md](RELEASING.md). | Implemented; reaches installs with the first stable release that carries it (v1.0.29, from `main`). |
+| **PC install with rollback:** `install-pc.sh` copies the installed files, service units and launcher entry first, and puts them back if any step fails (including the new tray not starting); the copy stays as `framework-pc.previous`. A snapshot rather than a `releases/` layout, because systemd, the launcher and SteamVR hold paths into the install folder. | Implemented. |
+| **Update Both:** when both are out of date, one offer and one button: the Frame first, then the PC companion, whose restart comes last. If the PC part fails, Try Again redoes only it. | Implemented. |
+| **What's New:** the update offer and Settings show the release notes sections newer than the installed version, read from the tag's `docs/RELEASE_NOTES.md` in the same fetch as its `release.json`. | Implemented. |
 
 ### Phase I-3: Systems
 

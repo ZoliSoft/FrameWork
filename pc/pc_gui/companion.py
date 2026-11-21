@@ -63,8 +63,25 @@ class CompanionMixin:
         self.pc_update_button = QPushButton('Update PC Companion')
         self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
         self.pc_update_button.hide()
+        self.both_update_button = QPushButton('Update Both')
+        self.both_update_button.setToolTip('Update the Frame, then the PC companion, which restarts last')
+        self.both_update_button.clicked.connect(lambda: self.show_updates('both'))
+        self.both_update_button.hide()
+        self.notes_button = QPushButton("What's New")
+        self.notes_button.clicked.connect(self.show_release_notes)
+        self.notes_button.hide()
         group.add(setting_row('FrameWork', f'PC Companion {SOURCE_VERSION}. Installs or updates FrameWork on the Frame.',
-                              install, check_updates, self.frame_update_button, self.pc_update_button))
+                              install, check_updates, self.notes_button, self.both_update_button,
+                              self.frame_update_button, self.pc_update_button))
+        self.channel_picker = QComboBox()
+        self.channel_picker.setAccessibleName('Update channel')
+        self.channel_picker.addItem('Stable', 'stable')
+        self.channel_picker.addItem('Test', 'test')
+        self.channel_picker.setCurrentIndex(max(0, self.channel_picker.findData(self.update_channel)))
+        self.channel_picker.currentIndexChanged.connect(
+            lambda _index: self.set_update_channel(self.channel_picker.currentData()))
+        group.add(setting_row('Update Channel', 'Stable: finished releases. Test: also test releases, which come '
+                              'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
         renew = QPushButton('Pair Again')
         renew.setToolTip('Make a new pairing token and certificate; the old pairing stops working')
         renew.clicked.connect(self.renew_pairing)
