@@ -7,7 +7,8 @@ Current documents:
 - [Release notes](RELEASE_NOTES.md): what changed in each build.
 - [Releasing](RELEASING.md): stable and test channels, and how to cut each kind of release.
 - Latest pass: [desktop app and Bracer](history/DESKTOP_AND_BRACER_PASS_2026-11-20.md).
-- [Acceptance tests](ACCEPTANCE_TESTS.md): the hardware checklist for a release.
+- [Acceptance tests](ACCEPTANCE_TESTS.md): the hardware checks, in short sessions with numbered checks.
+- [Acceptance results](ACCEPTANCE_RESULTS.md): each try of a check with its date and build (`tools/acceptance.py`).
 - [Multi-monitor design](MULTI_MONITOR_DESIGN.md): how Monitors works and its milestones.
 - [Cooling first test](COOLING_FIRST_TEST.md): the procedure for a first Cooling run.
 

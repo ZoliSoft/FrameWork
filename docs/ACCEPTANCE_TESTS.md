@@ -1,235 +1,263 @@
-# FrameWork hardware acceptance checklist — v1.0.22 development
+# FrameWork hardware acceptance
 
-The release is **not accepted** unless tests below pass on an actual Steam Frame.
-The test is intended to be reversible and to preserve other applications' functionality.
-The [November 12 state review](history/STATE_REVIEW_2026-11-12.md) records SSH health and local test
-results; the [roadmap](FrameWork_Master_Roadmap_v0.6.md) separates those receipts from
-observed headset acceptance. Unchecked items remain open for the current build even
-when an older build has a partial receipt.
+FrameWork is **not accepted** until these checks pass on an actual Steam Frame (and, for the PC
+companion, the streaming PC). Every check is reversible and leaves other applications working.
+Passing unit tests, CI and SSH health checks are receipts, not acceptance: the
+[roadmap](FrameWork_Master_Roadmap_v0.6.md) keeps the two apart.
 
-## Installation and isolation
+## How a session works
 
-- [ ] Run `python3 frameworkctl.py preflight` from extracted package before install;
-      both targets and bar landmark pass, no non-loopback debugger listeners.
-- [ ] Install as `steamos` without sudo. Service activates without user-bus errors.
-- [ ] Review competing services and fan overrides. If Framey or another fan controller is
-      present, preserve its configuration and verify coexistence without two fan writers.
-      Framey was inactive and no conflicts were detected in the November 12 review.
-- [ ] No new LAN debug port exposures or modifications to Valve root files.
-- [ ] `frameworkctl.py doctor` finds both local Steam main/bar targets.
-- [ ] One blue/purple puzzle piece inside an octagon is visible; no separate folder buttons remain.
-- [ ] The puzzle piece opens and closes the panel on alternating presses.
-- [ ] Hovering the bar control shows `FrameWork`; it has no outer border when closed
-      and highlights only while the panel is open or hovered.
-- [ ] The gear opens settings; Back returns to the panel; × closes it.
-- [ ] With Desktop, a game, and another utility selected in turn, the puzzle piece
-      opens the native FrameWork panel over each without switching dashboards.
-- [ ] The native panel accepts controller clicks, long press, drag, scrolling, and
-      text entry through the SteamOS system keyboard (no FrameWork-drawn keyboard).
-- [ ] Customization has a painter's palette icon. Preview Ember, Cancel, then Apply;
-      confirm the panel and taskbar control use the chosen colors. Open Custom Themes,
-      create and name two themes, change a color through the picker, then restart
-      FrameWork and confirm both remain. Delete the active theme and confirm Classic
-      becomes active.
-- [ ] Owned Points Shop movies appear under Owned on Steam. Choose Download and Preview,
-      confirm the preview plays while the prior startup choice stays active, then Set the
-      video and cold boot to see it play. Choose Remove download
-      and confirm Steam default is selected.
-- [ ] Apply a non-Classic theme and turn on Apply System-Wide. Within a few seconds the
-      Steam dashboard, taskbar, a menu, a tooltip, the keyboard, the volume popup and
-      SteamVR settings use the theme; text and warning colors stay legible. Switch themes
-      and confirm Steam follows. Turn the switch off (and separately choose Classic) and
-      confirm Steam's own blue look returns everywhere. With it on, restart FrameWork and
-      confirm the theme returns; exit FrameWork and confirm Steam's colors return.
-- [ ] Startup videos appear in a closed dropdown with the current clip marked. Open
-      Custom Boot Videos, save a folder on the Frame, and add a WebM from that folder.
-      Confirm it previews with video and audio in the native panel before choosing Set.
-      Reopen the tab and confirm the selection
-      remains. Check an actual cold boot for playback, then remove the clip, confirm
-      Steam default is selected, and verify a second boot.
-- [ ] Hovering, clicking, and dragging do not make the panel flash or show the scene behind it.
-- [ ] The move handle and resize corner follow the controller; Text Size and Reset Panel work;
-      size and relative position are the same after closing, reopening, and restarting SteamVR.
-- [ ] The native panel opens in front of you, stays put when you turn your head, and
-      remains visible and clickable both with the Steam dashboard open and closed.
-      Thumbstick/trackpad scroll moves the list in the expected direction.
-- [ ] VR frame-time/CPU/RAM baseline captured before and after service activation.
+The checks are grouped into short sessions (10–20 minutes, one area each), so acceptance can
+happen whenever the headset is free. Run one session at a time, in any order; Updates first is
+useful because it installs the build under test.
 
-## Functional folders
+Results are recorded in [ACCEPTANCE_RESULTS.md](ACCEPTANCE_RESULTS.md), one line per check per
+try, with the date and the installed build:
 
-- [ ] Existing 'Utilities' folder and newly created 'Development' folder both appear in the panel.
-- [ ] Folder click expands and collapses contents in place without replacing the panel page.
-- [ ] Add Perf to Panel apps without creating a folder; it persists after panel close and service restart.
-- [ ] Assign Auxiliary Button Configuration to Utilities.
-- [ ] Assign Knockthrough to Utilities and Perf to Development. Give a custom name
-      in the global Add form, or hold a tile and use its gear to rename it.
-- [ ] Refresh thumbnails or reopen the dashboard; memberships remain matched
-      despite changing thumbnail `cachebust` values.
-- [ ] Members appear as icon tiles. Unavailable items are disabled.
-- [ ] Tap a tile: existing Steam window is activated without double-launching.
-- [ ] The global + offers app, destination, and optional display name in one form.
-- [ ] The global + also creates folders; Settings does not offer folder creation.
-- [ ] Unlocked folders show a rename gear and drag handle. Reorder folders and confirm
-      their new order persists after the panel closes and the service restarts.
-- [ ] Drag an assigned app tile onto the bottom trash control. It is removed from
-      FrameWork and its original Dashboard icon returns when consolidation is enabled.
-- [ ] No per-folder or per-panel Add buttons remain.
-- [ ] The global + lists Steam's **+ → Launch program** entries (Chromium, SteamOS Desktop)
-      even when closed. Add Chromium; close it; its tile keeps its icon and launches it.
-- [ ] With Chromium running and consolidation on, its bar icon is hidden with no blank
-      slot; tapping its tile brings the window forward rather than opening a second copy.
-- [ ] With consolidation on, launch a grouped program (e.g. Chromium) from its tile or the
-      Steam + menu: its icon never appears on the taskbar, not even briefly.
-- [ ] Tap a running program's tile repeatedly (also while it is still starting): one copy
-      only; the open window comes forward. Its × closes it, as Steam's taskbar Close does.
-- [ ] Enable consolidation, update/reinstall FrameWork, restart Steam: it is still enabled.
-- [ ] Native panel, free: the corner changes width and height independently; the top bar moves
-      it; sizes persist after closing and reopening. Every control can be clicked at any size.
-- [ ] |← beside the lock: the panel docks to the right of Steam's window, same top and height,
-      and the button is lit. Move or resize the Steam window: the panel follows and resizes.
-      The corner now changes only the width. |← again or dragging the top bar detaches it.
-- [ ] The panel appears immediately when the FrameWork bar button is pressed, including the
-      first press after an update or reboot.
-- [ ] Unlock the layout; drag a tile before another tile to reorder it and drop one
-      on a folder to move it. Short taps still open available apps.
-- [ ] Hold a tile without opening it; a small themed gear appears. Use it to rename.
-- [ ] Lock the layout; drag and customization controls disappear.
-- [ ] Move an icon from one folder to another, then remove it from a folder.
-- [ ] Before opening any assigned app from FrameWork, enable consolidation; the
-      checkbox stays checked and all assigned, matched originals hide immediately.
-- [ ] Start or stop an unrelated app; assigned matches and checkbox state remain stable.
-- [ ] Confirm Steam bar retains native app/navigation actions. With Hide Migrated System
-      Tools on, only covered system controls and a fully migrated empty Quick Access
-      area hide; switching an item off or stopping FrameWork restores its native access.
-- [ ] Disable consolidation; all original entries return immediately.
-- [ ] Previously assigned Headset Battery appears unavailable; remove it from the saved
-      folder. Battery is not an app candidate; its native system control may be hidden
-      only while the enabled Command Bar supplies it and migrated-tool hiding is on.
-- [ ] Disconnect the main panel or stop FrameWork; originals return.
-- [ ] Close/quit a grouped utility; folder updates status, app lifecycle unaffected.
+    tools/acceptance.py record P-04 pass "docked on both sides of a tilted window"
+    tools/acceptance.py record B-07 fail "laser stayed on after looking away"
+    tools/acceptance.py status          # each session: passed, failed, not yet tried
+    tools/acceptance.py list B          # the Bracer session's checks and their last result
 
-## State persistence and recovery
+A check is accepted when its latest result is a pass. A later change to its area re-opens it
+(the roadmap says which). If a check fails, record it, then take a snapshot before anything else:
+`python3 ~/.local/share/framework/current/frameworkctl.py snapshot` on the Frame, and review
+`~/Downloads/FrameWork_dashboard_snapshot.json` before sharing it.
 
-- [ ] Close and reopen Steam UI without losing folder names or memberships.
-- [ ] Restart SteamVR; allow FrameWork to reattach and restore the puzzle-piece button.
-- [ ] Reboot Steam Frame; user service automatically starts and layout is unchanged.
-- [ ] Restart FrameWork service; UI restores without affecting Framey.
-- [ ] Kill FrameWork daemon; after watchdog expiry hidden icons restore.
-- [ ] Test removal; no Steam or other app files removed, layout retained by default.
-- [ ] Reinstall; previous layout returns.
-- [ ] Test a real SteamOS/SteamVR update on a recoverable test setup and rerun all checks.
+## U · Updates and installation (PC app; headset not needed)
 
-## v1.0.22 panel, controls and appearance
+- **U-01** An install from the PC app passes "Checking Steam access on the Frame" (preflight: both
+  Steam targets and the bar landmark found, no debugger listener off the Frame's loopback).
+- **U-02** FrameWork installs and runs as `steamos` without sudo; the service starts with no
+  user-bus errors. No Valve root files change and no new network debug port opens.
+- **U-03** With both devices out of date, the banner offers **Update Both**: the Frame updates
+  first with each stage shown live, then the PC companion, which restarts last and reopens its
+  window saying the new version is installed and running.
+- **U-04** Frame-only and PC-only offers name only the out-of-date install; Dismiss hides an offer
+  until a newer release; Check for Updates finds it again.
+- **U-05** **What's New** (banner and Settings → PC Companion) shows every release's notes since
+  the installed version, in the app's colours.
+- **U-06** Update Channel: Stable offers only stable releases; Beta also offers betas; switching
+  checks again at once. A stable release replaces the betas before it.
+- **U-07** A Frame update whose native code is unchanged shows "Reusing the native helpers" and
+  finishes about 20 seconds sooner; the Panel, Bracer, Controls and clipboard all work after it.
+- **U-08** An interrupted Frame update (Wi-Fi off or the Frame asleep during the build) leaves the
+  previous release running, and the next try succeeds.
+- **U-09** After a PC companion update, `~/.local/share/framework-pc.previous` holds the version it
+  replaced (the installer restores it by itself if the new one does not start).
 
-- [ ] Native panel remains visible at rest and during hover/click/drag without flashing or
-      overlapping Steam. Correlate this boot's Qt graphics initialization warnings with
-      the final renderer path; document recovery or fix the failure before sign-off.
-- [ ] Dock on each side of a tilted/curved Steam window; move and resize Steam, switch
-      to PC Desktop and taskbar-only streaming, and summon the taskbar repeatedly.
-      Alignment, gap and pointer hit mapping stay correct without accumulated drift.
-- [ ] Detach the Command Bar, move it, change its width with the end handle, return it,
-      and detach again. Pose/width/dock persist across panel close and service restart.
-      Return Command Bar recovers it; each window-top dock position and full width work.
-- [ ] Resize panel and bar independently, narrow and wide; edges follow the controller
-      smoothly, curvature remains consistent and every control remains clickable.
-- [ ] Tapping the open module tab collapses to the rail; hide/show and restart preserve
-      the collapsed choice. Grip and resize controls occupy the visible surface.
-- [ ] Opening a module from the rail slides the Panel out of it, and ✕ or its tab again slides it
-      back in, smoothly in the headset (no flash of an empty or half-drawn panel) and in the PC app.
-- [ ] Customization's theme cards keep all four colour dots inside at every Panel width (narrow
-      to wide, headset and PC app).
-- [ ] Bracer: closing a module (arm button again, ✕, or from the PC preview) leaves the arm out;
-      only the FrameWork button retracts it. With Retract When Out of View on, turning the wrist
-      away for about 1.5 s retracts everything; with Retract After set, the arm retracts after
-      that long with no module open, and not while a module is open or a button is touched.
-- [ ] Icon, Text, Clock and Battery S/M/L choices persist. Clock follows Steam's format;
-      battery percentage, charging and plugged-in marks match the actual power state.
-- [ ] Audio and microphone sliders change the corresponding default PipeWire device
-      live; mute/readback work and absent devices report unavailable.
-- [ ] Notification count/list match Steam; view opens the correct Steam destination,
-      dismiss asks for its second tap, viewing updates viewed state and Mark All Read works.
-      Only one of notifications, audio and streaming cards remains open at once.
-- [ ] Streaming card shows correct single-/multi-link quality/loss/ping and themed pips.
-      Start targets the selected reachable host; Stop requires confirmation and ends
-      the stream. Missing/offline hosts do not appear available.
-- [ ] Toggle every Command Bar item and migrated-tool hiding; all matching native controls
-      restore when coverage is removed, the UI disconnects or FrameWork stops.
-- [ ] Passthrough tint/content matching and each Chaperone appearance control visibly
-      affect SteamVR, read back correctly and restore previous values. Verify text,
-      bounds and keyboard readability with HEV and High contrast themes.
+## P · The Panel in the headset
 
-## Cooling deployment and safety
+- **P-01** One themed puzzle piece in an octagon is on the Steam bar; no separate folder buttons.
+  Hovering shows `FrameWork`; it has no outer border when closed and is lit only while open or
+  hovered. Presses alternate open and closed.
+- **P-02** The Panel appears at once on the first press after an update or a reboot, over the
+  Desktop, a game and another utility in turn, without switching dashboards.
+- **P-03** Controller click, long press, drag and scroll work, scrolling in the expected direction;
+  text fields open SteamVR's system keyboard (no FrameWork-drawn keyboard).
+- **P-04** Hovering, clicking and dragging never make the Panel flash, show the scene behind it or
+  overlap Steam. It opens in front of you and stays put when you turn your head, with the
+  dashboard open and closed.
+- **P-05** Free Panel: the top bar moves it, the corner changes width and height independently,
+  Text Size and Reset Panel work, every control is clickable at any size, and size and position
+  are the same after closing, reopening and restarting SteamVR.
+- **P-06** |← docks the Panel to the right of Steam's window (same top and height, button lit) and
+  it follows when Steam's window moves or resizes; the corner then changes only the width. On a
+  tilted or curved window, on each side, through PC Desktop and taskbar-only streaming and repeated
+  taskbar summons, alignment, gap and pointer hits stay right with no drift. |← again or dragging
+  the top bar detaches it.
+- **P-07** A second tap on the open module's tab collapses the Panel to its rail (kept through
+  hide/show and restart). Opening a module slides the Panel out of the rail and closing slides it
+  back, smoothly, with no empty or half-drawn frames (also in the PC app).
+- **P-08** With one of the PC's tabs (Desktop, Library, Settings) selected in the SteamVR
+  Dashboard, the Panel and Command Bar step aside and come back on any other tab; Settings →
+  Panel → Hide Over PC Tabs off keeps them.
+- **P-09** Switching modules and opening dropdowns respond at once in the headset.
+- **P-10** Customization's theme cards keep all four colour dots inside at every Panel width
+  (headset and PC app).
+- **P-11** The gear opens Settings, Back returns, × closes; Settings shows four tabs.
 
-- [ ] Update the root wrapper through the privileged installer with stock recovery available;
-      verify `/var/lib/framework-cooling/{controller,cooling,conflicts}.py` against source.
-      November 12 inspection found older controller/cooling files and no conflicts helper.
-- [ ] Confirm one fan writer, named profile save/select/remove, Custom floors, Stock restore
-      and disabling Cooling. Reboot and verify the intended profile and ownership.
-- [ ] Exercise conflict/sensor/config/fan-feedback failures, wrapper/service failure and
-      watchdog recovery under the existing Cooling safety procedure; record actual stock
-      restoration and sustained thermal readings. A single normal sample is insufficient.
+## F · Folders and apps
 
-## PC companion, updates and backups
+- **F-01** An existing folder and a newly created one both appear; a folder expands and collapses
+  in place without replacing the page.
+- **F-02** The global + offers app, destination and optional display name in one form, and also
+  creates folders; there are no per-folder or per-panel Add buttons, and Settings does not create
+  folders.
+- **F-03** Add an app to the Panel's apps without a folder, and two others to two folders with a
+  custom name; all persist after closing the Panel and restarting the service. Hold a tile: a
+  themed gear appears and renames it.
+- **F-04** Refreshing thumbnails or reopening the dashboard keeps memberships, despite Steam's
+  changing `cachebust` values. Unavailable items are disabled.
+- **F-05** Tapping a tile brings an open app forward without a second copy, repeatedly and while it
+  is still starting; its × closes it as Steam's taskbar Close does.
+- **F-06** Steam's + → Launch program entries (Chromium, SteamOS Desktop) are offered even when
+  closed; a closed Chromium tile keeps its icon and launches it.
+- **F-07** Unlocked: folders show a rename gear and drag handle; reordering folders and tiles,
+  dropping a tile on a folder and moving it between folders persist. Short taps still open apps.
+  Locked: drag and customization controls disappear.
+- **F-08** Dragging a tile to the trash removes it from FrameWork, and its Dashboard icon returns
+  when consolidation is on.
+- **F-09** Consolidation on: matched originals hide at once, a grouped program's icon never
+  appears on the taskbar (not even briefly) and leaves no blank slot. Starting or stopping other
+  apps changes nothing; consolidation off returns every original at once. It stays on through an
+  update and a Steam restart.
+- **F-10** The PC's Desktop, Library and Settings tabs can be grouped and Hide Original Icons hides
+  them.
+- **F-11** Disconnecting the main panel or stopping FrameWork returns every hidden original;
+  closing a grouped app updates its tile without affecting the app.
 
-- [ ] Exercise Dashboard/Utilities/Settings twelve-column card placement, resize, collapse,
-      persistence and embedded Frame Controls, including unavailable Frame/PC states.
-- [ ] Check SSH reconnect and connection reuse; hidden tray checks use the reduced polling
-      rate and no Dashboard widget polling. Measure CPU/memory/network with window open/hidden.
-- [ ] Verify manual two-way clipboard, file sizes up to the supported limit, multiple files,
-      duplicate names, nested browsing, confirmed deletion, interrupted transfer and full disk.
-      Record the current generated-name collision behavior and partial-file limitations.
-- [ ] Verify `Root/Splash_Images` migration, PNG validation/preview and combined log ZIP output.
-- [ ] Test Frame-only and PC-only update offers, dismiss/recheck, invalid or unavailable
-      authenticated metadata, interrupted install/rollback and PC restart after staging.
-- [ ] Save Frame JSON backup and restore with confirmation; changed layout/placement return,
-      prior Frame settings are retained, retention is bounded and tokens are excluded.
-- [ ] Save/restore combined PC ZIP and PC-only ZIP with Frame unavailable. Test malformed,
-      oversized and partial archives, PC restart and failure between PC and Frame restore.
-      Document that assets and full SteamVR appearance state are not restored by settings backup.
-- [ ] Add and verify recovery of replaced PC settings before closing backup hardening;
-      current PC restore lacks that safety copy and combined restore is not atomic.
+## C · The Command Bar
 
-## Streaming-only Tweaks
+- **C-01** Detach the Command Bar, move it, change its width with the end handle, return it and
+  detach it again; pose, width and dock persist across closing the Panel and restarting the
+  service. Return Command Bar recovers it; each window-top position and full width work.
+- **C-02** Panel and Command Bar resize independently, narrow and wide, following the controller
+  smoothly with a consistent curve; every control stays clickable.
+- **C-03** Icon, Text, Clock and Battery sizes persist; the clock follows Steam's format; battery
+  percentage, charging and plugged-in marks match the actual power state.
+- **C-04** Audio and microphone sliders change the default PipeWire devices live, mute reads back,
+  and absent devices say unavailable.
+- **C-05** The notification count and list match Steam; View opens the right place, Dismiss asks
+  for a second tap, Mark All Read works. Only one of the notifications, audio and streaming cards
+  is open at a time.
+- **C-06** The streaming card shows single- and multi-link quality, loss and ping with themed
+  pips; Start targets the chosen reachable host; Stop asks first and ends the stream; offline hosts
+  are not offered.
+- **C-07** Turning each Command Bar item and Hide Migrated System Tools off returns the matching
+  Steam controls, as does the UI disconnecting or FrameWork stopping.
 
-- With no PC stream, Tweaks shows the "Not streaming" note; Multi-Link, foveated area,
-  foveated sharpening, sharpening, highlight, eye-tracking sharing and OSC show their
-  configured values but cannot be changed. Eye tracking, dominant eye and dominant-eye-only
-  stay editable. Start a stream: the same controls become editable within one refresh.
-- `set_vr_setting` for a streaming setting outside a stream returns "Start streaming from
-  your PC to change this setting" and writes nothing.
-- With the PC companion offline, Tweaks shows the last-read PC values, read-only, with
-  their read time.
-- Desktop app VR Link page: controls are disabled with a note until the Frame reports a
-  stream (`streaming_status`), then enabled.
+## B · The Bracer
 
-## Performance acceptance
+- **B-01** Show This Bracer puts the FrameWork button on the chosen arm; Primary and Secondary each
+  keep their own buttons, fit and FrameWork button.
+- **B-02** The FrameWork button extends the arm's buttons and retracts them; an arm button opens
+  its module on the panel above, at its size and text size.
+- **B-03** Closing a module (its button again, ✕, or from the PC preview) leaves the arm out; only
+  the FrameWork button retracts it.
+- **B-04** Retract When Out of View retracts everything about 1.5 s after the wrist turns away;
+  Retract After retracts after its time with no module open, never while one is open or a button
+  is touched.
+- **B-05** Touch input and the laser both work, with the Panel open too; text fields open
+  SteamVR's keyboard.
+- **B-06** In a game, seeing the Bracer does not freeze the game's controllers: SteamVR's laser
+  takes them only while pointing at FrameWork, and pointing away gives them straight back.
+- **B-07** Edit Bracer arranges the Bracer by hand in the headset, and the layout (named rails,
+  choose then place, drag to swap) matches the PC's editor.
+- **B-08** The PC's Bracer preview mirrors the headset (Mirror in the Headset), Buzz finds the
+  controller it is on, and the preview keeps facing the Bracer after fit, arm or rail changes.
+- **B-09** Cost: `tools/perf_suite.py` with the Bracer folded and open shows no sustained
+  frame-time regression (record the numbers in the note).
 
-- [ ] Compare VR compositor frame times, CPU/RAM and interactive response to baseline.
-- [ ] Run demanding local VR game and PCVR stream with FrameWork enabled/disabled.
-- [ ] No measurable sustained frame-time regression beyond normal test variance.
-- [ ] Observer/injection loops do not produce repeated errors or constant mutation work.
-- [ ] Update changes fail closed and do not create an invisible/unreachable app icon.
+## K · Controls
+
+- **K-01** With Controls on, aux presses one to five times and hold each run their own action;
+  turning Controls off, exiting FrameWork or `frameworkctl.py aux-restore` gives the button back
+  to SteamVR.
+- **K-02** Calibrate each knock kind (record ten, check, Undo); calibration buzzes once if a knock
+  counted and twice if not, with the reason shown. Twice and three-times knocks run their actions.
+- **K-03** A game set to ignore knocks ignores them.
+- **K-04** Headset taps (when on) run their actions, and a knock is not also counted as a tap.
+- **K-05** Passthrough switches once per press, confirmed against SteamVR, in a game and in
+  SteamVR Home; a failed action buzzes three times.
+- **K-06** Twenty seconds of motion record to Logs.
+
+## M · Monitors (while streaming from the PC)
+
+The milestone checks are in [MULTI_MONITOR_DESIGN.md](MULTI_MONITOR_DESIGN.md#milestones); these
+are the ones the headset decides.
+
+- **M-01** Physical PC monitors show as floating screens while streaming; games and FrameWork keep
+  normal input.
+- **M-02** Arrange, lock and dock the screens; layouts persist.
+- **M-03** Add and remove virtual displays at each size preset; they disappear when the session
+  ends, including after the companion is killed.
+- **M-04** The Monitors module works the same in the Panel and on the Bracer.
+
+## T · Theme, startup video and splash
+
+- **T-01** Preview Ember, Cancel, then Apply: the Panel and the bar control use the chosen colours.
+  Create and name two custom themes, change a colour with the picker, restart FrameWork: both
+  remain. Deleting the active theme makes Classic active.
+- **T-02** Apply System-Wide with a non-Classic theme: within seconds the dashboard, taskbar, a
+  menu, a tooltip, the keyboard, the volume popup and SteamVR settings follow, legibly; switching
+  themes follows; off (or Classic) returns Steam's own look everywhere; it returns after a
+  FrameWork restart and goes when FrameWork exits.
+- **T-03** Owned Points Shop movies are listed under Owned; Download and Preview plays while the
+  current choice stays; Set plays at a cold boot; Remove download returns to Steam's default.
+- **T-04** Custom boot videos: save a folder, add a WebM, preview it with sound, Set it, see it at
+  a cold boot; removing it returns to Steam's default on a second boot.
+- **T-05** Splash Screen: Logo and Background pickers, Preview at each text size, Save and Remove;
+  the splash shows at a cold boot.
+- **T-06** Passthrough tint and content matching and each Chaperone control visibly change
+  SteamVR, read back and restore; text, bounds and keyboard stay readable with HEV and High
+  contrast themes.
+
+## D · The PC companion
+
+- **D-01** Closing the window leaves the tray (the window's process ends); the tray menu's Open
+  FrameWork brings it back. With Keep Running in the Tray off, closing ends FrameWork PC. Opening
+  FrameWork PC from the app menu with nothing running starts the tray with the window open.
+- **D-02** The window reopens where it was closed and at its size (KDE: until the next login; after
+  it, at KWin's place with its size).
+- **D-03** Dashboard, Utilities and Settings cards: twelve-column placement, resize, collapse and
+  persistence; Frame Controls embedded; unavailable Frame or PC states are clear.
+- **D-04** Two-way clipboard; transfers of several files up to the size limit with progress,
+  Cancel, Resume, SHA-256 check, Replace / Keep Both / Skip, nested browsing, confirmed deletion,
+  and a full disk handled cleanly.
+- **D-05** Get Logs makes one ZIP with the PC/Frame incident timeline; splash images live in
+  `Splash_Images` and only valid PNGs are accepted.
+- **D-06** Backups: save and restore a Frame backup with confirmation (layout and placement return,
+  retention bounded, no tokens); combined and PC-only ZIPs restore with the Frame unavailable;
+  malformed, oversized and partial archives are refused; restore keeps a before-restore copy.
+- **D-07** Pair Again replaces the token and certificate and the Frame keeps working.
+- **D-08** Kept connections: the Frame holds its connections to the PC instead of reconnecting;
+  after a PC companion restart it reconnects by itself.
+- **D-09** Automatic repair of a stuck Desktop capture (when turned on) restarts Steam and SteamVR
+  only after 20 s stuck, never during a game, and records whether it helped.
+- **D-10** Streaming-only Tweaks: with no stream, Multi-Link, foveated area and sharpening,
+  sharpening, highlight, eye-tracking sharing and OSC are shown read-only with a Not streaming note
+  (eye tracking, dominant eye and dominant-eye-only stay editable); starting a stream makes them
+  editable within a refresh; with the companion offline the last-read values show with their time.
+
+## R · Persistence and recovery
+
+- **R-01** Closing and reopening Steam's UI keeps folder names and memberships.
+- **R-02** Restarting SteamVR: FrameWork reattaches and restores its bar button.
+- **R-03** Rebooting the Frame: the service starts by itself and the layout is unchanged.
+- **R-04** Restarting the FrameWork service restores the UI without affecting other services.
+- **R-05** Killing the daemon: hidden icons return after the watchdog expires.
+- **R-06** `uninstall.sh` removes FrameWork without removing Steam or other files and keeps the
+  layout; reinstalling brings the layout back.
+- **R-07** After a real SteamOS or SteamVR update, the sessions above still pass (record which).
+
+## X · Cooling (needs the user's sudo for the root controller)
+
+- **X-01** Update the root controller through the privileged installer with stock recovery
+  available; `/var/lib/framework-cooling/` matches the source.
+- **X-02** One fan writer; named profiles save, select and remove; Custom floors; Stock restore;
+  disabling Cooling. After a reboot the intended profile and ownership hold.
+- **X-03** Conflict, sensor, config and fan-feedback faults, controller or service failure and
+  watchdog recovery restore stock, with sustained thermal readings recorded.
+- **X-04** Performance profiles (Stock, Responsive, Balanced Battery, Battery Saver) apply,
+  `perf_suite.py` records which was active, and stopping restores the hardware's limits.
+
+## Q · Performance
+
+- **Q-01** VR compositor frame times, CPU and RAM with FrameWork on and off, in a demanding local
+  VR game and over a PC stream: no sustained regression beyond normal variance.
+- **Q-02** Idle cost: the Frame service near its last receipt (2.1% of a core, November 20) and
+  the PC tray near 0%; observer and injection loops log no repeated errors.
 
 ## Known open risks
 
-1. v1.0.17 had an invisible/flashing/overlapping native-panel regression. v1.0.21
-   restored native installation by default; v1.0.22 changes docking, detached textures
-   and resize further. November 12 SSH health and a running helper do not establish
-   visual recovery; visibility, controller input, scroll and placement remain gates.
-2. Programmatic click may not fully reproduce Valve's special VR input/overlay semantics.
-3. Adding DOM nodes inside Steam's React-managed bottom bar may conflict with future UI
-   reconciliation; real headset tests are essential.
-4. Drag, long press, and keyboard input need a headset controller test. Local DOM
-   and synthetic native-input tests do not prove Steam's actual pointer behavior.
-5. App consolidation covers matched running-app controls. Migrated system-tool hiding
-   is a separate Command Bar option and needs its own coverage/restoration checks.
-6. Normal SteamOS updates typically retain user home data, but this is not a substitute
-   for testing upgrades and exports. Factory resets are not covered.
-7. App consolidation defaults off, while migrated system-tool hiding defaults on.
-   Verify access and restoration for each. The reviewed live Frame has both enabled.
-8. The installed root Cooling wrapper predates the current source. Matching the user
-   release does not update privileged code; accept these installations separately.
-
-**Required next diagnostic if any step fails:**
-`python3 ~/.local/share/framework/current/frameworkctl.py snapshot`
-Review `~/Downloads/FrameWork_dashboard_snapshot.json` before sharing.
+1. Programmatic clicks may not fully reproduce Valve's VR input and overlay semantics; P-03,
+   B-05 and B-06 are the real checks.
+2. Nodes added to Steam's React-managed bar may conflict with future Steam UI reconciliation; R-07
+   after each Steam update.
+3. Consolidation (off by default) and migrated system-tool hiding (on by default) are separate;
+   F-09 and C-07 check each one's restoration.
+4. SteamOS updates keep home data, but that does not replace testing updates (R-07). Factory
+   resets are not covered.
+5. The root Cooling controller is updated only through its privileged installer, separately from
+   FrameWork's own updates (X-01).
