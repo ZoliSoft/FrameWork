@@ -6,8 +6,9 @@ import { Element, descendants, find, flush, openTab, source } from './helpers/ma
 
 test('PC Frame Controls tolerate delayed settings and recover after a failed initial request', async () => {
   const head=new Element('head'),body=new Element('body');
-  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),
-    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const listeners={};
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),visibilityState:'visible',
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(name,handler){listeners[name]=handler;},removeEventListener(){}};
   const calls=[];
   const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){calls.push(JSON.parse(raw));}};
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
@@ -36,6 +37,12 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   window.FrameWorkUI.setView('panel');await flush();
   assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
   assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
+  // Chromium reports the page hidden while the PC window is minimized or the screen sleeps. The
+  // window decides when it shows; the page stays drawn (it went blank for good before).
+  document.visibilityState='hidden';listeners.visibilitychange();await flush();
+  document.visibilityState='visible';listeners.visibilitychange();await flush();
+  assert.equal(panel.style.display,'flex','still shown after being reported hidden');
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
   window.FrameWorkUI.dispose();
 });
 

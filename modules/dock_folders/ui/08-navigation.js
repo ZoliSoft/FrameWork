@@ -113,6 +113,9 @@
     stopDeviceScan(); forgetConfirm = null;
     render(); call('menu_state', {open:false});
   }
+  // A headset menu closes when its page is hidden. The PC window's pages do not: Chromium reports
+  // them hidden while the window is minimized or the screen sleeps, nothing showed them again, and
+  // Frame Controls and the VR Preview stayed blank. The window says when they show (desktopVisibility).
   function onVisibilityChange() {
-    if (!window.frameworkPanel && document.visibilityState === 'hidden' && visible) hide();
+    if (!window.frameworkPanel && !window.FrameWorkDesktop && document.visibilityState === 'hidden' && visible) hide();
   }

@@ -747,6 +747,23 @@ class PcGuiTests(unittest.TestCase):
         fake.setStyleSheet.assert_not_called()
         fake._apply_icon.assert_called_once_with(colors, True)
 
+    def test_theme_replaces_the_desktop_accent(self):
+        # Breeze drew keyboard focus under a tab's name in the desktop's accent colour (purple here).
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtGui import QColor, QPalette
+        from PySide6.QtWidgets import QApplication
+        from pc_gui.theme import theme_palette
+        QApplication.instance() or QApplication([])
+        desktop = QPalette()
+        desktop.setColor(QPalette.ColorRole.Highlight, QColor('#6c53a6'))
+        for accent, text in (('#ff9f43', '#000000'), ('#3c00ff', '#ffffff')):
+            palette = theme_palette({'accent': accent}, desktop)
+            for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+                for role in (QPalette.ColorRole.Highlight, QPalette.ColorRole.Link, QPalette.ColorRole.Accent):
+                    self.assertEqual(palette.color(group, role).name(), accent)
+                self.assertEqual(palette.color(group, QPalette.ColorRole.HighlightedText).name(), text)
+        self.assertEqual(desktop.color(QPalette.ColorRole.Highlight).name(), '#6c53a6', 'a copy')
+
     def test_label_colour_is_set_only_when_it_changes(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QLabel

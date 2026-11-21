@@ -1,3 +1,15 @@
+# FrameWork v1.0.30-beta.6 (beta) — the VR Preview stays drawn; themed tab focus
+
+A beta, tagged on `dev`. Hardware acceptance remains open.
+
+- **Frame Controls and its VR Preview no longer go blank after the window is minimized or the
+  screen sleeps.** Their pages closed themselves when Chromium reported them hidden (as the
+  headset menu does), and restoring the window never showed them again; only reopening the window
+  did. The PC window's pages now ignore that report; the window already tells them when they show.
+- **No more purple or blue line under PC app tabs.** KDE's Breeze style marks a focused tab with
+  a line in the desktop's accent colour, which the FrameWork theme did not cover. The PC app now
+  gives Qt the theme's accent, so focus marks, text selection and links follow the theme.
+
 # FrameWork v1.0.30-beta.5 (beta) — Frame Controls draws again by itself
 
 A beta, tagged on `dev`. Hardware acceptance remains open.

@@ -4,7 +4,7 @@ import os
 import time
 import uuid
 from PySide6.QtCore import QProcess, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER
 from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, HERE, ICON, ICON_TEMPLATE, SSH_SHARED,
@@ -12,6 +12,22 @@ from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, HERE, ICON, ICO
 from .offline import offline_frame, offline_sync
 from .widgets import action_icon, render_icon, themed_svg
 
+
+
+def theme_palette(colors, palette):
+    """`palette` with the system accent replaced by the theme's. KDE's Breeze style draws keyboard
+    focus (a line under a focused tab's name), text selection and links in the desktop's accent
+    colour, which no stylesheet rule covers: a purple or blue line under tabs on most desktops."""
+    palette = QPalette(palette)
+    accent = QColor(colors.get('accent') or '#ff9f43')
+    # Dark text on a light accent, white on a dark one.
+    on_accent = QColor('#000000' if accent.lightnessF() >= .55 else '#ffffff')
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        palette.setColor(group, QPalette.ColorRole.Highlight, accent)
+        palette.setColor(group, QPalette.ColorRole.HighlightedText, on_accent)
+        palette.setColor(group, QPalette.ColorRole.Link, accent)
+        palette.setColor(group, QPalette.ColorRole.Accent, accent)
+    return palette
 
 class ThemeMixin:
     """Part of the PC app's Window (framework_gui.py)."""
@@ -63,6 +79,9 @@ class ThemeMixin:
         if getattr(self, 'overview_board', None):
             self.overview_board.setProperty('marker_color', colors['selected'])
             self.overview_board.setProperty('marker_edge', colors['focus'])
+        app = QApplication.instance()
+        if app is not None:
+            app.setPalette(theme_palette(colors, app.palette()))
         self.setStyleSheet('''
             QWidget#root, QWidget#framePage, QWidget#scrollPage, QScrollArea {
                 background: %(surface)s; color: %(text)s; }
