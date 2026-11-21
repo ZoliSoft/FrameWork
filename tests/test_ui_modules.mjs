@@ -129,7 +129,7 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
     const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[{id:'monitor-0',visible:true,locked:false,width:2,curvature:0}]},
       dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
-      status:{connected:true,streaming:true,input:{desktop_control:true},features:{curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
+      status:{connected:true,streaming:true,input:{desktop_control:true},features:{center_view:true,curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
     const calls=[];
     const window={frameworkPanel:wristView?{wristView:true}:undefined,frameworkCall(payload){
       const req=JSON.parse(payload);calls.push([req.action,req.arg]);
@@ -148,6 +148,8 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     const panel=body.children.find(el=>el.id==='framework-main');
     assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Monitors');
     const button=label=>find(panel,el=>el.tag==='button' && el.textContent===label);
+    button('Bring In Front of Me').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'center_view'}]);
     button('Lock All').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',value:true}]);
     const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);

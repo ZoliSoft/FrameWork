@@ -91,6 +91,12 @@ class ConfigTests(unittest.TestCase):
             with patch.object(screens,'status',return_value={'connected':True,'features':{'stream_pause':True}}),patch.object(screens,'request') as request:
                 screens.configure('pause');request.assert_called_with({'action':'pause'})
                 screens.configure('resume');request.assert_called_with({'action':'resume'})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'center_view':True}}),patch.object(screens,'request') as request:
+                screens.configure('center_view');request.assert_called_with({'action':'center_view'})
+                with self.assertRaises(ValueError):screens.configure('center_view',screen='monitor-0')
+            with patch.object(screens,'status',return_value={'connected':True,'features':{}}),patch.object(screens,'request') as request,self.assertRaisesRegex(ValueError,'Restart SteamVR'):
+                screens.configure('center_view')
+            request.assert_not_called()
             self.assertEqual(path.read_bytes(),before)
             colors={'inactive':'#aabbcc','accent':'#123456'}
             screens.set_theme(colors);theme=Path(tmp)/'screens_theme.json';stamp=theme.stat().st_mtime_ns
@@ -334,6 +340,9 @@ class NativeLifecycleTests(unittest.TestCase):
         for interface, method, function in (
                 ('IVRSystem', 'PollNextEvent', 'poll'), ('IVRSystem', 'AcknowledgeQuit_Exiting', 'ack'),
                 ('IVRSystem', 'GetFloatTrackedDeviceProperty', 'refresh'),
+                ('IVRSystem', 'GetDeviceToAbsoluteTrackingPose', 'devicePoses'),
+                ('IVRSystem', 'GetRawZeroPoseToStandingAbsoluteTrackingPose', 'rawZero'),
+                ('IVRSystem', 'GetUint64TrackedDeviceProperty', 'universe'),
                 ('IVROverlay', 'CreateOverlay', 'create'),
                 ('IVROverlay', 'SetOverlayInputMethod', 'inputMethod'),
                 ('IVROverlay', 'SetOverlayFlag', 'overlayFlag'),
@@ -354,6 +363,7 @@ class NativeLifecycleTests(unittest.TestCase):
         source = r'''
 #include <openvr.h>
 #include "VULKAN_FIXTURE"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -400,6 +410,20 @@ static bool poll(void *, vr::VREvent_t *event, uint32_t) {
   } return false;
 }
 static void ack(void *) { log("ack"); }
+// A tracked headset only when FRAMEWORK_TEST_HMD_POSE names a file of "x y z yaw" (degrees).
+static void devicePoses(void *,vr::ETrackingUniverseOrigin,float,vr::TrackedDevicePose_t *poses,uint32_t count){
+  for(uint32_t i=0;i<count;++i)poses[i]={};
+  const char *path=getenv("FRAMEWORK_TEST_HMD_POSE");FILE *file=path && count?fopen(path,"r"):nullptr;if(!file)return;
+  float x=0,y=0,z=0,yaw=0;const int read=fscanf(file,"%f %f %f %f",&x,&y,&z,&yaw);fclose(file);if(read!=4)return;
+  const float r=yaw*3.14159265f/180,c=cosf(r),s=sinf(r);
+  const vr::HmdMatrix34_t m{{{c,0,s,x},{0,1,0,y},{-s,0,c,z}}};
+  poses[0].mDeviceToAbsoluteTracking=m;poses[0].bPoseIsValid=poses[0].bDeviceIsConnected=true;
+}
+static vr::HmdMatrix34_t rawZero(void *){vr::HmdMatrix34_t m{{{1,0,0,0},{0,1,0,0},{0,0,1,0}}};return m;}
+static uint64_t universe(void *,vr::TrackedDeviceIndex_t,vr::ETrackedDeviceProperty property,vr::ETrackedPropertyError *error){
+  if(error)*error=vr::TrackedProp_Success;const char *value=getenv("FRAMEWORK_TEST_UNIVERSE");
+  return property==vr::Prop_CurrentUniverseId_Uint64 && value?strtoull(value,nullptr,10):0;
+}
 static float refresh(void *, ...) {const char *marker=getenv("FRAMEWORK_TEST_HMD_144");if(marker && access(marker,F_OK)==0)return 144.f;const char *hz=getenv("FRAMEWORK_TEST_HMD_HZ");return hz?float(atof(hz)):90.f;}
 static vr::EVROverlayError curve(void *,vr::VROverlayHandle_t,float value){if(value<0 || value>0.35f)std::abort();if(value>0)log("curvature-set");return vr::VROverlayError_None;}
 static vr::EVROverlayError destroy(void *, vr::VROverlayHandle_t) { log("destroy"); return vr::VROverlayError_None; }
@@ -1033,6 +1057,75 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
                     (base / 'quit').touch()
                     try: process.communicate(timeout=6)
                     except subprocess.TimeoutExpired: process.kill(); process.communicate()
+                if portal: portal.terminate(); portal.communicate(timeout=3)
+                daemon.terminate(); daemon.communicate(timeout=3)
+
+    @unittest.skipUnless(shutil.which('dbus-daemon') and shutil.which('pkg-config'), 'needs session-bus test tools')
+    def test_another_playspace_brings_saved_monitors_into_view_and_the_same_one_keeps_them(self):
+        flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'gio-unix-2.0'], text=True).split()
+        fixture = self.base / 'portal-fixture'
+        subprocess.run(['g++', '-std=c++17', str(ROOT / 'tests/screens_portal_fixture.cpp'),
+                        *flags, '-o', str(fixture)], check=True, capture_output=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); env, config = self.environment(base)
+            behind = {'id':'monitor-0','source_id':'display-a','visible':True,'locked':False,'width':2.0,'x':0.0,'y':1.4,'z':3.0,'yaw':180.0}
+            screens.atomic_json(config, {**screens.DEFAULTS, 'enabled': True, 'screens': [behind]})
+            space = config.parent / 'screens_space.json'
+            space.write_text(json.dumps({'schema_version': 1, 'universe': '7', 'origin': [0, 0, 0]}))
+            (base / 'head').write_text('1 1.7 -1 90')
+            env.update({'FRAMEWORK_TEST_CREATE_OVERLAY': '1', 'FRAMEWORK_TEST_PORTAL_LOG': str(base / 'portal.log'),
+                        'FRAMEWORK_TEST_HMD_POSE': str(base / 'head'), 'FRAMEWORK_TEST_UNIVERSE': '8'})
+            daemon = subprocess.Popen(['dbus-daemon', '--session', '--nofork', '--print-address=1'],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            portal = process = None
+            def wait_for(predicate, seconds=4):
+                deadline = time.monotonic() + seconds; report = {}
+                with patch.dict(os.environ, env):
+                    while time.monotonic() < deadline:
+                        report = screens.status()
+                        if predicate(report): return report
+                        time.sleep(0.05)
+                self.fail('Timed out: ' + json.dumps(report))
+            def saved():
+                return json.loads(config.read_text())['screens'][0]
+            try:
+                self.assertTrue(select.select([daemon.stdout], [], [], 3)[0], 'test bus did not start')
+                env['DBUS_SESSION_BUS_ADDRESS'] = daemon.stdout.readline().decode().strip()
+                portal = subprocess.Popen([str(fixture)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                deadline = time.monotonic() + 3
+                while not (base / 'portal.log').exists() and time.monotonic() < deadline: time.sleep(0.05)
+                process = subprocess.Popen([NATIVE, '--steamvr'], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                # Another universe: the monitor saved behind the old origin comes 1.5 m in front of
+                # the wearer, facing them, raised with their eyes; the new playspace and viewer are kept.
+                report = wait_for(lambda r: r.get('placement', {}).get('carried') == 1)
+                self.assertTrue(report['placement']['playspace_checked'])
+                monitor = saved()
+                self.assertAlmostEqual(monitor['x'], -0.5, places=3); self.assertAlmostEqual(monitor['z'], -1.0, places=3)
+                self.assertAlmostEqual(monitor['y'], 1.6, places=3); self.assertAlmostEqual(monitor['yaw'], 90.0, places=2)
+                self.assertEqual(monitor['width'], 2.0)
+                recorded = json.loads(space.read_text())
+                self.assertEqual(recorded['universe'], '8')
+                self.assertEqual([round(v, 3) for v in recorded['viewer']], [1.0, 1.7, -1.0, 90.0])
+                # A reset in the same playspace (nothing moved) leaves the placement alone.
+                (base / 'recenter').touch()
+                wait_for(lambda r: r['docking']['space_revision'] == 1)
+                time.sleep(0.3)
+                self.assertEqual(wait_for(lambda r: r['placement']['playspace_checked'])['placement']['carried'], 1)
+                self.assertEqual(saved(), monitor)
+                # Bring In Front of Me: wherever the wearer now looks.
+                (base / 'head').write_text('0 1.6 0 0')
+                with patch.dict(os.environ, env): screens.configure('center_view')
+                monitor = saved()
+                self.assertAlmostEqual(monitor['x'], 0.0, places=3); self.assertAlmostEqual(monitor['z'], -1.5, places=3)
+                self.assertAlmostEqual(monitor['y'], 1.5, places=3); self.assertAlmostEqual(monitor['yaw'], 0.0, places=2)
+                self.assertEqual(wait_for(lambda r: True)['placement']['carried'], 2)
+                (base / 'quit').touch()
+                stdout, stderr = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 0, (stdout, stderr))
+                process = None
+                self.assertEqual((base / 'vr.log').read_text().splitlines().count('init'), 1)
+            finally:
+                if process and process.poll() is None: process.kill(); process.communicate()
                 if portal: portal.terminate(); portal.communicate(timeout=3)
                 daemon.terminate(); daemon.communicate(timeout=3)
 

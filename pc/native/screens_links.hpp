@@ -82,8 +82,11 @@ inline bool reflow(std::vector<LinkedScreen> &nodes,const Links &links,const std
     Matrix middle{{{across.x,up.x,normal.x,0},{across.y,up.y,normal.y,0},{across.z,up.z,normal.z,0}}};
     Point low{INFINITY,INFINITY,INFINITY},high{-INFINITY,-INFINITY,-INFINITY};
     for(const auto &node:next)if(group.count(node.id)){const auto m=frame(node.layout);const float h=node.layout.width*node.aspect,t=float(M_PI)*node.layout.curvature,r=t>0.0001f?node.layout.width/(2*t):0;
+      // Depth from each row's centre line only, so bending the rows sideways leaves the middle
+      // column where it is (recurve); width and height from the whole outline.
       for(float u:{-1.f,0.f,1.f})for(float v:{-1.f,1.f}){const auto p=inverseRotate(middle,apply(m,{r?r*std::sin(t*u):u*node.layout.width/2,v*h/2,r?r*(1-std::cos(t*u)):0}));
-        low.x=std::min(low.x,p.x);low.y=std::min(low.y,p.y);low.z=std::min(low.z,p.z);high.x=std::max(high.x,p.x);high.y=std::max(high.y,p.y);high.z=std::max(high.z,p.z);}}
+        low.x=std::min(low.x,p.x);low.y=std::min(low.y,p.y);high.x=std::max(high.x,p.x);high.y=std::max(high.y,p.y);
+        if(u==0){low.z=std::min(low.z,p.z);high.z=std::max(high.z,p.z);}}}
     const auto origin=rotate(middle,{(low.x+high.x)/2,(low.y+high.y)/2,(low.z+high.z)/2});middle.m[0][3]=origin.x;middle.m[1][3]=origin.y;middle.m[2][3]=origin.z;
     const auto canonicalRoot=rigidCompose(rigidInverse(middle),frame(next[root].layout));
     const auto placement=center?*center:rigidCompose(original,rigidInverse(canonicalRoot));
@@ -94,16 +97,56 @@ inline bool reflow(std::vector<LinkedScreen> &nodes,const Links &links,const std
   for(const auto &n:next)if(group.count(n.id) && (std::abs(n.layout.x)>10 || n.layout.y<0 || n.layout.y>5 || std::abs(n.layout.z)>10))return false;
   nodes=std::move(next);return true;
 }
+// The middle of the row holding `id`: the point halfway along its curved length, turned as the
+// surface is there. One monitor's middle is its own centre.
+inline bool rowMiddle(const std::vector<LinkedScreen> &nodes,const Links &links,const std::string &id,Matrix &out){
+  auto first=id;std::set<std::string> seen;
+  while(seen.insert(first).second){auto left=neighbor(links,first,-1);if(left.empty())break;first=left;}
+  std::vector<int> order;seen.clear();
+  for(auto at=first;!at.empty() && seen.insert(at).second;at=neighbor(links,at,1)){const int i=index(nodes,at);if(i<0)return false;order.push_back(i);}
+  float along=0;for(int i:order)along+=nodes[i].layout.width/2;
+  for(size_t k=0;k<order.size();++k){const auto &l=nodes[order[k]].layout;
+    if(along>l.width && k+1<order.size()){along-=l.width;continue;}
+    const float s=along-l.width/2,t=float(M_PI)*l.curvature,r=t>0.0001f?l.width/(2*t):0,angle=r?s/r:0;
+    Layout turn;turn.yaw=-angle*180/float(M_PI);
+    const auto base=frame(l);out=composeRotation(base,frame(turn));
+    const auto at=apply(base,{r?r*std::sin(angle):s,0,r?r*(1-std::cos(angle)):0});
+    out.m[0][3]=at.x;out.m[1][3]=at.y;out.m[2][3]=at.z;return true;
+  }
+  return false;
+}
+// Bend a monitor or its linked group to `curvature` (on `id`) around its middle: both ends come
+// toward the wearer equally and the middle stays where it is, whichever end's handle is pulled.
+// A row keeps the point halfway along it; a stack keeps reflow's measured centre.
+inline bool recurve(std::vector<LinkedScreen> &nodes,const Links &links,const std::string &id,float curvature){
+  const int root=index(nodes,id);if(root<0 || !std::isfinite(curvature))return false;
+  const auto group=component(links,id);bool vertical=false;
+  for(const auto &e:links)if(e.axis==2 && group.count(e.first))vertical=true;
+  auto next=nodes;next[root].layout.curvature=std::clamp(curvature,0.f,0.35f);
+  if(vertical){
+    auto measured=nodes;Matrix middle;
+    if(!reflow(measured,links,id,nullptr,&middle) || !reflow(next,links,id,&middle))return false;
+    nodes=std::move(next);return true;
+  }
+  Matrix before,after;
+  if(!rowMiddle(nodes,links,id,before) || !reflow(next,links,id) || !rowMiddle(next,links,id,after))return false;
+  const auto shift=rigidCompose(before,rigidInverse(after));
+  for(auto &node:next)if(group.count(node.id)){const auto pose=rigidCompose(shift,frame(node.layout));
+    angles(pose,node.layout);node.layout.x=pose.m[0][3];node.layout.y=pose.m[1][3];node.layout.z=pose.m[2][3];}
+  for(const auto &n:next)if(group.count(n.id) && (std::abs(n.layout.x)>10 || n.layout.y<0 || n.layout.y>5 || std::abs(n.layout.z)>10))return false;
+  nodes=std::move(next);return true;
+}
 inline Point edgePoint(const Layout &l,int side){
   const float t=float(M_PI)*l.curvature,r=t>0.0001f?l.width/(2*t):0;
   return apply(frame(l),{r?side*r*std::sin(t):side*l.width/2,0,r?r*(1-std::cos(t)):0});
 }
 struct LinkCandidate {int target=-1,side=0;float distance=0.18f;};
 struct GroupHeader {std::string owner;Layout layout;float height=0;};
+// The group's one button row goes under its lowest row of monitors.
 inline GroupHeader groupHeader(const std::vector<LinkedScreen> &nodes,const Links &links,const std::string &id){
-  auto top=id;const auto group=component(links,id);
-  for(const auto &n:nodes)if(group.count(n.id) && n.visible){const int current=index(nodes,top);if(current<0 || n.layout.y+n.layout.width*n.aspect/2>nodes[current].layout.y+nodes[current].layout.width*nodes[current].aspect/2+0.02f)top=n.id;}
-  auto first=top;std::set<std::string> seen;
+  auto bottom=id;const auto group=component(links,id);
+  for(const auto &n:nodes)if(group.count(n.id) && n.visible){const int current=index(nodes,bottom);if(current<0 || n.layout.y-n.layout.width*n.aspect/2<nodes[current].layout.y-nodes[current].layout.width*nodes[current].aspect/2-0.02f)bottom=n.id;}
+  auto first=bottom;std::set<std::string> seen;
   while(seen.insert(first).second){auto left=neighbor(links,first,-1);if(left.empty())break;first=left;}
   std::vector<int> order;seen.clear();auto at=first;
   while(!at.empty() && seen.insert(at).second){int i=index(nodes,at);if(i>=0 && nodes[i].visible)order.push_back(i);at=neighbor(links,at,1);}

@@ -123,7 +123,10 @@
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor'].includes(s.phase));
     actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||!live.connected||!features.multiple_virtual||
       !streaming||Math.max(conf.virtual_count||0,(live.screens||[]).filter(s=>s.kind==='virtual').length)>=8||monitors.length>=8),
-      action(streaming?'Stop Desktop Sharing':'Resume Desktop Sharing',()=>screenAction(streaming?'pause':'resume'),streaming?'':'fw-on',screensBusy||!live.connected||!features.stream_pause));
+      action(streaming?'Stop Desktop Sharing':'Resume Desktop Sharing',()=>screenAction(streaming?'pause':'resume'),streaming?'':'fw-on',screensBusy||!live.connected||!features.stream_pause),
+      // Monitors keep their place in the playspace; after a new playspace or a reset they come
+      // into view on their own, and this brings them there on demand.
+      action('Bring In Front of Me',()=>screenAction('center_view'),'',screensBusy||!live.connected||!features.center_view||!monitors.length));
     if(pending)statusBanner('warn','Approve the new monitor','Confirm the sharing dialog on your PC.');
     for(const session of live.virtual_sessions||[])if(session.error)block(node('p',session.error,'fw-error'));
     if(saved)group(name(saved.id),()=>{
@@ -186,7 +189,7 @@
       setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||!features.orientation),'',{stack:true});
       }
-      if(!locked)block(node('p','Trigger + top grip: move. Hold Grip to rotate or tilt. Stick: push/pull; Grip + stick sideways: turn. The eye hides '+(item.linked_left||item.linked_right||item.linked_above||item.linked_below?'this linked group.':'this monitor.')+' Click × twice to remove a monitor.','fw-muted'));
+      if(!locked)block(node('p','Trigger + the grip in the button row below: move. Hold Grip to rotate or tilt. Stick: push/pull; Grip + stick sideways: turn. The eye hides '+(item.linked_left||item.linked_right||item.linked_above||item.linked_below?'this linked group.':'this monitor.')+' Click × twice to remove a monitor.','fw-muted'));
       block(node('p','Resize with the corner; nearby monitors snap to matching height. Pull past the snap to keep resizing. Pull a side grip toward you to bend, push to flatten.','fw-muted'));
       if(features.monitor_linking){
         const linked=!!(item.linked_left||item.linked_right||item.linked_above||item.linked_below);

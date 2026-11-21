@@ -325,6 +325,13 @@ def configure(action, *, screen=None, value=None, settings=None):
     if action=='resolution':
         if settings not in (None,{}):raise ValueError('Invalid resolution request')
         return set_resolution(screen,value)
+    if action=='center_view':
+        if screen is not None or value is not None or settings not in (None,{}):raise ValueError('Bringing monitors into view is a workspace action')
+        live=status()
+        if not live.get('features',{}).get('center_view'):
+            raise ValueError('Restart SteamVR normally to load monitor recentering')
+        request({'action':action})
+        return read_config()
     if action in ('pause','resume'):
         if screen is not None or value is not None or settings not in (None,{}):raise ValueError('Desktop sharing is a workspace action')
         live=status()
@@ -489,6 +496,7 @@ def main(argv=None):
     sub.add_parser('disable')
     sub.add_parser('pause',help='stop desktop capture and uploads for this VR session')
     sub.add_parser('resume',help='resume desktop capture without reconnecting to SteamVR')
+    sub.add_parser('center_view',help='bring every monitor in front of the headset, keeping their arrangement')
     for action in ('show', 'hide', 'arrange', 'lock', 'scale', 'set'):
         command = sub.add_parser(action)
         command.add_argument('--screen', help='monitor ID; omitted means all for visibility/lock, monitor-0 for size/pose')

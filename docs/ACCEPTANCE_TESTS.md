@@ -173,6 +173,14 @@ are the ones the headset decides.
 - **M-03** Add and remove virtual displays at each size preset; they disappear when the session
   ends, including after the companion is killed.
 - **M-04** The Monitors module works the same in the Panel and on the Bracer.
+- **M-05** Placement: quit and restart SteamVR; every monitor reopens where it was. Add a virtual
+  monitor; it opens in front of you, beside (not over) the ones shown. After a new playspace or a
+  reset of this one, the monitors open in front of you, arranged as before; **Bring In Front of
+  Me** in Monitors does the same at any time.
+- **M-06** Bend a single monitor and a linked row of three with the handle on either end: both
+  ends curve in equally and the middle stays where it was, without repositioning.
+- **M-07** The button row (move, add, hide, lock, remove, link, FrameWork) sits below each monitor
+  or linked group and is never covered by a Panel or Command Bar docked on top.
 
 ## T · Theme, startup video and splash
 

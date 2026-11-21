@@ -1,5 +1,6 @@
 #include "../pc/native/screens_arrange.hpp"
 #include "../pc/native/screens_links.hpp"
+#include "../pc/native/screens_space.hpp"
 #include <cassert>
 #include <iostream>
 #include <limits>
@@ -213,7 +214,7 @@ int main() {
     assert(std::abs(rows[1].layout.pitch-hinge)<0.0002f);
     const auto before=rows;assert(screens::reflow(rows,links,"top"));
     assert(std::abs(rows[0].layout.z-before[0].layout.z)<0.0002f);
-    assert(screens::groupHeader(rows,links,"bottom").owner=="top");
+    assert(screens::groupHeader(rows,links,"top").owner=="bottom"); // the button row goes under the stack
   }
   // Dome adjustment keeps the stack's middle fixed and brings BOTH outer
   // edges toward the viewer; selecting a different row cannot change the pivot.
@@ -234,5 +235,83 @@ int main() {
   std::vector<screens::LinkedScreen> stackedNear{{"lower",{0,1,-2,0,1.6f}},{"upper",{0,1.95f,-2,0,1.6f}}};
   const auto above=screens::nearest(stackedNear,{},"lower");assert(above.target==1 && above.side==2);
   assert(screens::snapEdges(stackedNear,{},"upper"));
-  std::cout << "Independent move/rotate, ceiling tilt, curved hit mapping, anchored resizing and responsive bending passed\n";
+  {
+  // Bending a linked row keeps its middle where it is and brings both ends in equally, whichever
+  // end's handle is pulled; the result does not depend on which end it was.
+  auto same=[](const screens::Matrix &a,const screens::Matrix &b,float tolerance){
+    for(int r=0;r<3;++r)for(int c=0;c<4;++c)if(std::abs(a.m[r][c]-b.m[r][c])>tolerance)return false;
+    return true;};
+  auto local=[](const screens::Matrix &base,const screens::Layout &l){
+    return screens::inverseRotate(base,{l.x-base.m[0][3],l.y-base.m[1][3],l.z-base.m[2][3]});};
+  for(float tilt:{0.f,20.f})for(float from:{0.f,0.2f}){
+    std::vector<screens::LinkedScreen> row{{"a",{0,1.5f,-2,25,1.6f,from,tilt,5}},{"b",{0,0,0,0,1.6f}},{"c",{0,0,0,0,1.6f}}};
+    const screens::Links links{{"a","b"},{"b","c"}};assert(screens::reflow(row,links,"b"));
+    screens::Matrix before;assert(screens::rowMiddle(row,links,"a",before));
+    assert(same(before,screens::frame(row[1].layout),0.0001f));
+    std::vector<screens::Matrix> ends;
+    for(const std::string held:{"a","c"}){
+      auto bent=row;assert(screens::recurve(bent,links,held,0.3f));
+      screens::Matrix after;assert(screens::rowMiddle(bent,links,held,after));
+      assert(same(before,after,0.0005f));
+      for(const auto &n:bent)assert(std::abs(n.layout.curvature-0.3f)<0.0001f);
+      const auto left=local(after,bent[0].layout),right=local(after,bent[2].layout);
+      assert(std::abs(left.x+right.x)<0.0005f && std::abs(left.z-right.z)<0.0005f && std::abs(left.y-right.y)<0.0005f);
+      assert(left.z>0.2f); // both ends toward the wearer
+      ends.push_back(screens::frame(bent[0].layout));
+    }
+    assert(same(ends[0],ends[1],0.0005f));
+  }
+  {
+    std::vector<screens::LinkedScreen> pair{{"a",{-0.5f,1.4f,-1.8f,10,1.2f,0.1f}},{"b",{0,0,0,0,2.2f}}};
+    const screens::Links links{{"a","b"}};assert(screens::reflow(pair,links,"a"));
+    screens::Matrix before,after;assert(screens::rowMiddle(pair,links,"b",before));
+    assert(screens::recurve(pair,links,"b",0.32f)&&screens::rowMiddle(pair,links,"a",after));
+    assert(same(before,after,0.0005f));
+    std::vector<screens::LinkedScreen> one{{"solo",{0.3f,1.2f,-1.4f,-35,1.8f,0,12,-4}}};
+    const auto original=one[0].layout;assert(screens::recurve(one,{},"solo",0.25f));
+    const auto &l=one[0].layout;
+    assert(l.curvature==0.25f && std::abs(l.x-original.x)<0.0001f && std::abs(l.y-original.y)<0.0001f && std::abs(l.z-original.z)<0.0001f);
+    assert(std::abs(l.yaw-original.yaw)<0.01f && std::abs(l.pitch-original.pitch)<0.01f && std::abs(l.roll-original.roll)<0.01f);
+    // A stack bends sideways around its middle column: the rows' centres stay put.
+    std::vector<screens::LinkedScreen> stack{{"low",{0,1.1f,-2,15,1.6f}},{"high",{0,2,-2,0,1.6f}}};
+    const screens::Links up{{"low","high",2,20}};assert(screens::reflow(stack,up,"low"));
+    const auto rows=stack;assert(screens::recurve(stack,up,"high",0.3f));
+    for(int i=0;i<2;++i)assert(std::hypot(std::hypot(stack[i].layout.x-rows[i].layout.x,stack[i].layout.y-rows[i].layout.y),stack[i].layout.z-rows[i].layout.z)<0.001f);
+  }
+  // Playspaces: the same one within tracking noise; another universe, a moved or turned origin is not.
+  const screens::Space home{7,0.1f,-0.2f,10};
+  assert(screens::sameSpace(home,{7,0.3f,0,25}) && !screens::sameSpace(home,{8,0.1f,-0.2f,10}));
+  assert(!screens::sameSpace(home,{7,0.7f,-0.2f,10}) && !screens::sameSpace(home,{7,0.1f,-0.2f,35}) && screens::sameSpace({7,0,0,179},{7,0,0,-179}));
+  screens::Matrix head;const float heading=0.6f;
+  head.m[0][0]=head.m[2][2]=std::cos(heading);head.m[0][2]=std::sin(heading);head.m[2][0]=-std::sin(heading);head.m[0][3]=1;head.m[1][3]=1.7f;head.m[2][3]=2;
+  const auto eyes=screens::viewer(head);assert(eyes && std::abs(eyes->yaw-heading*180/float(M_PI))<0.01f && eyes->y==1.7f);
+  screens::Matrix up;up.m[1][1]=up.m[2][2]=0;up.m[1][2]=-1;up.m[2][1]=1;assert(!screens::viewer(up)); // looking straight up
+  // Carrying keeps every monitor where it was relative to the eyes, raised with their eyes.
+  const screens::Viewer before{0,1.6f,0,0},after{*eyes};
+  for(const screens::Layout l:{screens::Layout{0,1.4f,-1.5f,0,2},screens::Layout{1.2f,1.1f,-0.4f,-70,1.5f,0.2f,10,3}}){
+    const auto moved=screens::carry(l,before,after);
+    const auto a=screens::inverseRotate(screens::frame({before.x,before.y,before.z,before.yaw}),{l.x-before.x,l.y-before.y,l.z-before.z});
+    const auto b=screens::inverseRotate(screens::frame({after.x,after.y,after.z,after.yaw}),{moved.x-after.x,moved.y-after.y,moved.z-after.z});
+    assert(std::abs(a.x-b.x)<0.0005f && std::abs(a.z-b.z)<0.0005f && std::abs(moved.y-(l.y+0.1f))<0.0001f);
+    assert(std::abs(std::remainder(moved.yaw-l.yaw-after.yaw,360.f))<0.01f && moved.pitch==l.pitch && moved.roll==l.roll && moved.width==l.width);
+  }
+  // With no recorded viewer, the main monitor comes to sit in front of the eyes, facing them.
+  const screens::Layout behind{0.5f,1.3f,2.5f,150,2};
+  const auto front=screens::carry(behind,screens::facing(behind),after);
+  const float d=screens::viewingDistance(behind),r=after.yaw*float(M_PI)/180;
+  assert(std::abs(front.x-(after.x-d*std::sin(r)))<0.001f && std::abs(front.z-(after.z-d*std::cos(r)))<0.001f);
+  assert(std::abs(std::remainder(front.yaw-after.yaw,360.f))<0.01f && std::abs(front.y-(after.y-0.1f))<0.001f);
+  // A new monitor: straight ahead when that is free, otherwise beside what is shown.
+  const screens::Viewer ahead{0,1.6f,0,0};
+  const auto first=screens::inView(ahead,{5,3,5,90,2,0,30,10},0.5625f,{});
+  assert(std::abs(first.x)<0.0001f && first.z<-1.2f && first.yaw==0 && first.pitch==0 && first.roll==0 && std::abs(first.y-1.45f)<0.0001f);
+  const auto second=screens::inView(ahead,{0,0,0,0,2},0.5625f,{{first,0.5625f}});
+  assert(second.x>1 && second.yaw<-30);
+  const auto third=screens::inView(ahead,{0,0,0,0,2},0.5625f,{{first,0.5625f},{second,0.5625f}});
+  assert(third.x<-1 && third.yaw>30);
+  const auto above=screens::inView(ahead,{0,0,0,0,2},0.5625f,{{{0,3.2f,-1.5f,0,2},0.5625f}});
+  assert(std::abs(above.x)<0.0001f); // a monitor high above does not cover eye level
+  }
+  std::cout << "Independent move/rotate, ceiling tilt, curved hit mapping, anchored resizing, responsive bending,"
+               " bending around the middle and playspace placement passed\n";
 }

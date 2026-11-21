@@ -16,10 +16,15 @@ int main(){
   assert(std::abs(outside.right-0.63f)<0.0001f && std::abs(outside.top-0.15f)<0.0001f && outside.left==0);
   for(float curve:{0.f,0.15f,0.35f})for(float pitch:{-75.f,0.f,80.f}){
     screens::Layout layout{1,1.5f,-2,25,2,curve,pitch,20};const auto basis=screens::frame(layout);
+    // The button row sits below the monitor, clear of its bottom edge and of the resize corner,
+    // and stays there whatever is docked on top.
     for(int part:{0,2,5,6}){
       const auto control=monitor_controls::pose(basis,2,1.125f,curve,part,outside);
+      const auto bare=monitor_controls::pose(basis,2,1.125f,curve,part);
       const auto local=screens::inverseRotate(basis,{control.m[0][3]-layout.x,control.m[1][3]-layout.y,control.m[2][3]-layout.z});
-      assert(local.y-monitor_controls::height(part)/2>1.125f/2+0.15f);
+      assert(local.y+monitor_controls::height(part)/2<-1.125f/2-0.04f);
+      assert(local.y+monitor_controls::height(0)*88/128/2<-1.125f/2-0.0375f-0.02f);
+      for(int r=0;r<3;++r)for(int c=0;c<4;++c)assert(control.m[r][c]==bare.m[r][c]);
     }
     const float headerCurve=monitor_controls::headerCurve(2,curve),headerRadius=monitor_controls::headerRadius(2,curve);
     assert(headerCurve<=0.35f);

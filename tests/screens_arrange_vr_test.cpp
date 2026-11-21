@@ -177,8 +177,8 @@ static void arrange() {
   // monitor. Curved-button hit testing must use that same group geometry.
   monitor_controls::Header<screens::Matrix> groupHeader;
   screens::Layout center{1,1.7f,-2,30,3,0.3f,20,8};groupHeader.pose=screens::frame(center);
-  groupHeader.width=3;groupHeader.height=0.9f;groupHeader.curvature=0.3f;groupHeader.top=0.2f;
-  const auto groupLock=monitor_controls::pose(groupHeader.pose,3,0.9f,0.3f,ScreensArrange::Lock,{0,0,0.2f});
+  groupHeader.width=3;groupHeader.height=0.9f;groupHeader.curvature=0.3f;
+  const auto groupLock=monitor_controls::pose(groupHeader.pose,3,0.9f,0.3f,ScreensArrange::Lock);
   std::memcpy(hands[2].m,groupLock.m,sizeof(groupLock.m));for(int r=0;r<3;++r)hands[2].m[r][3]+=groupLock.m[r][2]*0.8f;
   arrange.controlHeader(groupHeader);hit=false;analog[2]=0;arrange.update(true,layout,10000);
   analog[2]=0.4f;arrange.update(true,layout,10010);assert(arrange.takeLockRequest());

@@ -51,7 +51,7 @@ class ScreensActions:
                     'dock_status':self.monitor_dock_status,
                     'headset_input':grip.status(self.overlay.monitor_tracking or {}) if grip else None}
         if (not isinstance(arg,dict) or set(arg)-{'action','screen','value','settings'} or
-                arg.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget')):
+                arg.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget','center_view')):
             raise ValueError('Invalid monitor control')
         return await asyncio.to_thread(self.pc.call,'POST','/screens/control',arg)
 

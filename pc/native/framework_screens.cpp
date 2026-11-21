@@ -704,6 +704,10 @@ struct Monitor {
         {"pixels",QJsonArray{state->width.load(),state->height.load()}},{"pose",matrix}};
   }
 };
+// Only the curvature differs: a bend, which keeps the middle where it is (screens::recurve).
+static bool onlyCurvature(const screens::Layout &a,const screens::Layout &b) {
+  return a.curvature!=b.curvature && a.x==b.x && a.y==b.y && a.z==b.z && a.yaw==b.yaw && a.width==b.width && a.pitch==b.pitch && a.roll==b.roll;
+}
 template<class A,class B> static void copyGeometry(A &to,const B &from) {
   to.x=from.x; to.y=from.y; to.z=from.z; to.yaw=from.yaw; to.width=from.width; to.opacity=from.opacity;to.curvature=from.curvature;
   to.pitch=from.pitch;to.roll=from.roll;
@@ -744,6 +748,9 @@ int main(int argc,char **argv) {
   const int selectionRevision=config.selectionRevision;
   const QString runtimeSession=QUuid::createUuid().toString(QUuid::Id128);
   qint64 sequence=0, spaceRevision=0;bool capturePaused=false;
+  // The playspace is checked once the headset is tracked: at start, and after SteamVR reports a
+  // reset or a changed universe (screens_space.hpp).
+  bool spacePending=true;qint64 placementCarries=0;
   QJsonObject tracking;int64_t trackingAt=0;
   auto passive=[&](vr::VROverlayHandle_t h) {
     if (overlay->SetOverlayInputMethod(h,vr::VROverlayInputMethod_None)!=vr::VROverlayError_None ||
@@ -819,13 +826,12 @@ int main(int argc,char **argv) {
     return nodes;};
   auto groupLocked=[&](const std::string &id){const auto group=screens::component(links,id);
     return !config.arrange || std::any_of(monitors.begin(),monitors.end(),[&](const auto &other){return !other->state->retired && group.count(other->settings.id.toStdString()) && other->settings.locked;});};
-  auto headerFor=[&](const Monitor &m,int64_t now){
-    const auto id=m.settings.id.toStdString();const auto group=screens::component(links,id);
+  auto headerFor=[&](const Monitor &m){
+    const auto id=m.settings.id.toStdString();
     const auto placement=screens::groupHeader(linkedNodes(),links,id);
     monitor_controls::Header<screens::Matrix> header;
     header.pose=screens::frame(placement.layout);header.width=placement.layout.width;header.height=placement.height;header.curvature=placement.layout.curvature;
     header.enabled=placement.owner==id;
-    for(const auto &member:group)header.top=std::max(header.top,controlAttachments.insets(QString::fromStdString(member),now).top);
     return header;
   };
   auto applyLinked=[&](const std::vector<screens::LinkedScreen> &nodes,int64_t now){
@@ -836,6 +842,73 @@ int main(int argc,char **argv) {
       m->settings.curvature=l.curvature;m->settings.pitch=l.pitch;m->settings.roll=l.roll;
       m->apply(overlay);m->dirty=true;m->lastChange=now;
     }};
+  // The wearer's eyes and heading, while the headset is tracked.
+  auto headNow=[&]()->std::optional<screens::Viewer>{
+    vr::TrackedDevicePose_t head{};system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,&head,1);
+    if(!head.bPoseIsValid || !head.bDeviceIsConnected)return std::nullopt;
+    screens::Matrix m;std::memcpy(m.m,head.mDeviceToAbsoluteTracking.m,sizeof(m.m));return screens::viewer(m);
+  };
+  auto spaceNow=[&]{
+    const auto raw=system->GetRawZeroPoseToStandingAbsoluteTrackingPose();screens::Matrix m;std::memcpy(m.m,raw.m,sizeof(m.m));
+    return screens::space(m,system->GetUint64TrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd,vr::Prop_CurrentUniverseId_Uint64));
+  };
+  // What an arrangement is built around: the primary monitor (else monitor-0, else the first), or
+  // the middle of its linked row.
+  auto referenceLayout=[&](const Config &c)->std::optional<screens::Layout>{
+    if(c.screens.empty())return std::nullopt;
+    auto found=std::find_if(c.screens.begin(),c.screens.end(),[&](const auto &s){return !c.primaryScreen.isEmpty() && s.id==c.primaryScreen;});
+    if(found==c.screens.end())found=std::find_if(c.screens.begin(),c.screens.end(),[](const auto &s){return s.id=="monitor-0";});
+    if(found==c.screens.end())found=c.screens.begin();
+    std::vector<screens::LinkedScreen> nodes;
+    for(const auto &s:c.screens)nodes.push_back({s.id.toStdString(),{s.x,s.y,s.z,s.yaw,s.width,s.curvature,s.pitch,s.roll}});
+    screens::Layout out{found->x,found->y,found->z,found->yaw,found->width,found->curvature,found->pitch,found->roll};
+    screens::Matrix middle;
+    if(screens::rowMiddle(nodes,links,found->id.toStdString(),middle)){screens::angles(middle,out);out.x=middle.m[0][3];out.y=middle.m[1][3];out.z=middle.m[2][3];}
+    return out;
+  };
+  // Move every saved monitor (and the defaults new ones start from) from where the wearer stood to
+  // where they stand now, keeping the arrangement's own shape.
+  auto carryAll=[&](const screens::Viewer &from,const screens::Viewer &to){
+    auto fresh=readConfig();
+    for(auto &m:monitors)if(!m->state->retired && m->dirty)for(auto &s:fresh.screens)if(s.id==m->settings.id)copyGeometry(s,m->settings);
+    auto carry=[&](auto &s){const auto l=screens::carry({s.x,s.y,s.z,s.yaw,s.width,s.curvature,s.pitch,s.roll},from,to);s.x=l.x;s.y=l.y;s.z=l.z;s.yaw=l.yaw;};
+    carry(fresh);for(auto &s:fresh.screens)carry(s);
+    writeConfig(fresh);config=fresh;++placementCarries;
+    for(auto &m:monitors){
+      if(m->arranger)m->arranger->cancel();
+      for(const auto &s:fresh.screens)if(s.id==m->settings.id){copyGeometry(m->settings,s);m->dirty=false;}
+      if(!m->state->retired)m->apply(overlay);
+    }
+  };
+  auto rememberViewer=[&](const screens::Viewer &head){
+    auto saved=readSpace();if(!saved)return;saved->viewer=head;writeSpace(*saved);
+  };
+  // Same playspace: the saved placement stands. Another one (or a reset): carry the arrangement
+  // from where the wearer last arranged it, or else from in front of its main monitor, into view.
+  auto checkSpace=[&]{
+    if(!spacePending)return;
+    const auto head=headNow();if(!head)return;
+    const auto current=spaceNow();if(!current)return;
+    spacePending=false;
+    try{
+      const auto saved=readSpace();SavedSpace next{*current,saved?saved->viewer:std::nullopt};
+      if(saved && !screens::sameSpace(saved->space,*current)){
+        const auto reference=referenceLayout(config);
+        if(saved->viewer || reference){carryAll(saved->viewer?*saved->viewer:screens::facing(*reference),*head);next.viewer=*head;}
+      }
+      writeSpace(next);
+    }catch(const std::exception &e){std::fprintf(stderr,"Monitor playspace: %s\n",e.what());}
+  };
+  // A new monitor starts in front of the wearer, beside the monitors already there.
+  auto placeInView=[&](ScreenConfig &added,const Shared &state){
+    const auto head=headNow();if(!head)return false;
+    std::vector<std::pair<screens::Layout,float>> shown;
+    for(const auto &other:monitors)if(!other->state->retired && other->settings.visible){const auto &s=other->settings;
+      shown.push_back({{s.x,s.y,s.z,s.yaw,s.width,s.curvature,s.pitch,s.roll},other->state->width>0?float(other->state->height.load())/other->state->width.load():0.5625f});}
+    const auto l=screens::inView(*head,{added.x,added.y,added.z,added.yaw,added.width,added.curvature,added.pitch,added.roll},
+        state.width>0?float(state.height.load())/state.width.load():0.5625f,shown);
+    added.x=l.x;added.y=l.y;added.z=l.z;added.yaw=l.yaw;added.pitch=l.pitch;added.roll=l.roll;return true;
+  };
   auto linkAction=[&](Monitor &m,bool unlink,int64_t now,bool wholeGroup=false){
     auto next=links;const auto id=m.settings.id.toStdString();auto nodes=linkedNodes();
     if(unlink){const auto group=screens::component(links,id);next.erase(std::remove_if(next.begin(),next.end(),[&](const auto &e){return wholeGroup?group.count(e.first)&&group.count(e.second):e.first==id || e.second==id;}),next.end());}
@@ -873,7 +946,8 @@ int main(int argc,char **argv) {
   auto adopt=[&] {
     for (auto &state:allStreams()) {
       if(adopted.count(state.get()))continue;
-      Config fresh=readConfig();const auto bound=bindScreen(fresh,state->sourceId);
+      Config fresh=readConfig();const size_t saved=fresh.screens.size();auto bound=bindScreen(fresh,state->sourceId);
+      if(fresh.screens.size()>saved && placeInView(fresh.screens.back(),*state))bound=fresh.screens.back();
       auto retired=std::find_if(monitors.begin(),monitors.end(),[&](const auto &m){return m->state->retired && m->settings.id==bound.id;});
       if(retired!=monitors.end() && (*retired)->renderer.joinable() && !(*retired)->state->rendererStopped)continue;
       std::unique_ptr<Monitor> m;
@@ -983,7 +1057,7 @@ int main(int argc,char **argv) {
       r["pitch"]=m->settings.pitch;r["roll"]=m->settings.roll;
       const auto outside=controlAttachments.insets(m->settings.id,reportNow);
       r["controls"]=QJsonObject{{"left_extent",outside.left},{"right_extent",outside.right},{"top_extent",outside.top}};
-      r["group_header"]=headerFor(*m,reportNow).enabled;
+      r["group_header"]=headerFor(*m).enabled;
       r["linked_below"]=QString::fromStdString(screens::neighbor(links,m->settings.id.toStdString(),-2));
       r["linked_above"]=QString::fromStdString(screens::neighbor(links,m->settings.id.toStdString(),2));
       const auto linkedGroup=screens::component(links,m->settings.id.toStdString());
@@ -1032,7 +1106,8 @@ int main(int argc,char **argv) {
         {"virtual_sessions",virtualSessions},{"virtual_count",config.virtualCount},
         {"selection_pending",config.selectionRevision!=selectionRevision},
         {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.measured?(ratePolicy.degraded?10:config.secondaryFps):15},{"transport",transportBudget}}},
-        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true}}},
+        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true}}},
+        {"placement",QJsonObject{{"playspace_checked",!spacePending},{"carried",placementCarries}}},
         {"input",QJsonObject{{"controller_arrangement",true},{"arrange_enabled",config.arrange},
             {"requested_mode",laser.active()?"laser":"none"},{"laser_requested",laser.active()},{"dragging",anyDragging},
             {"laser_mode_changes",qint64(laser.modeChanges())},{"laser_flag_failures",qint64(laser.flagFailures())},
@@ -1076,6 +1151,14 @@ int main(int argc,char **argv) {
             else {if(text.isEmpty() || text.size()>32)throw std::runtime_error("Invalid desktop text");for(auto code:text.toUcs4()){
               uint symbol=code==8?0xff08:code==9?0xff09:(code==10 || code==13)?0xff0d:code==27?0xff1b:code<256?code:0x01000000|code;symbols.append(symbol);}}
             for(uint symbol:symbols){(*target)->state->input({monitor_input::Kind::Key,0,0,int(symbol),true});(*target)->state->input({monitor_input::Kind::Key,0,0,int(symbol),false});}reply={{"ok",true}};
+          }catch(const std::exception &e){reply={{"ok",false},{"error",QString::fromUtf8(e.what())}};}
+        }else if(doc.isObject() && action=="center_view"){
+          // Bring the arrangement in front of the wearer, as after a playspace change.
+          try{const auto head=headNow();if(!head)throw std::runtime_error("Put the headset on to bring the monitors in front of you");
+            const auto reference=referenceLayout(config);if(!reference)throw std::runtime_error("There are no monitors to bring into view");
+            carryAll(screens::facing(*reference),*head);
+            if(spacePending){if(const auto current=spaceNow()){spacePending=false;writeSpace({*current,*head});}}else rememberViewer(*head);
+            reply=report();
           }catch(const std::exception &e){reply={{"ok",false},{"error",QString::fromUtf8(e.what())}};}
         }else if(doc.isObject() && action=="vertical_curve"){
           try{const auto id=request.value("screen").toString().toStdString();const double value=request.value("value").toDouble(NAN);
@@ -1150,13 +1233,13 @@ int main(int argc,char **argv) {
         }
         if (event.eventType==vr::VREvent_StandingZeroPoseReset || event.eventType==vr::VREvent_SeatedZeroPoseReset ||
             event.eventType==vr::VREvent_ChaperoneUniverseHasChanged || event.eventType==vr::VREvent_ChaperoneRoomSetupCommitted) {
-          ++spaceRevision;controlAttachments.clear();for(auto &m:monitors){m->pointer.release();if(m->arranger)m->arranger->cancel();}
+          ++spaceRevision;spacePending=true;controlAttachments.clear();for(auto &m:monitors){m->pointer.release();if(m->arranger)m->arranger->cancel();}
         }
       }
       const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
       desktopCursor.poll(now);
       controllerInput.update(system,&controlAttachments.grip,now);
-      if(config.enabled){addVirtuals();adopt();}
+      if(config.enabled){checkSpace();addVirtuals();adopt();}
       allocateMonitorRates();
       // Dashboard visibility includes passthrough and streamed Frame UI. Visible
       // monitors remain interactive; the aim/dwell gate still owns laser focus.
@@ -1185,7 +1268,7 @@ int main(int argc,char **argv) {
           }
           if(m->arranger) {
             m->arranger->controlInsets(controlAttachments.insets(m->settings.id,now));
-            m->arranger->controlHeader(headerFor(*m,now));
+            m->arranger->controlHeader(headerFor(*m));
             screens::Layout layout{m->settings.x,m->settings.y,m->settings.z,m->settings.yaw,m->settings.width,m->settings.curvature,m->settings.pitch,m->settings.roll};
             const auto id=m->settings.id.toStdString();const auto group=screens::component(links,id);
             const bool locked=groupLocked(id);
@@ -1205,12 +1288,18 @@ int main(int argc,char **argv) {
             const bool moving=m->arranger->moving();
             if(m->arranger->update(eligible,layout,now)) {
               auto nodes=linkedNodes();const int driven=screens::index(nodes,id);const float scale=layout.width/m->settings.width;
-              for(auto &node:nodes)if(group.count(node.id) && node.id!=id)node.layout.width*=scale;
-              nodes[driven].layout=layout;
-              const bool widthsValid=std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=0.3f && n.layout.width<=8;});
-              if(widthsValid && screens::reflow(nodes,links,id))applyLinked(nodes,now);
+              // A bend changes only the curvature: bend around the group's middle, not the held end.
+              if(onlyCurvature(nodes[driven].layout,layout)){if(screens::recurve(nodes,links,id,layout.curvature))applyLinked(nodes,now);}
+              else {
+                for(auto &node:nodes)if(group.count(node.id) && node.id!=id)node.layout.width*=scale;
+                nodes[driven].layout=layout;
+                const bool widthsValid=std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=0.3f && n.layout.width<=8;});
+                if(widthsValid && screens::reflow(nodes,links,id))applyLinked(nodes,now);
+              }
             }
             if(moving && m->arranger->released()){auto nodes=linkedNodes();if(screens::snapEdges(nodes,links,id))applyLinked(nodes,now);}
+            if(m->arranger->released() && !spacePending)if(const auto head=headNow()){
+              try{rememberViewer(*head);}catch(const std::exception &e){std::fprintf(stderr,"Monitor playspace: %s\n",e.what());}}
             if(m->dirty && !m->arranger->dragging() && (m->arranger->released() || !eligible || now-m->lastChange>250))persist(*m);
             if(m->arranger->takeAddRequest() && allStreams().size()<kMaxActiveScreens){auto fresh=readConfig();int current=0;for(const auto &state:allStreams())if(state->kind=="virtual")++current;fresh.virtualCount=std::min(8,std::max(fresh.virtualCount,current)+1);writeConfig(fresh);config=fresh;}
             if(m->arranger->takeRemoveRequest()){removeMonitor(*m);continue;}
@@ -1234,9 +1323,9 @@ int main(int argc,char **argv) {
             }
             if(m->arranger->takeLinkRequest() && (group.size()>1||screens::nearest(linkedNodes(),links,id).target>=0)){try{linkAction(*m,group.size()>1,now,true);}catch(const std::exception &e){std::fprintf(stderr,"Monitor link: %s\n",e.what());}}
           }
-          const auto controlHeader=headerFor(*m,now);monitor_controls::Header<vr::HmdMatrix34_t> chromeHeader;
+          const auto controlHeader=headerFor(*m);monitor_controls::Header<vr::HmdMatrix34_t> chromeHeader;
           std::memcpy(chromeHeader.pose.m,controlHeader.pose.m,sizeof(chromeHeader.pose.m));
-          chromeHeader.width=controlHeader.width;chromeHeader.height=controlHeader.height;chromeHeader.curvature=controlHeader.curvature;chromeHeader.top=controlHeader.top;chromeHeader.enabled=controlHeader.enabled;
+          chromeHeader.width=controlHeader.width;chromeHeader.height=controlHeader.height;chromeHeader.curvature=controlHeader.curvature;chromeHeader.enabled=controlHeader.enabled;
           m->chrome.update(overlay,m->pose,m->settings.width,
               state.width>0 ? m->settings.width*state.height.load()/state.width.load() : m->settings.width*0.5625f,
               m->settings.curvature,visible,groupLocked(m->settings.id.toStdString()),m->arranger ? m->arranger->highlighted() : -1,
@@ -1324,7 +1413,14 @@ int main(int argc,char **argv) {
       if(!changedId.empty()){
         auto nodes=linkedNodes();const int current=screens::index(nodes,changedId),previous=screens::index(beforeNodes,changedId);
         const auto group=screens::component(links,changedId);
-        if(current>=0 && previous>=0 && group.size()>1){
+        if(current>=0 && previous>=0 && group.size()>1 && onlyCurvature(beforeNodes[previous].layout,nodes[current].layout)){
+          // The Curvature setting bends a linked group around its middle, as the bend handles do.
+          auto bent=beforeNodes;
+          if(screens::recurve(bent,links,changedId,nodes[current].layout.curvature)){
+            const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+            applyLinked(bent,now);for(auto &m:monitors)if(m->dirty)persist(*m);
+          }
+        }else if(current>=0 && previous>=0 && group.size()>1){
           const float scale=nodes[current].layout.width/beforeNodes[previous].layout.width;
           for(auto &n:nodes)if(n.id!=changedId && group.count(n.id))n.layout.width*=scale;
           if(std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=0.3f && n.layout.width<=8;}) && screens::reflow(nodes,links,changedId)){

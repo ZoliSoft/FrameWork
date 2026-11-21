@@ -2,13 +2,15 @@
 #include <algorithm>
 #include <cmath>
 
-// Physical control geometry shared by the PC controls and Frame attachments.
+// Physical control geometry shared by the PC controls and Frame attachments. The button row
+// (move, add, hide, lock, remove, link, FrameWork) sits below a monitor or its linked group, clear
+// of the Panel and Command Bar, which dock above, beside or across the top.
 namespace monitor_controls {
-constexpr float topOffset=0.10f,lockOffset=0.25f;
+constexpr float bottomOffset=0.11f,lockOffset=0.25f;
 constexpr int headerPixelsWidth=1536,headerPixelsHeight=128;
 constexpr float sideClearance=0,topClearance=0;
 struct Insets {float left=0,right=0,top=0;};
-template<class Matrix> struct Header {Matrix pose;float width=2,height=1.125f,curvature=0,top=0;bool enabled=true;};
+template<class Matrix> struct Header {Matrix pose;float width=2,height=1.125f,curvature=0;bool enabled=true;};
 constexpr float width(int part){return part==0?1.44f:part==2?0.09f:0.075f;}
 constexpr float height(int part){return part==0?0.12f:(part==3||part==4)?0.075f*96/64:width(part);}
 constexpr bool headerPart(int part){return part==0 || part==2 || part==5 || part==6 || part==8 || part==9 || part==10;}
@@ -28,7 +30,7 @@ inline int headerPart(float x,float y,bool locked){
 template<class Matrix> Matrix pose(const Matrix &monitor,float w,float h,float curve,int part,Insets outside={}) {
   const float theta=3.14159265358979323846f*curve;
   const float radius=theta>0.0001f?w/(2*theta):0;
-  float x=0,y=h/2+outside.top+topOffset,z=0.05f,angle=0;
+  float x=0,y=-h/2-bottomOffset,z=0.05f,angle=0;
   if(part==1 || part==3 || part==4){
     const int side=part==3?-1:1;
     const float extension=side<0?outside.left:outside.right;

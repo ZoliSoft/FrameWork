@@ -151,7 +151,7 @@ class ScreensChrome {
     if(headerDirty){paint(overlay,0,screens_paint::grip(locked));headerDirty=false;}
     for(int i=0;i<7;++i)if(handles[i]) {
       const bool top=monitor_controls::headerPart(i);
-      const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i,{0,0,header->top}):monitor_controls::pose(pose,width,height,curvature,i,outside);
+      const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i):monitor_controls::pose(pose,width,height,curvature,i,outside);
       if(!haveTransform || std::memcmp(&at,&lastAt[i],sizeof(at))!=0){overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&at);lastAt[i]=at;}
       if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature);
         if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}

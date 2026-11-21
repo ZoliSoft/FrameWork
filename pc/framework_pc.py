@@ -831,7 +831,7 @@ class Service:
             return {'settings':screensctl.read_config(),'status':screensctl.resolution_status(screensctl.status()),'budget':self.monitor_budget()}
         if method == 'POST' and path == '/screens/control':
             if (not isinstance(body,dict) or set(body)-{'action','screen','value','settings'} or
-                    body.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget')):
+                    body.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget','center_view')):
                 raise ValueError('Invalid monitor control')
             settings=screensctl.configure(body['action'],screen=body.get('screen'),value=body.get('value'),settings=body.get('settings'))
             return {'settings':settings,'status':screensctl.resolution_status(screensctl.status())}

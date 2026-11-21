@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include "screens_space.hpp"
 #include <cmath>
 #include <optional>
 #include <set>
@@ -149,4 +150,28 @@ inline ScreenConfig &bindScreen(Config &c, const QString &sourceId) {
     s.yaw=std::remainder(c.yaw-side*std::min(30.0f*rank,75.0f),360.0f);
   }
   c.screens.push_back(s); return c.screens.back();
+}
+// screens_space.json: the playspace the monitors were placed in and where the wearer stood when
+// they last arranged them (see screens_space.hpp). Written only by the helper; a missing or
+// unreadable file means "not known yet", which keeps the saved placement.
+struct SavedSpace {screens::Space space;std::optional<screens::Viewer> viewer;};
+inline std::optional<SavedSpace> readSpace() {
+  QFile file(stateDir()+"/screens_space.json");
+  if(QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size()>4096)return std::nullopt;
+  const auto o=QJsonDocument::fromJson(file.readAll()).object();
+  const auto origin=o.value("origin").toArray(),viewer=o.value("viewer").toArray();
+  bool ok=false;const auto universe=o.value("universe").toString().toULongLong(&ok);
+  if(o.value("schema_version").toInt()!=1 || !ok || origin.size()!=3)return std::nullopt;
+  auto number=[](const QJsonValue &v,double limit,bool &good){const double n=v.toDouble(NAN);good=good && std::isfinite(n) && std::abs(n)<=limit;return float(n);};
+  bool good=true;SavedSpace out{{universe,number(origin[0],1000,good),number(origin[1],1000,good),number(origin[2],360,good)},std::nullopt};
+  if(viewer.size()==4){bool seen=true;screens::Viewer v{number(viewer[0],10,seen),number(viewer[1],5,seen),number(viewer[2],10,seen),number(viewer[3],360,seen)};if(seen)out.viewer=v;}
+  return good?std::optional<SavedSpace>(out):std::nullopt;
+}
+inline void writeSpace(const SavedSpace &saved) {
+  QJsonObject o{{"schema_version",1},{"universe",QString::number(saved.space.universe)},
+      {"origin",QJsonArray{saved.space.x,saved.space.z,saved.space.yaw}}};
+  if(saved.viewer)o["viewer"]=QJsonArray{saved.viewer->x,saved.viewer->y,saved.viewer->z,saved.viewer->yaw};
+  QSaveFile file(stateDir()+"/screens_space.json");const auto bytes=QJsonDocument(o).toJson(QJsonDocument::Indented);
+  if(!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner) ||
+      file.write(bytes)!=bytes.size() || !file.commit())throw std::runtime_error("could not save the monitor playspace");
 }

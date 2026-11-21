@@ -61,7 +61,7 @@ class ScreensLaser {
   int64_t aimSince=0,lastUse=0,changes=0,failures=0;
 };
 
-// One monitor's handles: move (top bar), resize (bottom-right corner) and lock, plus the picture
+// One monitor's handles: move (the button row below it), resize (bottom-right corner) and lock, plus the picture
 // itself, whose mouse events are forwarded to its capture's desktop pointer. No overlay flags or input
 // methods change here: ScreensLaser owns the laser for every monitor at once.
 class ScreensArrange {
@@ -326,7 +326,7 @@ class ScreensArrange {
     // instead of relying on the compositor's mouse/alpha hit-testing path.
     if(handle==parts[Lock] || handle==parts[Remove] || handle==parts[Link]) {
       const int part=handle==parts[Lock]?Lock:handle==parts[Remove]?Remove:Link;
-      const auto control=customHeader?monitor_controls::pose(header.pose,header.width,header.height,header.curvature,part,{0,0,header.top}):monitor_controls::pose(screens::frame(layoutNow),layoutNow.width,layoutNow.width*aspect,layoutNow.curvature,part,outside);
+      const auto control=customHeader?monitor_controls::pose(header.pose,header.width,header.height,header.curvature,part):monitor_controls::pose(screens::frame(layoutNow),layoutNow.width,layoutNow.width*aspect,layoutNow.curvature,part,outside);
       const screens::Point direction{end.x-from.x,end.y-from.y,end.z-from.z};
       const auto origin=screens::inverseRotate(control,{from.x-control.m[0][3],from.y-control.m[1][3],from.z-control.m[2][3]});
       const auto ray=screens::inverseRotate(control,direction);
