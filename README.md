@@ -1,4 +1,4 @@
-# FrameWork v1.0.30-test.1
+# FrameWork v1.0.30-beta.1
 
 Current development priorities and implementation status: [master roadmap v0.6](docs/FrameWork_Master_Roadmap_v0.6.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.0.30-test.1 beta source (tagged on `dev`; updates from the PC app); hardware acceptance remains open.**
+**Status: v1.0.30-beta.1 beta source (tagged on `dev`; updates from the PC app); hardware acceptance remains open.**
 The newest local release tag is v1.0.21. See the [November 12 state review](docs/history/STATE_REVIEW_2026-11-12.md)
 for live configuration, deployment gaps and validation results.
 
@@ -353,7 +353,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.0.30-test.1 development build.
+why headset acceptance remains required for this v1.0.30-beta.1 development build.
 
 ## Local test commands (development computer)
 
@@ -365,15 +365,13 @@ The service's RPC actions are in `framework/rpc/` (a module per area, each actio
 `@rpc_action`), and the PC app's window is assembled in `pc/framework_gui.py` from `pc/pc_gui/`.
 
 ```sh
-python3 tools/build_main_ui.py --check
-python3 -m unittest discover -s tests -v
-node --check modules/dock_folders/bar.js
-node --check modules/dock_folders/main_ui.js
-node tests/test_bar_identity.mjs
-node tests/test_main_ui.mjs
-bash -n install.sh
-bash -n uninstall.sh
+python3 tools/run_tests.py          # everything CI runs: static checks, Python and JavaScript suites
+python3 tools/run_tests.py bracer   # only suites whose name contains "bracer"
+python3 tools/screenshot_pc.py /tmp/shots   # PC window screenshots for UI review
 ```
+
+The panel script's tests are `tests/test_ui_*.mjs` by area, sharing the fake DOM in
+`tests/helpers/main_ui_dom.mjs`.
 
 ## Source references
 

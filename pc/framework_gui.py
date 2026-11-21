@@ -16,7 +16,7 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import uuid  # noqa: E402
-from PySide6.QtCore import QEvent, QSize, QTimer, Qt  # noqa: E402
+from PySide6.QtCore import QByteArray, QEvent, QSize, QTimer, Qt  # noqa: E402
 from PySide6.QtGui import QCloseEvent, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QNetworkAccessManager  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,  # noqa: E402
@@ -44,6 +44,7 @@ from pc_gui.widgets import (ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COL
                             set_pill, setting_row, settle_grid, themed_svg)  # noqa: F401
 from pc_gui.bridge import FrameBridge  # noqa: F401
 from pc_gui.install_dialog import FrameInstallDialog  # noqa: F401
+from pc_gui.placement import ensure_window_rule
 from pc_gui.dashboard import DashboardMixin
 from pc_gui.files import FilesMixin
 from pc_gui.frame_view import FrameViewMixin
@@ -79,6 +80,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.dashboard_widgets = settings['dashboard_widgets']
         self.close_to_tray = settings['close_to_tray']
         self.update_channel = settings['update_channel']
+        self.window_geometry = settings['window_geometry']
         self.latest_release_notes = ''
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
@@ -130,6 +132,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         if start_polling:
             self.refresh_status()
         self.refresh_theme()
+        if self.window_geometry:
+            self.restoreGeometry(QByteArray.fromBase64(self.window_geometry.encode('ascii')))
         self.open_window()
         QApplication.instance().aboutToQuit.connect(self._shutdown)
 
@@ -292,6 +296,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'dashboard_version': DASHBOARD_VERSION,
                                     'close_to_tray': self.close_to_tray,
                                     'update_channel': self.update_channel,
+                                    'window_geometry': self.window_geometry,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -345,7 +350,18 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         QTimer.singleShot(2000, self.check_for_updates)
         QTimer.singleShot(1800, self.check_conflicts)
 
+    def _remember_geometry(self):
+        geometry = bytes(self.saveGeometry().toBase64()).decode('ascii')
+        if geometry != self.window_geometry:
+            self.window_geometry = geometry
+            try:
+                self._save_settings()
+            except OSError:
+                pass
+
     def _shutdown(self):
+        # Every way the window process ends passes here (closing, Quit in the tray, an update).
+        self._remember_geometry()
         self.status_timer.stop()
         self.theme_timer.stop()
         self.dashboard_timer.stop()
@@ -389,6 +405,8 @@ def main(argv=None):
     os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS',
                           '--disable-features=MediaRouter,DialMediaRouteProvider --disable-background-networking')
     app = tray.application()
+    # Before the window first appears, so KWin applies the remembered place to it.
+    ensure_window_rule()
     # The tray brings this window forward, or asks it to quit, through this socket.
     server = QLocalServer(app)
     name = tray.window_socket_name()

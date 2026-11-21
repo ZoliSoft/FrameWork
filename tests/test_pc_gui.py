@@ -555,6 +555,61 @@ class PcGuiTests(unittest.TestCase):
                 with patch('pc_gui.tray.subprocess.run', return_value=SimpleNamespace(returncode=1)):
                     self.assertFalse(tray.start_tray_service('sock'))
 
+    def test_kwin_remembers_where_the_window_was(self):
+        import configparser
+        import subprocess
+        from pc_gui import placement
+        with tempfile.TemporaryDirectory() as root:
+            rules = Path(root) / 'kwinrulesrc'
+            rules.write_text('[General]\nOrder=other-rule\n\n[other-rule]\nwmclass=x\n')
+            calls = []
+            def run(command, **kwargs):
+                calls.append(command)
+                if command[0] == 'kwriteconfig6':  # what kwriteconfig6 does, enough for this
+                    parser = configparser.ConfigParser(interpolation=None, strict=False)
+                    parser.optionxform = str
+                    parser.read(command[2])
+                    group, key, value = command[4], command[6], command[7]
+                    if not parser.has_section(group):
+                        parser.add_section(group)
+                    parser.set(group, key, value)
+                    with open(command[2], 'w') as file:
+                        parser.write(file, space_around_delimiters=False)
+                return subprocess.CompletedProcess(command, 0)
+            with patch('pc_gui.placement.shutil.which', return_value='/usr/bin/tool'):
+                self.assertFalse(placement.ensure_window_rule(rules, run, desktop='GNOME'))
+                self.assertEqual(calls, [])
+                self.assertTrue(placement.ensure_window_rule(rules, run, desktop='KDE'))
+                text = rules.read_text()
+                self.assertIn('Order=other-rule,framework-pc-window', text)
+                self.assertIn('wmclass=org.framework.PCCompanion', text)
+                self.assertIn('positionrule=4', text)
+                self.assertIn('types=1', text)
+                self.assertEqual(calls[-1], ['qdbus6', 'org.kde.KWin', '/KWin', 'reconfigure'])
+                # KWin filled in what it remembered; the next start leaves the rule alone.
+                with open(rules, 'a') as file:
+                    file.write('position=120,80\n')
+                calls.clear()
+                self.assertTrue(placement.ensure_window_rule(rules, run, desktop='KDE'))
+                self.assertEqual(calls, [])
+                self.assertIn('position=120,80', rules.read_text())
+            with patch('pc_gui.placement.shutil.which', return_value=None):
+                self.assertFalse(placement.ensure_window_rule(rules, run, desktop='KDE'))
+
+    def test_window_geometry_is_saved_and_restored(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'gui.json'
+            path.write_text(json.dumps({'window_geometry': 'AdnQywADAAA='}))
+            self.assertEqual(read_settings(path)['window_geometry'], 'AdnQywADAAA=')
+            path.write_text(json.dumps({'window_geometry': 5}))
+            self.assertEqual(read_settings(path)['window_geometry'], '')
+        saved = []
+        fake = SimpleNamespace(window_geometry='', _save_settings=lambda: saved.append(fake.window_geometry),
+                               saveGeometry=lambda: __import__('PySide6.QtCore', fromlist=['QByteArray']).QByteArray(b'geo'))
+        Window._remember_geometry(fake)
+        Window._remember_geometry(fake)
+        self.assertEqual(saved, ['Z2Vv'], 'saved once, only when it changed')
+
     def test_four_battery_sections_keep_exact_fraction(self):
         self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
         self.assertEqual(battery_fill_levels(13), (0.52, 0, 0, 0))

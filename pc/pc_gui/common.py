@@ -207,6 +207,9 @@ def read_settings(path=GUI_FILE):
             'close_to_tray': data.get('close_to_tray') is not False if isinstance(data, dict) else True,
             # 'test' was the Beta channel's first name.
             'update_channel': 'beta' if isinstance(data, dict) and data.get('update_channel') in ('beta', 'test') else 'stable',
+            # Qt's saved window geometry (base64), restored when the window opens.
+            'window_geometry': geometry if isinstance(geometry := (data.get('window_geometry') if isinstance(data, dict) else None), str)
+                               and len(geometry) <= 4096 else '',
             'dismissed_update': dismissed}
 
 

@@ -1,3 +1,16 @@
+# FrameWork v1.0.30-beta.1 (beta) — the window opens where you left it
+
+A beta, tagged on `dev`; the first under the Beta name. Hardware acceptance remains open.
+
+- **FrameWork PC's window opens where it was closed.** Since v1.0.30-test.1 each window is a new
+  process, and on Wayland an app cannot place its own window, so it opened wherever KWin chose.
+  On KDE the app now adds a KWin rule (FrameWork PC: open the window where it was last closed) that
+  remembers the window's position and size; dialogs are not affected. KWin keeps that place while
+  it runs (reopening, tray restarts and updates); after logging in again the window opens at KWin's
+  default place with its saved size. Elsewhere the app restores its size and maximized state itself
+  (and its position on X11).
+- The keep-alive tests no longer write KDE settings on the PC that runs them.
+
 # FrameWork v1.0.30-test.1 (beta) — Beta channel, a lighter tray, kept connections
 
 A beta, tagged on `dev`. It is the bridge release: v1.0.29 still calls the channel **Test** and
