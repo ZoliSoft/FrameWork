@@ -69,8 +69,8 @@ Catch regressions before a tag reaches the devices.
 
 | Item | Notes |
 |---|---|
-| **Visual checks in the repository:** the offscreen and on-display screenshot harness used in reviews moves to `tools/`, with a documented scratch configuration. | The fake DOM in the JavaScript tests has no layout; the Bracer camera bug (v1.0.28) needed geometry assertions to be caught. |
-| **Split `tests/test_main_ui.mjs`** (2,556 lines) by area, with the fake DOM and fixtures in a shared helper. | |
+| **Visual checks in the repository:** the offscreen and on-display screenshot harness used in reviews moves to `tools/`, with a documented scratch configuration. | Implemented: `tools/screenshot_pc.py` (28 steps; a PNG and a JSON of page text, sideways overflow and the Bracer preview's button positions per step). The scratch configuration holds only the Frame address and the PC service token and is deleted afterwards; `tests/test_screenshot_tool.py` checks that. |
+| **Split `tests/test_main_ui.mjs`** (2,556 lines) by area, with the fake DOM and fixtures in a shared helper. | Implemented: `test_ui_panel`, `test_ui_command_bar`, `test_ui_pc_controls`, `test_ui_bracer`, `test_ui_modules` with `tests/helpers/main_ui_dom.mjs`; the same 22 tests pass, and each file now passes alone (the Command Bar test had relied on a layout stub an earlier test installed). |
 | **Readable panel script:** reformat each `ui/` part when it is next edited (lines up to 230 characters today); no repository-wide reformat. | |
 | **Flatten Bracer settings:** remove the third tab level (Fit → Body Fit / Handle / Saved Position; Buttons → Placement / Modules / Quick Actions) once the layout is accepted. | |
 

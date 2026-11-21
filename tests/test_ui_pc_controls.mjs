@@ -1,0 +1,106 @@
+// Frame Controls in the PC app: settings that arrive late or change. Split from test_main_ui.mjs (roadmap I-4).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { Element, descendants, find, flush, openTab, source } from './helpers/main_ui_dom.mjs';
+
+test('PC Frame Controls tolerate delayed settings and recover after a failed initial request', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const calls=[];
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){calls.push(JSON.parse(raw));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('panel');
+  const panel=body.children.find(e=>e.id==='framework-main');
+  assert.match(panel.textContent,/Connecting to FrameWork/);
+  window.FrameWorkUI.setView('bracer');assert.match(panel.textContent,/Connecting to FrameWork/);
+  const initial=calls.find(r=>r.action==='get_state');
+  window.FrameWorkUI.receive(initial.id,{ok:false,error:'Frame unavailable'});await flush();
+  window.FrameWorkUI.connection(false);
+  const wrist={on:true,hand:'left',size:.045,rail:[],railSize:.03,bracerRadius:.065,bracerLength:.36,bracerScale:1,placements:{},locked:true};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist,bracer:{on:true,tracked:true,open:false,module:''}}};
+  window.FrameWorkUI.connection(true);window.FrameWorkUI.receiveState(state);await flush();
+  assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
+  window.FrameWorkUI.setView('panel');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'),'Panel settings recover too');
+  assert.ok(!find(panel,e=>e.dataset?.fwTab==='manage-panel:bar'),'the Command Bar is not a Panel section');
+  // Frame Controls → Command Bar: the bar's own settings, with no Settings tabs around them.
+  window.FrameWorkUI.setView('bar');await flush();
+  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage')));
+  assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Enable Command Bar module'));
+  window.FrameWorkUI.setView('panel');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'));
+  assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
+  window.FrameWorkUI.dispose();
+});
+
+test('PC Frame Controls show the headset panel settings and only re-render on changes', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{control_strip:{enabled:true},devices:{enabled:true},dock_folders:{enabled:true,
+    hide_grouped_icons:false,ignored_apps:[],root_members:[],folders:[],dock_gap:3,bar_gap:3}}},
+    themes:[], candidates:[], recovered:false,
+    panel_attachment:{available:true, attached:false},
+    panel_state:{available:true, attached:false, stripDetached:true, stripDock:3, stripSized:false, zoom:0.81}};
+  const calls = []; let deviceReads = 0;
+  const devices = {available:true, enabled:true, paired:[], scanning:false};
+  const window = {FrameWorkDesktop:true, frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    calls.push([req.action, req.arg]);
+    if (req.action === 'devices_status') deviceReads++;
+    if (req.action === 'panel_action' && req.arg.action === 'zoomTo') state.panel_state = {...state.panel_state, zoom:req.arg.value};
+    if (req.action === 'panel_action' && req.arg.action === 'strip') state.panel_state = {...state.panel_state, stripDetached:req.arg.on};
+    const value = req.action === 'devices_status' ? devices : req.action === 'strip_status' ?
+      {clock:{hour24:true, zone:'Asia/Tokyo'}} : state;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
+  }};
+  let devicesTick = null;
+  vm.runInNewContext(source, {window, document, setInterval:(fn, ms) => { if (ms === 2000 && !devicesTick) devicesTick = fn; return 1; },
+    clearInterval:() => {}, setTimeout:() => 1, clearTimeout:() => {}, Date, Math, Promise});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:appearance');
+  // The headset's own settings, not a PC-only imitation.
+  assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
+  byLabel('Large text').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
+  assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
+  openTab(panel, 'manage-panel:docking');
+  assert.ok(byLabel('Panel Gap: larger'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
+  // Settings → Command Bar: on or off, its items, and its own docking.
+  openTab(panel, 'manage:bar');
+  assert.ok(byLabel('Enable Command Bar module') && byLabel('Show Clock on the Command Bar'));
+  assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
+  assert.ok(byLabel('Command Bar Gap: larger') && !byLabel('Panel Gap: larger'));
+  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Return Command Bar'));
+  openTab(panel, 'manage-panel:docking');
+  byLabel('Return the Command Bar to the panel').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
+  assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');
+  openTab(panel, 'manage-system:about');
+  const remoteExit = find(panel, el => el.tag === 'button' && el.textContent === 'Exit on Frame');
+  assert.ok(remoteExit, 'desktop Settings includes the Frame exit action');
+  const beforeExit = calls.filter(call => call[0] === 'exit_framework').length;
+  remoteExit.fire('click'); await flush();
+  assert.equal(calls.filter(call => call[0] === 'exit_framework').length, beforeExit);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Cancel').fire('click'); await flush();
+  // The Frame's time, in its own time zone.
+  const clock = find(panel, el => el.className === 'fw-clock-time');
+  assert.equal(clock.textContent, new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit', hour12:false, timeZone:'Asia/Tokyo'}));
+  // A poll that brings nothing new leaves the page as it is.
+  byLabel('Devices').fire('click'); await flush(); await flush(); await flush();
+  const before = panel.children[1];
+  devicesTick(); await flush(); await flush(); await flush();
+  assert.ok(deviceReads >= 2);
+  assert.equal(panel.children[1], before, 'an unchanged devices reading does not rebuild the panel');
+  window.FrameWorkUI.connection(false);
+  assert.match(panel.textContent, /The Frame is not answering/);
+  window.FrameWorkUI.connection(true);
+  assert.doesNotMatch(panel.textContent, /The Frame is not answering/);
+});

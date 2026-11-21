@@ -15,6 +15,20 @@ class CodeCheckTests(unittest.TestCase):
                                 check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_shell_scripts_and_modules_that_do_not_parse_are_found(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            good, bad = Path(root) / 'good.sh', Path(root) / 'bad.sh'
+            good.write_text('if true; then echo ok; fi\n')
+            bad.write_text('if then\n')
+            self.assertEqual(check_code.check_shell([str(good)]), [])
+            self.assertEqual(len(check_code.check_shell([str(bad)])), 1)
+            module = Path(root) / 'broken.mjs'
+            module.write_text('import { x } from "./y.mjs";\nexport const = 1;\n')
+            if check_code.shutil.which('node'):
+                self.assertEqual(len(check_code.check_javascript([str(module)])), 1)
+        self.assertIn('install.sh', check_code.tracked('.sh'))
+
     def test_undefined_names_are_found_in_every_function_and_lambda(self):
         source = '''import os
 TOP = 1

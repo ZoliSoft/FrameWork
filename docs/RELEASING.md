@@ -39,5 +39,7 @@ A tag is never moved or reused once pushed: a mistake gets the next number.
 
 - `python3 tools/run_tests.py` passes, and CI is green for the tagged commit.
 - `tests/test_versions.py` (part of the run) confirms every copy of the version matches.
-- For changes to the panel, the Bracer or the PC window: a look at the PC app (offscreen
-  screenshots, see the roadmap's Phase I-4) and, when the change is in the headset, on the Frame.
+- For changes to the panel, the Bracer or the PC window: a look at the PC app with
+  `tools/screenshot_pc.py OUT_DIR` (every tab and Frame Controls page, offscreen, against a scratch
+  configuration; `--only bracer` for one area, `--display` on the real desktop) and, when the
+  change is in the headset, on the Frame.

@@ -1,0 +1,270 @@
+// Modules: Controls, Monitors, Settings tabs and Steam audio. Split from test_main_ui.mjs (roadmap I-4).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { Element, descendants, find, flush, openTab, source } from './helpers/main_ui_dom.mjs';
+
+test('Controls: takeover, action pickers, calibration and the module switch', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{controls:{enabled:true}, dock_folders:{enabled:false, hide_grouped_icons:false,
+    ignored_apps:[], root_members:[], folders:[]}, cooling:{enabled:false}, diagnostics:{enabled:false},
+    devices:{enabled:false}}}, themes:[], candidates:[], recovered:false};
+  const settings = {enabled:true,
+    aux:{enabled:true, long_press_ms:600, gap_ms:350, head_pointer_original:false, actions:{press_1:'mic_mute_toggle',
+      press_2:'none', press_3:'screenshot', press_4:'perf_graph_toggle', press_5:'none', long_press:'recenter'}},
+    knocks:{enabled:true, kinds:{together:true, surface:true, headset:true}, actions:{double:'passthrough_toggle',
+      triple:'passthrough_style'}, blocked_apps:[], calibration:{headset:{peak:21.438, approach:0.158}}},
+    taps:{enabled:false, actions:{double:'none', triple:'none'}}, feedback:{haptics:true, sounds:true},
+    brightness_levels:[100, 60, 40], screenshots:{folder:'~/Pictures/FrameWork', to_steam:true},
+    osc:{host:'auto', port:9000, address:'/input/Voice'}, commands:[]};
+  const catalog = [['none', 'Nothing', 'General'], ['passthrough_toggle', 'Passthrough on/off', 'Passthrough'],
+    ['passthrough_style', 'Passthrough style', 'Passthrough'], ['passthrough_peek', 'Passthrough while held', 'Passthrough'],
+    ['mic_mute_toggle', 'Mute or unmute the microphone', 'Audio'], ['screenshot', 'Screenshot', 'SteamVR'],
+    ['recenter', 'Recenter the view', 'SteamVR'], ['perf_graph_toggle', "SteamVR's performance graph", 'SteamVR'],
+    ['original_aux', "SteamVR's own aux action", 'FrameWork']].map(([id, label, group]) =>
+    ({id, label, group, hold:id === 'passthrough_peek', aux:id === 'original_aux'}));
+  const live = {available:true, running:true, steamvr:true, aux:{available:true, problem:'', conflict:false, head_pointer:false},
+    scene:{key:'steam.app.620', name:'Portal 2'}, scene_blocked:false, events:[], calibration:null, recording:null, catalog};
+  let replaced = {aux_shortcuts:{running:true, enabled:true, installed:true, config:true},
+    knockthru:{running:true, installed:true, registered:true, config:true}};
+  const calls = [];
+  const status = extra => ({settings:JSON.parse(JSON.stringify(settings)), status:JSON.parse(JSON.stringify(live)),
+    replaced, ...extra});
+  const window = {frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    calls.push([req.action, req.arg]);
+    let value = state;
+    if (req.action === 'controls_status') value = status();
+    if (req.action === 'set_controls') {
+      for (const [path, v] of req.arg.changes) path.slice(0, -1).reduce((o, k) => o[k], settings)[path.at(-1)] = v;
+      value = status();
+    }
+    if (req.action === 'controls_takeover') {
+      replaced = {aux_shortcuts:{running:false, enabled:false, installed:true}, knockthru:{running:false, installed:true, registered:false}};
+      value = status({imported:['Frame Aux Shortcuts', 'KnockThru'], done:['Frame Aux Shortcuts stopped and disabled']});
+    }
+    if (req.action === 'controls_calibrate') {
+      live.calibration = {kind:req.arg.kind, state:'recording', count:3, wanted:10, ready_in:0, time_left:80, check:null,
+        last:{heard:'too light', kind:req.arg.kind, peak:21.4, need:30}, history:[]};
+      value = status();
+    }
+    if (req.action === 'controls_calibration_undo') { live.calibration = null; value = status(); }
+    if (req.action === 'controls_block_game') { live.scene_blocked = req.arg.blocked; value = status(); }
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval:() => {}, setTimeout:() => 1,
+    clearTimeout:() => {}, Date, Math, Promise, localStorage:{getItem:() => null, setItem() {}}});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
+  assert.ok(byLabel('Controls'), 'Controls is on the rail');
+  assert.match(panel.textContent, /Controls is on/);
+  // The other apps are still running: taking over needs a second tap.
+  assert.match(panel.textContent, /Frame Aux Shortcuts and KnockThru are still running/);
+  button('Take over').fire('click'); await flush();
+  assert.ok(!calls.some(call => call[0] === 'controls_takeover'), 'the first tap only arms it');
+  button('Tap again to take over').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_takeover'), ['controls_takeover', {confirm:true}]);
+  assert.match(panel.textContent, /Settings taken from Frame Aux Shortcuts and KnockThru/);
+  assert.doesNotMatch(panel.textContent, /still running/);
+  // The user's own mapping, and a new choice for two presses.
+  openTab(panel, 'controls:aux');
+  assert.match(byLabel('Press three times: choose what it does').textContent, /Screenshot/);
+  byLabel('Press twice: choose what it does').fire('click'); await flush();
+  assert.ok(!button('Passthrough while held'), 'holding actions are for the long press only');
+  assert.ok(button("SteamVR's own aux action"));
+  button('Passthrough on/off').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'set_controls'),
+    ['set_controls', {changes:[[['aux', 'actions', 'press_2'], 'passthrough_toggle']]}]);
+  byLabel('Hold: choose what it does').fire('click'); await flush();
+  assert.ok(button('Passthrough while held'));
+  byLabel('Hold time: more').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'set_controls')[1].changes, [[['aux', 'long_press_ms'], 700]]);
+  // Knocks: the imported calibration, the game in front, and a calibration in progress.
+  openTab(panel, 'controls:knocks');
+  assert.match(panel.textContent, /Calibrated to you \(strength 21\)/);
+  assert.ok(!byLabel("SteamVR's own aux action"), 'no aux-only action is offered for knocks');
+  byLabel('Knock twice: choose what it does').fire('click'); await flush();
+  assert.ok(!button("SteamVR's own aux action"));
+  byLabel('Knock twice: choose what it does').fire('click'); await flush();
+  const ignore = find(panel, el => el.tag === 'label' && /Ignore knocks in Portal 2/.test(el.textContent)).querySelector('input');
+  ignore.checked = true; ignore.fire('change'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_block_game'), ['controls_block_game', {blocked:true}]);
+  const calibrate = find(panel, el => el.tag === 'button' && el.textContent === 'Calibrate');
+  calibrate.fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_calibrate'), ['controls_calibrate', {kind:'together'}]);
+  assert.match(panel.textContent, /Calibrating: Controllers together/);
+  assert.match(panel.textContent, /Knock now: 3 of 10/);
+  assert.match(panel.textContent, /too light \(strength 21, 30 needed\)\. Knock a little harder/);
+  assert.ok(byLabel('3 of 10 knocks counted'));
+  assert.ok(byLabel('Last knock strength 21, 30 needed'));
+  // The check after ten knocks, then saved with Undo.
+  live.calibration = {...live.calibration, state:'checking', count:10, time_left:25,
+    check:{state:'wrong_count', heard_count:3, heard_kind:'together'}};
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  assert.match(panel.textContent, /Heard 3 knocks: knock exactly twice/);
+  live.calibration = {...live.calibration, state:'saved', check:{state:'passed', heard_count:2, heard_kind:'together'}};
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  assert.match(panel.textContent, /Saved\. Knocks controllers together now use your calibration/);
+  button('Undo').fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'controls_calibration_undo'), ['controls_calibration_undo', {}]);
+  // Nothing on More brings the replaced apps back.
+  openTab(panel, 'controls:more');
+  assert.ok(!button('Bring back'));
+  // The module switch in Settings.
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
+  openTab(panel,'manage-system:modules');
+  assert.ok(byLabel('Enable Controls module'));
+});
+
+test('Standalone Monitors module in Panel and Bracer: controls, virtual displays and docking', async () => {
+  for (const wristView of [false,true]) {
+    const head=new Element('head'),body=new Element('body');
+    const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
+      addEventListener(){},removeEventListener(){}};
+    const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
+    const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[{id:'monitor-0',visible:true,locked:false,width:2,curvature:0}]},
+      dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
+      status:{connected:true,streaming:true,input:{desktop_control:true},features:{curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
+    const calls=[];
+    const window={frameworkPanel:wristView?{wristView:true}:undefined,frameworkCall(payload){
+      const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+      if(req.action==='screens_dock')receipt.dock=req.arg;
+      if(req.action==='screens_action' && req.arg.action==='remove'){receipt.settings.screens=[];receipt.status.screens=[];}
+      if(req.action==='screens_action' && ['pause','resume'].includes(req.arg.action))receipt.status.streaming=req.arg.action==='resume';
+      if(req.action==='screens_action' && ['link','unlink'].includes(req.arg.action))receipt.status.screens[0].linked_right=req.arg.action==='link'?'monitor-1':'';
+      if(req.action==='screens_action' && req.arg.action==='lock')for(const saved of receipt.settings.screens)
+        if(!req.arg.screen || req.arg.screen===saved.id)saved.locked=req.arg.value;
+      queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:req.action==='get_state'?state:receipt}));
+    }};
+    vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise});
+    await flush();
+    if(wristView)window.FrameWorkUI.wristShow('screens');else{window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('screens');}
+    await flush();await flush();
+    const panel=body.children.find(el=>el.id==='framework-main');
+    assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Monitors');
+    const button=label=>find(panel,el=>el.tag==='button' && el.textContent===label);
+    button('Lock All').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',value:true}]);
+    const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);
+    assert.equal(control('Lock placement').checked,true,'saved lock wins over the older live status sample');
+    control('Lock placement').checked=false;control('Lock placement').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',screen:'monitor-0',value:false}]);
+    control('Keep Visible in Games').checked=false;control('Keep Visible in Games').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:false}}]);
+    button('Enable Monitors with Passthrough').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='set_appearance'),['set_appearance',{changes:{passthrough_style:4}}]);
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:true}}]);
+    control('Screen resolution').fire('click');await flush();
+    button('2560 × 1440').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resolution',screen:'monitor-0',value:'1440'}]);
+    control('Linked row inward bend').value=30;control('Linked row inward bend').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'vertical_curve',screen:'monitor-0',value:30}]);
+    assert.equal(control('Monitor width'),undefined,'precise controls are tucked away');
+    button('Fine Adjustments').fire('click');await flush();
+    control('Monitor width').value=1.6;control('Monitor width').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{width:1.6}}]);
+    control('Monitor curvature').value=5;control('Monitor curvature').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.05}}]);
+    control('Monitor tilt').value=80;control('Monitor tilt').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pitch:80}}]);
+    button('Add Virtual Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'virtual_add'}]);
+    button('Stop Desktop Sharing').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'pause'}]);
+    assert.ok(button('Resume Desktop Sharing'));
+    button('Resume Desktop Sharing').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resume'}]);
+    button('Link Nearby Edges').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'link',screen:'monitor-0'}]);
+    button('Unlink Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'unlink',screen:'monitor-0'}]);
+    assert.ok(find(panel,el=>el.textContent==='Trigger to click · joystick to scroll.'));
+    control('Attach Panel: Right').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,'monitor-0');
+    assert.ok(button('Undock from Monitor'));
+    control('Attach Command Bar: Left').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar_screen,'monitor-0');
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'left');
+    control('Attach Panel above: Center').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].side,'top-center');
+    button('Undock from Monitor').fire('click');await flush();await flush();
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,null);
+    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'free');
+    const removedBefore=calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length;
+    button('Remove Monitor').fire('click');await flush();
+    assert.ok(button('Confirm Remove Monitor').className.includes('fw-danger'));
+    assert.equal(calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length,removedBefore);
+    button('Confirm Remove Monitor').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'remove',screen:'monitor-0',value:true}]);
+    assert.equal(button('Remove Monitor'),undefined);
+    window.FrameWorkUI.wristShow('accessibility');await flush();
+    assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Accessibility');
+    button('Show Desktop Keyboard').fire('click');await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='desktop_keyboard'),['desktop_keyboard',{on:true}]);
+    button('Enter').fire('click');await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='desktop_key'),['desktop_key',{key:'Enter'}]);
+    window.FrameWorkUI.dispose();
+  }
+});
+
+test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const conf={aux:{enabled:false},knocks:{enabled:false},taps:{enabled:false},feedback:{haptics:true,sounds:true},
+    brightness_levels:[100,60,40],screenshots:{folder:'~/Pictures/FrameWork',to_steam:true},osc:{host:'auto',port:9000},commands:[]};
+  const control={settings:conf,status:{available:true,running:true,aux:{},events:[]},replaced:{}};
+  const vr={paired:true,streaming:{active:true},status:{steam:{running:true},capture:{state:'idle'},vr:{values:{multilink:true,osc:true,osc_face:true,share_eye_tracking:true,floor_reflections:false}}},frame_vr:{values:{eye_tracking:true,dominant_eye:1,dominant_eye_only:false}}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},controls:{enabled:true},tweaks:{enabled:true}}},themes:[],candidates:[]};
+  const calls=[],window={frameworkCall(raw){
+    const req=JSON.parse(raw);calls.push(req);
+    if(req.action==='set_controls')for(const [path,value]of req.arg.changes){let dest=conf;for(const key of path.slice(0,-1))dest=dest[key];dest[path.at(-1)]=value;}
+    const value=['controls_status','set_controls'].includes(req.action)?control:['tweaks_status','settings_status','set_vr_setting'].includes(req.action)?vr:state;
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','System']);
+  openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
+  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
+  window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
+  assert.ok(!byLabel('Brightness steps in percent'),'no comma-separated text input');
+  assert.ok(!byLabel('Screenshot folder')&&!byLabel('VRChat PC address'));
+  byLabel('Brightness step 2: more').fire('click');await flush();await flush();
+  assert.deepEqual(conf.brightness_levels,[100,65,40]);
+  find(byLabel('Number of brightness steps'),e=>e.tag==='button'&&e.textContent==='4').fire('click');await flush();await flush();
+  assert.deepEqual(conf.brightness_levels,[100,65,40,40]);assert.ok(byLabel('Brightness step 4: more'));
+  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
+  assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
+  openTab(panel,'tweaks:screenshots');await flush();await flush();
+  assert.equal(byLabel('Screenshot folder').value,'~/Pictures/FrameWork');
+  byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
+  assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  openTab(panel,'tweaks:integrations');await flush();await flush();
+  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
+  assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  window.FrameWorkUI.dispose();
+});
+
+test('current Steam audio presents independent headset, mirror and microphone controls',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:true}}},themes:[],candidates:[]};
+  const strip={audio:{available:true,backend:'steam_vr',volume:71,muted:false},audio_mirror:{available:true,volume:45,muted:false},microphone:{available:true,volume:100,muted:true}};
+  const calls=[],window={frameworkCall(raw){const req=JSON.parse(raw);calls.push(req);queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value:['strip_status','strip_action'].includes(req.action)?strip:state}));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  byLabel('Volume 71%').fire('click');
+  for(const label of ['Headset Volume','Audio Mirror','Microphone'])assert.ok(find(panel,e=>e.tag==='input'&&e.getAttribute('aria-label')===label));
+  const mirror=find(panel,e=>e.tag==='input'&&e.getAttribute('aria-label')==='Audio Mirror');mirror.value='55';mirror.fire('change');await flush();await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_volume',value:55});
+  byLabel('Mute audio mirror').fire('click');await flush();await flush();assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_mute',enabled:true});
+  window.FrameWorkUI.dispose();
+});

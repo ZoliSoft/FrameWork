@@ -3,9 +3,10 @@
 
 Python: names a module reads but never defines (from its bytecode, so every function and lambda is
 covered), and imports it never uses. An import kept on purpose (a re-export) is marked on its
-line with `# noqa: F401`, as for ruff. JavaScript: every script parses (`node --check`).
+line with `# noqa: F401`, as for ruff. JavaScript: every script parses (`node --check`). Shell:
+every script parses (`bash -n`).
 
-Usage: tools/check_code.py [paths...]   (default: every tracked .py and .js file)
+Usage: tools/check_code.py [paths...]   (default: every tracked .py, .js, .mjs and .sh file)
 """
 import ast
 import builtins
@@ -29,7 +30,8 @@ def tracked(suffix):
                              check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return sorted(p.relative_to(ROOT).as_posix() for p in ROOT.rglob('*' + suffix) if '.git' not in p.parts)
-    return [line for line in out.splitlines() if line]
+    # Tracked and still present (a deletion not yet committed is still listed).
+    return [line for line in out.splitlines() if line and (ROOT / line).is_file()]
 
 
 def module_definitions(tree):
@@ -136,8 +138,16 @@ def check_javascript(paths):
         return []
     problems = []
     for path in paths:
-        flag = ['--input-type=module'] if path.endswith('.mjs') else []
-        result = subprocess.run([node, '--check', *flag, str(ROOT / path)], capture_output=True, text=True, check=False)
+        result = subprocess.run([node, '--check', str(ROOT / path)], capture_output=True, text=True, check=False)
+        if result.returncode:
+            problems.append(f'{path}: {result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "does not parse"}')
+    return problems
+
+
+def check_shell(paths):
+    problems = []
+    for path in paths:
+        result = subprocess.run(['bash', '-n', str(ROOT / path)], capture_output=True, text=True, check=False)
         if result.returncode:
             problems.append(f'{path}: {result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "does not parse"}')
     return problems
@@ -145,9 +155,10 @@ def check_javascript(paths):
 
 def main(argv):
     # The panel's ui/ parts are fragments of one script: main_ui.js, built from them, is checked.
-    paths = argv or [p for p in tracked('.py') + tracked('.js') if '/ui/' not in p]
+    paths = argv or [p for p in tracked('.py') + tracked('.js') + tracked('.mjs') + tracked('.sh') if '/ui/' not in p]
     problems = check_python([p for p in paths if p.endswith('.py')]) + \
-        check_javascript([p for p in paths if p.endswith('.js')])
+        check_javascript([p for p in paths if p.endswith(('.js', '.mjs'))]) + \
+        check_shell([p for p in paths if p.endswith('.sh')])
     for problem in problems:
         print(problem)
     return 1 if problems else 0
