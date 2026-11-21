@@ -1,5 +1,7 @@
 """The Frame Controls tab: the shared Frame UI in its web views and the VR preview."""
 import json
+import sys
+import time
 from PySide6.QtCore import QPoint, QRect, QTimer, QUrl, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
@@ -114,6 +116,7 @@ class FrameViewMixin:
         channel.registerObject('frameBridge', self.preview_bridge)
         self.preview_view.page().setWebChannel(channel)
         self.preview_channel = channel
+        self._watch_web_view(self.preview_view, 'preview')
         html = self._frame_html('preview')
         self.preview_view.loadFinished.connect(lambda ok: self.preview_view.page().runJavaScript(
             'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')') if ok else None)
@@ -143,8 +146,39 @@ class FrameViewMixin:
         self.frame_view.show()
         self.frame_view.lower()
         view = self.frame_view
+        self._watch_web_view(view, 'controls')
         view.loadFinished.connect(lambda ok: self._frame_view_loaded(view, ok))
         view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
+
+    # Chromium draws each web view in a render process (and a GPU process). They can end under the
+    # window, for example when SteamVR takes the GPU as it starts, which left Frame Controls and the
+    # VR Preview blank until the window was closed. An ended view is loaded again, and the reason
+    # goes to the journal. Four ends within a minute stop that, and Refresh tries again.
+    WEB_VIEW_RETRIES = 4
+
+    def _watch_web_view(self, view, role):
+        view.page().renderProcessTerminated.connect(
+            lambda status, code, view=view, role=role: self._web_view_ended(view, role, status, code))
+
+    def _web_view_ended(self, view, role, status, code):
+        if view not in (self.frame_view, self.preview_view):
+            return  # closed on purpose (dispose)
+        now = time.monotonic()
+        ends = [t for t in getattr(self, '_web_view_ends', {}).get(role, []) if now - t < 60] + [now]
+        self._web_view_ends = {**getattr(self, '_web_view_ends', {}), role: ends}
+        reason = getattr(status, 'name', str(status))
+        print(f'FrameWork PC: the {role} view\'s render process ended ({reason}, exit {code})', file=sys.stderr, flush=True)
+        if view is self.frame_view:
+            self._frame_view_ready = False
+        if len(ends) > self.WEB_VIEW_RETRIES:
+            self.message.setText('Frame Controls stopped drawing. Select Refresh to try again.')
+            return
+        QTimer.singleShot(1000, lambda: self._reload_web_view(view, role))
+
+    def _reload_web_view(self, view, role):
+        if view not in (self.frame_view, self.preview_view):
+            return
+        view.setHtml(self._frame_html(role), QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
 
     def _frame_view_loaded(self, view, ok):
         if view is not self.frame_view:
@@ -191,7 +225,14 @@ class FrameViewMixin:
 
     def refresh_frame(self):
         self._create_frame_view()
-        if not self._frame_view_ready:
+        # Views whose drawing ended start again (see _web_view_ended).
+        restarted = False
+        for role, view in (('controls', self.frame_view), ('preview', self.preview_view)):
+            if view is not None and getattr(self, '_web_view_ends', {}).get(role):
+                self._web_view_ends[role] = []
+                self._reload_web_view(view, role)
+                restarted = restarted or view is self.frame_view
+        if not self._frame_view_ready and not restarted:
             self.frame_view.reload()
         self.frame_bridge.refresh()
         if self.preview_bridge:

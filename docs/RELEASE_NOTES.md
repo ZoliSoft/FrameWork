@@ -1,3 +1,13 @@
+# FrameWork v1.0.30-beta.5 (beta) — Frame Controls draws again by itself
+
+A beta, tagged on `dev`. Hardware acceptance remains open.
+
+- **Frame Controls and its VR Preview no longer stay blank.** The processes that draw the window's
+  Frame Controls and VR Preview can end while the window stays open (seen when SteamVR started),
+  which left both blank until the window was closed. The window now notices, draws them again
+  within a second, and records the reason in the journal ("render process ended"). If they keep
+  ending, the window says so and Refresh starts them again.
+
 # FrameWork v1.0.30-beta.4 (beta) — Bracers and Panel settings, set up from the PC any time
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks B-10 to B-12 and D-11).

@@ -39,6 +39,26 @@ class PcGuiTests(unittest.TestCase):
         callback(True);self.assertTrue(bridge._state_loaded)
         self.assertIn('FrameWorkUI.receiveState(',page.runJavaScript.call_args.args[0])
 
+    def test_frame_controls_views_load_again_when_their_render_process_ends(self):
+        from unittest.mock import Mock, patch
+        from pc_gui.frame_view import FrameViewMixin
+        controls,preview=Mock(),Mock()
+        fake=SimpleNamespace(frame_view=controls,preview_view=preview,_frame_view_ready=True,message=Mock(),
+                             WEB_VIEW_RETRIES=FrameViewMixin.WEB_VIEW_RETRIES,_frame_html=lambda role:'<'+role+'>')
+        fake._reload_web_view=lambda view,role:FrameViewMixin._reload_web_view(fake,view,role)
+        status=SimpleNamespace(name='CrashedTerminationStatus')
+        with patch('pc_gui.frame_view.QTimer.singleShot',side_effect=lambda delay,call:call()):
+            FrameViewMixin._web_view_ended(fake,preview,'preview',status,11)
+            self.assertEqual(preview.setHtml.call_args.args[0],'<preview>')
+            self.assertTrue(fake._frame_view_ready,'the controls view is unaffected')
+            FrameViewMixin._web_view_ended(fake,controls,'controls',status,11)
+            self.assertFalse(fake._frame_view_ready);self.assertEqual(controls.setHtml.call_args.args[0],'<controls>')
+            # A view closed on purpose is left alone; repeated ends stop and say so.
+            FrameViewMixin._web_view_ended(fake,Mock(),'preview',status,0)
+            for _ in range(4):FrameViewMixin._web_view_ended(fake,preview,'preview',status,11)
+        self.assertEqual(preview.setHtml.call_count,4)
+        self.assertIn('Select Refresh',fake.message.setText.call_args.args[0])
+
     def test_initial_frame_state_retries_until_loaded_without_overlapping_refreshes(self):
         from unittest.mock import Mock
         bridge=SimpleNamespace(_state_loaded=False,_refresh_pending=False,_run=Mock())
