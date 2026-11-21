@@ -356,6 +356,10 @@ class EncryptedTransportTests(unittest.TestCase):
         self.assertIn('capture', self._client().call('GET', '/status'))
 
     def _pinned(self):
+        # POST /prevention runs kwriteconfig6, which writes into ~/.config by file name: never for real.
+        rule = patch.object(pc, 'set_rule', return_value=False)
+        rule.start()
+        self.addCleanup(rule.stop)
         pairing = pc.write_pairing('secret-token-0123456789abcdef', self.tmp / 'pairing.json', self.cert)
         client = self._client(fingerprint=pairing['fingerprint'])
         self.addCleanup(client.close)
