@@ -2,8 +2,8 @@
 
 **Updated:** 2026-11-20 (Pacific). Adopted by the user the same day (D-031–D-033).
 
-**Baseline:** stable v1.0.29 on `main`; beta v1.0.30-beta.3 on `dev`, installed through the PC
-app's updater. Tests: 62 suites (Python modules, JavaScript suites, static checks), all passing
+**Baseline:** stable v1.0.29 on `main`; beta v1.0.30-beta.4 on `dev`, installed through the PC
+app's updater. Tests: 63 suites (Python modules, JavaScript suites, static checks), all passing
 in CI. Phases I-1 to I-4 are implemented; I-5 (acceptance) runs session by session.
 
 **Supersedes:** [v0.5](history/FrameWork_Master_Roadmap_v0.5.md), which records the November
@@ -22,7 +22,7 @@ integration, built-in modules and an optional PC companion. Module manifests are
 not a sandbox: there is no third-party permission isolation, worker supervisor or marketplace,
 and nothing here should imply one.
 
-## Where FrameWork is now (v1.0.30-beta.3)
+## Where FrameWork is now (v1.0.30-beta.4)
 
 | Area | State |
 |---|---|
