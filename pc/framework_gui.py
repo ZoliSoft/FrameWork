@@ -7,6 +7,9 @@ import pc_gui  # noqa: E402,F401  (sets the import path for the Frame's shared m
 import argparse
 import json
 import os
+import shutil
+import subprocess
+import time
 import uuid
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QIcon
@@ -314,7 +317,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.refresh_tray_action = menu.addAction('Refresh', self.refresh_all)
         menu.addAction('Restart Steam + SteamVR', self.confirm_repair)
         menu.addSeparator()
-        menu.addAction('Quit tray', QApplication.instance().quit)
+        menu.addAction('Quit FrameWork PC', QApplication.instance().quit)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: self.open_window() if reason in
                                (QSystemTrayIcon.ActivationReason.Trigger,
@@ -331,10 +334,11 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             self._dispose_frame_view()
             self.hide()
             event.ignore()
-            if browser_open and os.environ.get('INVOCATION_ID'):
+            if browser_open and os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') == '1':
                 # Qt WebEngine keeps its browser process resident after deleting a view.
-                # The user service restarts the lightweight tray after this window closes
-                # (exit status 42: an expected restart, see framework-pc-gui.service).
+                # framework-pc-gui.service restarts the lightweight tray after this window closes
+                # (exit status 42: an expected restart). Only that service may do this: KDE runs a
+                # menu-launched app in a systemd unit of its own too, which would not restart it.
                 QApplication.instance().exit(42)
         else:
             event.accept()
@@ -407,12 +411,16 @@ def main(argv=None):
     server = QLocalServer(app)
     socket_name = f'framework-pc-gui-{os.getuid()}'
     if not server.listen(socket_name):
-        existing = QLocalSocket()
-        existing.connectToServer(socket_name)
-        if existing.waitForConnected(500):
-            existing.write(b'show')
-            existing.flush()
-            existing.waitForBytesWritten(500)
+        if show_running(socket_name):
+            return 0
+        QLocalServer.removeServer(socket_name)
+        if not server.listen(socket_name):
+            raise RuntimeError('Cannot start the FrameWork GUI socket')
+    if not args.tray and os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') != '1':
+        # Opened from the app menu with nothing running: start the tray service with its window
+        # open, so closing the window leaves FrameWork PC in the tray as usual.
+        server.close()
+        if start_tray_service(socket_name):
             return 0
         QLocalServer.removeServer(socket_name)
         if not server.listen(socket_name):
@@ -425,6 +433,38 @@ def main(argv=None):
         window.message.setText(f'FrameWork PC {SOURCE_VERSION} is installed and running.')
     server.newConnection.connect(lambda: _activate(server, window))
     return app.exec()
+
+
+def show_running(socket_name, wait_ms=500):
+    """Asks the running FrameWork PC to show its window; False if none answers."""
+    existing = QLocalSocket()
+    existing.connectToServer(socket_name)
+    if not existing.waitForConnected(wait_ms):
+        return False
+    existing.write(b'show')
+    existing.flush()
+    existing.waitForBytesWritten(500)
+    return True
+
+
+def start_tray_service(socket_name, seconds=15):
+    """Starts framework-pc-gui.service and shows its window; False if it is not installed or
+    does not answer, and this process opens the window itself."""
+    unit = Path.home() / '.config/systemd/user/framework-pc-gui.service'
+    if not unit.is_file() or not shutil.which('systemctl'):
+        return False
+    try:
+        if subprocess.run(['systemctl', '--user', 'start', 'framework-pc-gui.service'],
+                          capture_output=True, timeout=20, check=False).returncode:
+            return False
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if show_running(socket_name, 250):
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def _activate(server, window):

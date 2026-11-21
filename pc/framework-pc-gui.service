@@ -5,6 +5,8 @@ Wants=framework-pc.service
 PartOf=graphical-session.target
 
 [Service]
+# The tray instance: it may exit 42 after closing its window, to be restarted lighter.
+Environment=FRAMEWORK_PC_TRAY_SERVICE=1
 ExecStart=/usr/bin/python3 -I %h/.local/share/framework-pc/framework_gui.py --tray
 Restart=on-failure
 RestartSec=1

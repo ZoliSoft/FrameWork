@@ -1,3 +1,15 @@
+# FrameWork v1.0.27 (development) — Closing to the tray works from a menu launch
+
+Tagged on `dev` (November 20); hardware acceptance remains open.
+
+- **Keep Running in the Tray works however FrameWork PC was opened.** Opened from the app menu with
+  nothing in the tray, closing its window quit it: KDE runs a menu-launched app in a systemd unit of
+  its own, which the app took for its tray service, so it exited for a restart that never came.
+  Only `framework-pc-gui.service` (now marked by `FRAMEWORK_PC_TRAY_SERVICE=1`) exits that way, and
+  a menu launch with nothing running starts the tray service with its window open, so there is
+  always one copy and it is the tray one.
+- The tray menu's "Quit tray" is now "Quit FrameWork PC".
+
 # FrameWork v1.0.26 (development) — Update test
 
 Tagged on `dev` (November 20) only to exercise v1.0.25's new updaters: no behaviour change.

@@ -420,6 +420,44 @@ class PcGuiTests(unittest.TestCase):
                 self.assertEqual(bool(hidden), keep)
                 self.assertEqual(application.instance.return_value.quit.called, not keep)
 
+    def test_only_the_tray_service_restarts_itself_after_closing(self):
+        # KDE runs a menu-launched app in a systemd unit too (INVOCATION_ID is set), but nothing
+        # restarts it: only framework-pc-gui.service may exit 42 to come back lighter.
+        unit = (Path(__file__).resolve().parents[1] / 'pc/framework-pc-gui.service').read_text()
+        self.assertIn('Environment=FRAMEWORK_PC_TRAY_SERVICE=1', unit)
+        self.assertIn('RestartForceExitStatus=42', unit)
+        for env, restarts in (({'INVOCATION_ID': 'app-unit'}, False),
+                              ({'INVOCATION_ID': 'x', 'FRAMEWORK_PC_TRAY_SERVICE': '1'}, True)):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=False):
+                if 'FRAMEWORK_PC_TRAY_SERVICE' not in env:
+                    os.environ.pop('FRAMEWORK_PC_TRAY_SERVICE', None)
+                event = SimpleNamespace(ignore=lambda: None, accept=lambda: None)
+                fake = SimpleNamespace(close_to_tray=True, tray=SimpleNamespace(isVisible=lambda: True),
+                                       frame_view=object(), _dispose_frame_view=lambda: None, hide=lambda: None)
+                with patch('framework_gui.QApplication') as application:
+                    Window.closeEvent(fake, event)
+                app = application.instance.return_value
+                self.assertEqual(app.exit.call_args_list == [((42,),)], restarts)
+                app.quit.assert_not_called()
+
+    def test_menu_launch_starts_the_tray_service_and_shows_it(self):
+        import framework_gui
+        with tempfile.TemporaryDirectory() as root:
+            unit = Path(root) / '.config/systemd/user/framework-pc-gui.service'
+            with patch('pathlib.Path.home', return_value=Path(root)):
+                self.assertFalse(framework_gui.start_tray_service('sock'), 'no service installed: run in-process')
+                unit.parent.mkdir(parents=True)
+                unit.write_text('[Service]\n')
+                answers = iter([False, False, True])
+                with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=0)) as run, \
+                        patch('framework_gui.show_running', side_effect=lambda *a: next(answers)) as show, \
+                        patch('framework_gui.time.sleep'):
+                    self.assertTrue(framework_gui.start_tray_service('sock'))
+                self.assertEqual(run.call_args.args[0], ['systemctl', '--user', 'start', 'framework-pc-gui.service'])
+                self.assertEqual(show.call_count, 3, 'waits for the service to answer, then shows its window')
+                with patch('framework_gui.subprocess.run', return_value=SimpleNamespace(returncode=1)):
+                    self.assertFalse(framework_gui.start_tray_service('sock'))
+
     def test_four_battery_sections_keep_exact_fraction(self):
         self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
         self.assertEqual(battery_fill_levels(13), (0.52, 0, 0, 0))
