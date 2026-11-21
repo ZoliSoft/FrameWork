@@ -1,3 +1,20 @@
+# FrameWork v1.0.30-beta.2 (beta) — monitors stay put, bend from the middle
+
+A beta, tagged on `dev`. Hardware acceptance remains open (Monitors checks M-05 to M-07). The new
+monitor helper starts with the next normal SteamVR start on the PC.
+
+- **Monitors keep their place, and come into view after a playspace change.** Monitors reopen where
+  they were as long as the playspace is the same one. After a new playspace, or a reset that moves
+  it, they open in front of you, arranged as before. A newly added monitor opens in front of you,
+  beside (not over) the ones shown. **Bring In Front of Me** in Monitors does this at any time; the
+  first run of this build only records the playspace, so use it once if your monitors are out of
+  view.
+- **Bending keeps the middle where it is.** Pulling either end's bend handle of a linked row, or
+  changing Curvature, brings both ends in equally and leaves the middle of the row (or the monitor)
+  in place; there is no need to reposition afterwards. Stacked rows keep their middle column.
+- **The buttons sit below the monitor.** Move, add, hide, lock, remove, link and FrameWork are in a
+  row below each monitor or linked group, clear of a Panel or Command Bar docked on top.
+
 # FrameWork v1.0.30-beta.1 (beta) — the window opens where you left it
 
 A beta, tagged on `dev`; the first under the Beta name. Hardware acceptance remains open.
