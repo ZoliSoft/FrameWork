@@ -2,6 +2,7 @@
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
@@ -10,11 +11,18 @@ from pathlib import Path
 from frame_install import (GITHUB_REPO, install_archive_name, installation_script, latest_release_tag,
                            preflight_script)
 from . import common
-from .common import INSTALL_BUNDLE, SSH_SHARED
+from .common import INSTALL_BUNDLE, SSH_SHARED, request_reopen
+
+# install.sh announces each stage on a line of its own; the dialog shows them as they arrive.
+STAGE_PREFIX = 'FrameWork install: '
 
 
 class FrameInstallDialog(QDialog):
-    """Guided, nonblocking install from the desktop's packaged Frame source."""
+    """Guided, nonblocking install from the desktop's packaged Frame source.
+
+    A first install asks for Developer Mode and runs the readiness check before installing. An
+    update (FrameWork is already on the Frame, or it is the PC companion) is one button: every
+    step runs in turn, showing what it is doing and for how long."""
     def __init__(self, window, update_tag=None, targets=None):
         super().__init__(window)
         self.window = window
@@ -25,34 +33,46 @@ class FrameInstallDialog(QDialog):
             raise ValueError('Choose one application to update')
         self.frame_target = 'frame' in self.targets
         self.pc_target = 'pc' in self.targets
+        self.one_step = bool(update_tag) or self.pc_target
         self.archive = install_archive_name(uuid.uuid4().hex)
         self.bundle = INSTALL_BUNDLE
         self.archive_uploaded = False
         self.workdir = None
         self.process = None
         self._last_process_output = b''
+        self._live_lines = b''
         self.install_phase = 'readiness'
         self.frame_installed = False
         self.ready = False
+        self.step_text = ''
+        self.step_started = 0.0
         self.setWindowTitle('FrameWork update' if update_tag else 'Install FrameWork on the Frame')
         self.setMinimumSize(620, 475)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 20, 22, 20)
         heading = QLabel('Update FrameWork' if update_tag else 'Frame installation', objectName='dialogHeading')
         layout.addWidget(heading)
-        if self.frame_target:
-            guidance_text = 'This release updates the Frame. Before installing: enable Developer Mode on the Frame; set the steamos user password, enable SSH, and authorize this PC’s SSH key. Keep the Frame desktop session and Steam dashboard open. The readiness check verifies SSH, the user session, required build files, and Steam UI access.'
+        if self.pc_target:
+            guidance_text = ('Updates the PC companion: downloads this release, installs it and restarts FrameWork PC, '
+                             'which opens again on its own.')
+        elif update_tag:
+            guidance_text = ('Updates FrameWork on the Frame: checks the Frame, copies this release over and installs '
+                             'it. It takes about a minute. FrameWork restarts on the Frame, so its panel closes and comes '
+                             'back; SteamVR keeps running and does not need restarting.')
         else:
-            guidance_text = 'This release updates the PC companion. Download it, then install the PC update. The desktop window and tray will restart.'
+            guidance_text = 'Before installing: enable Developer Mode on the Frame; set the steamos user password, enable SSH, and authorize this PC’s SSH key. Keep the Frame desktop session and Steam dashboard open. The readiness check verifies SSH, the user session, required build files, and Steam UI access.'
         guidance = QLabel(guidance_text)
         guidance.setWordWrap(True)
         layout.addWidget(guidance)
         self.developer_mode = QCheckBox('Developer Mode is enabled on the Frame')
+        # An update needs no confirmation: FrameWork already runs on this Frame in Developer Mode.
+        self.developer_mode.setChecked(bool(update_tag))
         self.developer_mode.toggled.connect(self._update_buttons)
-        if self.frame_target:
+        if self.frame_target and not update_tag:
             layout.addWidget(self.developer_mode)
-        self.state = QLabel('Run the readiness check before installing.' if self.frame_target else
-                            'Download the PC update to continue.', objectName='muted')
+        self.state = QLabel('Run the readiness check before installing.' if not self.one_step else
+                            'Select ' + ('Update PC Companion' if self.pc_target else 'Update Frame') + ' to start.',
+                            objectName='muted')
         self.state.setWordWrap(True)
         layout.addWidget(self.state)
         self.progress = QProgressBar()
@@ -65,40 +85,67 @@ class FrameInstallDialog(QDialog):
         self.log.setReadOnly(True)
         layout.addWidget(self.log, 1)
         buttons = QHBoxLayout()
-        self.check_button = QPushButton('Check readiness' if self.frame_target else 'Download update')
+        self.check_button = QPushButton('Update PC Companion' if self.pc_target else
+                                        'Update Frame' if update_tag else 'Check readiness')
         self.check_button.clicked.connect(self.check)
         buttons.addWidget(self.check_button)
-        self.install_button = QPushButton('Install on Frame' if not update_tag else 'Update Frame')
+        self.install_button = QPushButton('Install on Frame')
         self.install_button.clicked.connect(self.install)
         self.install_button.setEnabled(False)
-        if self.frame_target:
+        if self.frame_target and not update_tag:
             buttons.addWidget(self.install_button)
-        self.pc_update_button = QPushButton('Update PC companion')
-        self.pc_update_button.clicked.connect(self.update_pc)
-        self.pc_update_button.setVisible(False)
-        buttons.addWidget(self.pc_update_button)
-        self.restart_button = QPushButton('Restart Application')
+        self.restart_button = QPushButton('Restart FrameWork PC')
         self.restart_button.clicked.connect(self.restart_application)
         self.restart_button.hide()
         buttons.addWidget(self.restart_button)
         buttons.addStretch()
-        close = QPushButton('Close')
-        close.clicked.connect(self.reject)
-        buttons.addWidget(close)
+        self.close_button = QPushButton('Close')
+        self.close_button.clicked.connect(self.reject)
+        buttons.addWidget(self.close_button)
         layout.addLayout(buttons)
+        # While a step runs, its line counts the seconds, so a long one never looks stuck.
+        self.ticker = QTimer(self)
+        self.ticker.setInterval(1000)
+        self.ticker.timeout.connect(self._show_step)
 
     def _update_buttons(self):
         self.install_button.setEnabled(self.frame_target and self.ready and
                                        self.developer_mode.isChecked() and not self.process)
 
-    def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None):
+    def _step(self, value, text):
+        """Shows step `value` of the progress bar and what it is doing."""
+        self.progress.setValue(value)
+        self.step_text = text
+        self.step_started = time.monotonic()
+        self._show_step()
+
+    def _show_step(self):
+        seconds = int(time.monotonic() - self.step_started)
+        running = self.process is not None
+        self.state.setText(self.step_text + (f' · {seconds} s' if running and seconds >= 3 else ''))
+        if running and not self.ticker.isActive():
+            self.ticker.start()
+        elif not running:
+            self.ticker.stop()
+
+    def _done(self, text):
+        self.ticker.stop()
+        self.step_text = text
+        self.state.setText(text)
+
+    def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None, live=False):
+        """Runs one step. `live`: its output is shown as it arrives, and install.sh's stage lines
+        replace the step's text."""
         self.check_button.setEnabled(False)
         self.install_button.setEnabled(False)
-        self.pc_update_button.setEnabled(False)
         process = QProcess(self)
         self.process = process
         process.setProgram(program)
         process.setArguments(args)
+        if live:
+            process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+            self._live_lines = b''
+            process.readyReadStandardOutput.connect(lambda: self._read_live(process))
         if program == 'git' or env_vars:
             environment = QProcessEnvironment.systemEnvironment()
             if program == 'git':
@@ -108,45 +155,75 @@ class FrameInstallDialog(QDialog):
             process.setProcessEnvironment(environment)
         if data is not None:
             process.started.connect(lambda: (process.write(data.encode('utf-8')), process.closeWriteChannel()))
-        process.finished.connect(lambda code, _status: self._finished(process, code, callback))
-        process.errorOccurred.connect(lambda _error: self._finished(process, -1, callback)
+        process.finished.connect(lambda code, _status: self._finished(process, code, callback, live))
+        process.errorOccurred.connect(lambda _error: self._finished(process, -1, callback, live)
                                       if process.state() == QProcess.ProcessState.NotRunning else None)
         process.start()
         watchdog = QTimer(process)
         watchdog.setSingleShot(True)
         watchdog.timeout.connect(process.kill)
         watchdog.start(timeout)
+        self._show_step()
 
-    def _finished(self, process, code, callback):
+    def _read_live(self, process, flush=False):
+        self._live_lines += bytes(process.readAllStandardOutput())
+        *lines, self._live_lines = self._live_lines.split(b'\n')
+        if flush and self._live_lines:
+            lines.append(self._live_lines)
+            self._live_lines = b''
+        for raw in lines:
+            line = raw.decode('utf-8', 'replace').rstrip()
+            if line.startswith(STAGE_PREFIX):
+                stage = line[len(STAGE_PREFIX):].strip()
+                if stage and stage != 'Done':
+                    self.step_text = stage + '…'
+                    self.step_started = time.monotonic()
+                    self._show_step()
+            if line:
+                self.log.appendPlainText(line[-600:])
+
+    def _finished(self, process, code, callback, live=False):
         if process is not self.process:
             return
         self.process = None
-        self._last_process_output = bytes(process.readAllStandardOutput())
-        out = self._last_process_output.decode('utf-8', 'replace')
-        err = bytes(process.readAllStandardError()).decode('utf-8', 'replace')
-        message = (err if process.program() == 'git' and process.arguments()[:1] == ['ls-remote']
-                   else out + '\n' + err).strip()
-        if message:
-            self.log.appendPlainText(message[-6000:])
+        if live:
+            self._read_live(process, flush=True)
+            self._last_process_output = b''
+        else:
+            self._last_process_output = bytes(process.readAllStandardOutput())
+            out = self._last_process_output.decode('utf-8', 'replace')
+            err = bytes(process.readAllStandardError()).decode('utf-8', 'replace')
+            message = (err if process.program() == 'git' and process.arguments()[:1] == ['ls-remote']
+                       else out + '\n' + err).strip()
+            if message:
+                self.log.appendPlainText(message[-6000:])
         process.deleteLater()
         if code:
             self.ready = False
             if self.install_phase == 'pairing':
-                self.state.setText('FrameWork installed, but PC pairing failed. Check SSH and retry pairing.')
+                self._done('FrameWork installed, but PC pairing failed. Check SSH and retry pairing.')
                 self.check_button.setText('Retry pairing')
+            elif self.install_phase == 'install':
+                self._done('The install on the Frame stopped; the Frame keeps the FrameWork it had. The log above '
+                           'says why.')
+                self.check_button.setText('Try Again')
+            elif self.install_phase == 'pc':
+                self._done('The PC companion update stopped; this PC keeps the version it had. The log above says why.')
+                self.check_button.setText('Try Again')
             elif process.program() == 'git':
-                self.state.setText('GitHub download failed. Check the connection and try again.')
+                self._done('GitHub download failed. Check the connection and try again.')
             else:
-                self.state.setText('Check failed. Resolve the issue above and check again. SSH must accept this PC’s key without a password prompt.')
+                self._done('Check failed. Resolve the issue above and check again. SSH must accept this PC’s key '
+                           'without a password prompt.')
             self.check_button.setEnabled(True)
             self._update_buttons()
             return
         callback()
 
-    def _ssh(self, script, callback, timeout=120000):
+    def _ssh(self, script, callback, timeout=120000, live=False):
         self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host, 'bash', '-s'],
-                  callback, data=script, timeout=timeout)
+                  callback, data=script, timeout=timeout, live=live)
 
     def check(self):
         if self.frame_installed:
@@ -159,11 +236,9 @@ class FrameInstallDialog(QDialog):
         if not self.update_tag:
             self.release_tag = None
         if not self.frame_target:
-            self.state.setText('Downloading the selected release…')
             self._prepare_bundle()
             return
-        self.state.setText('Checking the Frame connection…')
-        self.progress.setValue(1)
+        self._step(1, 'Checking the Frame connection…')
         self._ssh("set -e; test \"$(id -un)\" = steamos; test -S \"/run/user/$(id -u)/bus\"; echo 'SSH and Frame user session ready.'\n",
                   self._prepare_bundle, timeout=15000)
 
@@ -171,7 +246,7 @@ class FrameInstallDialog(QDialog):
         if self.release_tag:
             self._clone_release()
             return
-        self.state.setText('Finding the latest GitHub release…')
+        self._step(self.progress.value(), 'Finding the latest GitHub release…')
         self._run('git', ['ls-remote', '--tags', '--refs', GITHUB_REPO],
                   self._install_tag_checked, timeout=15000)
 
@@ -179,11 +254,11 @@ class FrameInstallDialog(QDialog):
         try:
             tag = latest_release_tag(self._last_process_output)
         except ValueError as exc:
-            self.state.setText(str(exc))
+            self._done(str(exc))
             self.check_button.setEnabled(True)
             return
         if not tag:
-            self.state.setText('No numbered FrameWork release was found on GitHub.')
+            self._done('No numbered FrameWork release was found on GitHub.')
             self.check_button.setEnabled(True)
             return
         self.release_tag = tag
@@ -194,55 +269,48 @@ class FrameInstallDialog(QDialog):
         if self.workdir:
             shutil.rmtree(self.workdir, ignore_errors=True)
         self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=common.STATE_DIR))
-        self.state.setText('Downloading GitHub release ' + self.release_tag + '…')
-        self.progress.setValue(2 if self.frame_target else 1)
+        self._step(2 if self.frame_target else 1, 'Downloading FrameWork ' + self.release_tag + ' from GitHub…')
         self._run('git', ['clone', '--quiet', '--depth', '1', '--branch', self.release_tag,
                           '--single-branch', GITHUB_REPO, str(self.workdir / 'source')],
                   self._pack_update if self.frame_target else self._pc_ready, timeout=120000)
 
     def _pack_update(self):
         self.bundle = self.workdir / 'frame-install.tar.gz'
-        self.state.setText('Packaging the verified release source…')
-        self.progress.setValue(3)
+        self._step(3, 'Packaging the release…')
         self._run('tar', ['-czf', str(self.bundle), '-C', str(self.workdir / 'source'),
                           'framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh'],
                   self._copy_bundle)
 
     def _copy_bundle(self):
         self.archive_uploaded = True
-        self.state.setText('Copying FrameWork to the Frame…')
-        self.progress.setValue(3)
+        self._step(3, 'Copying FrameWork to the Frame…')
         self._run('scp', ['-q', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', str(self.bundle),
                           self.window.frame_host + ':' + self.archive], self._remote_preflight)
 
     def _remote_preflight(self):
-        self.state.setText('Checking Steam access and Frame dependencies…')
-        self.progress.setValue(4)
+        self._step(4, 'Checking Steam access and the Frame’s build tools…')
         self._ssh(preflight_script(self.archive), self._ready)
 
     def _ready(self):
         self.ready = True
-        self.state.setText('Frame readiness passed. Review the results, then install.')
-        self.progress.setValue(4)
+        if self.one_step:
+            self.install()
+            return
+        self._done('Frame readiness passed. Review the results, then install.')
         self.check_button.setEnabled(True)
         self._update_buttons()
 
     def _pc_ready(self):
-        self.state.setText('PC companion update downloaded. Select Update PC companion to install it.')
-        self.progress.setValue(1)
-        self.check_button.setEnabled(True)
-        self.pc_update_button.setVisible(True)
-        self.pc_update_button.setEnabled(True)
+        self.update_pc()
 
     def install(self):
         if not (self.ready and self.developer_mode.isChecked()):
             return
-        self.state.setText('Installing FrameWork on the Frame…')
-        self.progress.setValue(5)
         self.install_phase = 'install'
         self.ready = False
-        self._ssh(installation_script(self.archive), self._installed, timeout=300000)
+        self._step(5, 'Installing FrameWork on the Frame…')
+        self._ssh(installation_script(self.archive), self._installed, timeout=300000, live=True)
 
     def _installed(self):
         self.archive_uploaded = False
@@ -256,12 +324,11 @@ class FrameInstallDialog(QDialog):
 
     def _pair_companion(self):
         if not (common.STATE_DIR / 'pairing.json').is_file():
-            self.state.setText('FrameWork installed, but PC pairing data is missing. Reinstall the PC companion.')
+            self._done('FrameWork installed, but PC pairing data is missing. Reinstall the PC companion.')
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pairing'
-        self.state.setText('FrameWork installed. Pairing the PC companion…')
-        self.progress.setValue(5)
+        self._step(6, 'Pairing the Frame with this PC…')
         self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host,
                           'install -d -m 700 ~/.config/framework'], self._upload_pairing)
@@ -279,37 +346,50 @@ class FrameInstallDialog(QDialog):
 
     def _paired(self):
         self.frame_installed = False
-        self.check_button.setText('Check readiness')
-        self.state.setText('FrameWork installed and PC companion paired.')
-        self.progress.setValue(6)
-        self.check_button.setEnabled(True)
-        if self.update_tag:
-            self.state.setText('FrameWork updated on the Frame. Reopen its panel to use this release.')
+        self.install_phase = 'done'
+        self.progress.setValue(self.progress.maximum())
+        self.progress.setFormat('Done')
+        self.check_button.hide()
+        self.close_button.setText('Done')
+        version = (' ' + self.release_tag.lstrip('v')) if self.release_tag else ''
+        self._done(f'FrameWork{version} is running on the Frame. SteamVR did not need restarting; open the '
+                   'panel with the FrameWork button.' if self.update_tag else
+                   'FrameWork installed and PC companion paired.')
 
     def update_pc(self):
         source = self.workdir / 'source' if self.workdir else None
         if not source or not (source / 'pc/install-pc.sh').is_file():
-            self.state.setText('The GitHub release source is unavailable. Run the readiness check again.')
+            self._done('The GitHub release source is unavailable. Try again.')
+            self.check_button.setEnabled(True)
             return
-        self.state.setText('Installing PC companion files…')
-        self.progress.setValue(2)
-        self.pc_update_button.setEnabled(False)
+        self.install_phase = 'pc'
+        self._step(2, 'Installing the PC companion…')
         self._run('bash', [str(source / 'pc/install-pc.sh')], self._pc_installed,
-                  timeout=120000, env_vars={'FRAMEWORK_PC_DEFER_RESTART': '1'})
+                  timeout=120000, env_vars={'FRAMEWORK_PC_DEFER_RESTART': '1'}, live=True)
 
     def _pc_installed(self):
-        self.progress.setValue(3)
         if self.workdir:
             shutil.rmtree(self.workdir, ignore_errors=True)
             self.workdir = None
-        self.state.setText('Application Restart is required to apply the PC companion update.')
-        self.restart_button.show()
-        self.restart_button.setEnabled(True)
-        self.check_button.setEnabled(False)
+        self.install_phase = 'restart'
+        self.check_button.hide()
+        # Restarting the companion ends its SteamVR connection, which can take a running PC game
+        # with it (VR Link): while SteamVR runs on this PC, the restart waits for the user.
+        if ((getattr(self.window, 'status', None) or {}).get('steamvr') or {}).get('running'):
+            self.progress.setValue(2)
+            self._done('PC companion installed. SteamVR is running on this PC, and restarting FrameWork PC '
+                       'now can interrupt it. Restart when you are ready; until then this version keeps running.')
+            self.restart_button.show()
+            self.restart_button.setEnabled(True)
+            return
+        self.progress.setValue(3)
+        self._done('PC companion installed. Restarting FrameWork PC; its window opens again in a few seconds…')
+        QTimer.singleShot(1500, self.restart_application)
 
     def restart_application(self):
         self.restart_button.setEnabled(False)
         try:
+            request_reopen()
             unit = 'framework-pc-update-restart-' + uuid.uuid4().hex[:12]
             result = subprocess.run(['systemd-run', '--user', '--collect', '--on-active=2s',
                                      '--unit=' + unit, '/usr/bin/systemctl', '--user', 'restart',
@@ -318,13 +398,15 @@ class FrameInstallDialog(QDialog):
             if result.returncode:
                 raise RuntimeError(result.stderr.strip() or 'Could not schedule the restart')
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.restart_button.show()
             self.restart_button.setEnabled(True)
-            self.state.setText('Could not restart FrameWork: ' + str(exc)[:180])
+            self._done('Could not restart FrameWork PC: ' + str(exc)[:180])
             return
-        self.state.setText('Restarting FrameWork PC Companion…')
+        self._done('Restarting FrameWork PC…')
         QApplication.instance().quit()
 
     def reject(self):
+        self.ticker.stop()
         if self.process:
             self.process.kill()
             self.process = None

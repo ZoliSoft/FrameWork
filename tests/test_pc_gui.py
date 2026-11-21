@@ -318,33 +318,107 @@ class PcGuiTests(unittest.TestCase):
         self.assertFalse(rows['frame'][0].visible)
         self.assertTrue(rows['pc'][0].visible)
 
-    def test_pc_update_stages_files_then_prompts_for_restart(self):
+    def test_pc_update_installs_then_restarts_and_reopens_on_its_own(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
         app = QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as root:
-            source = Path(root) / 'source/pc'
-            source.mkdir(parents=True)
-            (source / 'install-pc.sh').write_text('#!/bin/bash\n')
-            dialog = FrameInstallDialog(QWidget(), 'v1.0.19', {'pc'})
-            dialog.workdir = Path(root)
-            calls = []
-            dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
-            dialog.update_pc()
-            self.assertEqual(calls[0][0], 'bash')
-            self.assertEqual(calls[0][3]['env_vars'], {'FRAMEWORK_PC_DEFER_RESTART': '1'})
-            calls[0][2]()
-            self.assertEqual(dialog.progress.value(), 3)
-            self.assertIn('Application Restart is required', dialog.state.text())
-            self.assertTrue(dialog.restart_button.isVisible() if dialog.isVisible() else not dialog.restart_button.isHidden())
-            with patch('subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
-                    patch('pc_gui.install_dialog.QApplication') as application:
-                dialog.restart_application()
-            self.assertEqual(scheduled.call_args.args[0][0:4],
-                             ['systemd-run', '--user', '--collect', '--on-active=2s'])
-            application.instance.return_value.quit.assert_called_once()
-            dialog.reject()
+        for steamvr in (False, True):
+            with self.subTest(steamvr=steamvr), tempfile.TemporaryDirectory() as root, \
+                    patch('pc_gui.common.STATE_DIR', Path(root) / 'state'):
+                source = Path(root) / 'source/pc'
+                source.mkdir(parents=True)
+                (source / 'install-pc.sh').write_text('#!/bin/bash\n')
+                parent = QWidget()
+                parent.status = {'steamvr': {'running': steamvr}}
+                dialog = FrameInstallDialog(parent, 'v1.0.19', {'pc'})
+                self.assertEqual(dialog.check_button.text(), 'Update PC Companion')
+                dialog.workdir = Path(root)
+                calls, timers = [], []
+                dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
+                dialog._pc_ready()  # downloaded: the install follows without another press
+                self.assertEqual(calls[0][0], 'bash')
+                self.assertEqual(calls[0][3]['env_vars'], {'FRAMEWORK_PC_DEFER_RESTART': '1'})
+                self.assertTrue(calls[0][3]['live'])
+                with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
+                    calls[0][2]()
+                if steamvr:
+                    # A restart would end the companion's SteamVR connection: it waits for the user.
+                    self.assertEqual(timers, [])
+                    self.assertIn('SteamVR is running on this PC', dialog.state.text())
+                    self.assertFalse(dialog.restart_button.isHidden())
+                else:
+                    self.assertEqual(dialog.progress.value(), 3)
+                    self.assertIn('opens again', dialog.state.text())
+                    self.assertEqual(timers, [dialog.restart_application])
+                with patch('subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
+                        patch('pc_gui.install_dialog.QApplication') as application:
+                    dialog.restart_application()
+                self.assertEqual(scheduled.call_args.args[0][0:4],
+                                 ['systemd-run', '--user', '--collect', '--on-active=2s'])
+                application.instance.return_value.quit.assert_called_once()
+                # The restarted tray service starts hidden; the note brings the window back, once.
+                from pc_gui.common import take_reopen
+                self.assertTrue(take_reopen())
+                self.assertFalse(take_reopen())
+                dialog.reject()
         self.assertIsNotNone(app)
+
+    def test_frame_update_is_one_press_and_shows_each_install_stage_live(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        app = QApplication.instance() or QApplication([])
+        parent = QWidget()
+        parent.frame_host = 'steamos@frame'
+        dialog = FrameInstallDialog(parent, 'v1.0.24', {'frame'})
+        self.assertEqual(dialog.check_button.text(), 'Update Frame')
+        self.assertTrue(dialog.developer_mode.isChecked(), 'an update needs no Developer Mode confirmation')
+        calls = []
+        dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
+        dialog._ready()  # readiness passed: the install starts without another press
+        self.assertEqual(calls[-1][0], 'ssh')
+        self.assertTrue(calls[-1][3]['live'])
+        self.assertEqual(dialog.progress.value(), 5)
+
+        class Output:
+            def __init__(self, *chunks):
+                self.chunks = list(chunks)
+
+            def readAllStandardOutput(self):
+                return self.chunks.pop(0) if self.chunks else b''
+        dialog.process = object()  # a step is running
+        out = Output(b'Checking Steam UI...\nFrameWork install: Building the native panel (about 20 sec',
+                     b'onds)\ng++ warning\n')
+        dialog._read_live(out)
+        self.assertEqual(dialog.step_text, 'Installing FrameWork on the Frame…', 'a half line waits for its end')
+        dialog._read_live(out)
+        self.assertEqual(dialog.step_text, 'Building the native panel (about 20 seconds)…')
+        self.assertIn('g++ warning', dialog.log.toPlainText())
+        dialog.step_started -= 12
+        dialog._show_step()
+        self.assertEqual(dialog.state.text(), 'Building the native panel (about 20 seconds)… · 12 s')
+        dialog.process = None
+        dialog.release_tag = 'v1.0.24'
+        dialog._paired()
+        self.assertIn('FrameWork 1.0.24 is running on the Frame', dialog.state.text())
+        self.assertIn('SteamVR did not need restarting', dialog.state.text())
+        self.assertEqual(dialog.progress.value(), dialog.progress.maximum())
+        dialog.reject()
+        self.assertIsNotNone(app)
+
+    def test_closing_the_window_keeps_the_tray_or_quits(self):
+        for keep in (True, False):
+            with self.subTest(keep=keep):
+                event = SimpleNamespace(accepted=None)
+                event.ignore = lambda: setattr(event, 'accepted', False)
+                event.accept = lambda: setattr(event, 'accepted', True)
+                hidden = []
+                fake = SimpleNamespace(close_to_tray=keep, tray=SimpleNamespace(isVisible=lambda: True), frame_view=None,
+                                       _dispose_frame_view=lambda: None, hide=lambda: hidden.append(True))
+                with patch('framework_gui.QApplication') as application:
+                    Window.closeEvent(fake, event)
+                self.assertEqual(event.accepted, not keep)
+                self.assertEqual(bool(hidden), keep)
+                self.assertEqual(application.instance.return_value.quit.called, not keep)
 
     def test_four_battery_sections_keep_exact_fraction(self):
         self.assertEqual(battery_fill_levels(None), (0, 0, 0, 0))
@@ -414,6 +488,9 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['connections', 'desktop_capture', 'cooling'])
             path.write_text(json.dumps({'dashboard_widgets': ['cooling'], 'dashboard_version': 2}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
+            self.assertTrue(read_settings(path)['close_to_tray'], 'closing keeps the tray by default')
+            path.write_text(json.dumps({'close_to_tray': False}))
+            self.assertFalse(read_settings(path)['close_to_tray'])
             # Frame Connection and Tweaks were folded into Connections and Desktop Capture: a saved
             # Dashboard shows those in their place (and size), once each.
             path.write_text(json.dumps({'dashboard_version': 2, 'dashboard_widgets': ['frame_connection', 'cooling', 'tweaks'],

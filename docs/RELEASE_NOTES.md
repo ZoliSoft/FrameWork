@@ -1,3 +1,24 @@
+# FrameWork v1.0.25 (development) — One-press updates that show their progress, tray option
+
+Tagged on `dev` (November 20); hardware acceptance remains open. Its own update runs through the
+previous version's updater: the new one is used from the next update on.
+
+- **Frame updates show what they are doing.** Choosing Update starts it at once: the readiness
+  check, copy, install and pairing run in one go (no Developer Mode checkbox for an update).
+  `install.sh` announces each stage (building the native panel, restarting FrameWork, waiting for
+  Steam's UI) and the dialog shows them as they happen with a seconds count, and the log fills in
+  live. It ends by saying FrameWork is running and that SteamVR did not need restarting (it never
+  does: FrameWork restarts on the Frame, so its panel closes and comes back). An update took about
+  35 seconds with no sign of progress before.
+- **PC companion updates are one press.** Update PC Companion downloads, installs and restarts
+  FrameWork PC, whose window opens again with a note of the version now running (the tray service
+  starts hidden; the updater leaves a short-lived note asking for the window). While SteamVR runs on
+  the PC the restart waits for a press instead: restarting the companion ends its SteamVR
+  connection, which can interrupt a running game.
+- **Keep Running in the Tray** (Settings → PC Companion → This App, on by default): off, closing
+  the window quits FrameWork PC; the companion service keeps running. The restart that frees the
+  web views' memory after closing to the tray is no longer logged by systemd as a failure.
+
 # FrameWork v1.0.24 (development) — A tidier PC Dashboard, visible size choices
 
 Tagged on `dev` (November 20), the second update installed from the PC app; hardware acceptance

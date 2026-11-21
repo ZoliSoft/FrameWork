@@ -8,6 +8,9 @@ PartOf=graphical-session.target
 ExecStart=/usr/bin/python3 -I %h/.local/share/framework-pc/framework_gui.py --tray
 Restart=on-failure
 RestartSec=1
+# 42: the window closed to the tray, and the app restarts to free the web views' memory.
+SuccessExitStatus=42
+RestartForceExitStatus=42
 
 [Install]
 WantedBy=graphical-session.target

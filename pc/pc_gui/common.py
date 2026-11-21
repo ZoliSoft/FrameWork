@@ -3,13 +3,14 @@ import json
 import os
 import re
 import shlex
+import time
 import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from customization import CLASSIC_COLORS, THEMES, theme_colors
 from desktop_utilities import DEFAULT_CONTENT_ROOT, content_folders
-from frame_install import version_tuple
+from frame_install import SOURCE_VERSION, version_tuple
 
 
 HERE = Path(__file__).resolve().parent.parent  # the folder holding framework_gui.py
@@ -119,6 +120,27 @@ DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_captur
 DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}
 
 
+# A restart after a PC companion update brings the window back: the tray service starts hidden
+# (--tray), so the updater leaves this note and the next start opens the window (and removes it).
+REOPEN_SECONDS = 120
+
+
+def request_reopen():
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (STATE_DIR / 'reopen').write_text(SOURCE_VERSION + '\n', encoding='utf-8')
+
+
+def take_reopen():
+    """True once after request_reopen(), if it was within REOPEN_SECONDS."""
+    note = STATE_DIR / 'reopen'
+    try:
+        fresh = time.time() - note.stat().st_mtime < REOPEN_SECONDS
+        note.unlink()
+    except OSError:
+        return False
+    return fresh
+
+
 def read_settings(path=GUI_FILE):
     try:
         data = json.loads(Path(path).read_text('utf-8'))
@@ -174,6 +196,7 @@ def read_settings(path=GUI_FILE):
             'card_order': order, 'card_sizes': sizes, 'card_rows': rows, 'card_grid': grid,
             'collapsed_cards': collapsed,
             'dashboard_widgets': dashboard_widgets,
+            'close_to_tray': data.get('close_to_tray') is not False if isinstance(data, dict) else True,
             'dismissed_update': dismissed}
 
 

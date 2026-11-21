@@ -12,6 +12,10 @@ from .widgets import SettingsGroup, ThemedSwitch, row, setting_row
 class CompanionMixin:
     """Part of the PC app's Window (framework_gui.py)."""
 
+    def _set_close_to_tray(self, on):
+        self.close_to_tray = bool(on)
+        self._save_settings()
+
     def _settings(self):
         self.settings_tabs = QTabWidget()
         self.settings_surface = QWidget()
@@ -66,6 +70,16 @@ class CompanionMixin:
         self.pairing_label = QLabel(pairing_summary(), objectName='rowHint')
         self.pairing_label.setWordWrap(True)
         group.add(setting_row('Pairing', self.pairing_label, renew))
+        layout.addWidget(group)
+
+        group = SettingsGroup('This App')
+        self.close_to_tray_switch = ThemedSwitch('')  # the row already names it
+        self.close_to_tray_switch.setAccessibleName('Keep running in the tray')
+        self.close_to_tray_switch.setChecked(self.close_to_tray)
+        self.close_to_tray_switch.toggled.connect(self._set_close_to_tray)
+        group.add(setting_row('Keep Running in the Tray',
+                              'Closing the window leaves FrameWork PC in the system tray. Off: closing the window '
+                              'quits it (the PC companion service keeps running).', self.close_to_tray_switch))
         layout.addWidget(group)
 
         group = SettingsGroup('Monitors')

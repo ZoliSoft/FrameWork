@@ -58,6 +58,8 @@ class UpdatesMixin:
         self.install_dialog = FrameInstallDialog(self, self.latest_release, {target})
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
+        # Choosing Update is the go-ahead: the update starts at once and shows each step.
+        self.install_dialog.check()
 
     def check_for_updates(self, manual=False):
         if self.update_process or self.manifest_process:

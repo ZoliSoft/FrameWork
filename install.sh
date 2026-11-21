@@ -9,6 +9,8 @@ for program in python3 systemctl ss; do
   command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
 done
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# One line per stage, so a long step shows what it is doing (the PC app's updater shows these live).
+stage() { printf 'FrameWork install: %s\n' "$*"; }
 ROOT="$HOME/.local/share/framework"
 RELEASES="$ROOT/releases"
 USER_UNITS="$HOME/.config/systemd/user"
@@ -21,6 +23,7 @@ if [[ -e "$ROOT/current" && ! -L "$ROOT/current" ]]; then
   echo 'ERROR: FrameWork current path is not a symlink. Refusing overwrite.' >&2
   exit 1
 fi
+stage 'Checking Steam access on the Frame'
 echo 'Checking Steam UI and debugger exposure before changing files...'
 python3 "$SOURCE_DIR/frameworkctl.py" preflight
 OPENVR_HEADERS='/opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers'
@@ -60,7 +63,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.24'
+VERSION='v1.0.25'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -103,6 +106,7 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+stage 'Copying FrameWork into place'
 
 cp -R "$SOURCE_DIR/framework" "$STAGE/"
 mkdir -p "$STAGE/modules/dock_folders"
@@ -134,12 +138,14 @@ mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
    "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
+  stage 'Building the native panel (about 20 seconds)'
   read -r -a QT_FLAGS <<<"$(pkg-config --cflags --libs Qt6WebEngineWidgets Qt6Svg vulkan)"
   # -Wno-subobject-linkage: the parts in native/overlay/ use the file's anonymous-namespace types.
   g++ -std=c++17 -O2 -fPIC -no-pie -Wno-subobject-linkage -I"$OPENVR_HEADERS" "$STAGE/native/frame_overlay.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib "${QT_FLAGS[@]}" -o "$STAGE/native/frame_overlay"
 fi
 if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
+  stage 'Building the Controls helper'
   # Controls: the aux button, knocks and headset taps (no Qt).
   g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/native/framework_input.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/native/framework_input"
@@ -149,11 +155,13 @@ if [[ "${FRAMEWORK_NATIVE_OVERLAY:-skip}" != skip ]]; then
   g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$STAGE/tools/perf_timing.cpp" \
     -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$STAGE/tools/perf_timing"
 fi
+stage 'Building the clipboard helper'
 read -r -a CLIP_FLAGS <<<"$(pkg-config --cflags --libs Qt6Gui)"
 g++ -std=c++17 -O2 -fPIC -no-pie "$STAGE/native/framework_clipboard.cpp" \
   "${CLIP_FLAGS[@]}" -o "$STAGE/native/framework_clipboard"
 cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
 # Compile every runtime module so a syntax error fails the install, not the service.
+stage 'Checking the service code'
 python3 -m compileall -q "$STAGE/framework" >/dev/null
 python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/frameworkctl.py"
 chmod -R u+rwX,go-rwx "$STAGE"
@@ -189,9 +197,11 @@ if [[ -S "/run/user/$UID_NOW/bus" ]]; then
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID_NOW}"
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$UID_NOW/bus}"
 fi
+stage 'Restarting FrameWork (its panel closes and comes back; SteamVR keeps running)'
 systemctl --user daemon-reload
 systemctl --user enable framework.service
 systemctl --user restart framework.service
+stage "Waiting for FrameWork to reach Steam's UI (up to 30 seconds)"
 READY=false
 for _ in {1..15}; do
   if systemctl --user is-active --quiet framework.service &&
@@ -227,5 +237,6 @@ DESKTOP
   command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname -- "$LAUNCHER")" || true
 fi
 COMMITTED=true
+stage 'Done'
 echo 'FrameWork installed and both Steam UI injections verified.'
 echo 'Consolidation remains off by default; enabling it hides assigned originals immediately.'

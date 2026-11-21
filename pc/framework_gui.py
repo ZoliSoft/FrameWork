@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
+from pc_gui.common import take_reopen  # noqa: E402
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST, FRAME_RPC_COMMAND,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
@@ -65,6 +66,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.card_grid = settings['card_grid']
         self.collapsed_cards = settings['collapsed_cards']
         self.dashboard_widgets = settings['dashboard_widgets']
+        self.close_to_tray = settings['close_to_tray']
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
         self.dashboard_refreshing = False
@@ -273,6 +275,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'collapsed_cards': self.collapsed_cards,
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dashboard_version': DASHBOARD_VERSION,
+                                    'close_to_tray': self.close_to_tray,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -321,14 +324,17 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.tray = tray
 
     def closeEvent(self, event: QCloseEvent):
-        if self.tray and self.tray.isVisible():
+        # Settings → PC Companion → Keep Running in the Tray: closing hides the window (the tray stays),
+        # or with it off quits FrameWork PC (the companion service keeps running either way).
+        if self.close_to_tray and self.tray and self.tray.isVisible():
             browser_open = self.frame_view is not None
             self._dispose_frame_view()
             self.hide()
             event.ignore()
             if browser_open and os.environ.get('INVOCATION_ID'):
                 # Qt WebEngine keeps its browser process resident after deleting a view.
-                # The user service restarts the lightweight tray after this window closes.
+                # The user service restarts the lightweight tray after this window closes
+                # (exit status 42: an expected restart, see framework-pc-gui.service).
                 QApplication.instance().exit(42)
         else:
             event.accept()
@@ -411,7 +417,12 @@ def main(argv=None):
         QLocalServer.removeServer(socket_name)
         if not server.listen(socket_name):
             raise RuntimeError('Cannot start the FrameWork GUI socket')
-    window = Window(tray_start=args.tray)
+    # After a PC companion update the restarted service starts in the tray; the updater asks for
+    # the window to come back.
+    reopened = take_reopen()
+    window = Window(tray_start=args.tray and not reopened)
+    if reopened:
+        window.message.setText(f'FrameWork PC {SOURCE_VERSION} is installed and running.')
     server.newConnection.connect(lambda: _activate(server, window))
     return app.exec()
 
