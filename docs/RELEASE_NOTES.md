@@ -1,3 +1,7 @@
+# FrameWork v1.0.26 (development) — Update test
+
+Tagged on `dev` (November 20) only to exercise v1.0.25's new updaters: no behaviour change.
+
 # FrameWork v1.0.25 (development) — One-press updates that show their progress, tray option
 
 Tagged on `dev` (November 20); hardware acceptance remains open. Its own update runs through the

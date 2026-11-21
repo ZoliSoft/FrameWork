@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.25'
+SOURCE_VERSION = '1.0.26'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
 
