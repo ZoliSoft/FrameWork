@@ -2422,6 +2422,43 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   window.FrameWorkUI.dispose();
 });
 
+test('PC Bracer preview keeps facing the Bracer when its fit, arm or FrameWork rail changes', async () => {
+  // The camera is aimed at the FrameWork button's rail. When the Bracer's data changes under it (a
+  // refit in the headset, the other arm, the button on another rail), it turns with the Bracer:
+  // aimed once and kept, it looked from the old side and the buttons sat behind the shell.
+  const fit={bracerRadius:.07,bracerLength:.3,bracerScale:.75,bracerFlare:.04,size:.045,railSize:.045,on:true,locked:false,frameworkButton:true};
+  const first={...fit,hand:'left',roll:65,tilt:0,railTurn:0,along:.19,lift:.055,side:-.035,spin:60,railStep:.035,buttonRotation:0,
+    rail:['home','manage'],placements:{framework:{face:0,along:.025,across:0},home:{face:0,along:.075,across:0},manage:{face:1,along:.125,across:0}}};
+  const refit={...first,roll:116.6159,tilt:-21.8706,railTurn:29.1947,spin:9.5216,
+    placements:{framework:{face:5,along:.025,across:0},home:{face:5,along:.075,across:0},manage:{face:4,along:.125,across:0}}};
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>{const e=new Element(tag);e.clientWidth=600;return e;},
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist:first,wristSecondary:{...first,hand:'right'},
+      bracer:{on:true,tracked:true,open:true,module:''},bracerSecondary:{on:true,tracked:true,open:true,module:''}}};
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'preview',frameworkCall(raw){
+    const r=JSON.parse(raw);queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  const stage=()=>find(panel,e=>e.attributes.get('aria-label')==='Rotate Bracer preview');
+  const geometry=()=>descendants(stage()).filter(e=>e.tag==='polygon').map(e=>e.getAttribute('points')).join('|');
+  const facing=()=>descendants(stage()).filter(e=>e.tag==='button'&&/^FrameWork button/.test(e.attributes.get('aria-label')||''))
+    .map(e=>e.dataset.fwFacing).join();
+  assert.equal(facing(),'true');
+  for(const wrist of [refit,{...refit,hand:'right'}]){
+    state.panel_state.wrist=wrist;window.FrameWorkUI.receiveState({...state,pushed:1});await flush();await flush();
+    assert.equal(facing(),'true','the FrameWork button still faces the camera');
+    const updated=geometry();
+    // The same as a fresh look at this Bracer (Reset View aims the camera anew).
+    find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');
+    assert.equal(geometry(),updated);
+  }
+  window.FrameWorkUI.dispose();
+});
+
 test('Bracer layout: icons point as they do on each arm, whatever rotation that arm needs', async () => {
   // A left and a right Bracer as fitted on a Frame (2026-11-20): the left needs All Button Rotation
   // -180° for its icons to stand upright on the arm, the right none. Both read upright in the layout.

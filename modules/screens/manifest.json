@@ -1,5 +1,5 @@
 {
-  "id":"screens", "name":"Monitors", "icon":"monitor", "version":"1.0.27",
+  "id":"screens", "name":"Monitors", "icon":"monitor", "version":"1.0.28",
   "api_version":1, "built_in":true, "contexts":{},
   "permissions":["framework.screens.pc_companion"], "privileged":false,
   "notes":"Controls PC-owned monitor visibility, placement locks, size, curvature and portal virtual displays through the paired companion. Never opens an additional OpenVR connection."

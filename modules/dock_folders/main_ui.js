@@ -4843,9 +4843,13 @@
     const resetCamera=face=>{
       bracerPreviewFace=face;Object.assign(orbit,{yaw:0,pitch:0,roll:0});orbit.base=null;renderCuffStage(wrist,native);
     };
+    // The camera looks at the chosen rail from outside. It is aimed again whenever what it was
+    // aimed from changes (the fit, the arm, the rail), keeping the user's turns: aimed once and
+    // kept, a change left it looking from the old side, the buttons behind the shell.
+    const baseFor=JSON.stringify([viewFace,away,basis.down,basis.circum,basis.face]);
     const getBase=()=>{
-      if(!orbit.base){const t=viewFace*Math.PI/4,radial=unit(add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t))));
-        const x=mul(basis.down,away);orbit.base=[x,unit(cross(radial,x)),radial];}
+      if(!orbit.base||orbit.baseFor!==baseFor){const t=viewFace*Math.PI/4,radial=unit(add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t))));
+        const x=mul(basis.down,away);orbit.base=[x,unit(cross(radial,x)),radial];orbit.baseFor=baseFor;}
       return orbit.base;
     };
     const radius=along=>(shape.radius+shape.flare*along/shape.length)/Math.cos(Math.PI/8);

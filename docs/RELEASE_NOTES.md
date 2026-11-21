@@ -1,3 +1,14 @@
+# FrameWork v1.0.28 (development) — The PC Bracer preview keeps facing the Bracer
+
+Tagged on `dev` (November 20); hardware acceptance remains open.
+
+- **Frame Controls → Bracer's 3D preview keeps its buttons on the outside.** The camera was aimed
+  at the FrameWork button's rail once and kept. When the Bracer's data changed under it (a refit in
+  the headset, the other arm, the fit sliders, the button on another rail) it looked from the old
+  side, and the buttons sat on the far faces, inside the shell, until the other Bracer, Reset View
+  or the rail arrows aimed it again. It is now aimed again whenever any of those change, keeping
+  the turns made with the mouse.
+
 # FrameWork v1.0.27 (development) — Closing to the tray works from a menu launch
 
 Tagged on `dev` (November 20); hardware acceptance remains open.
