@@ -22,15 +22,17 @@ fixture=r'''
 static std::set<std::string> created;
 static std::map<vr::VROverlayHandle_t,std::string> handles;
 static int transforms=0,shows=0,widths=0;
+static std::map<vr::VROverlayHandle_t,int> pictures;
 static uintptr_t noop(){return 0;}
 static vr::EVROverlayError transform(void*,vr::VROverlayHandle_t,vr::TrackedDeviceIndex_t,const vr::HmdMatrix34_t*){++transforms;return vr::VROverlayError_None;}
 static vr::EVROverlayError show(void*,vr::VROverlayHandle_t){++shows;return vr::VROverlayError_None;}
 static vr::EVROverlayError width(void*,vr::VROverlayHandle_t,float){++widths;return vr::VROverlayError_None;}
+static vr::EVROverlayError raw(void*,vr::VROverlayHandle_t handle,void*,uint32_t,uint32_t,uint32_t){++pictures[handle];return vr::VROverlayError_None;}
 static vr::EVROverlayError create(void*,const char *key,const char*,vr::VROverlayHandle_t *out){static uint64_t next=0;assert(created.insert(key).second);*out=++next;handles[*out]=key;return vr::VROverlayError_None;}
 static vr::EVROverlayError destroy(void*,vr::VROverlayHandle_t handle){assert(handles.count(handle));created.erase(handles[handle]);handles.erase(handle);return vr::VROverlayError_None;}
 int main(){
   QJsonArray previewGeometry;
-  void *table[256];for(auto &p:table)p=reinterpret_cast<void*>(noop);table[CREATE_SLOT]=reinterpret_cast<void*>(create);
+  void *table[256];for(auto &p:table)p=reinterpret_cast<void*>(noop);table[CREATE_SLOT]=reinterpret_cast<void*>(create);table[RAW_SLOT]=reinterpret_cast<void*>(raw);
   table[TRANSFORM_SLOT]=reinterpret_cast<void*>(transform);table[SHOW_SLOT]=reinterpret_cast<void*>(show);table[WIDTH_SLOT]=reinterpret_cast<void*>(width);
   table[DESTROY_SLOT]=reinterpret_cast<void*>(destroy);
   struct Fake{void **table;} fake{table};auto *overlay=reinterpret_cast<vr::IVROverlay*>(&fake);
@@ -53,7 +55,8 @@ int main(){
       const auto actualFrame=menu->buttonFrame("home");
       const auto vec=[](V3 p){return QJsonArray{p.x,p.y,p.z};};
       previewGeometry.append(QJsonObject{{"wrist",menu->settings.json()},{"origin",vec(actualFrame.origin)},
-        {"face",vec(actualFrame.face)},{"up",vec(actualFrame.up)},{"across",vec(actualFrame.across)}});
+        {"face",vec(actualFrame.face)},{"up",vec(actualFrame.up)},{"across",vec(actualFrame.across)},
+        {"handleRail",menu->settings.handleRail()}});
     }
   }
   left.settings.frameworkButton=false;assert(right.settings.frameworkButton==false);
@@ -76,6 +79,32 @@ int main(){
   left.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(transforms==firstTransforms+8);
   left.updateCuff(false,identity,identity,false,{},nullptr,nullptr);
   left.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(shows==firstShows+8);
+  // Unlocked by the Bracer's own Edit / Lock button (no apply()), the handle still gets its picture.
+  {
+    auto &menu=right;menu.settings=WristSettings{};menu.settings.left=false;menu.hand=2;
+    menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(menu.bodyGrip && !pictures[menu.bodyGrip]);
+    menu.settings.locked=false;menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);
+    assert(pictures[menu.bodyGrip]==1);
+    menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(pictures[menu.bodyGrip]==1);
+  }
+  // The handle starts on the Bottom-inner rail of each arm (the page's cuffRails names), and turns
+  // to face the wearer, upright as the world is.
+  {
+    WristSettings first,second;second.left=false;
+    assert(first.handleFace==-1 && first.handleRail()==2 && second.handleRail()==6);
+    second.load(QJsonObject{{"handleFace",3}});assert(second.handleRail()==3);
+    second.load(QJsonObject{{"handleFace",-1}});assert(second.handleRail()==6);
+    second.load(QJsonObject{{"handleFace",8}});assert(second.handleFace==-1);
+    assert(first.json().value("handleKnown").toBool() && first.json().value("handleFace").toInt()==-1);
+    auto &menu=left;
+    const auto fixed=menu.handleFrame();
+    menu.viewer=fixed.origin+V3{.1f,.3f,-.4f};menu.viewerUp=V3{0,1,0};menu.haveViewer=true;
+    const auto facing=menu.handleFrame();
+    assert(length(facing.origin-fixed.origin)<1e-6 && dot(facing.face,unit(menu.viewer-facing.origin))>.9999f);
+    assert(std::abs(dot(facing.across,V3{0,1,0}))<1e-5 && dot(facing.up,V3{0,1,0})>0);
+    assert(length(cross(facing.across,facing.up)-facing.face)<1e-5);
+    menu.haveViewer=false;right.settings=WristSettings{};right.settings.on=false;right.settings.left=false;
+  }
   // A tilted controller-model tip ray must land on all eight faces. Using the
   // controller's raw -Z axis would miss these targets.
   void *systemTable[256];for(auto &p:systemTable)p=reinterpret_cast<void*>(noop);
@@ -197,7 +226,7 @@ int main(){
   geometry.write(QJsonDocument(previewGeometry).toJson(QJsonDocument::Compact));geometry.close();
   std::cout<<"native dual Bracer settings, namespaces and transformed touch geometry passed\n";
 }
-'''.replace('CREATE_SLOT',str(create)).replace('DESTROY_SLOT',str(names.index('DestroyOverlay'))).replace('TRANSFORM_SLOT',str(names.index('SetOverlayTransformTrackedDeviceRelative'))).replace('SHOW_SLOT',str(names.index('ShowOverlay'))).replace('WIDTH_SLOT',str(names.index('SetOverlayWidthInMeters'))).replace('/mnt/Data/FrameWork/native/framework.svg',str(root/'native/framework.svg'))
+'''.replace('CREATE_SLOT',str(create)).replace('DESTROY_SLOT',str(names.index('DestroyOverlay'))).replace('TRANSFORM_SLOT',str(names.index('SetOverlayTransformTrackedDeviceRelative'))).replace('SHOW_SLOT',str(names.index('ShowOverlay'))).replace('WIDTH_SLOT',str(names.index('SetOverlayWidthInMeters'))).replace('RAW_SLOT',str(names.index('SetOverlayRaw'))).replace('/mnt/Data/FrameWork/native/framework.svg',str(root/'native/framework.svg'))
 (dest/'main.cpp').write_text(fixture)
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6WebEngineWidgets','Qt6Svg','vulkan'],text=True))
 subprocess.run(['g++','-std=c++17','-O0','-Wno-subobject-linkage','-fPIC','-pthread','-I'+str(headers),'-I'+str(root/'native'),str(dest/'main.cpp'),*flags,

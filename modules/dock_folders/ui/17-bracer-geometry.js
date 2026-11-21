@@ -71,15 +71,22 @@
   const RAIL_NAMES=['Top','Top-outer','Outer','Bottom-outer','Bottom','Bottom-inner','Inner','Top-inner'];
   const RAIL_HINTS={0:'thumb side',2:'back of the hand',4:'little-finger side',6:'palm side'};
   function cuffRails(wrist){
-    const {dot,sub,mul,unit,add}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
+    const {dot,sub,mul,unit,add,cross}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
     const flat=v=>sub(v,mul(basis.down,dot(v,basis.down)));
     let up=flat([0,1,0]);if(Math.hypot(...up)<.2)up=flat([0,0,-1]);up=unit(up);
-    const outer=unit(sub(flat(away),mul(up,dot(away,up))));
+    // Across the arm, on the side away from the body; when the arm points straight across (no such
+    // side), always the same one, as the overlay picks it (WristSettings::railFace).
+    const side=unit(cross(up,basis.down)),outer=dot(side,away)<-1e-4?mul(side,-1):side;
     const angle=face=>{const t=face*Math.PI/4,radial=add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t)));
       return Math.atan2(dot(radial,outer),dot(radial,up));};
     const turn=Math.sin(angle(1)-angle(0))<0?-1:1,first=Math.round(angle(0)/(Math.PI/4));
     return Array.from({length:8},(_,face)=>{const order=((first+turn*face)%8+8)%8;
       return {face,order,name:RAIL_NAMES[order],hint:RAIL_HINTS[order]||''};});
+  }
+  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom-inner for this fit, as the
+  // overlay works it out (WristSettings::handleRail).
+  function cuffHandleFace(wrist){
+    return Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0&&wrist.handleFace<8?wrist.handleFace:cuffRails(wrist).find(rail=>rail.order===5).face;
   }
   // A rail drawn as one side of the octagon seen end-on, the outside of the arm on the outside.
   function railGlyph(order,hand){

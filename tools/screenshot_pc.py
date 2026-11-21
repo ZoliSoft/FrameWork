@@ -64,10 +64,11 @@ def steps(win, js, preview_js):
         tour.append((f'frame-panel-controls-{name}', [frame('panel'), page('controls'),
                                                       click(f'[data-fw-tab="controls:{name}"]')]))
     tour.append(('frame-bar', [frame('bar')]))
-    for name in ('appearance', 'docking'):
-        tour.append((f'frame-panel-{name}', [frame('panel'), click(f'[data-fw-tab="manage-panel:{name}"]')]))
+    # The Panel's settings are one pane: its top, and scrolled to the end (Docking and Apps).
+    tour.append(('frame-panel-settings', [frame('panel')]))
+    tour.append(('frame-panel-settings-bottom', [frame('panel'), lambda: js(to_bottom)]))
     tour.append(('frame-bracer', [frame('bracer')]))
-    for name in ('buttons', 'panel', 'behavior'):
+    for name in ('buttons', 'fit', 'behavior'):
         tour.append((f'frame-bracer-{name}', [frame('bracer'),
                                               click(f'[data-fw-tab$=":{name}"][data-fw-tab^="bracer-"]')]))
     tour.append(('frame-bracer-secondary', [frame('bracer'),

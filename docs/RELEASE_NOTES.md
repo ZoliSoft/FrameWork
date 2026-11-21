@@ -1,3 +1,26 @@
+# FrameWork v1.0.30-beta.4 (beta) — Bracers and Panel settings, set up from the PC any time
+
+A beta, tagged on `dev`. Hardware acceptance remains open (new checks B-10 to B-12 and D-11).
+The overlay changes load with the next normal SteamVR restart on the Frame.
+
+- **Frame Controls works without the Frame.** The PC app remembers what the Frame last sent, so the
+  Panel and Bracers (their settings and the VR preview) stay available while the Frame is off,
+  asleep or out of reach, including after closing and reopening the window. Panel and Bracer
+  changes made then show at once, are kept on the PC, and are sent to the Frame by themselves when
+  it answers again; if it refuses one, the window says which. Other changes still need the Frame.
+- **The Bracer's move handle always shows.** Turning on editing from the Bracer's own Edit / Lock
+  button left the four-arrow handle without its picture: it could be grabbed but not seen. It now
+  turns to face you wherever the arm is held, and starts on the Bottom-inner rail of either arm
+  (Bracers saved before move there once; Reset Handle goes back to it).
+- **Handle Rail opens in the headset.** Its list is now the panel's own, like the other lists; the
+  browser list it used could not open inside the headset's panel.
+- **Easy Setup for two Bracers.** Bracers → Fit → Mirror to Secondary (or Mirror Primary on the
+  secondary) places the other Bracer as the primary's mirror image on the other arm: where it sits,
+  its body and its handle. Its buttons and behavior stay.
+- **Panel settings are one page** (Appearance, Docking and Apps), like the Command Bar's and the
+  Bracers'. NavBar Side is gone from Settings; a side chosen before stays as it is.
+- The Bracer settings are called **Bracers** throughout, including the PC's Frame Controls tab.
+
 # FrameWork v1.0.30-beta.3 (beta) — the Monitors helper updates with FrameWork
 
 A beta, tagged on `dev`. Hardware acceptance remains open.

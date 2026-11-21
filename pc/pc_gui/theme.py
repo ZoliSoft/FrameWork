@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER
 from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, HERE, ICON, ICON_TEMPLATE, SSH_SHARED,
                      frame_state_serial, parse_frame_status, parse_frame_theme)
+from .offline import offline_frame, offline_sync
 from .widgets import action_icon, render_icon, themed_svg
 
 
@@ -279,6 +280,9 @@ class ThemeMixin:
         self._frame_online = online
         if online and getattr(self, '_pairing_checked', None) != self.frame_host:
             self._refresh_pairing()
+        # Panel and Bracer changes made while the Frame was away go to it now.
+        if online and offline_frame(self).has_pending(self.frame_host):
+            offline_sync(self).start()
         if not self.frame_view or not self._frame_view_ready:
             self._frame_serial = serial if online else None
             return

@@ -127,7 +127,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracer' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracers' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -151,8 +151,8 @@
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings, and ' +
-      'changes cannot be sent until it answers again.', 'fw-error fw-offline'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. Panel ' +
+      'and Bracer changes are kept on this PC and sent when it answers again; other changes wait for it.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();

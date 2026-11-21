@@ -82,7 +82,7 @@
     const pcSettings=desktopControls&&!desktopPanelSetup;
     const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
       ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['system','System']]);
-    if(pcSettings)block(node('p','Panel, Command Bar and Bracer settings are in Frame Controls, beside their VR preview. Folders, '+
+    if(pcSettings)block(node('p','Settings for the Panel, Command Bar and Bracers are in Frame Controls, beside their VR preview. Folders, '+
       'backups and the PC capture service are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
@@ -92,8 +92,8 @@
       });
       renderVrSettings();
     }else if(tab==='panel'){
-      const section=subnav('manage-panel','Panel settings',[['appearance','Appearance'],['docking','Docking'],['apps','Apps']]);
-      if(section==='appearance')group('Panel Appearance',()=>{
+      // One pane, like the Command Bar's and the Bracers': how the panel looks, how it docks, its apps.
+      group('Panel Appearance', () => {
         setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
           'fwIconSize'), '', {group:'Icon Size'});
         if (panelHost) {
@@ -106,34 +106,21 @@
             else if (level > 0) native.zoom?.(TEXT_SIZES[size] / level);
           }, 'fwTextSize'), '', {group:'Text Size'});
         }
-        // Which side of the panel its navigation bar is on. (Where the panel and the Command Bar
-        // dock is chosen by dropping them beside or above the window.)
-        const side = dock().nav_side === 'left' ? 'left' : 'right';
-        const sides = segmented('NavBar Side', [['left', 'Left'], ['right', 'Right']], side,
-          next => request('set_panel_sides', {nav_side:next}));
-        for (const button of sides.children) button.dataset.fwSide = 'nav_side:' + (button.textContent === 'Left' ? 'left' : 'right');
-        setting('NavBar Side', sides, 'The side of the panel its module icons are on.');
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
             hint:'While streaming, the Panel and Command Bar step aside on the PC’s Desktop, Library and Settings ' +
               'tabs, where docking can’t attach. The FrameWork button brings them back.'});
-
-        block(node('p','Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.','fw-muted'));
+        block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
+          'fw-muted'));
       });
-      else if(section==='docking'){
-      if (panelHost) {
-        const native = panelHost;
-        group('Docking', () => {
-          // Space between the active window and the docked panel.
-          gapSetting('dock_gap', 'Panel Gap');
-          actions(action('Reset Panel', () => native.reset()));
-          block(node('p', native.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
-            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
-            'docking is in its own settings.', 'fw-muted'));
-        });
-      }
-        if(!panelHost)statusBanner('off','Panel docking unavailable','Connect the native Frame panel to change docking.');
-      }else{
+      group('Docking', () => {
+        // Space between the active window and the docked panel.
+        gapSetting('dock_gap', 'Panel Gap');
+        if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
+        block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
+          'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
+          'docking is in its own settings.', 'fw-muted'));
+      });
       group('Apps', () => {
         switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
           {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
@@ -153,7 +140,6 @@
           }
         }
       });
-      }
     }else if(tab==='bar'){
       renderBarSettings(panelHost);
     }else if(tab==='bracers'){

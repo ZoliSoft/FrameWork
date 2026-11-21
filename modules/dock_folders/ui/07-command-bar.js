@@ -341,7 +341,7 @@
   function selectBracer(which,notify=true) {
     if(!['primary','secondary'].includes(which) || which===bracerSelection)return;
     bracerSelection=which;dropBracerStage();bracerContent=null;bracerLiveKey='';bracerModule='';bracerTarget=null;
-    bracerEditButton='framework';bracerPreviewFace=null;wristResetConfirm=false;
+    bracerEditButton='framework';bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
     if(notify)window.frameworkSelectBracer?.(which);
     render();
   }

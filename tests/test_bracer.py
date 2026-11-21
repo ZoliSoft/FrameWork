@@ -37,7 +37,8 @@ class BracerSettingsTests(unittest.TestCase):
         self.assertEqual(clean['rail'],['home','bracer_lock'])
         self.assertEqual(set(clean['placements']),{'home'})
         self.assertEqual(clean['buttonRotations'],{'home':90})
-        for invalid in ({'handleFace':8},{'handleFace':True},{'handleAlong':1.1},
+        self.assertEqual(valid_wrist({'handleFace':-1,'handleKnown':True}),{'handleFace':-1,'handleKnown':True})
+        for invalid in ({'handleFace':8},{'handleFace':-2},{'handleFace':True},{'handleKnown':1},{'handleAlong':1.1},
                         {'handleOffset':-.01},{'handleRotation':181},{'handleGuide':1}):
             self.assertIsNone(valid_wrist(invalid),invalid)
         async def exercise(folder):
@@ -51,6 +52,20 @@ class BracerSettingsTests(unittest.TestCase):
             self.assertFalse(saved['wrist']['handleGuide'])
             self.assertEqual(saved['wristSecondary']['handleFace'],3)
             self.assertEqual(saved['wristSecondary']['handleAlong'],.25)
+            # -1: the Bottom-inner rail of the fit, which the overlay works out.
+            await worker.panel_action({'action':'wrist','handleFace':-1})
+            self.assertEqual(worker.load_placement()['wrist']['handleFace'],-1)
+            # A Bracer saved before handleKnown had its handle on rail 0 by default: it moves to the
+            # Bottom-inner rail once. Saved since, rail 0 is the user's choice and stays.
+            path=worker.placement_path();raw=json.loads(path.read_text())
+            for name in ('wrist','wristSecondary'):raw[name].pop('handleKnown',None);raw[name]['handleFace']=0
+            path.write_text(json.dumps(raw))
+            saved=worker.load_placement()
+            self.assertEqual((saved['wrist']['handleFace'],saved['wristSecondary']['handleFace']),(-1,-1))
+            self.assertTrue(saved['wrist']['handleKnown'])
+            await worker.panel_action({'action':'wrist','handleFace':0})
+            self.assertEqual(worker.load_placement()['wrist']['handleFace'],0)
+            self.assertEqual(worker.load_placement()['wristSecondary']['handleFace'],-1)
         with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
 
     def test_eight_faces_fit_ranges_and_independent_launcher(self):

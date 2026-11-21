@@ -73,7 +73,7 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
                  'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0,
                  'retractAway': False, 'retractAfter': 0.0, 'frameworkButton': True,
                  'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
-                 'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':0,'handleAlong':.5,'handleOffset':.025,
+                 'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':-1,'handleKnown':True,'handleAlong':.5,'handleOffset':.025,
                  'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {}}
 DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
@@ -111,16 +111,17 @@ WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
 def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
-                          'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','buttonSizingKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','buttonSizingKnown'):
+    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
             result[key] = value[key]
     if 'handleFace' in value:
-        if type(value['handleFace']) is not int or not 0<=value['handleFace']<8:return None
+        # A rail (0-7), or -1: the Bottom-inner rail of the Bracer's fit, worked out by the overlay.
+        if type(value['handleFace']) is not int or not -1<=value['handleFace']<8:return None
         result['handleFace']=value['handleFace']
     if 'hand' in value:
         if value['hand'] not in ('left', 'right'):
@@ -366,7 +367,11 @@ class OverlayWorker:
                         if not saved.get('buttonSizingKnown'):
                             for before,after in ((.025,.035),(.03,.045),(.04,.06)):
                                 if abs(saved.get('railSize',.03)-before)<1e-5:saved['railSize']=after;break
-                        wrist={**defaults,**saved,'buttonSizingKnown':True}
+                        # Before handleKnown, every saved Bracer had the handle on its first rail;
+                        # it now starts on the Bottom-inner rail, facing the wearer.
+                        if not saved.get('handleKnown'):
+                            saved['handleFace']=-1
+                        wrist={**defaults,**saved,'buttonSizingKnown':True,'handleKnown':True}
                         try:placement[key]={**wrist,'placements':{**wrist.get('placements',{}),**pack_bracer_slots(wrist)}}
                         except ValueError:pass  # Retain an overfull saved layout for correction.
             return placement

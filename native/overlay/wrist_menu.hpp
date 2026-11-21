@@ -167,6 +167,11 @@ class WristMenu {
       poseOk = placedDevice == hand && wrist.bPoseIsValid && wrist.bDeviceIsConnected && head.bPoseIsValid;
       if (poseOk) {
         wristPose = wrist.mDeviceToAbsoluteTracking; headPose = head.mDeviceToAbsoluteTracking;
+        // The wearer's eyes and the world's up, in the controller's space: the handle turns to face them.
+        const vr::HmdMatrix34_t toHand=invertRigid(wristPose);
+        viewer=::apply(toHand,column(headPose,3));
+        viewerUp=unit(::apply(toHand,column(wristPose,3)+V3{0,1,0})-::apply(toHand,column(wristPose,3)));
+        haveViewer=true;
         const V3 centre = ::apply(wristPose, column(offset, 3));
         const V3 face = unit(::apply(wristPose, column(offset, 3) + column(offset, 2)) - centre);
         const float facing = dot(face, unit(column(headPose, 3) - centre));
@@ -407,7 +412,7 @@ class WristMenu {
     // Unlocked: a Lock button beside the Bracer button, and a card under the arm saying how to
     // move things; the button and arm buttons wear a dashed ring (see picture).
     if (settings.locked != drawnLocked) {
-      drawnLocked = settings.locked; drawn = -1;
+      drawnLocked = settings.locked; drawn = -1; shellDirty = true;
       for (Item &item : items) item.drawn = -1;
     }
     const bool arranging = settings.on && !settings.locked && poseOk;
@@ -541,10 +546,21 @@ class WristMenu {
     auto f=spotFrame(spot);turnAxes(f.across,f.up,settings.rotation(name));return f;
   }
   Frame panelFrame()const{return spotFrame(settings.spot(module.isEmpty()?"framework":module));}
+  // The four-arrow handle: standing out from its rail, turned to face the wearer (upright as the
+  // world is), so it shows from wherever the arm is held. Its Lock button and guide go with it.
   Frame handleFrame()const{
-    auto f=spotFrame({settings.handleFace,settings.handleAlong*settings.bracerLength,0});
-    f.origin=f.origin+f.face*(settings.handleOffset*settings.bracerScale);turnAxes(f.across,f.up,settings.handleRotation);return f;
+    auto f=spotFrame({settings.handleRail(),settings.handleAlong*settings.bracerLength,0});
+    f.origin=f.origin+f.face*(settings.handleOffset*settings.bracerScale);
+    if(haveViewer){
+      const V3 toward=viewer-f.origin;
+      if(length(toward)>.05f){
+        const V3 face=unit(toward),across=cross(viewerUp,face);
+        if(length(across)>.1f){f.face=face;f.across=unit(across);f.up=cross(f.face,f.across);}
+      }
+    }
+    turnAxes(f.across,f.up,settings.handleRotation);return f;
   }
+  V3 viewer{},viewerUp{0,1,0};bool haveViewer=false;
   vr::HmdMatrix34_t buttonPose(const QString &name) const {const auto f=buttonFrame(name);return fromAxes(f.across,f.up,f.face,f.origin);}
   static bool faceViewed(const Frame &f,const vr::HmdMatrix34_t &wrist,const vr::HmdMatrix34_t &head,float angle){
     const auto at=::apply(wrist,f.origin),normal=unit(::apply(wrist,f.origin+f.face)-at);
@@ -576,7 +592,7 @@ class WristMenu {
     if(visible)overlay->ShowOverlay(shell[side]);else overlay->HideOverlay(shell[side]);state.shown=visible;
   }
   vr::VROverlayHandle_t landing=0,bodyGrip=0;
-  bool shellDirty=true,bodyShown=false,bodyLaser=false,bodyArmed=false;
+  bool shellDirty=true,bodyShown=false,bodyLaser=false,bodyArmed=false,bodyDrawn=false;
   int landingLook=-1;
   std::optional<bracer::Spot> dropSpot;
   bool dropAllowed=false;
@@ -619,7 +635,7 @@ class WristMenu {
     if(bodyShown){
       const Frame f=handleFrame();
       const auto pose=fromAxes(f.across,f.up,f.face,f.origin);
-      if(shellDirty){QImage image(96,96,QImage::Format_RGBA8888_Premultiplied);image.fill(Qt::transparent);QPainter p(&image);p.setPen(QPen(colors[1],5));p.setBrush(colors[0]);p.drawRoundedRect(3,3,90,90,15,15);p.drawLine(22,48,74,48);p.drawLine(48,22,48,74);p.drawLine(22,48,32,38);p.drawLine(22,48,32,58);p.drawLine(74,48,64,38);p.drawLine(74,48,64,58);p.drawLine(48,22,38,32);p.drawLine(48,22,58,32);p.drawLine(48,74,38,64);p.drawLine(48,74,58,64);p.end();upload(bodyGrip,image,.028f*settings.bracerScale);}
+      if(shellDirty || !bodyDrawn)drawBodyGrip();
       overlay->SetOverlayTransformTrackedDeviceRelative(bodyGrip,hand,&pose);
       float depth=1,distance=1;if(havePoint)distance=discDistance(point,::apply(wrist,f.origin),unit(::apply(wrist,f.origin+f.face)-::apply(wrist,f.origin)),.014f*settings.bracerScale,depth);
       const bool near=touchTarget==kTargetBody && depth>-.03f && distance<=settings.touch;
@@ -641,6 +657,15 @@ class WristMenu {
   // Where the panel's foot is measured from: beside the middle of the arm's buttons.
   V3 panelBase(const Frame &f) const {
     return f.origin + f.up*(settings.railSize*settings.bracerScale/2);
+  }
+  // The handle's picture: four arrows on a tile. Drawn whenever it is about to show without one.
+  void drawBodyGrip(){
+    QImage image(128,128,QImage::Format_RGBA8888_Premultiplied);image.fill(Qt::transparent);
+    QPainter p(&image);p.setRenderHint(QPainter::Antialiasing);p.scale(128/96.,128/96.);
+    p.setPen(QPen(colors[1],5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));p.setBrush(colors[0]);p.drawRoundedRect(3,3,90,90,15,15);
+    p.drawLine(22,48,74,48);p.drawLine(48,22,48,74);p.drawLine(22,48,32,38);p.drawLine(22,48,32,58);p.drawLine(74,48,64,38);
+    p.drawLine(74,48,64,58);p.drawLine(48,22,38,32);p.drawLine(48,22,58,32);p.drawLine(48,74,38,64);p.drawLine(48,74,58,64);p.end();
+    upload(bodyGrip,image,.028f*settings.bracerScale);bodyDrawn=true;
   }
   vr::HmdMatrix34_t armPanel(const Frame &f, float h) const {
     const V3 foot = panelBase(f) + f.across * settings.panelX + f.up * settings.panelY + f.face * settings.panelZ;

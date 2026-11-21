@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from .common import FRAME_RPC_COMMAND, SPLASH_NAME, SSH_SHARED
 from .files import FilesMixin
+from .offline import SSH_FAILED, frame_away, offline_frame, offline_sync, queueable
 
 
 class FrameBridge(QObject):
@@ -44,6 +45,14 @@ class FrameBridge(QObject):
             if request.get('action') == 'menu_state':
                 self._deliver(ident, {'ok': True, 'value': {'open': True}})
                 return
+            # Away (or with earlier changes still to send), Panel and Bracer changes wait on this PC.
+            store = offline_frame(self.window)
+            if (queueable(request.get('action'), request.get('arg')) and
+                    (frame_away(self.window) or store.has_pending(self.window.frame_host)) and
+                    self._queue(ident, request)):
+                if not frame_away(self.window):
+                    offline_sync(self.window).start()
+                return
             self._run(request, ident)
         except (ValueError, KeyError, TypeError) as exc:
             self.window.message.setText('Frame request: ' + str(exc)[:150])
@@ -75,12 +84,48 @@ class FrameBridge(QObject):
             self._deliver(ident, {'ok': False, 'error': 'Could not start SSH to the Frame'})
             process.deleteLater()
 
+    def _queue(self, ident, request):
+        """Keeps a change for when the Frame answers, and shows it applied."""
+        host = self.window.frame_host
+        if not offline_frame(self.window).queue(host, request['action'], request.get('arg')):
+            return False
+        self._deliver_remembered(ident, {'ok': True})
+        return True
+
+    def _deliver_remembered(self, ident, fallback):
+        """The remembered state, with the changes waiting to be sent, as the answer to `ident`."""
+        away = frame_away(self.window)
+        shown = offline_frame(self.window).shown(self.window.frame_host, offline=away)
+        if shown is None:
+            self._deliver(ident, fallback)
+            return
+        reply = json.dumps({'ok': True, 'value': shown}, ensure_ascii=True)
+        script = ('(()=>{if(!window.FrameWorkUI)return false;FrameWorkUI.receive(' + str(ident) + ',' + reply + ');' +
+                  ('FrameWorkUI.receiveState(' + json.dumps(shown, ensure_ascii=True) + ');' if ident == 2147483647 else '') +
+                  ('FrameWorkUI.connection?.(false);' if away else '') + 'return true;})()')
+        self.view.page().runJavaScript(script, lambda delivered: setattr(self, '_state_loaded', True) if delivered else None)
+        for other in (self.window.frame_view, self.window.preview_view):
+            if other is not None and other is not self.view:
+                other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' + json.dumps(shown, ensure_ascii=True) + ');' +
+                                           ('window.FrameWorkUI?.connection?.(false);' if away else ''))
+
     def _finished(self, process, ident, code, action=None, request=None):
         if process not in self.pending:
             return
         self.pending.remove(process)
         if ident == 2147483647:
             self._refresh_pending = False
+        if code != 0 and action == 'get_state' or code == SSH_FAILED and request and \
+                queueable(action, request.get('arg')):
+            # The Frame did not answer: Frame Controls keeps working from what it last sent.
+            self.window._frame_online = False
+            if action == 'get_state' and offline_frame(self.window).shown(self.window.frame_host) is not None:
+                process.deleteLater()
+                self._deliver_remembered(ident, {})
+                return
+            if action != 'get_state' and self._queue(ident, request):
+                process.deleteLater()
+                return
         try:
             if code != 0:
                 raise RuntimeError('Frame connection unavailable or control service is not installed')
@@ -196,6 +241,13 @@ class FrameBridge(QObject):
 
     def _deliver(self, ident, reply):
         state_reply = reply.get('ok') and isinstance(reply.get('value'), dict) and 'config' in reply['value']
+        frame_state = reply['value'] if state_reply else None
+        if state_reply:
+            # Remembered for when the Frame is away; shown with any changes still to be sent.
+            store = offline_frame(self.window)
+            store.remember(self.window.frame_host, frame_state)
+            if store.has_pending(self.window.frame_host):
+                reply = {**reply, 'value': store.shown(self.window.frame_host, frame_state)}
         script = ('(()=>{if(!window.FrameWorkUI)return false;FrameWorkUI.receive(' + str(ident) + ',' +
                   json.dumps(reply, ensure_ascii=True) + ');')
         if state_reply and ident == 2147483647:
@@ -208,13 +260,13 @@ class FrameBridge(QObject):
         else:
             self.view.page().runJavaScript(script)
         if state_reply:
-            self.window.frame_config = reply['value']['config']
+            self.window.frame_config = frame_state['config']
             for other in (self.window.frame_view, self.window.preview_view):
                 if other is not None and other is not self.view:
                     other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' +
                                                json.dumps(reply['value'], ensure_ascii=True) + ')')
             self.window._set_frame_status(True, self.window._battery)
-            self.window._theme_from_state(reply['value'])
+            self.window._theme_from_state(frame_state)
 
     def refresh(self):
         if self._refresh_pending:

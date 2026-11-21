@@ -20,10 +20,17 @@ from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard,
 
 
 class PcGuiTests(unittest.TestCase):
+    def offline(self):
+        """A remembered Frame state and queue in a scratch folder, never the user's own."""
+        from pc_gui.offline import OfflineFrame
+        folder=tempfile.TemporaryDirectory();self.addCleanup(folder.cleanup)
+        return OfflineFrame(Path(folder.name)/'frame_offline.json')
+
     def test_frame_reply_before_javascript_load_does_not_prevent_recovery(self):
         from unittest.mock import Mock
         page=Mock();view=Mock();view.page.return_value=page
-        window=SimpleNamespace(frame_view=view,preview_view=None,_set_frame_status=Mock(),_battery=None,_theme_from_state=Mock())
+        window=SimpleNamespace(frame_view=view,preview_view=None,_set_frame_status=Mock(),_battery=None,_theme_from_state=Mock(),
+                               frame_host='steamos@frame',_offline_frame=self.offline())
         bridge=SimpleNamespace(window=window,view=view,_state_loaded=False)
         reply={'ok':True,'value':{'config':{'modules':{}}}}
         FrameBridge._deliver(bridge,2147483647,reply)
@@ -37,7 +44,8 @@ class PcGuiTests(unittest.TestCase):
         bridge=SimpleNamespace(_state_loaded=False,_refresh_pending=False,_run=Mock())
         bridge.refresh=lambda:FrameBridge.refresh(bridge)
         fake=SimpleNamespace(_frame_online=True,_pairing_checked='steamos@frame',frame_host='steamos@frame',
-                             frame_view=Mock(),preview_view=None,_frame_view_ready=True,_frame_serial=7,frame_bridge=bridge)
+                             frame_view=Mock(),preview_view=None,_frame_view_ready=True,_frame_serial=7,frame_bridge=bridge,
+                             _offline_frame=self.offline())
         Window._frame_state_changed(fake,7)
         Window._frame_state_changed(fake,7)
         self.assertEqual(bridge._run.call_count,1)

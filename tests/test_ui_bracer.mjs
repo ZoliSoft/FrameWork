@@ -172,7 +172,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
   assert.equal(!!settings,role==='controls');
   window.FrameWorkUI.setView('panel');await flush();
   if(role==='controls') {
-    assert.ok(find(panel,el=>el.dataset?.fwTab==='manage-panel:appearance'));
+    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Panel Appearance'));
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
     // The PC's Settings tab leaves out what Frame Controls and PC Companion already show.
@@ -333,8 +333,17 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(state.panel_state.wrist.bracerFlare,.055);assert.equal(state.panel_state.wrist.bracerRadius,.065);
   byLabel('Handle Along Arm').value='.75';byLabel('Handle Along Arm').fire('change');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleAlong,.75);
-  byLabel('Handle Rail').value='5';byLabel('Handle Rail').fire('change');await flush();await flush();
+  // The handle's rail: the page's own list (a <select> cannot open in the headset), Bottom-inner by default.
+  assert.ok(!descendants(panel).some(el=>el.tag==='select'),'no native select popups');
+  const railPicker=()=>byLabel('Handle Rail: choose a rail');
+  assert.match(railPicker().textContent,/^Bottom-inner \(default\)/);
+  railPicker().fire('click');await flush();
+  find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Outer').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleFace,5);
+  assert.match(railPicker().textContent,/^Outer/);assert.ok(!find(panel,e=>e.attributes.get('role')==='option'),'the list closes');
+  railPicker().fire('click');await flush();
+  find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Bottom-inner (default)').fire('click');await flush();await flush();
+  assert.equal(state.panel_state.wrist.handleFace,-1,'the default follows the fit');
   // The second Bracer keeps its own everything.
   find(panel,e=>e.tag==='button'&&e.textContent==='Secondary').fire('click');await flush();
   const enable=byLabel('Show This Bracer');assert.equal(enable.checked,false);enable.checked=true;enable.fire('change');await flush();await flush();
@@ -351,6 +360,15 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   await window.FrameWorkUI.desktopKeyboard();await flush();
   assert.equal(calls.at(-1).action,'desktop_keyboard');assert.equal(calls.at(-1).arg.on,true);
   assert.equal(calls.filter(r=>r.action==='panel_action').length,beforeKeyboard,'direct keyboard adds no menu or Bracer module');
+  // Easy Setup: the secondary Bracer as the primary's mirror image.
+  state.panel_state.wrist.handleFace=2;state.panel_state.wrist.side=-.06;state.panel_state.wrist.roll=40;
+  window.FrameWorkUI.receiveState(state);find(panel,e=>e.tag==='button'&&e.textContent==='Primary').fire('click');await flush();
+  openTab(panel,'bracer-primary:fit');await flush();
+  find(panel,e=>e.tag==='button'&&e.textContent==='Mirror to Secondary').fire('click');await flush();await flush();
+  const mirrored=calls.findLast(call=>call.action==='panel_action').arg;
+  assert.equal(mirrored.bracer,'secondary');assert.equal(mirrored.side,-.06);assert.equal(mirrored.roll,40);
+  assert.equal(mirrored.handleFace,6,'rail 2 on one arm is rail 6 on the other');
+  assert.ok(!('rail' in mirrored)&&!('placements' in mirrored),'buttons stay as they are');
   window.FrameWorkUI.dispose();
 });
 

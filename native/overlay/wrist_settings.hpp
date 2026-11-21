@@ -51,7 +51,8 @@ struct WristSettings {
   std::map<QString,bracer::Spot> placements;
   float buttonRotation=0;
   std::map<QString,float> buttonRotations;
-  int handleFace=0;bool handleGuide=true;
+  // The four-arrow handle's rail: a face (0-7), or -1 for the Bottom-inner rail of this fit.
+  int handleFace=-1;bool handleGuide=true;
   float handleAlong=.5f,handleOffset=.025f,handleRotation=0;
   float rotation(const QString &key)const{const auto found=buttonRotations.find(key);return buttonRotation+(found==buttonRotations.end()?0:found->second);}
   bracer::Shape shape() const {return {bracerRadius,bracerLength,bracerScale,bracerFlare,std::max(double(railStep),std::max(double(size),double(railSize))*1.08)};}
@@ -159,8 +160,8 @@ struct WristSettings {
   }
   // Fields present and valid in `o` replace the current ones.
   void load(const QJsonObject &o) {
-    const double handleRail=o.value("handleFace").toDouble(-1);
-    if(std::isfinite(handleRail) && handleRail==std::floor(handleRail) && handleRail>=0 && handleRail<8)handleFace=int(handleRail);
+    const double handleRail=o.value("handleFace").toDouble(-2);
+    if(std::isfinite(handleRail) && handleRail==std::floor(handleRail) && handleRail>=-1 && handleRail<8)handleFace=int(handleRail);
     if(o.value("handleGuide").isBool())handleGuide=o.value("handleGuide").toBool();
     if(o.value("buttonRotations").isObject()){
       std::map<QString,float> next;bool valid=true;const auto rotations=o.value("buttonRotations").toObject();
@@ -241,7 +242,7 @@ struct WristSettings {
                   {"place", watch ? "watch" : "inner"}};
     QJsonObject spots;for(const auto &[key,p]:placements)spots[key]=QJsonObject{{"face",p.face},{"along",p.along},{"across",p.across}};
     o["placements"]=spots;
-    o["handleFace"]=handleFace;o["handleGuide"]=handleGuide;o["buttonSizingKnown"]=true;
+    o["handleFace"]=handleFace;o["handleGuide"]=handleGuide;o["buttonSizingKnown"]=true;o["handleKnown"]=true;
     QJsonObject rotations;for(const auto &[key,angle]:buttonRotations)rotations[key]=angle;o["buttonRotations"]=rotations;
     if (!otherSide.isEmpty()) o.insert("otherSide", otherSide);
     if (!homes.isEmpty()) o.insert("homes", homes);
@@ -276,4 +277,25 @@ struct WristSettings {
     if(d.z < -1e-6f || (std::abs(d.z)<=1e-6f && d.y<0))d=d*-1.f;
     return d;
   }
+  // The face of the rail named by `order` for this fit: 0 Top (thumb side), then toward the outside
+  // of the arm: 2 Outer (back of the hand), 4 Bottom (little-finger side), 6 Inner (palm side).
+  // The same naming as the page's cuffRails, so the settings and the headset agree.
+  int railFace(int order) const {
+    const vr::HmdMatrix34_t b=offset();
+    const V3 face=column(b,2),down=railDirection(),circum=unit(cross(face,down));
+    // Up and outward, laid flat across the arm.
+    V3 up=V3{0,1,0}-down*down.y;
+    if(length(up)<.2f)up=V3{0,0,-1}+down*down.z;
+    up=unit(up);
+    // Across the arm, on the side away from the body; when the arm points straight across (no such
+    // side), always the same one, as the page picks it (cuffRails).
+    const V3 away{left?-1.f:1.f,0,0},side=unit(cross(up,down)),outer=dot(side,away)<-1e-4f?side*-1.f:side;
+    float angle[2];
+    for(int f=0;f<2;++f){const float t=float(f)*kPi/4;const V3 r=circum*std::sin(t)+face*std::cos(t);
+      angle[f]=std::atan2(dot(r,outer),dot(r,up));}
+    const int turn=std::sin(angle[1]-angle[0])<0?-1:1,first=int(std::lround(angle[0]/(kPi/4)));
+    return (((order-first)*turn)%8+8)%8;
+  }
+  // The handle's rail: as chosen, or Bottom-inner.
+  int handleRail() const {return handleFace>=0?handleFace:railFace(5);}
 };

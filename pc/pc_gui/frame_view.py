@@ -15,7 +15,7 @@ class FrameViewMixin:
     # Frame Controls' tabs: the shared page's view name (FrameWorkUI.setView), its tab and tooltip.
     FRAME_VIEWS = {'panel': ('Panel', 'The FrameWork Panel and its modules'),
                    'bar': ('Command Bar', 'The Command Bar: its items, sizes and docking'),
-                   'bracer': ('Bracer', 'The FrameWork Bracer: its look, a preview, and tests in the headset')}
+                   'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset')}
 
     def _frame_panel(self):
         page = QWidget(objectName='framePage')

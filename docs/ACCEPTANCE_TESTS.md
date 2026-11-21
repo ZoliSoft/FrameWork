@@ -148,6 +148,15 @@ A check is accepted when its latest result is a pass. A later change to its area
   controller it is on, and the preview keeps facing the Bracer after fit, arm or rail changes.
 - **B-09** Cost: `tools/perf_suite.py` with the Bracer folded and open shows no sustained
   frame-time regression (record the numbers in the note).
+- **B-10** Edit Bracer, turned on from the Bracer's own Edit / Lock button and from Settings, shows
+  the four-arrow handle every time; it starts on the Bottom-inner rail of either arm and faces you
+  wherever the arm is held, with its Lock button and guide upright. Handle Rail opens its list in
+  the headset's Settings and on the PC.
+- **B-11** Easy Setup → Mirror to Secondary (or Mirror Primary on the secondary) puts the other
+  Bracer on the other arm as the mirror image of the primary: where it sits, its body and handle;
+  its buttons stay.
+- **B-12** The FrameWork button's puzzle piece shows no black bars, folded and open, on both arms
+  (if it does, note the angle and whether Edit Bracer is on).
 
 ## K · Controls
 
@@ -227,6 +236,10 @@ are the ones the headset decides.
   sharpening, highlight, eye-tracking sharing and OSC are shown read-only with a Not streaming note
   (eye tracking, dominant eye and dominant-eye-only stay editable); starting a stream makes them
   editable within a refresh; with the companion offline the last-read values show with their time.
+- **D-11** With the Frame off or asleep, Frame Controls still opens the Panel and Bracers (preview
+  and settings) from what the Frame last sent; Panel and Bracer changes made then show at once,
+  are kept across closing the window, and reach the Frame by themselves once it answers (Settings
+  in the headset shows them; a refused change is named in the window's message).
 
 ## R · Persistence and recovery
 

@@ -216,16 +216,18 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.ok(!find(bar(), el => el.className?.includes?.('fw-battery-meter')));
 
   assert.ok(!panel.className.includes('fw-nav-left'));
-  openTab(panel, 'manage-panel:appearance');
-  find(panel, el => el.dataset?.fwSide === 'nav_side:left').fire('click'); await flush(); await flush();
-  assert.deepEqual(calls.at(-1), ['set_panel_sides', {nav_side:'left'}]);
-  assert.ok(panel.className.includes('fw-nav-left'), 'the navigation bar moves to the left');
-  assert.ok(!find(panel, el => el.dataset?.fwSide === 'dock_side:left'), 'docking sides are chosen by dropping, not in Settings');
+  openTab(panel, 'manage:panel');
+  // NavBar Side left Settings; a side saved before still applies.
+  assert.ok(!find(panel, el => el.dataset?.fwSide), 'no panel side choices in Settings');
+  assert.doesNotMatch(panel.textContent, /NavBar Side/);
+  state.config.modules.dock_folders.nav_side = 'left'; window.FrameWorkUI.receiveState(state); await flush();
+  assert.ok(panel.className.includes('fw-nav-left'), 'a saved left navigation bar still shows on the left');
+  state.config.modules.dock_folders.nav_side = 'right';
   // Gaps beside and above the window, and where the Command Bar sits.
   native.stripPlace = place => { calls.push(['stripPlace', place]); native.stripDetached = true; native.stripDock = place; };
   native.stripDock = -1;
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage-panel:docking');
+  openTab(panel, 'manage:panel');
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
   assert.ok(!byLabel('Command Bar Gap: smaller'), 'the Command Bar docks from its own settings');
@@ -307,7 +309,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.match(panel.textContent, /four-arrow handle/);
   // Fit: the body, its place, the handle and the saved position on one page.
   openTab(panel, 'bracer-primary:fit');
-  for (const label of ['Overall Scale', 'Along the Arm', 'Handle Rail', 'Handle Along Arm']) assert.ok(byLabel(label), label);
+  for (const label of ['Overall Scale', 'Along the Arm', 'Handle Rail: choose a rail', 'Handle Along Arm']) assert.ok(byLabel(label), label);
   // Default Location: set from where things are now; returned to after a stray move.
   const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
   native.wristSettings = {...native.wristSettings, roll:70, panelY:0.03};

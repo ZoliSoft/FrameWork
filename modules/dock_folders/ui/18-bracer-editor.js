@@ -216,7 +216,7 @@
     for(const [key,button] of bracerArm)if(!visible.has(key)){button.remove();bracerArm.delete(key);}
     let handle=null;
     if(wrist.locked===false){
-      const frame=cuffButtonFrame({face:wrist.handleFace??0,along:(wrist.handleAlong??.5)*shape.length,across:0},wrist,'',basis);
+      const frame=cuffButtonFrame({face:cuffHandleFace(wrist),along:(wrist.handleAlong??.5)*shape.length,across:0},wrist,'',basis);
       const at=add(frame.origin,mul(frame.face,(wrist.handleOffset??.025)*shape.scale));
       const circle=svgNode('circle',{r:10,fill:'var(--fw-surface)',stroke:'var(--fw-accent-blue)','stroke-width':2}),
         label=svgNode('text',{'text-anchor':'middle',fill:'var(--fw-text)','font-size':12});label.textContent='Move handle';svg.appendChild(circle);svg.appendChild(label);handle={at,circle,label};
@@ -395,6 +395,18 @@
         slider('All Button Rotation','buttonRotation',-180,180,15,0,degrees,'Turns the artwork of every button on this Bracer.');
       });
     }else if(section==='fit'){
+      // Easy setup: one Bracer placed as the other's mirror image on the other arm.
+      const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
+      if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
+        const onSecondary=bracerSelection==='secondary';
+        setting(onSecondary?'Mirror the Primary Bracer':'Mirror onto the Secondary Bracer',
+          action(onSecondary?'Mirror Primary':'Mirror to Secondary',()=>{
+            const change=mirroredBracer(primary);
+            if(onSecondary)native.wrist(change);else pair.wrist({...change,bracer:'secondary'});
+          }),
+          (onSecondary?'Places this Bracer':'Places the secondary Bracer')+' as the mirror image of the primary on the other arm: '+
+          'where it sits, its body and its handle. Buttons and behavior stay as they are.');
+      });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
           ['bracerScale','Overall Scale',.5,2,.05,1,percent,'Scales the body, buttons and touch targets together.'],
@@ -412,15 +424,26 @@
         block(node('p','Or turn on Edit Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
       });
       group('Movement Handle',()=>{
-        const rails=cuffRails(wrist),picker=node('select');picker.setAttribute('aria-label','Handle Rail');
-        for(const rail of [...rails].sort((a,b)=>a.order-b.order)){const option=node('option',rail.name);option.value=String(rail.face);picker.appendChild(option);}
-        picker.value=String(wrist.handleFace??0);picker.addEventListener('change',()=>native.wrist({handleFace:Number(picker.value)}));
-        setting('Handle Rail',picker,'The rail the handle stands on while Edit Bracer is on.');
+        // The page's own list (a native <select> cannot open inside the headset's panel).
+        const rails=cuffRails(wrist),face=cuffHandleFace(wrist),automatic=!(Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0);
+        const railName=rail=>rail.name+(rail.order===5?' (default)':'');
+        dropdownSetting('Handle Rail','Handle Rail: choose a rail',railName(rails[face]),handleRailOpen,
+          ()=>{handleRailOpen=!handleRailOpen;render();},options=>{
+            for(const rail of [...rails].sort((a,b)=>a.order-b.order)){
+              const chosen=rail.face===face;
+              const button=action(railName(rail),()=>{handleRailOpen=false;native.wrist({handleFace:rail.order===5?-1:rail.face});render();},
+                chosen?'fw-on':'');
+              button.setAttribute('role','option');button.setAttribute('aria-selected',String(chosen));
+              options.appendChild(button);
+            }
+          });
+        block(node('p',`The rail the handle stands on while Edit Bracer is on${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
+          'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
         slider('Handle Rotation','handleRotation',-180,180,15,0,degrees,'Turns the handle, its Lock button and the guide together.');
         switchSetting('Show Editing Guide',wrist.handleGuide!==false,handleGuide=>native.wrist({handleGuide}));
-        actions(action('Reset Handle',()=>native.wrist({handleFace:0,handleAlong:.5,handleOffset:.025,handleRotation:0})));
+        actions(action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
       });
       group('Saved Position',()=>{
         // Each side's Default Location: where the user likes it, to come back to after a stray move.
@@ -475,6 +498,18 @@
         setting('Find It',action('Buzz',()=>bracerTest('buzz',{buzz:true}),'',!bracerLive()?.tracked),'Buzzes the controller this Bracer is on.');
       });
     }
+  }
+  // What makes up a Bracer's placement, copied to the other arm by Easy Setup. Positions are kept for
+  // the left arm and mirrored by the overlay for the right, so the values copy as they are; a rail
+  // `face` on one arm is rail 8 − face on the other.
+  const BRACER_MIRROR_KEYS=['side','lift','along','tilt','roll','spin','railTurn','panelX','panelY','panelZ','panelTilt','panelTurn',
+    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation'];
+  function mirroredBracer(from){
+    const change={};
+    for(const key of BRACER_MIRROR_KEYS)if(typeof from[key]==='number'&&Number.isFinite(from[key]))change[key]=from[key];
+    if(['inner','watch'].includes(from.place))change.place=from.place;
+    change.handleFace=Number.isInteger(from.handleFace)&&from.handleFace>=0&&from.handleFace<8?(8-from.handleFace)%8:-1;
+    return change;
   }
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};

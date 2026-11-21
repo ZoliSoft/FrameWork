@@ -24,14 +24,17 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   window.FrameWorkUI.connection(true);window.FrameWorkUI.receiveState(state);await flush();
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
   window.FrameWorkUI.setView('panel');await flush();
-  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'),'Panel settings recover too');
-  assert.ok(!find(panel,e=>e.dataset?.fwTab==='manage-panel:bar'),'the Command Bar is not a Panel section');
+  // The Panel's settings are one pane: appearance, docking and apps, with no section tabs.
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'),'Panel settings recover too');
+  for(const name of ['Docking','Apps'])assert.ok(find(panel,e=>e.dataset?.fwGroup===name),name+' is in the same pane');
+  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage-panel')),'no Panel section tabs');
+  assert.doesNotMatch(panel.textContent,/NavBar Side/);
   // Frame Controls → Command Bar: the bar's own settings, with no Settings tabs around them.
   window.FrameWorkUI.setView('bar');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage')));
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Enable Command Bar module'));
   window.FrameWorkUI.setView('panel');await flush();
-  assert.ok(find(panel,e=>e.dataset?.fwTab==='manage-panel:appearance'));
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
   assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
   window.FrameWorkUI.dispose();
 });
@@ -64,14 +67,13 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage-panel:appearance');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
   // The headset's own settings, not a PC-only imitation.
   assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
   byLabel('Large text').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'zoomTo', value:0.96}]);
   assert.equal(byLabel('Large text').attributes.get('aria-pressed'), 'true', 'the reply shows the new size');
-  openTab(panel, 'manage-panel:docking');
-  assert.ok(byLabel('Panel Gap: larger'));
+  assert.ok(byLabel('Panel Gap: larger'), 'docking is in the same pane');
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
   // Settings → Command Bar: on or off, its items, and its own docking.
   openTab(panel, 'manage:bar');
@@ -79,7 +81,6 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Command Bar Gap: larger') && !byLabel('Panel Gap: larger'));
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Return Command Bar'));
-  openTab(panel, 'manage-panel:docking');
   byLabel('Return the Command Bar to the panel').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');

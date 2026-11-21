@@ -746,7 +746,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.config.modules.dock_folders.folders[0].members.map(m => m.label), ['Aux','Performance']);
 
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:general');
-  openTab(panel,'manage-panel:appearance');
+  openTab(panel,'manage:panel');
   const smallIcons = find(panel, el => el.attributes.get('aria-label') === 'Small icons');
   assert.equal(smallIcons.textContent, 'S');
   smallIcons.fire('click'); await flush();
@@ -754,8 +754,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(panel.style['--fw-tile-min'], '70px');
   assert.equal(panel.style['--fw-tile-icon'], '28px');
   assert.equal(panel.style['--fw-rail-icon'], '27px');
-  openTab(panel,'manage-panel:apps');
-  assert.ok(panel.textContent.includes('Ignored Apps'));
+  assert.ok(panel.textContent.includes('Ignored Apps'), 'Apps is in the same pane');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
   assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').getAttribute('aria-expanded'), 'true');
@@ -1021,7 +1020,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Choose folder'));
   assert.ok(!byLabel('Create folder'));
   assert.ok(!panel.textContent.includes('Hold the bar at the top centre'));
-  openTab(panel,'manage-panel:appearance');
+  openTab(panel,'manage:panel');
   assert.ok(panel.textContent.includes('Text Size'));
   assert.ok(!panel.textContent.includes('T  Text size'));
   assert.ok(!panel.textContent.includes('Panel Larger'));
@@ -1040,7 +1039,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const barGroup = find(panel, el => el.dataset?.fwGroup === 'Command Bar');
   for (const label of ['Clock Size', 'Battery Size'])
     assert.ok(find(barGroup, el => el.attributes.get('aria-label') === label), label + ' is with the Command Bar');
-  openTab(panel,'manage-panel:docking');
+  openTab(panel,'manage:panel');
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
   assert.equal(resets, 1);
   openTab(panel, 'manage-system:about');

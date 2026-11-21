@@ -75,10 +75,6 @@ export function openTab(root, tab) {
   const [page] = tab.split(':');
   const single = {'manage-general':'general','manage-system':'system'}[page];
   if (single) return openTab(root, 'manage:' + single);
-  if(!find(root,el=>el.dataset?.fwTab===tab)) {
-    const parent={'manage-panel':'panel'}[page];
-    if(parent)openTab(root,'manage:'+parent);
-  }
   const button = find(root, el => el.dataset?.fwTab === tab);
   assert.ok(button, 'there is a ' + tab + ' tab');
   if (button.attributes.get('aria-selected') !== 'true') button.fire('click');

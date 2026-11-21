@@ -722,7 +722,7 @@
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
-  let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false;
+  let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
   // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
@@ -1952,7 +1952,7 @@
   function selectBracer(which,notify=true) {
     if(!['primary','secondary'].includes(which) || which===bracerSelection)return;
     bracerSelection=which;dropBracerStage();bracerContent=null;bracerLiveKey='';bracerModule='';bracerTarget=null;
-    bracerEditButton='framework';bracerPreviewFace=null;wristResetConfirm=false;
+    bracerEditButton='framework';bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
     if(notify)window.frameworkSelectBracer?.(which);
     render();
   }
@@ -4365,7 +4365,7 @@
     const pcSettings=desktopControls&&!desktopPanelSetup;
     const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
       ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['system','System']]);
-    if(pcSettings)block(node('p','Panel, Command Bar and Bracer settings are in Frame Controls, beside their VR preview. Folders, '+
+    if(pcSettings)block(node('p','Settings for the Panel, Command Bar and Bracers are in Frame Controls, beside their VR preview. Folders, '+
       'backups and the PC capture service are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
@@ -4375,8 +4375,8 @@
       });
       renderVrSettings();
     }else if(tab==='panel'){
-      const section=subnav('manage-panel','Panel settings',[['appearance','Appearance'],['docking','Docking'],['apps','Apps']]);
-      if(section==='appearance')group('Panel Appearance',()=>{
+      // One pane, like the Command Bar's and the Bracers': how the panel looks, how it docks, its apps.
+      group('Panel Appearance', () => {
         setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
           'fwIconSize'), '', {group:'Icon Size'});
         if (panelHost) {
@@ -4389,34 +4389,21 @@
             else if (level > 0) native.zoom?.(TEXT_SIZES[size] / level);
           }, 'fwTextSize'), '', {group:'Text Size'});
         }
-        // Which side of the panel its navigation bar is on. (Where the panel and the Command Bar
-        // dock is chosen by dropping them beside or above the window.)
-        const side = dock().nav_side === 'left' ? 'left' : 'right';
-        const sides = segmented('NavBar Side', [['left', 'Left'], ['right', 'Right']], side,
-          next => request('set_panel_sides', {nav_side:next}));
-        for (const button of sides.children) button.dataset.fwSide = 'nav_side:' + (button.textContent === 'Left' ? 'left' : 'right');
-        setting('NavBar Side', sides, 'The side of the panel its module icons are on.');
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
             hint:'While streaming, the Panel and Command Bar step aside on the PC’s Desktop, Library and Settings ' +
               'tabs, where docking can’t attach. The FrameWork button brings them back.'});
-
-        block(node('p','Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.','fw-muted'));
+        block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
+          'fw-muted'));
       });
-      else if(section==='docking'){
-      if (panelHost) {
-        const native = panelHost;
-        group('Docking', () => {
-          // Space between the active window and the docked panel.
-          gapSetting('dock_gap', 'Panel Gap');
-          actions(action('Reset Panel', () => native.reset()));
-          block(node('p', native.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
-            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
-            'docking is in its own settings.', 'fw-muted'));
-        });
-      }
-        if(!panelHost)statusBanner('off','Panel docking unavailable','Connect the native Frame panel to change docking.');
-      }else{
+      group('Docking', () => {
+        // Space between the active window and the docked panel.
+        gapSetting('dock_gap', 'Panel Gap');
+        if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
+        block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
+          'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
+          'docking is in its own settings.', 'fw-muted'));
+      });
       group('Apps', () => {
         switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
           {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
@@ -4436,7 +4423,6 @@
           }
         }
       });
-      }
     }else if(tab==='bar'){
       renderBarSettings(panelHost);
     }else if(tab==='bracers'){
@@ -4586,15 +4572,22 @@
   const RAIL_NAMES=['Top','Top-outer','Outer','Bottom-outer','Bottom','Bottom-inner','Inner','Top-inner'];
   const RAIL_HINTS={0:'thumb side',2:'back of the hand',4:'little-finger side',6:'palm side'};
   function cuffRails(wrist){
-    const {dot,sub,mul,unit,add}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
+    const {dot,sub,mul,unit,add,cross}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
     const flat=v=>sub(v,mul(basis.down,dot(v,basis.down)));
     let up=flat([0,1,0]);if(Math.hypot(...up)<.2)up=flat([0,0,-1]);up=unit(up);
-    const outer=unit(sub(flat(away),mul(up,dot(away,up))));
+    // Across the arm, on the side away from the body; when the arm points straight across (no such
+    // side), always the same one, as the overlay picks it (WristSettings::railFace).
+    const side=unit(cross(up,basis.down)),outer=dot(side,away)<-1e-4?mul(side,-1):side;
     const angle=face=>{const t=face*Math.PI/4,radial=add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t)));
       return Math.atan2(dot(radial,outer),dot(radial,up));};
     const turn=Math.sin(angle(1)-angle(0))<0?-1:1,first=Math.round(angle(0)/(Math.PI/4));
     return Array.from({length:8},(_,face)=>{const order=((first+turn*face)%8+8)%8;
       return {face,order,name:RAIL_NAMES[order],hint:RAIL_HINTS[order]||''};});
+  }
+  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom-inner for this fit, as the
+  // overlay works it out (WristSettings::handleRail).
+  function cuffHandleFace(wrist){
+    return Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0&&wrist.handleFace<8?wrist.handleFace:cuffRails(wrist).find(rail=>rail.order===5).face;
   }
   // A rail drawn as one side of the octagon seen end-on, the outside of the arm on the outside.
   function railGlyph(order,hand){
@@ -4903,7 +4896,7 @@
     for(const [key,button] of bracerArm)if(!visible.has(key)){button.remove();bracerArm.delete(key);}
     let handle=null;
     if(wrist.locked===false){
-      const frame=cuffButtonFrame({face:wrist.handleFace??0,along:(wrist.handleAlong??.5)*shape.length,across:0},wrist,'',basis);
+      const frame=cuffButtonFrame({face:cuffHandleFace(wrist),along:(wrist.handleAlong??.5)*shape.length,across:0},wrist,'',basis);
       const at=add(frame.origin,mul(frame.face,(wrist.handleOffset??.025)*shape.scale));
       const circle=svgNode('circle',{r:10,fill:'var(--fw-surface)',stroke:'var(--fw-accent-blue)','stroke-width':2}),
         label=svgNode('text',{'text-anchor':'middle',fill:'var(--fw-text)','font-size':12});label.textContent='Move handle';svg.appendChild(circle);svg.appendChild(label);handle={at,circle,label};
@@ -5082,6 +5075,18 @@
         slider('All Button Rotation','buttonRotation',-180,180,15,0,degrees,'Turns the artwork of every button on this Bracer.');
       });
     }else if(section==='fit'){
+      // Easy setup: one Bracer placed as the other's mirror image on the other arm.
+      const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
+      if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
+        const onSecondary=bracerSelection==='secondary';
+        setting(onSecondary?'Mirror the Primary Bracer':'Mirror onto the Secondary Bracer',
+          action(onSecondary?'Mirror Primary':'Mirror to Secondary',()=>{
+            const change=mirroredBracer(primary);
+            if(onSecondary)native.wrist(change);else pair.wrist({...change,bracer:'secondary'});
+          }),
+          (onSecondary?'Places this Bracer':'Places the secondary Bracer')+' as the mirror image of the primary on the other arm: '+
+          'where it sits, its body and its handle. Buttons and behavior stay as they are.');
+      });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
           ['bracerScale','Overall Scale',.5,2,.05,1,percent,'Scales the body, buttons and touch targets together.'],
@@ -5099,15 +5104,26 @@
         block(node('p','Or turn on Edit Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
       });
       group('Movement Handle',()=>{
-        const rails=cuffRails(wrist),picker=node('select');picker.setAttribute('aria-label','Handle Rail');
-        for(const rail of [...rails].sort((a,b)=>a.order-b.order)){const option=node('option',rail.name);option.value=String(rail.face);picker.appendChild(option);}
-        picker.value=String(wrist.handleFace??0);picker.addEventListener('change',()=>native.wrist({handleFace:Number(picker.value)}));
-        setting('Handle Rail',picker,'The rail the handle stands on while Edit Bracer is on.');
+        // The page's own list (a native <select> cannot open inside the headset's panel).
+        const rails=cuffRails(wrist),face=cuffHandleFace(wrist),automatic=!(Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0);
+        const railName=rail=>rail.name+(rail.order===5?' (default)':'');
+        dropdownSetting('Handle Rail','Handle Rail: choose a rail',railName(rails[face]),handleRailOpen,
+          ()=>{handleRailOpen=!handleRailOpen;render();},options=>{
+            for(const rail of [...rails].sort((a,b)=>a.order-b.order)){
+              const chosen=rail.face===face;
+              const button=action(railName(rail),()=>{handleRailOpen=false;native.wrist({handleFace:rail.order===5?-1:rail.face});render();},
+                chosen?'fw-on':'');
+              button.setAttribute('role','option');button.setAttribute('aria-selected',String(chosen));
+              options.appendChild(button);
+            }
+          });
+        block(node('p',`The rail the handle stands on while Edit Bracer is on${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
+          'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
         slider('Handle Rotation','handleRotation',-180,180,15,0,degrees,'Turns the handle, its Lock button and the guide together.');
         switchSetting('Show Editing Guide',wrist.handleGuide!==false,handleGuide=>native.wrist({handleGuide}));
-        actions(action('Reset Handle',()=>native.wrist({handleFace:0,handleAlong:.5,handleOffset:.025,handleRotation:0})));
+        actions(action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
       });
       group('Saved Position',()=>{
         // Each side's Default Location: where the user likes it, to come back to after a stray move.
@@ -5162,6 +5178,18 @@
         setting('Find It',action('Buzz',()=>bracerTest('buzz',{buzz:true}),'',!bracerLive()?.tracked),'Buzzes the controller this Bracer is on.');
       });
     }
+  }
+  // What makes up a Bracer's placement, copied to the other arm by Easy Setup. Positions are kept for
+  // the left arm and mirrored by the overlay for the right, so the values copy as they are; a rail
+  // `face` on one arm is rail 8 − face on the other.
+  const BRACER_MIRROR_KEYS=['side','lift','along','tilt','roll','spin','railTurn','panelX','panelY','panelZ','panelTilt','panelTurn',
+    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation'];
+  function mirroredBracer(from){
+    const change={};
+    for(const key of BRACER_MIRROR_KEYS)if(typeof from[key]==='number'&&Number.isFinite(from[key]))change[key]=from[key];
+    if(['inner','watch'].includes(from.place))change.place=from.place;
+    change.handleFace=Number.isInteger(from.handleFace)&&from.handleFace>=0&&from.handleFace<8?(8-from.handleFace)%8:-1;
+    return change;
   }
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
@@ -5564,7 +5592,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracer' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracers' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -5588,8 +5616,8 @@
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings, and ' +
-      'changes cannot be sent until it answers again.', 'fw-error fw-offline'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. Panel ' +
+      'and Bracer changes are kept on this PC and sent when it answers again; other changes wait for it.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
