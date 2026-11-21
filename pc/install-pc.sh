@@ -71,11 +71,35 @@ install -m 644 "$here/screensctl.py" "$dest/screensctl.py"
 install -m 644 "$here/stream_budget.py" "$dest/stream_budget.py"
 install -m 644 "$here/../framework/cdp.py" "$dest/cdp.py"
 install -m 644 "$here/screens_ui.py" "$dest/screens_ui.py"
-# Screens is an opt-in M1 build until its headset/performance gate is accepted.
-# Building/staging never registers an app, enables capture or starts an OpenVR client.
-if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 ]]; then
-  bash "$here/install-screens-input.sh" "$dest/native"
-  bash "$here/build-screens.sh" "$dest/native/framework_screens"
+# The Monitors helper. SteamVR starts it, so it is only replaced on disk here (never registered,
+# started or connected to SteamVR) and the new one runs from the next SteamVR start. It is built
+# when Monitors is installed (or FRAMEWORK_PC_BUILD_SCREENS=1) and what it is built from changed:
+# its sources, the bundled OpenVR header, the build scripts, the controller bindings, the compiler
+# and the libraries' versions (native/screens-build-key). If it cannot be built, the installed
+# helper stays and the rest of the update goes on.
+screens_key() {
+  {
+    cat "$here"/native/*.cpp "$here"/native/*.hpp "$here"/native/openvr/openvr.h "$here"/../native/monitor_*.hpp \
+      "$here/build-screens.sh" "$here/install-screens-input.sh" "$here"/input/*.json
+    g++ --version 2>/dev/null | head -n 1 || true
+    for library in Qt6Core Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan xcb libei-1.0; do
+      printf '%s %s\n' "$library" "$(pkg-config --modversion "$library" 2>/dev/null || true)"
+    done
+  } | sha256sum | cut -d ' ' -f 1
+}
+if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || -e "$dest/native/framework_screens" ]]; then
+  key="$(screens_key)"
+  if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || ! -x "$dest/native/framework_screens" ||
+        "$(cat "$dest/native/screens-build-key" 2>/dev/null || true)" != "$key" ]]; then
+    echo 'FrameWork install: Building the Monitors helper'
+    if bash "$here/install-screens-input.sh" "$dest/native" && bash "$here/build-screens.sh" "$dest/native/framework_screens"; then
+      printf '%s\n' "$key" > "$dest/native/screens-build-key"
+      echo 'The new Monitors helper starts with the next SteamVR start.'
+    else
+      rm -f -- "$dest/native/screens-build-key"
+      echo 'The Monitors helper could not be built; the installed one stays in use.' >&2
+    fi
+  fi
 fi
 python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
   echo 'The FrameWork GUI needs PySide6 with Qt WebEngine and WebChannel.' >&2

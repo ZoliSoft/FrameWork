@@ -1,3 +1,17 @@
+# FrameWork v1.0.30-beta.3 (beta) — the Monitors helper updates with FrameWork
+
+A beta, tagged on `dev`. Hardware acceptance remains open.
+
+- **PC updates now update the Monitors helper.** Until now the PC install only rebuilt the helper
+  that draws your monitors in VR when asked to by hand, so v1.0.30-beta.2's Monitors changes
+  (placement, bending around the middle, buttons below, Bring In Front of Me) never reached it.
+  When Monitors is installed, an update now rebuilds the helper whenever what it is built from has
+  changed (about 10 seconds), and leaves it alone otherwise. The new helper starts with the next
+  SteamVR start, so **restart SteamVR after this update**. If it cannot be built, the update still
+  finishes and the installed helper stays.
+- The helper is built against Valve's OpenVR SDK header (v2.15.6, BSD-licensed), now included with
+  FrameWork, so the PC needs no OpenVR SDK installed.
+
 # FrameWork v1.0.30-beta.2 (beta) — monitors stay put, bend from the middle
 
 A beta, tagged on `dev`. Hardware acceptance remains open (Monitors checks M-05 to M-07). The new

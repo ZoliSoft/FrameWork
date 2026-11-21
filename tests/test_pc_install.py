@@ -111,5 +111,65 @@ class PCInstallTests(unittest.TestCase):
             self.assertEqual((base / 'data/framework-pc.previous/files/framework_gui.py').read_text(),
                              '# installed version\n')
 
+    def test_an_update_rebuilds_an_installed_monitors_helper_only_when_its_sources_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            fake_bin = base / 'bin'
+            fake_bin.mkdir()
+            (fake_bin / 'systemctl').write_text('#!/bin/sh\nif [ "$*" = "is-active --quiet ufw" ]; then exit 1; fi\n')
+            # The compiler writes a stand-in helper and logs each build; pkg-config knows every library.
+            (fake_bin / 'g++').write_text('#!/bin/sh\nif [ "$1" = "--version" ]; then echo "g++ (test) 1"; exit 0; fi\n'
+                                          '[ -e "$FRAMEWORK_TEST_GXX_FAIL" ] && exit 1\n'
+                                          'while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then printf "built\\n" > "$2"; fi; shift; done\n'
+                                          'echo build >> "$FRAMEWORK_TEST_GXX_LOG"\n')
+            (fake_bin / 'pkg-config').write_text('#!/bin/sh\ncase "$1" in --atleast-version) exit 1;; --modversion) echo 1;; esac\nexit 0\n')
+            for tool in fake_bin.iterdir():
+                tool.chmod(0o755)
+            library = base / 'openvr-lib'
+            library.mkdir()
+            (library / 'libopenvr_api.so').write_bytes(b'')
+            log = base / 'gxx.log'
+            env = os.environ.copy()
+            env.update({'HOME': str(base), 'XDG_DATA_HOME': str(base / 'data'),
+                        'XDG_CONFIG_HOME': str(base / 'config'), 'FRAMEWORK_PC_DEFER_RESTART': '1',
+                        'FRAMEWORK_PC_BUILD_SCREENS': '0', 'FRAMEWORK_OPENVR_LIB': str(library),
+                        'FRAMEWORK_TEST_GXX_LOG': str(log), 'FRAMEWORK_TEST_GXX_FAIL': str(base / 'fail'),
+                        'PATH': str(fake_bin) + os.pathsep + env.get('PATH', '')})
+            env.pop('FRAMEWORK_OPENVR_HEADERS', None)
+            install = lambda: subprocess.run(['bash', str(ROOT / 'pc/install-pc.sh')], cwd=ROOT, env=env,
+                                             text=True, capture_output=True, timeout=60, check=False)
+            builds = lambda: log.read_text().count('build') if log.exists() else 0
+            first = install()
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            native = base / 'data/framework-pc/native'
+            helper, key = native / 'framework_screens', native / 'screens-build-key'
+            self.assertFalse(helper.exists())  # Monitors not installed: nothing built
+            self.assertEqual(builds(), 0)
+            # Monitors installed by an earlier version, with no record of what it was built from.
+            native.mkdir(parents=True, exist_ok=True)
+            helper.write_text('old helper\n')
+            helper.chmod(0o755)
+            updated = install()
+            self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
+            self.assertIn('FrameWork install: Building the Monitors helper', updated.stdout)
+            self.assertEqual(helper.read_text(), 'built\n')
+            self.assertEqual(builds(), 1)
+            self.assertTrue((native / 'input-r18/actions.json').is_file())
+            self.assertRegex(key.read_text(), r'^[0-9a-f]{64}\n$')
+            # Unchanged sources: the helper is left as it is.
+            again = install()
+            self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+            self.assertNotIn('Monitors helper', again.stdout)
+            self.assertEqual(builds(), 1)
+            # A build that fails keeps the installed helper and lets the update finish; the next
+            # update tries again.
+            key.write_text('older sources\n')
+            (base / 'fail').touch()
+            failed = install()
+            self.assertEqual(failed.returncode, 0, failed.stdout + failed.stderr)
+            self.assertIn('could not be built; the installed one stays in use', failed.stderr)
+            self.assertEqual(helper.read_text(), 'built\n')
+            self.assertFalse(key.exists())
+
 if __name__ == '__main__':
     unittest.main()

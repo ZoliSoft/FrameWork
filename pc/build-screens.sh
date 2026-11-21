@@ -3,7 +3,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 output="${1:-$here/native/framework_screens}"
-headers="${FRAMEWORK_OPENVR_HEADERS:-}"
+# The OpenVR SDK header bundled in native/openvr (see its README) unless another is named.
+headers="${FRAMEWORK_OPENVR_HEADERS:-$here/native/openvr}"
 library="${FRAMEWORK_OPENVR_LIB:-}"
 steamvr="${FRAMEWORK_PC_STEAMVR:-$HOME/.local/share/Steam/steamapps/common/SteamVR}"
 if [[ -z "$headers" ]]; then
