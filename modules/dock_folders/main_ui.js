@@ -821,7 +821,11 @@
   }
   let press = null, suppressClick = null, dropMarked = null;
   let stopped = false, error = '', lease = Date.now();
-  const watchdog = setInterval(() => { if (Date.now() - lease > 18000) dispose(); }, 4000);
+  // In the headset the FrameWork service renews the lease; a page it stops renewing closes. The PC
+  // window renews it from the same page, and closes its pages itself. There the watchdog only
+  // misfired: after five minutes hidden (minimized, screen asleep, another tab) Chromium runs a
+  // page's timers about once a minute, the lease looked a minute old, and the page closed for good.
+  const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
   const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);

@@ -2,10 +2,12 @@
 
 A beta, tagged on `dev`. Hardware acceptance remains open.
 
-- **Frame Controls and its VR Preview no longer go blank after the window is minimized or the
-  screen sleeps.** Their pages closed themselves when Chromium reported them hidden (as the
-  headset menu does), and restoring the window never showed them again; only reopening the window
-  did. The PC window's pages now ignore that report; the window already tells them when they show.
+- **Frame Controls and its VR Preview no longer go blank after the window is minimized, the
+  screen sleeps, or another tab is open for a while.** Two causes, both from code the pages share
+  with the headset menu: they closed when Chromium reported them hidden, and after five minutes
+  hidden their watchdog closed them, since Chromium then runs a hidden page's timers about once a
+  minute and the page's own keep-alive looked stale. Either way only reopening the window brought
+  them back. In the PC window, which opens and closes its pages itself, both now stand down.
 - **No more purple or blue line under PC app tabs.** KDE's Breeze style marks a focused tab with
   a line in the desktop's accent colour, which the FrameWork theme did not cover. The PC app now
   gives Qt the theme's accent, so focus marks, text selection and links follow the theme.

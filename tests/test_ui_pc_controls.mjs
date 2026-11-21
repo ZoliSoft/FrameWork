@@ -9,9 +9,10 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   const listeners={};
   const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),visibilityState:'visible',
     createElementNS:(_,tag)=>new Element(tag),addEventListener(name,handler){listeners[name]=handler;},removeEventListener(){}};
-  const calls=[];
+  const calls=[],intervals=[];let clock=Date.now();
+  class Clock extends Date{static now(){return clock;}}
   const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){calls.push(JSON.parse(raw));}};
-  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  vm.runInNewContext(source,{window,document,setInterval:(fn,ms)=>{intervals.push([fn,ms]);return 1;},clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date:Clock,Math,Promise,JSON});
   window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('panel');
   const panel=body.children.find(e=>e.id==='framework-main');
   assert.match(panel.textContent,/Connecting to FrameWork/);
@@ -42,6 +43,11 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   document.visibilityState='hidden';listeners.visibilitychange();await flush();
   document.visibilityState='visible';listeners.visibilitychange();await flush();
   assert.equal(panel.style.display,'flex','still shown after being reported hidden');
+  // Hidden for minutes, Chromium runs the page's timers about once a minute: the lease looks old.
+  // The page still stays (it closed itself for good before).
+  clock+=70000;for(const [fn,ms] of intervals)if(ms===4000)fn();await flush();
+  assert.ok(window.FrameWorkUI,'not closed by its watchdog');
+  assert.equal(panel.style.display,'flex');
   assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
   window.FrameWorkUI.dispose();
 });
