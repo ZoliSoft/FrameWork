@@ -8,15 +8,24 @@ from the middle of the view to the sides, the top and the bottom), as far out as
 mounted, else cards of their own at any of eight places. Interaction is off until the wearer turns
 it on with a button chord, so a game keeps its controllers: the Visor takes SteamVR's laser only
 while interaction is on. Each module shows always, only while interaction is on, or when the
-wearer looks toward its slot (eye tracking, read by native/framework_gaze.cpp; `look` sets how
-long a look takes and how long the module stays after looking away). The same chord turns it off again, as does a spell without using the
+wearer looks into its zone (eye tracking, read by native/framework_gaze.cpp): the module's own
+area grown by `zone` degrees on each side, within the edges. `look` sets how long a look takes
+and how long the module stays after looking away. The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
+
+Any module may instead be placed freely (`place` 'free', `at`: degrees from the middle of the
+view, right and up positive): dragged with the laser while the Visor is unlocked in the headset,
+or on the map in the PC app. `at` is the module's centre; for the Command Bar, the middle of the
+edge it is held by (its top edge above the middle of the view, so it grows downward; its bottom
+edge below). Unlocking (a runtime state, not saved) shows every module and the edges, and lasts
+until it is locked again or interaction turns off.
 
 Settings live in modules.visor (see DEFAULTS). Buttons are read from SteamVR's controller feed
 (framework/monitor_input.py), which reports the physical buttons whatever a game has bound; the
 chord is worked out here (ChordDetector) and the native overlay is told when it completes.
 """
 import copy
+import math
 
 # The buttons a chord may use, by hand, as SteamVR's controller feed names them
 # (/input/<name>/click). The System buttons are Steam's own and are left out.
@@ -27,13 +36,18 @@ BUTTONS = {
 BUTTON_IDS = tuple(f'{hand}.{name}' for hand, names in BUTTONS.items() for name in names)
 PLACES = ('top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right')
 # Each module and where it may go: the Command Bar's and the Panel's slots, the cards' places.
-ITEM_PLACES = {'bar': ('top', 'bottom'), 'panel': ('left', 'right'), 'clock': PLACES, 'battery': PLACES}
+ITEM_PLACES = {'bar': ('top', 'bottom', 'free'), 'panel': ('left', 'right', 'free'),
+               'clock': PLACES + ('free',), 'battery': PLACES + ('free',)}
 ITEMS = tuple(ITEM_PLACES)
 SHOW = ('always', 'armed', 'look')
 # The eye tracking's state, as the native panel reports it: no Look modules, the helper started
 # but no gaze yet (headset off, eye tracking off in SteamVR), gaze arriving, or no eye tracking.
 GAZE_STATES = ('off', 'waiting', 'tracking', 'unavailable')
 LOOK_LIMITS = {'dwell_ms': 2000, 'linger_ms': 10000}
+# A Look module's zone: degrees round it on each side (kept within the edges).
+ZONE_SIDES = ('left', 'right', 'up', 'down')
+ZONE_LIMIT = 30
+ZONE_DEFAULT = 6
 FOLLOW = ('soft', 'hard')
 # The Visor's edges, in degrees from the middle of the view: (smallest, largest) for each.
 EDGE_LIMITS = {'side': (10, 60), 'top': (5, 50), 'bottom': (5, 50)}
@@ -47,10 +61,14 @@ DEFAULTS = {
     'distance': 1.0,
     'edges': {'side': 30, 'top': 20, 'bottom': 20},
     'items': {
-        'bar': {'on': True, 'place': 'top', 'show': 'always', 'opacity': 100},
-        'panel': {'on': True, 'place': 'right', 'show': 'always', 'opacity': 100},
-        'clock': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90},
-        'battery': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90},
+        'bar': {'on': True, 'place': 'top', 'show': 'always', 'opacity': 100,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'panel': {'on': True, 'place': 'right', 'show': 'always', 'opacity': 100,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'clock': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'battery': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
     },
     'chord': {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'], 'hold_ms': 2000},
     'idle_seconds': 20,
@@ -67,7 +85,9 @@ def visor_settings(visor):
             out[key] = saved[key]
     for item, values in (saved.get('items') or {}).items():
         if item in out['items'] and isinstance(values, dict):
+            zone = {**out['items'][item]['zone'], **(values.get('zone') if isinstance(values.get('zone'), dict) else {})}
             out['items'][item].update(values)
+            out['items'][item]['zone'] = zone
     for key in ('chord', 'edges', 'look'):
         if isinstance(saved.get(key), dict):
             out[key].update(saved[key])
@@ -105,13 +125,24 @@ def validate_visor(visor):
     if not isinstance(items, dict) or set(items) - set(ITEMS):
         raise ValueError('Unknown Visor module')
     for name, item in items.items():
-        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity'}:
+        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity', 'at', 'zone'}:
             raise ValueError('Invalid Visor module settings')
+        if 'zone' in item:
+            zone = item['zone']
+            if (not isinstance(zone, dict) or set(zone) - set(ZONE_SIDES) or
+                    any(type(v) is not int or not 0 <= v <= ZONE_LIMIT for v in zone.values())):
+                raise ValueError(f'A look zone reaches 0 to {ZONE_LIMIT} degrees round its module')
+        if 'at' in item:
+            at = item['at']
+            if (not isinstance(at, dict) or set(at) != {'x', 'y'} or
+                    any(type(at[k]) not in (int, float) or not math.isfinite(at[k]) for k in 'xy') or
+                    abs(at['x']) > EDGE_LIMITS['side'][1] or abs(at['y']) > max(EDGE_LIMITS['top'][1], EDGE_LIMITS['bottom'][1])):
+                raise ValueError('A freely placed Visor module must be within the Visor\'s widest edges')
         if not isinstance(item.get('on', True), bool) or item.get('show', 'always') not in SHOW:
             raise ValueError('Invalid Visor module settings')
         if item.get('place', DEFAULTS['items'][name]['place']) not in ITEM_PLACES[name]:
-            raise ValueError({'bar': 'The Command Bar mounts at the top or bottom',
-                              'panel': 'The Panel mounts at the left or right'}.get(name, 'Choose a place in view'))
+            raise ValueError({'bar': 'The Command Bar mounts at the top or bottom, or freely',
+                              'panel': 'The Panel mounts at the left or right, or freely'}.get(name, 'Choose a place in view'))
         opacity = item.get('opacity', 100)
         if type(opacity) is not int or not 20 <= opacity <= 100:
             raise ValueError('Visor module opacity must be 20 to 100%')
@@ -141,7 +172,10 @@ def change_visor(modules, changes):
             for name, item in value.items():
                 if not isinstance(item, dict):
                     raise ValueError('Invalid Visor module settings')
-                items[name] = {**(items.get(name) or {}), **item}
+                before = items.get(name) or {}
+                items[name] = {**before, **item}
+                if isinstance(item.get('zone'), dict) and isinstance(before.get('zone'), dict):
+                    items[name]['zone'] = {**before['zone'], **item['zone']}  # one side at a time
         elif key in ('chord', 'edges', 'look'):
             if not isinstance(value, dict) or not value:
                 raise ValueError(f'Invalid Visor {key}')

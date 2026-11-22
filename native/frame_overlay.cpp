@@ -1056,6 +1056,8 @@ int main(int argc, char **argv) {
         visor.setGazeState("waiting");
       } else if (parts.value(0) == "error") {
         gazeLog("Visor gaze helper: " + line.mid(6));
+      } else if (parts.value(0) == "flags") {
+        gazeLog("Visor eye tracking (active, valid, tracked): " + line.mid(6));
       }
     }
   });
@@ -1378,6 +1380,7 @@ int main(int argc, char **argv) {
       const QJsonObject object = message.object();
       const QString type = object.value("type").toString();
       if(type=="visor_chord")visor.chord();
+      else if(type=="visor_unlock")visor.setUnlocked(object.value("on").toBool());
       else if(type=="visor_progress")visor.setProgress(float(object.value("value").toDouble()));
       else if(type=="visor_status")visor.setStatus(object);
       else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
@@ -1440,6 +1443,8 @@ int main(int argc, char **argv) {
       } else if(type=="cue" && loaded){
         const auto kind=object.value("kind").toString();
         if(kind=="tab" || kind=="close" || kind=="tap")page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue("+jsString(kind)+")");
+      } else if(type=="reply" && object.value("id").toInt()==Visor::kRpcId){
+        visor.replied(object.value("reply").toObject());  // a module dropped on the Visor
       } else if(type=="reply" && object.value("id").toInt()>kWristRpc){
         const int id=object.value("id").toInt(),slot=id/kWristRpc-1;
         if(slot==2 && visorBar.loaded)
@@ -2144,6 +2149,14 @@ int main(int argc, char **argv) {
     vr::VREvent_t event;bool moved=false;QPointF wheel;
     while(overlay->PollNextOverlayEvent(surface,&event,sizeof(event))){
       laserGate.note(surface,event);
+      // Unlocked: a press takes the bar to move it, not to its page.
+      if(visor.unlocked || visor.draggingNow()){
+        if(event.eventType==vr::VREvent_MouseButtonDown && event.data.mouse.button==vr::VRMouseButton_Left)
+          visor.beginDrag(visor.bar,event.trackedDeviceIndex);
+        else if(event.eventType==vr::VREvent_MouseButtonUp && event.data.mouse.button==vr::VRMouseButton_Left)
+          visor.released(visor.bar);
+        continue;
+      }
       if(!visorBar.view || !visorBar.loaded || !visor.armed)continue;
       visor.used();
       QWebEngineView &v=*visorBar.view;
@@ -2220,7 +2233,7 @@ int main(int argc, char **argv) {
       visor.laserSurfaces(surfaces);
       if (stripShown && stripHandle != vr::k_ulOverlayHandleInvalid) surfaces.push_back({stripHandle, "the Command Bar"});
       wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces);
-      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || panelPose.grabbing() || stripPose.grabbing() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
+      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || panelPose.grabbing() || stripPose.grabbing() || visor.draggingNow() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
     }
     // Closed, nothing follows the window or the controller: check events ~10 times a second.
     if (!open && ++closedTicks % 6) return;

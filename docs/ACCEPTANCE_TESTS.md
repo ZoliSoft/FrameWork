@@ -50,7 +50,9 @@ A check is accepted when its latest result is a pass. A later change to its area
 
 - **P-01** One themed puzzle piece in an octagon is on the Steam bar; no separate folder buttons.
   Hovering shows `FrameWork`; it has no outer border when closed and is lit only while open or
-  hovered. Presses alternate open and closed.
+  hovered. Presses alternate open and closed. It opens as the navigation rail alone (no tab marked
+  open), whatever was open last; choosing a module slides the Panel out of the rail, and a second
+  tap on that tab or its ✕ folds it back. The PC app's VR Preview does the same.
 - **P-02** The Panel appears at once on the first press after an update or a reboot, over the
   Desktop, a game and another utility in turn, without switching dashboards.
 - **P-03** Controller click, long press, drag and scroll work, scrolling in the expected direction;
@@ -235,12 +237,21 @@ are the ones the headset decides.
   limits each stays fully in view (its outer edge on the frame), at the sides and in the corners.
 - **V-07** A card's Visible set to Look: the Look group reports Eye tracking is working once the
   headset is on (Waiting with Eye Tracking off in Settings → General). The card shows after looking
-  toward its corner for the Look For time, stays for Stays For after looking away, and shows
-  throughout while interaction is on. The same during a game.
+  into its zone (the card and its Look Zone degrees round it, inside the edges) for the Look For
+  time, stays for Stays For after looking away, and shows throughout while interaction is on.
+  Looking just outside the zone does not show it. The same during a game.
 - **V-08** PC app → Frame Controls → Visor: the Visor's settings, and beside them a map of the
-  view that matches the headset: the edges' frame, each module where it appears (the Panel at its
-  side, cards in their corners, clock and battery in the Command Bar while it is on) and, for Look
-  modules, the shaded part of the view a look shows them from. It follows changes made in the headset.
+  view that matches the headset: the edges' frame, each module where it appears, its corners on the
+  frame where the headset puts them (the Panel at its side, cards in their corners, clock and
+  battery in the Command Bar while it is on, the bar at its real size) and, for Look modules, their
+  zones, inside the frame. It follows changes made in the headset.
+- **V-09** Free placement: drag a card on the PC map; it moves there in the headset and Place shows
+  Free (x°, y°); it cannot be dragged past the edges. Choosing Free in Place keeps it where it was.
+- **V-10** Move Modules (or `visor_unlock`): every module and the edges' frame with the zones show
+  in the headset and interaction turns on; point at a module, hold the trigger, move it, let go: it
+  stays there, Free, and the PC map agrees. Switching it off, or interaction turning off, locks it.
+- **V-11** Look Zone: the slider grows a Look module's zone on every side (the headset shows the
+  zones for about four seconds); dragging one side of a zone on the PC map changes that side only.
 
 ## D · The PC companion
 

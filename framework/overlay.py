@@ -327,6 +327,8 @@ class OverlayWorker:
         self.open = False
         self.visor_armed = False
         self.visor_gaze = 'off'   # the Visor's eye tracking (framework/visor.py GAZE_STATES)
+        self.visor_unlocked = False  # its modules can be moved by hand in the headset
+        self.visor_bar_size = None   # the Visor's Command Bar now: [width, height], metres at a metre
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
@@ -520,6 +522,12 @@ class OverlayWorker:
                         self.visor_armed = message.get('armed') is True
                     if message.get('gaze') in GAZE_STATES:
                         self.visor_gaze = message['gaze']
+                    if 'unlocked' in message:
+                        self.visor_unlocked = message.get('unlocked') is True
+                    size = message.get('bar_size')
+                    if (isinstance(size, list) and len(size) == 2 and
+                            all(type(v) in (int, float) and 0 <= v < 10 for v in size)):
+                        self.visor_bar_size = [round(float(v), 4) for v in size] if all(size) else None
                     asyncio.create_task(self.app.publish())
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
@@ -535,6 +543,7 @@ class OverlayWorker:
                 self.open = False
                 self.visor_armed = False
                 self.visor_gaze = 'off'
+                self.visor_unlocked = False
                 if self.ready and not self.ready.done():
                     self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
                 if self.toggle_reply and not self.toggle_reply.done():

@@ -5,7 +5,7 @@
   "description": "Where the wearer looks, for the FrameWork Visor. No buttons.",
   "bindings": {
     "/actions/visor": {
-      "eyetracking": [{"path": "/user/eyes_ext/input/gaze_ext", "output": "/actions/visor/in/gaze"}]
+      "eyetracking": [{"path": "/user/head/eyetracking", "output": "/actions/visor/in/gaze"}]
     }
   }
 }

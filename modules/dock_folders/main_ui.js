@@ -673,20 +673,20 @@
   (document.body || document.documentElement).appendChild(panel);
   const callbacks = new Map();
   let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, moduleClosed = false, page = 'home';
-  // Whether the panel is collapsed to its navigation rail. Kept when the panel is hidden and shown
-  // again (and across restarts), so it reopens the way it was left.
+  // Whether the panel is collapsed to its navigation rail. The puzzle piece always opens the rail
+  // alone, and a module's tab slides the panel out of it. The PC app's VR Preview is the same
+  // panel and does the same (showing it there is opening it); its settings pane has no rail.
   // The wrist's module panel (the helper's second copy of this page, `?view=wrist`) shows one
   // module at a time, without the rail or the Command Bar; closing the module retracts it.
   const wristView = !!window.frameworkPanel?.wristView;
   // The Visor's Command Bar (the helper's copy of this page at `?view=visorbar`): the bar alone.
   const visorBarView = !!window.frameworkPanel?.visorBarView;
-  try { if (!wristView) moduleClosed = localStorage.getItem('framework-module-closed') === '1'; } catch (_) {}
+  const railFirst = !wristView && !visorBarView && window.FrameWorkDesktopRole !== 'controls';
   function setModuleClosed(closed) {
     // Opened again while it was sliding shut: it stays open.
     if (!closed && panelSlide && !panelSlide.opening) stopSlide();
     moduleClosed = closed;
-    if (wristView) { if (closed) window.frameworkPanel.wristClose?.(); return; }
-    try { localStorage.setItem('framework-module-closed', closed ? '1' : '0'); } catch (_) {}
+    if (wristView && closed) window.frameworkPanel.wristClose?.();
   }
   // A second tap on the open module's tab collapses the panel to the rail.
   function collapseIfOpen(current) {
@@ -2176,14 +2176,17 @@
   }
   function toggleMenu() {
     if (visible) { hide(); return false; }
-    // Shown again the way it was hidden: collapsed to the rail, or open on Apps (the first module).
+    // In the headset, the rail alone: the panel slides out once a module is chosen.
+    if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
     visible = true; page = snapshot ? firstPage() : 'home'; error = ''; render();
-    if (page === 'cooling') refreshCooling();
-    if (page === 'diagnostics') refreshDiagnostics();
-    if (page === 'tweaks') refreshTweaks();
-    if (page === 'devices') refreshDevices();
-    if (page === 'controls') refreshControls();
-    if (page === 'customization') refreshCustomization();
+    if (!moduleClosed) {
+      if (page === 'cooling') refreshCooling();
+      if (page === 'diagnostics') refreshDiagnostics();
+      if (page === 'tweaks') refreshTweaks();
+      if (page === 'devices') refreshDevices();
+      if (page === 'controls') refreshControls();
+      if (page === 'customization') refreshCustomization();
+    }
     refreshStrip(true);
     call('get_state').then(r => { if (r.ok) receiveState(r.value);
       else setError(r.error || 'Could not refresh panel'); });
@@ -4522,7 +4525,7 @@
     ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
   // The eye tracking's state for Look modules (the native panel's report).
   const VISOR_GAZE = {
-    off:'Set a module’s Visible to Look to show it when you look toward its slot.',
+    off:'Set a module’s Visible to Look to show it when you look into its zone.',
     waiting:'Waiting for eye tracking. It starts once the headset is on; check Eye Tracking is on in Settings → General.',
     tracking:'Eye tracking is working.',
     unavailable:'Eye tracking is not available: SteamVR did not give FrameWork the gaze. Update SteamVR, then FrameWork.'};
@@ -4535,13 +4538,17 @@
     return (hand === 'left' ? 'Left ' : 'Right ') + label;
   }
   function setVisor(changes) { return request('set_visor', {changes}); }
-  function visorPlaces(item, current) {
+  // A module's place: a slot, or Free (kept where it is now, then moved by dragging).
+  function setVisorPlace(item, place) {
+    return setVisor({items:{[item]:place === 'free' ? {place, at:visorCurrentAt(snapshot.visor, item)} : {place}}});
+  }
+  function visorPlaces(item, current, disabled = false) {
     const grid = node('div', null, 'fw-visor-places');
     grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Visor place for ' + item);
-    for (const place of VISOR_PLACES) {
-      if (!place) { grid.appendChild(node('span', null, 'fw-visor-centre')); continue; }
+    // The middle of the grid: Free.
+    for (const place of VISOR_PLACES.map(p => p || ['free', '✥', 'Free: where you put it'])) {
       const [value, arrow, label] = place, chosen = value === current.place;
-      const btn = action(arrow, () => { if (!chosen) setVisor({items:{[item]:{place:value}}}); }, chosen ? 'fw-on' : '');
+      const btn = action(arrow, () => { if (!chosen) setVisorPlace(item, value); }, chosen ? 'fw-on' : '', disabled);
       btn.setAttribute('aria-label', label); btn.setAttribute('aria-pressed', String(chosen));
       grid.appendChild(btn);
     }
@@ -4557,6 +4564,10 @@
           'with the same chord or when left unused.'});
       if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
         'fw-muted'));
+      if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
+        hint:'Unlocked, every module shows in the headset and the laser moves it: point at it, hold the trigger, move it, let go. ' +
+          'It turns interaction on; switching this off, or interaction turning off, locks the Visor again.' +
+          (desktopControls ? ' Here, drag modules on the map beside this instead.' : '')});
       setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
         ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
         'Hard stays fixed in view. Soft waits until you turn past a few degrees, then catches up.');
@@ -4620,138 +4631,351 @@
         switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
           {hint, aria:'Show ' + label + ' on the Visor', disabled:off});
         if (current.on === false) return;
-        if (slots) setting('Slot', segmented(label + ' slot', slots, current.place, place => setVisor({items:{[item]:{place}}}), off));
-        else setting('Place', visorPlaces(item, current), 'Where in view.');
+        const freeHint = current.place === 'free' ? `Free, at ${current.at?.x ?? 0}° across and ${current.at?.y ?? 0}° up. ` +
+          (desktopControls ? 'Drag it on the map to move it.' : 'Turn on Move Modules to drag it.') : '';
+        if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
+          place => setVisorPlace(item, place), off), freeHint);
+        else setting('Place', visorPlaces(item, current, off), freeHint || 'Where in view; the middle is Free.');
         setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
           ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
-          'Interacting: only while the chord has interaction on. Look: when you look toward its slot (eye tracking), ' +
+          'Interacting: only while the chord has interaction on. Look: when you look into its zone (eye tracking), ' +
           'and while interacting.');
+        if (current.show === 'look') {
+          const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
+          const same = sides.every(v => v === sides[0]);
+          setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+            value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
+            'How far round it a look counts, within the edges' + (same ? '.' : ' (its sides differ; this sets all four).') +
+            (desktopControls ? ' Drag a side of its zone on the map to set that side alone.' :
+              ' Turn on Move Modules to see the zones in the headset.'));
+        }
         setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
           opacity => setVisor({items:{[item]:{opacity}}}), off));
       });
     }
   }
-  // Frame Controls → Visor, its VR Preview: a map of the wearer's view in degrees from its middle,
-  // with the edges, each module where the Frame puts it (native/overlay/visor.hpp: outer edges on
-  // the edge lines, rows grow inward from the sides), and where a look shows the Look modules.
-  // Sizes are metres at a metre away, so the same in view at any distance; the Command Bar's
-  // width is its closed size, roughly (it grows as its cards open).
+  // Frame Controls → Visor, its VR Preview: a map of the wearer's view as the headset draws it,
+  // on the Visor's plane a metre out (flat, so the edges' frame is the rectangle the headset shows,
+  // and straight lines stay straight). Everything is placed as native/overlay/visor.hpp places it,
+  // at a metre (the Visor scales with its distance, so the picture is the same at any): slots with
+  // outer edges on the edges, rows growing inward, free modules at their `at`, each surface turned
+  // to face the eye. The Look modules' zones are drawn as the headset tests them. Dragging a
+  // module places it freely; dragging a zone's side sets how far it reaches.
   const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05]};
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
-  const VISOR_FIELD = [65, 55];  // the map's half-width and half-height, degrees: past the edges' limits
-  function visorAngle(metres) { return Math.atan(metres) * 180 / Math.PI; }
+  const VISOR_UNIT = 100;                        // map units for a metre on the plane
+  const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
+  const VISOR_ZONE_LIMIT = 30;
+  let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
+  // How far from the middle a surface `size` across stands for its outer edge to be on the edge
+  // at `edgeTan` (it faces the eye): as the headset works it out.
+  function visorInside(edgeTan, size) {
+    const edge = Math.atan(edgeTan);
+    let centre = edge;
+    for (let i = 0; i < 4; ++i) centre = edge - Math.atan(size / 2 * Math.cos(centre));
+    return Math.max(0, Math.tan(centre));
+  }
+  // The corners, seen from the eye on the plane, of a surface w x h centred at (x, y) on it and
+  // turned to face the eye.
+  function visorCorners(x, y, w, h) {
+    const len = Math.hypot(x, y, 1), z = [-x / len, -y / len, 1 / len];
+    const across = Math.hypot(z[2], z[0]), ax = [z[2] / across, 0, -z[0] / across];
+    const ay = [z[1] * ax[2] - z[2] * ax[1], z[2] * ax[0] - z[0] * ax[2], z[0] * ax[1] - z[1] * ax[0]];
+    return [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([i, j]) => {
+      const p = [x + ax[0] * w * i + ay[0] * h * j, y + ax[1] * w * i + ay[1] * h * j, -1 + ax[2] * w * i + ay[2] * h * j];
+      return [p[0] / -p[2], p[1] / -p[2]];
+    });
+  }
+  // What the eye sees of a surface at (x, y): its extent on the plane [left, right, bottom, top].
+  function visorSeen(x, y, w, h) {
+    const c = visorCorners(x, y, w, h), xs = c.map(p => p[0]), ys = c.map(p => p[1]);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  }
+  // Moved until what the eye sees of it is inside the edges, on the one it is held by (`sx`: -1
+  // left, 1 right; `sy`: -1 bottom, 1 top): the headset's fit().
+  function visorOnEdge(lo, hi, s, low, high) {
+    return s > 0 ? high - hi : s < 0 ? -low - lo : hi > high ? high - hi : lo < -low ? -low - lo : 0;
+  }
+  function visorFit(x, y, w, h, sx, sy, tans) {
+    for (let k = 0; k < 6; ++k) {
+      const [x0, x1, y0, y1] = visorSeen(x, y, w, h);
+      const dx = visorOnEdge(x0, x1, sx, tans.side, tans.side), dy = visorOnEdge(y0, y1, sy, tans.bottom, tans.top);
+      if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) break;
+      x += dx; y += dy;
+    }
+    return [x, y];
+  }
+  // A free module's `at` (degrees) kept so it stays inside the edges for its size (w x h metres
+  // at a metre). The Command Bar's `at` is its held edge: its top above the middle, else its bottom.
+  function visorClampAt(item, w, h, x, y, edges) {
+    const across = Math.max(0, edges.side - visorDeg(Math.atan(w / 2)));
+    const hh = visorDeg(Math.atan(h / 2));
+    const up = item === 'bar' ? edges.top : Math.max(0, edges.top - hh);
+    const down = item === 'bar' ? edges.bottom : Math.max(0, edges.bottom - hh);
+    return [Math.min(across, Math.max(-across, x)), Math.min(up, Math.max(-down, y))];
+  }
+  // A free module's centre on the plane for its `at`.
+  function visorFreeCentre(item, w, h, at) {
+    const y = visorTan(at[1]);
+    return [visorTan(at[0]), item === 'bar' ? y + (at[1] >= 0 ? -h / 2 : h / 2) : y];
+  }
+  function visorBox(item, x, y, w, h, place) {
+    const corners = visorCorners(x, y, w, h), xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
+    const held = item === 'bar' ? y + (y >= 0 ? h / 2 : -h / 2) : y;
+    return {item, x, y, w, h, place, corners, box:[Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)],
+      at:[visorDeg(Math.atan(x)), visorDeg(Math.atan(held))]};
+  }
+  // Where each module stands (or would, when shown), as the headset's layout(true).
   function visorMapLayout(visor) {
     const edges = {side:30, top:20, bottom:20, ...(visor.edges || {})}, items = visor.items || {};
+    const tans = {side:visorTan(edges.side), top:visorTan(edges.top), bottom:visorTan(edges.bottom)};
     const on = item => items[item] && items[item].on !== false;
+    const free = item => items[item]?.place === 'free';
+    const size = item => item === 'bar' && Array.isArray(visor.bar_size) ? visor.bar_size : VISOR_SIZES[item];
+    const freeBox = (item, w, h) => {
+      const at = items[item].at || {x:0, y:0};
+      const [x, y] = visorFit(...visorFreeCentre(item, w, h, visorClampAt(item, w, h, at.x, at.y, edges)), w, h, 0, 0, tans);
+      return visorBox(item, x, y, w, h, 'free');
+    };
     // The clock and battery ride in the Command Bar while it is on; cards only without it.
     const barOn = on('bar'), boxes = [];
-    const vertical = (place, h) => place.startsWith('top') ? edges.top - h / 2 :
-      place.startsWith('bottom') ? -edges.bottom + h / 2 : 0;
     if (barOn) {
-      const [w, h] = VISOR_SIZES.bar.map(visorAngle), place = items.bar.place === 'bottom' ? 'bottom' : 'top';
-      boxes.push({item:'bar', x:0, y:vertical(place, h), w, h, place});
+      const [w, h] = size('bar'), low = items.bar.place === 'bottom';
+      const [x, y] = visorFit(0, low ? -visorInside(tans.bottom, h) : visorInside(tans.top, h), w, h, 0, low ? -1 : 1, tans);
+      boxes.push(free('bar') ? freeBox('bar', w, h) : visorBox('bar', x, y, w, h, low ? 'bottom' : 'top'));
     }
     const parts = [['panel', on('panel')], ['clock', !barOn && on('clock')], ['battery', !barOn && on('battery')]];
     for (const [place] of VISOR_PLACES.filter(Boolean)) {
-      const row = parts.filter(([item, shown]) => shown && items[item].place === place).map(([item]) => item);
+      const row = parts.filter(([item, shown]) => shown && !free(item) && items[item].place === place).map(([item]) => item);
       if (!row.length) continue;
-      const gap = visorAngle(0.015), widths = row.map(item => visorAngle(VISOR_SIZES[item][0]));
-      const total = widths.reduce((sum, w) => sum + w + gap, -gap);
-      let x = place.endsWith('right') ? edges.side - total : place.endsWith('left') ? -edges.side : -total / 2;
-      row.forEach((item, i) => {
-        const h = visorAngle(VISOR_SIZES[item][1]);
-        boxes.push({item, x:x + widths[i] / 2, y:vertical(place, h), w:widths[i], h, place});
-        x += widths[i] + gap;
+      const gap = 0.015, total = row.reduce((sum, item) => sum + size(item)[0] + gap, -gap);
+      const side = place.endsWith('right') ? 1 : place.endsWith('left') ? -1 : 0;
+      let cursor = side * visorInside(tans.side, total) - total / 2;
+      const sy = place.startsWith('top') ? 1 : place.startsWith('bottom') ? -1 : 0;
+      const at = row.map(item => {
+        const [w, h] = size(item), x = cursor + w / 2;
+        cursor += w + gap;
+        return [x, sy > 0 ? visorInside(tans.top, h) : sy < 0 ? -visorInside(tans.bottom, h) : 0];
       });
+      // Then as the eye sees them: the row's outer end on the side edge, each card on its edge.
+      for (let k = 0; k < 6; ++k) {
+        // Side by side as seen, the gap between them (as seen at a metre) kept.
+        for (let n = 1; n < row.length; ++n) {
+          const left = visorSeen(...at[n - 1], ...size(row[n - 1]))[1], own = visorSeen(...at[n], ...size(row[n]))[0];
+          at[n][0] += Math.tan(Math.atan(left) + Math.atan(gap)) - own;
+        }
+        let lo = Infinity, hi = -Infinity;
+        row.forEach((item, n) => {
+          const [x0, x1, y0, y1] = visorSeen(...at[n], ...size(item));
+          lo = Math.min(lo, x0); hi = Math.max(hi, x1);
+          at[n][1] += visorOnEdge(y0, y1, sy, tans.bottom, tans.top);
+        });
+        const dx = visorOnEdge(lo, hi, side, tans.side, tans.side);
+        for (const a of at) a[0] += dx;
+      }
+      row.forEach((item, n) => boxes.push(visorBox(item, ...at[n], ...size(item), place)));
     }
-    return {edges, boxes};
+    for (const [item, shown] of parts) if (shown && free(item)) boxes.push(freeBox(item, ...size(item)));
+    return {edges, tans, boxes};
   }
-  // Where looking shows a Look module: past 60% of the way to its edge (a corner: both ways).
-  function visorLookZone(place, edges) {
-    const [fx, fy] = VISOR_FIELD, k = 0.6;
-    const x0 = place.endsWith('right') ? k * edges.side : -fx, x1 = place.endsWith('left') ? -k * edges.side : fx;
-    const y0 = place.startsWith('bottom') ? -fy : place.startsWith('top') ? k * edges.top : -fy;
-    const y1 = place.startsWith('top') ? fy : place.startsWith('bottom') ? -k * edges.bottom : fy;
-    return {x:x0, y:-y1, width:x1 - x0, height:y1 - y0};
+  // A Look module's zone on the plane: its area grown by its zone's degrees, within the edges.
+  function visorZone(box, zone, tans) {
+    const grow = (at, degrees) => Math.tan(Math.max(-1.4, Math.min(1.4, Math.atan(at) + degrees * Math.PI / 180)));
+    const z = {left:6, right:6, up:6, down:6, ...(zone || {})};
+    const [x0, x1, y0, y1] = box.box;
+    return [Math.max(-tans.side, grow(x0, -z.left)), Math.min(tans.side, grow(x1, z.right)),
+            Math.max(-tans.bottom, grow(y0, -z.down)), Math.min(tans.top, grow(y1, z.up))];
+  }
+  // Where a module is now, as a free `at` (degrees, a tenth's precision): choosing Free keeps it there.
+  function visorCurrentAt(visor, item) {
+    const box = visorMapLayout(visor).boxes.find(b => b.item === item);
+    const round = v => Math.round(v * 10) / 10 || 0;
+    return box ? {x:round(box.at[0]), y:round(box.at[1])} : {x:0, y:0};
   }
   function renderVisorMap() {
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
-    const {edges, boxes} = visorMapLayout(visor), items = visor.items || {};
-    const [fx, fy] = VISOR_FIELD;
+    const {edges, tans, boxes} = visorMapLayout(visor), items = visor.items || {};
+    // The map is the edges' frame and a little round it: the part of the view the Visor uses.
+    const U = VISOR_UNIT, left = -(tans.side + VISOR_MARGIN) * U, top = -(tans.top + VISOR_MARGIN) * U;
+    const width = 2 * (tans.side + VISOR_MARGIN) * U, height = (tans.top + tans.bottom + 2 * VISOR_MARGIN) * U;
     if (!visor.enabled) block(node('p', 'The Visor is off: this is where it would put things. Turn it on in its settings.', 'fw-muted'));
-    const svg = svgNode('svg', {viewBox:`${-fx} ${-fy} ${2 * fx} ${2 * fy}`, class:'fw-visor-map', role:'img',
+    if (visor.unlocked) block(node('p', 'Unlocked in the headset: every module and zone shows there, and the laser moves modules.', 'fw-muted'));
+    const svg = svgNode('svg', {viewBox:`${left} ${top} ${width} ${height}`, class:'fw-visor-map', role:'img',
       'aria-label':`Map of the Visor: edges ${edges.side}° to the sides, ${edges.top}° up, ${edges.bottom}° down`});
     if (!visor.enabled) svg.setAttribute('opacity', '0.55');
     const text = (x, y, value, attributes = {}) => {
-      const t = svgNode('text', {x, y, 'font-size':3.8, fill:'var(--fw-text)', 'text-anchor':'middle',
+      const t = svgNode('text', {x, y, 'font-size':6.5, fill:'var(--fw-text)', 'text-anchor':'middle',
         'dominant-baseline':'middle', ...attributes});
       t.textContent = value;
       return t;
     };
-    append(svg, svgNode('rect', {x:-fx, y:-fy, width:2 * fx, height:2 * fy, rx:6, fill:'var(--fw-surface-raised)'}));
-    // Every 15 degrees, faintly; the middle of the view as a cross.
-    for (let a = -60; a <= 60; a += 15) {
-      const grid = {stroke:'var(--fw-border)', 'stroke-width':0.15, 'stroke-opacity':0.3};
-      if (a) svg.appendChild(svgNode('line', {x1:a, y1:-fy, x2:a, y2:fy, ...grid}));
-      if (a && Math.abs(a) < fy) svg.appendChild(svgNode('line', {x1:-fx, y1:a, x2:fx, y2:a, ...grid}));
+    const points = corners => corners.map(([x, y]) => `${(x * U).toFixed(2)},${(-y * U).toFixed(2)}`).join(' ');
+    append(svg, svgNode('rect', {x:left, y:top, width, height, rx:10, fill:'var(--fw-surface-raised)'}));
+    // Every 10 degrees from the middle, faintly, numbered along the top and left; the middle as a cross.
+    const grid = {stroke:'var(--fw-border)', 'stroke-width':0.5, 'stroke-opacity':0.3};
+    // (No number next to an edge: the edge has its own.)
+    const clear = (v, ...edges) => edges.every(e => Math.abs(v - e) > 7);
+    for (let a = -60; a <= 60; a += 10) {
+      const x = visorTan(a) * U, y = -visorTan(a) * U;
+      if (a && x > left + 6 && x < left + width - 6) {
+        svg.appendChild(svgNode('line', {x1:x, y1:top, x2:x, y2:top + height, ...grid}));
+        if (clear(x, -tans.side * U, tans.side * U, left + 10))
+          svg.appendChild(text(x, top + 6, Math.abs(a) + '°', {'font-size':5.5, fill:'var(--fw-inactive)'}));
+      }
+      if (a && y > top + 6 && y < top + height - 6) {
+        svg.appendChild(svgNode('line', {x1:left, y1:y, x2:left + width, y2:y, ...grid}));
+        if (clear(y, -tans.top * U, tans.bottom * U, top + 6, 0))
+          svg.appendChild(text(left + 7, y, Math.abs(a) + '°', {'font-size':5.5, fill:'var(--fw-inactive)'}));
+      }
     }
-    append(svg, svgNode('line', {x1:-2, y1:0, x2:2, y2:0, stroke:'var(--fw-inactive)', 'stroke-width':0.3}),
-      svgNode('line', {x1:0, y1:-2, x2:0, y2:2, stroke:'var(--fw-inactive)', 'stroke-width':0.3}));
-    // Look modules: the part of the view a look toward reveals them from.
-    const zones = new Set(boxes.filter(box => items[box.item]?.show === 'look').map(box => box.place));
-    for (const place of zones) {
-      const zone = visorLookZone(place, edges);
-      svg.appendChild(svgNode('rect', {...zone, fill:'var(--fw-accent)', 'fill-opacity':0.1, stroke:'var(--fw-accent)',
-        'stroke-opacity':0.35, 'stroke-width':0.25, 'stroke-dasharray':'1 1'}));
-    }
-    // The edges, as the frame the headset shows after a change.
-    append(svg, svgNode('rect', {x:-edges.side, y:-edges.top, width:2 * edges.side, height:edges.top + edges.bottom, rx:1.5,
-      fill:'none', stroke:'var(--fw-accent)', 'stroke-width':0.45, 'stroke-dasharray':'2 1.2'}),
-      text(edges.side + 1.2, 0, edges.side + '°', {'text-anchor':'start', fill:'var(--fw-accent)'}),
-      text(-edges.side - 1.2, 0, edges.side + '°', {'text-anchor':'end', fill:'var(--fw-accent)'}),
-      text(edges.side - 1, -edges.top - 2.8, edges.top + '°', {'text-anchor':'end', fill:'var(--fw-accent)'}),
-      text(edges.side - 1, edges.bottom + 3, edges.bottom + '°', {'text-anchor':'end', fill:'var(--fw-accent)'}));
+    append(svg, svgNode('line', {x1:-3, y1:0, x2:3, y2:0, stroke:'var(--fw-inactive)', 'stroke-width':0.6}),
+      svgNode('line', {x1:0, y1:-3, x2:0, y2:3, stroke:'var(--fw-inactive)', 'stroke-width':0.6}));
+    // The edges: the frame the headset shows.
+    append(svg, svgNode('rect', {x:-tans.side * U, y:-tans.top * U, width:2 * tans.side * U, height:(tans.top + tans.bottom) * U, rx:4,
+      fill:'none', stroke:'var(--fw-accent)', 'stroke-width':0.9, 'stroke-dasharray':'6 4'}),
+      text(tans.side * U + 2, 0, edges.side + '°', {'text-anchor':'start', fill:'var(--fw-accent)'}),
+      text(-tans.side * U - 2, 0, edges.side + '°', {'text-anchor':'end', fill:'var(--fw-accent)'}),
+      text(0, -tans.top * U - 5, edges.top + '°', {fill:'var(--fw-accent)'}),
+      text(0, tans.bottom * U + 5.5, edges.bottom + '°', {fill:'var(--fw-accent)'}));
+    // The plane under the pointer.
+    const pointerAt = event => {
+      const r = svg.getBoundingClientRect(), w = r.right - r.left, h = r.bottom - r.top;
+      if (!(w > 0 && h > 0)) return null;
+      return [(left + (event.clientX - r.left) / w * width) / U, -(top + (event.clientY - r.top) / h * height) / U];
+    };
+    const start = (event, drag) => {
+      const at = pointerAt(event);
+      if (event.button !== 0 || !at || visorDrag) return;
+      visorDrag = {...drag, id:event.pointerId, x:event.clientX, y:event.clientY, moved:false, from:at};
+      svg.setPointerCapture?.(event.pointerId);
+      event.stopPropagation?.();
+    };
     const names = Object.fromEntries(VISOR_ITEMS.map(([item, label]) => [item, label]));
+    // The Look modules' zones, with a handle on each side to drag.
+    const zoneSides = {left:[0, 'x'], right:[1, 'x'], down:[2, 'y'], up:[3, 'y']};
+    const drawZone = (rect, zone, handles) => {
+      const [x0, x1, y0, y1] = zone;
+      rect.setAttribute('x', x0 * U); rect.setAttribute('y', -y1 * U);
+      rect.setAttribute('width', (x1 - x0) * U); rect.setAttribute('height', (y1 - y0) * U);
+      for (const [side, handle] of Object.entries(handles)) {
+        const vertical = zoneSides[side][1] === 'x', at = zone[zoneSides[side][0]] * U;
+        handle.setAttribute('x', vertical ? at - 3 : x0 * U); handle.setAttribute('y', vertical ? -y1 * U : -at - 3);
+        handle.setAttribute('width', vertical ? 6 : (x1 - x0) * U); handle.setAttribute('height', vertical ? (y1 - y0) * U : 6);
+      }
+    };
+    for (const box of boxes.filter(b => items[b.item]?.show === 'look')) {
+      const current = items[box.item], zone = visorZone(box, current.zone, tans);
+      const rect = svgNode('rect', {fill:'var(--fw-accent)', 'fill-opacity':0.14, stroke:'var(--fw-text)',
+        'stroke-opacity':0.75, 'stroke-width':0.9, 'stroke-dasharray':'2.5 2'});
+      rect.dataset.fwVisorZone = box.item;
+      svg.appendChild(rect);
+      const handles = {};
+      for (const side of Object.keys(zoneSides)) {
+        const handle = svgNode('rect', {fill:'transparent'});
+        handle.dataset.fwZoneHandle = box.item + ':' + side;
+        handle.style.cursor = zoneSides[side][1] === 'x' ? 'ew-resize' : 'ns-resize';
+        handle.addEventListener('pointerdown', event => start(event, {kind:'zone', item:box.item, side, box, rect, handles,
+          zone:{left:6, right:6, up:6, down:6, ...(current.zone || {})}}));
+        handles[side] = handle;
+      }
+      drawZone(rect, zone, handles);
+      append(svg, ...Object.values(handles));
+    }
     for (const box of boxes) {
       const current = items[box.item] || {}, show = current.show || 'always';
-      const shape = svgNode('rect', {x:box.x - box.w / 2, y:-box.y - box.h / 2, width:box.w, height:box.h, rx:Math.min(box.w, box.h) * 0.25,
-        fill:'var(--fw-accent-soft)', 'fill-opacity':(current.opacity ?? 100) / 100, stroke:'var(--fw-accent)', 'stroke-width':0.35});
-      if (show !== 'always') shape.setAttribute('stroke-dasharray', show === 'look' ? '0.8 0.8' : '2 1');
+      const shape = svgNode('polygon', {points:points(box.corners), fill:'var(--fw-accent-soft)',
+        'fill-opacity':Math.max(0.25, (current.opacity ?? 100) / 100), stroke:'var(--fw-accent)', 'stroke-width':0.7,
+        'stroke-linejoin':'round'});
+      if (show !== 'always') shape.setAttribute('stroke-dasharray', show === 'look' ? '1.2 1.2' : '3.5 2');
       shape.dataset.fwVisorItem = box.item;
+      shape.style.cursor = 'grab';
+      shape.addEventListener('pointerdown', event => start(event, {kind:'module', item:box.item, box, shape}));
       svg.appendChild(shape);
       if (box.item === 'panel') {
         // It opens from its button toward the middle.
-        const dir = box.place === 'left' ? 1 : -1, from = box.x + dir * (box.w / 2 + 1.5);
-        append(svg, svgNode('line', {x1:from, y1:0, x2:from + dir * 8, y2:0, stroke:'var(--fw-accent)', 'stroke-width':0.3,
-          'stroke-dasharray':'1 0.8'}), text(from + dir * 9, 0, 'opens', {'font-size':3, fill:'var(--fw-inactive)',
+        const dir = box.place === 'left' || (box.place === 'free' && box.x < 0) ? 1 : -1;
+        const from = (dir > 0 ? box.box[1] : box.box[0]) * U + dir * 4, y = -box.y * U;
+        append(svg, svgNode('line', {x1:from, y1:y, x2:from + dir * 12, y2:y, stroke:'var(--fw-accent)', 'stroke-width':0.6,
+          'stroke-dasharray':'2 1.5'}), text(from + dir * 14, y, 'opens', {'font-size':4.5, fill:'var(--fw-inactive)',
           'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
-    // One label a place, under the row (over it at the bottom), kept inside the edges.
-    for (const place of new Set(boxes.map(box => box.place))) {
-      const row = boxes.filter(box => box.place === place), below = !place.startsWith('bottom');
-      const left = Math.min(...row.map(box => box.x - box.w / 2)), right = Math.max(...row.map(box => box.x + box.w / 2));
-      const edge = below ? Math.max(...row.map(box => -box.y + box.h / 2)) : Math.min(...row.map(box => -box.y - box.h / 2));
+    // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
+    // is let go; a zone's side follows it, 0 to 30 degrees out from its module.
+    const angle = v => visorDeg(Math.atan(v));
+    const update = (drag, at) => {
+      const {box} = drag;
+      if (drag.kind === 'module') {
+        const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
+        drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
+        const [x, y] = visorFit(...visorFreeCentre(drag.item, box.w, box.h, drag.to), box.w, box.h, 0, 0, tans);
+        drag.shape.setAttribute('points', points(visorCorners(x, y, box.w, box.h)));
+        return;
+      }
+      const [x0, x1, y0, y1] = box.box;
+      const reach = {left:angle(x0) - angle(at[0]), right:angle(at[0]) - angle(x1),
+        down:angle(y0) - angle(at[1]), up:angle(at[1]) - angle(y1)}[drag.side];
+      drag.value = Math.round(Math.min(VISOR_ZONE_LIMIT, Math.max(0, reach)));
+      drawZone(drag.rect, visorZone(box, {...drag.zone, [drag.side]:drag.value}, tans), drag.handles);
+    };
+    svg.addEventListener('pointermove', event => {
+      const drag = visorDrag;
+      if (!drag || event.pointerId !== drag.id) return;
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+        drag.moved = true; holdRender();
+      }
+      const at = pointerAt(event);
+      if (at) update(drag, at);
+    });
+    const finish = (event, cancel) => {
+      const drag = visorDrag;
+      if (!drag || (event.pointerId != null && event.pointerId !== drag.id)) return;
+      visorDrag = null;
+      svg.releasePointerCapture?.(drag.id);
+      if (drag.moved && !cancel) {
+        const round = v => Math.round(v * 10) / 10 || 0;
+        if (drag.kind === 'module' && drag.to)
+          setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
+        else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
+          setVisor({items:{[drag.item]:{zone:{[drag.side]:drag.value}}}});
+      }
+      if (drag.moved) { if (cancel) renderPending = true; releaseRender(); }
+    };
+    svg.addEventListener('pointerup', event => finish(event, false));
+    svg.addEventListener('pointercancel', event => finish(event, true));
+    svg.addEventListener('lostpointercapture', event => finish(event, true));
+    // One label a place, under the row (over it at the bottom); free modules each have their own.
+    const labelKey = box => box.place === 'free' ? 'free:' + box.item : box.place;
+    for (const key of new Set(boxes.map(labelKey))) {
+      const row = boxes.filter(box => labelKey(box) === key), place = row[0].place;
+      const below = place === 'free' ? row[0].y >= 0 || row[0].box[2] > -tans.bottom + 0.15 : !place.startsWith('bottom');
+      const left = Math.min(...row.map(b => b.box[0])) * U, right = Math.max(...row.map(b => b.box[1])) * U;
+      const y = below ? -Math.min(...row.map(b => b.box[2])) * U + 5 : -Math.max(...row.map(b => b.box[3])) * U - 5;
       const [x, anchor] = place.endsWith('right') ? [right, 'end'] : place.endsWith('left') ? [left, 'start'] : [(left + right) / 2, 'middle'];
-      svg.appendChild(text(x, edge + (below ? 3 : -3), row.map(box => names[box.item]).join(' · '),
-        {'font-size':3.4, 'text-anchor':anchor}));
+      svg.appendChild(text(x, y, row.map(box => names[box.item]).join(' · '), {'font-size':5.5, 'text-anchor':anchor}));
     }
     block(svg);
-    block(node('p', 'Solid: always shown. Dashed: while interacting. Dotted: on a look; the shaded part of the view is ' +
-      'where looking shows it. The dashed frame is the edges.', 'fw-muted'));
+    block(node('p', 'As the headset shows it. Drag a module to place it freely; drag the side of a shaded look zone to ' +
+      'change how far it reaches. Outlines: solid, always shown; dashed, while interacting; dotted, on a look. ' +
+      'The dashed frame is the edges.', 'fw-muted'));
     group('In View', () => {
       for (const [item, label] of VISOR_ITEMS) {
         const current = items[item] || {};
+        const place = current.place === 'free' ? `Free (${current.at?.x ?? 0}°, ${current.at?.y ?? 0}°)` :
+          VISOR_PLACES.find(p => p?.[0] === current.place)?.[2] || current.place;
+        const zone = current.zone || {}, sides = ['left', 'right', 'up', 'down'].map(s => zone[s] ?? 6);
+        const look = current.show === 'look' ? ' · zone ' + (new Set(sides).size === 1 ? sides[0] + '°' : sides.map(v => v + '°').join('/')) : '';
         const where = current.on === false ? 'Off' : (item === 'clock' || item === 'battery') && items.bar?.on !== false ?
-          'In the Command Bar' : (VISOR_PLACES.find(place => place?.[0] === current.place)?.[2] || current.place) + ' · ' +
-          (VISOR_SHOW_NAMES[current.show] || 'Always') + ' · ' + (current.opacity ?? 100) + '%';
+          'In the Command Bar' : place + ' · ' + (VISOR_SHOW_NAMES[current.show] || 'Always') + look + ' · ' + (current.opacity ?? 100) + '%';
         setting(label, node('span', where, 'fw-muted'));
       }
     });
     group('How It Behaves', () => {
       const chord = visor.chord || {buttons:[], hold_ms:2000}, hold = (chord.hold_ms ?? 2000) / 1000;
-      setting('Visor', node('span', visor.enabled ? 'On' : 'Off', 'fw-muted'));
+      setting('Visor', node('span', visor.enabled ? (visor.unlocked ? 'On · unlocked' : 'On') : 'Off', 'fw-muted'));
       setting('Follow', node('span', (visor.follow === 'soft' ? 'Soft' : 'Hard') + ' · ' + Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
       setting('Interaction', node('span', visor.armed ? 'On now' : 'Off now', 'fw-muted'),
         (chord.buttons || []).map(visorButtonName).join(' + ') + (hold ? ', held ' + hold.toFixed(1) + ' s' : ', instant') +
@@ -5661,9 +5885,12 @@
       leavePage(); page = view; setModuleClosed(false); error = ''; wristResetConfirm = false;
       visible = true; render(); if (view === 'bracer') refreshBracer();
     } else if (page === 'bracer' || page === 'visor') {
+      // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) openPage(panelPage);
-      else render();
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) page = panelPage;
+      leavePage(); error = '';
+      if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
+      render();
     }
   }
   // The preview is drawn to fit the page's width.
@@ -5993,6 +6220,10 @@
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),...(dockTab?[dockTab]:[]),settingsTab);
+    // Collapsed, no module is open: no tab shows as the open one.
+    if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
+      tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
+    }
     if (keptRail) morphChildren(keptRail, Array.from(rail.children)); else body.appendChild(rail);
     bodyElement = body; railElement = keptRail || rail; looseStripNow = looseStrip;
     watchBar();

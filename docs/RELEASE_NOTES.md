@@ -1,3 +1,25 @@
+# FrameWork v1.0.30-beta.10 (beta) — Visor eye tracking, Free Place and look zones; the Panel opens to its rail
+
+A beta, tagged on `dev`. Hardware acceptance remains open (updated P-01, V-07, V-08; new V-09 to
+V-11). The headset and the PC app both change.
+
+- **Visor eye tracking:** the gaze helper now binds the Frame's eye tracking where SteamVR offers it
+  (`/user/head/eyetracking`); before, it bound a path that gives nothing, so Look never saw a gaze.
+  The helper logs the eye tracker's active, valid and tracked flags when they change.
+- **Free Place:** every Visor module can be placed freely, in degrees from the middle of the view.
+  Drag it on the PC map, or turn on **Move Modules** and, in the headset, point at a module, hold
+  the trigger and move it. Choosing Free in Place keeps a module where it is. Modules stay inside
+  the edges.
+- **Look zones:** a Look module shows when you look into its zone: the module and a number of
+  degrees round it (6 by default, 0 to 30), never outside the edges. Set it with the Look Zone
+  slider, or drag one side of a zone on the PC map. The headset's edge frame shows the zones for a
+  few seconds after a change and while Move Modules is on.
+- **Exact placement:** each module's corners, as you see them, now sit on the edges (before, its
+  middle did, and a corner could reach past). The PC map draws the view as the headset does, with
+  the same placement and the Command Bar at its real size, zoomed to your edges.
+- **The Panel opens to its rail:** the puzzle piece opens the navigation rail alone; the Panel
+  slides out once you choose a module. The PC app's VR Preview does the same.
+
 # FrameWork v1.0.30-beta.9 (beta) — the Visor in Frame Controls
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new check V-08). A PC app change: the

@@ -13,9 +13,12 @@
       leavePage(); page = view; setModuleClosed(false); error = ''; wristResetConfirm = false;
       visible = true; render(); if (view === 'bracer') refreshBracer();
     } else if (page === 'bracer' || page === 'visor') {
+      // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) openPage(panelPage);
-      else render();
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) page = panelPage;
+      leavePage(); error = '';
+      if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
+      render();
     }
   }
   // The preview is drawn to fit the page's width.

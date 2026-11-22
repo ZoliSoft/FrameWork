@@ -117,6 +117,10 @@
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),...(dockTab?[dockTab]:[]),settingsTab);
+    // Collapsed, no module is open: no tab shows as the open one.
+    if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
+      tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
+    }
     if (keptRail) morphChildren(keptRail, Array.from(rail.children)); else body.appendChild(rail);
     bodyElement = body; railElement = keptRail || rail; looseStripNow = looseStrip;
     watchBar();

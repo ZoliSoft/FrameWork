@@ -41,10 +41,29 @@ class VisorSettingsTest(unittest.TestCase):
                                             'chord': {'buttons': ['right.a', 'right.b'], 'hold_ms': 0},
                                             'edges': {'side': 52, 'bottom': 41}, 'look': {'dwell_ms': 0}})
         settings = visor_settings(modules['visor'])
-        self.assertEqual(settings['items']['clock'], {'on': True, 'place': 'bottom-left', 'show': 'armed', 'opacity': 90})
+        self.assertEqual(settings['items']['clock'], {'on': True, 'place': 'bottom-left', 'show': 'armed', 'opacity': 90,
+                                                      'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}})
         self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
         self.assertEqual(settings['edges'], {'side': 52, 'top': 20, 'bottom': 41})
         self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500})
+
+    def test_free_places_and_look_zones(self):
+        modules = {}
+        change_visor(modules, {'items': {'clock': {'place': 'free', 'at': {'x': -12.5, 'y': 4}}}})
+        change_visor(modules, {'items': {'bar': {'place': 'free', 'at': {'x': 0, 'y': 18}}}})
+        change_visor(modules, {'items': {'panel': {'place': 'free', 'at': {'x': 20, 'y': -3}}}})
+        # A zone's sides change one at a time, the rest kept; unset sides are the default.
+        change_visor(modules, {'items': {'clock': {'zone': {'left': 12}}}})
+        change_visor(modules, {'items': {'clock': {'zone': {'up': 0}}}})
+        settings = visor_settings(modules['visor'])
+        self.assertEqual(settings['items']['clock']['at'], {'x': -12.5, 'y': 4})
+        self.assertEqual(settings['items']['clock']['zone'], {'left': 12, 'right': 6, 'up': 0, 'down': 6})
+        self.assertEqual(settings['items']['battery']['zone'], {'left': 6, 'right': 6, 'up': 6, 'down': 6})
+        for bad in ({'clock': {'at': {'x': 61, 'y': 0}}}, {'clock': {'at': {'x': 0}}}, {'clock': {'at': {'x': 'a', 'y': 0}}},
+                    {'clock': {'at': {'x': float('nan'), 'y': 0}}}, {'clock': {'zone': {'left': 31}}},
+                    {'clock': {'zone': {'left': 1.5}}}, {'clock': {'zone': {'middle': 1}}}, {'clock': {'zone': 5}}):
+            with self.assertRaises(ValueError, msg=bad):
+                change_visor(json.loads(json.dumps(modules)), {'items': bad})
 
     def test_invalid_changes_change_nothing(self):
         modules = {'visor': {'enabled': True}}
@@ -188,6 +207,18 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('visor', grip.owners, 'off: the feed is let go')
             app.stop.set()
             await asyncio.wait_for(task, 3)
+
+            # Unlocking is asked of the headset (not saved); it needs the Visor on.
+            with self.assertRaises(ValueError):
+                await rpc('visor_unlock', on=True)
+            await rpc('set_visor', changes={'enabled': True})
+            state = await rpc('visor_unlock', on=True)
+            self.assertIn({'type': 'visor_unlock', 'on': True}, sent)
+            self.assertTrue(state['visor']['unlocked'])
+            self.assertNotIn('unlocked', app.store.state['modules']['visor'])
+            with self.assertRaises(ValueError):
+                await rpc('visor_unlock', on='yes')
+            self.assertIsNone(state['visor']['bar_size'])
 
 
 if __name__ == '__main__':

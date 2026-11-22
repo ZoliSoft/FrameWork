@@ -12,19 +12,32 @@
 // head turn a little before it catches up.
 // They take SteamVR's laser only while interaction is on (the button chord, worked out by the
 // service, turns it on and off), so a game keeps its controllers the rest of the time.
-// Each shows always, only while interaction is on, or on a look: once the wearer has looked
-// toward its slot for `dwell` ms, until they have looked away for `linger` ms (and while
-// interaction is on). The gaze comes from native/framework_gaze, run by the owner while
+// Each shows always, only while interaction is on, or on a look: once the wearer has looked into
+// its zone for `dwell` ms, until they have looked away for `linger` ms (and while interaction is
+// on). A zone is the module's own area grown by its `zone` degrees on each side, within the edges;
+// zones are worked out on the Visor's plane (a metre out, as the PC's map draws them), and the
+// edges' frame shows them. The gaze comes from native/framework_gaze, run by the owner while
 // gazeWanted(); it is told with setGaze().
+// Any module may be placed freely instead (`place` "free", `at` degrees from the middle of the
+// view): unlocked (setUnlocked, from the service), every module shows, the edges' frame stays up,
+// and the laser drags a module (its button, card or bar) to where it points; letting go saves it
+// through the service's set_visor. Unlocking turns interaction on; interaction off locks it.
 #pragma once
 class Visor {
  public:
   struct Item {
     bool on = false, armedOnly = false, lookOnly = false; QString place = "top"; float opacity = 1;
+    // Placed freely: its centre (the Command Bar: the middle of the edge it is held by), degrees
+    // from the middle of the view, right and up positive.
+    bool free = false; float atX = 0, atY = 0;
+    // Its look zone: degrees round it to the left, right, up and down.
+    float zoneL = 6, zoneR = 6, zoneU = 6, zoneD = 6;
     // On a look: shown now, and since when it has been looked toward / when it last was (ms).
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
-  bool enabled = false, hard = true, armed = false;
+  bool enabled = false, hard = true, armed = false, unlocked = false;
+  // The id of the Visor's own set_visor requests (a dropped module), below the Bracers' range.
+  static constexpr int kRpcId = 599999999;
   float distance = 1.0f, progress = 0;
   // The edges' directions from the middle of the view, as tangents (degrees in modules.visor.edges).
   float sideTan = std::tan(30 * kDegree), topTan = std::tan(20 * kDegree), bottomTan = std::tan(20 * kDegree);
@@ -80,25 +93,42 @@ class Visor {
     }
     idleSeconds = std::clamp(v.value("idle_seconds").toInt(20), 0, 300);
     const QJsonObject items = v.value("items").toObject();
+    bool zonesMoved = false;
     const auto item = [&](Item &out, const char *name, bool on, const char *place, int opacity) {
       const QJsonObject o = items.value(name).toObject();
       out.on = o.value("on").toBool(on);
-      out.place = o.value("place").toString(place);
+      const QJsonObject at = o.value("at").toObject();
+      const QString nextPlace = o.value("place").toString(place);
+      const float x = std::clamp(float(at.value("x").toDouble(0)), -60.0f, 60.0f);
+      const float y = std::clamp(float(at.value("y").toDouble(0)), -50.0f, 50.0f);
+      // A module being dragged, or just dropped and not yet saved, keeps where the hand put it.
+      if (&out == held && nextPlace == "free" && std::abs(x - out.atX) < 0.2f && std::abs(y - out.atY) < 0.2f) held = nullptr;
+      const bool keep = &out == dragging || (&out == held && heldClock.isValid() && heldClock.elapsed() < 3000);
+      if (!keep) { out.place = nextPlace; out.free = nextPlace == "free"; out.atX = x; out.atY = y; }
       const QString show = o.value("show").toString("always");
       out.armedOnly = show == "armed"; out.lookOnly = show == "look";
       if (!out.lookOnly) { out.revealed = false; out.lookingSince = -1; }
       out.opacity = std::clamp(o.value("opacity").toInt(opacity), 20, 100) / 100.0f;
+      const QJsonObject zone = o.value("zone").toObject();
+      const auto side = [&](const char *key) { return float(std::clamp(zone.value(key).toInt(6), 0, 30)); };
+      const float l = side("left"), r = side("right"), u = side("up"), d = side("down");
+      // A Look module's zone changed: the frame shows it for a few seconds.
+      if (wasEnabled && out.lookOnly && (l != out.zoneL || r != out.zoneR || u != out.zoneU || d != out.zoneD)) zonesMoved = true;
+      out.zoneL = l; out.zoneR = r; out.zoneU = u; out.zoneD = d;
     };
     item(bar, "bar", true, "top", 100);
-    if (bar.place != "bottom") bar.place = "top";
+    if (bar.place != "bottom" && !bar.free) bar.place = "top";
     item(panel, "panel", true, "right", 100);
-    if (panel.place != "left") panel.place = "right";
+    if (panel.place != "left" && !panel.free) panel.place = "right";
     item(clock, "clock", true, "top-right", 90);
     item(battery, "battery", true, "top-right", 90);
+    if (zonesMoved) { guideFor.start(); guideDirty = true; }
+    guideDirty = guideDirty || unlocked;  // (what the frame shows may have changed)
     const QJsonObject look = v.value("look").toObject();
     dwellMs = std::clamp(look.value("dwell_ms").toInt(300), 0, 2000);
     lingerMs = std::clamp(look.value("linger_ms").toInt(1500), 0, 10000);
     if (!enabled && armed) setArmed(false);
+    if (!enabled && unlocked) setUnlocked(false);
     if (enabled != wasEnabled) log(enabled ? "Visor on" : "Visor off");
     layoutKey.clear(); redraw = true;
   }
@@ -123,6 +153,52 @@ class Visor {
   }
   // The wearer used the Visor (its button, or the Panel open on it): interaction stays on.
   void used() { sinceUsed.restart(); }
+  // Unlocked (asked by the service): every module shows, the edges' frame stays up and the laser
+  // moves modules. It turns interaction on; locking again, or interaction turning off, ends it.
+  // The service is told what it is now either way.
+  void setUnlocked(bool on) {
+    if (on && !enabled) on = false;
+    if (on != unlocked) {
+      if (!on && dragging) finishDrag();
+      unlocked = on;
+      for (vr::VROverlayHandle_t h : {clockCard, batteryCard})
+        if (h != vr::k_ulOverlayHandleInvalid)
+          overlay->SetOverlayInputMethod(h, on ? vr::VROverlayInputMethod_Mouse : vr::VROverlayInputMethod_None);
+      log(on ? "Visor unlocked: modules can be moved with the laser" : "Visor locked");
+      if (on) { guideDirty = true; setArmed(true); }
+      redraw = true; layoutKey.clear();
+    }
+    sendLine(QJsonObject{{"type", "visor"}, {"unlocked", unlocked}});
+  }
+  // The laser took a module (unlocked): it follows the laser on the Visor's plane until the
+  // trigger is let go. `device`: the controller the press came from.
+  void beginDrag(Item &item, vr::TrackedDeviceIndex_t device) {
+    if (!unlocked || dragging || !haveFrame) return;
+    device = controllerFor(device);
+    float hitX = 0, hitY = 0;
+    if (device == vr::k_unTrackedDeviceIndexInvalid || !laserAt(device, hitX, hitY)) return;
+    float x = item.atX, y = item.atY;
+    currentAt(item, x, y);
+    item.free = true; item.place = "free"; item.atX = x; item.atY = y;
+    dragging = &item; dragDevice = device; dragDX = x - hitX; dragDY = y - hitY;
+    bool down = false;
+    dragTrigger = triggerDown(device, down) && down;
+    dragSince.start(); used(); layoutKey.clear();
+    log("Visor: moving the " + nameOf(&item));
+  }
+  // The laser let go over a module's own surface.
+  void released(const Item &item) { if (dragging == &item) finishDrag(); }
+  bool draggingNow() const { return dragging != nullptr; }
+  // The service's answer to a dropped module's set_visor: if it was refused, the module goes back.
+  void replied(const QJsonObject &reply) {
+    if (reply.value("ok").toBool()) return;
+    log("Visor: the module's new place was not saved: " + reply.value("error").toString());
+    held = nullptr; heldClock.invalidate();
+    const QJsonObject last = lastLoaded;
+    loaded = false; load(last);
+  }
+  // A Look module's zone on the Visor's plane a metre out (see zoneRect).
+  bool lookZone(const Item &item, float &x0, float &x1, float &y0, float &y1) const { return zoneRect(item, x0, x1, y0, y1); }
   // A module shows on a look: the gaze helper is wanted.
   bool gazeWanted() const {
     if (!enabled) return false;
@@ -147,13 +223,17 @@ class Visor {
   void laserSurfaces(std::vector<LaserGate::Surface> &out) const {
     if (armed && buttonShown) out.push_back({button, "the Visor's Panel button"});
     if (armed && barShown) out.push_back({barSurface, "the Visor's Command Bar"});
+    if (armed && unlocked && clockShown) out.push_back({clockCard, "the Visor's clock"});
+    if (armed && unlocked && batteryShown) out.push_back({batteryCard, "the Visor's battery"});
   }
   // The Command Bar's page is wanted (mounted, and the Visor on).
   bool barMounted() const { return enabled && bar.on; }
   // Its picture is on its surface: `w` x `h` metres at a metre away (0 x 0: nothing to show).
   void setBarSize(float w, float h) {
     if (std::abs(w - barW) < 0.0005f && std::abs(h - barH) < 0.0005f) return;
-    barW = w; barH = h; redraw = true;
+    barW = w; barH = h; redraw = true; guideDirty = true;
+    // For the PC's map of the Visor.
+    sendLine(QJsonObject{{"type", "visor"}, {"bar_size", QJsonArray{std::round(w * 1e4) / 1e4, std::round(h * 1e4) / 1e4}}});
   }
   vr::VROverlayHandle_t barHandle() const { return barSurface; }
   bool barVisible() const { return barShown; }
@@ -162,8 +242,13 @@ class Visor {
   // Relative to the headset (`relative`) or in the room. False while the Visor has no head pose.
   bool panelPose(bool relative, float w, vr::HmdMatrix34_t &out) const {
     if (!relative && !haveFrame) return false;
-    const float side = panel.place == "left" ? -1.0f : 1.0f;
-    const V3 local{side * inside(sideTan, w), 0, -distance};
+    const float side = panel.free ? (panel.atX >= 0 ? 1.0f : -1.0f) : panel.place == "left" ? -1.0f : 1.0f;
+    V3 local{side * inside(sideTan, w), 0, -distance};
+    if (panel.free) {
+      // Its outer edge where its button's is, reaching toward the middle; level with the button.
+      const V3 button = freeLocal(panel, 0.07f, 0.07f);
+      local = {button.x + side * (0.035f * distance - w / 2), button.y, -distance};
+    }
     out = relative ? faceEye(local) : world(faceEye(local));
     return true;
   }
@@ -172,8 +257,9 @@ class Visor {
   // Every event frame: the head's pose, the surfaces' places, what is shown, and the button's events.
   void update(vr::IVRSystem *system) {
     const qint64 dt = std::clamp<qint64>(sinceStep.restart(), 1, 100);
+    vrSystem = system;
     if (!enabled) { hideAll(); return; }
-    if (armed && idleSeconds > 0 && !panelOpen && sinceUsed.elapsed() > idleSeconds * 1000LL) {
+    if (armed && !unlocked && idleSeconds > 0 && !panelOpen && sinceUsed.elapsed() > idleSeconds * 1000LL) {
       log(QString("Visor interaction off after %1 s unused").arg(idleSeconds));
       setArmed(false);
     }
@@ -198,9 +284,10 @@ class Visor {
     viewAt = at; haveFrame = true;
     look(column(head, 0), up, column(head, 2));
     poll();
+    stepDrag();
     if (redraw) { redraw = false; drawAll(); }
     if (ringDirty) { ringDirty = false; drawRing(); }
-    const bool guideWanted = guideFor.isValid() && guideFor.elapsed() < kGuideMs;
+    const bool guideWanted = unlocked || (guideFor.isValid() && guideFor.elapsed() < kGuideMs);
     if (guideWanted && guideDirty) { guideDirty = false; drawGuide(); }
     if (!guideWanted && guideFor.isValid()) guideFor.invalidate();
     show(guide, guideWanted, guideShown);
@@ -228,6 +315,15 @@ class Visor {
   float barW = 0, barH = 0, barAlpha = -1;
   bool gazeTracked = false;
   float gazeYaw = 0, gazePitch = 0;
+  // A module held by the laser (unlocked): its controller, the offset from the laser's point to
+  // the module's `at` (degrees), whether its trigger has been seen down, and since when. `held`:
+  // just dropped, kept where it was put until the service's state agrees (or 3 s).
+  Item *dragging = nullptr, *held = nullptr;
+  vr::IVRSystem *vrSystem = nullptr;  // as update() was last given it
+  vr::TrackedDeviceIndex_t dragDevice = vr::k_unTrackedDeviceIndexInvalid;
+  float dragDX = 0, dragDY = 0;
+  bool dragTrigger = false;
+  QElapsedTimer dragSince, heldClock;
   QString gazeState = "off";
   QElapsedTimer lookClock;
   bool redraw = true, ringDirty = false, haveFrame = false, catching = false, buttonHover = false;
@@ -246,6 +342,7 @@ class Visor {
   }
   void setArmed(bool on) {
     if (armed == on) return;
+    if (!on && unlocked) setUnlocked(false);
     armed = on; sinceUsed.restart(); redraw = true;
     log(on ? "Visor interaction on" : "Visor interaction off");
     sendLine(QJsonObject{{"type", "visor"}, {"armed", armed}});
@@ -254,38 +351,54 @@ class Visor {
     if (!on && panelOpen && showPanel) showPanel(false);
   }
   // Shown by its Visible setting: always, while interaction is on, or on a look (or interaction).
-  bool showing(const Item &i) const { return i.lookOnly ? armed || i.revealed : !i.armedOnly || armed; }
+  // Unlocked, every module shows so it can be moved.
+  bool showing(const Item &i) const {
+    return unlocked || (i.lookOnly ? armed || i.revealed : !i.armedOnly || armed);
+  }
   // The Command Bar shows its own clock and battery: the cards stand in only while it is not shown.
   bool barWanted() const { return bar.on && barW > 0 && barH > 0 && showing(bar); }
   bool clockWanted() const { return clock.on && !barWanted() && showing(clock); }
   bool batteryWanted() const { return battery.on && !barWanted() && batteryPercent >= 0 && showing(battery); }
   bool buttonWanted() const { return panel.on && !panelOpen && showing(panel); }
 
-  // Looking toward a slot: past 60% of the way to its edge (top, bottom, left, right; a corner
-  // both). `yaw` and `pitch` are degrees in the Visor's frame.
-  bool lookingToward(const QString &place, float yaw, float pitch) const {
-    constexpr float kToward = 0.6f, kDeg = 57.29578f;
-    const bool across = place.endsWith("right") ? yaw >= kToward * std::atan(sideTan) * kDeg
-                      : place.endsWith("left") ? yaw <= -kToward * std::atan(sideTan) * kDeg : true;
-    const bool upDown = place.startsWith("top") ? pitch >= kToward * std::atan(topTan) * kDeg
-                      : place.startsWith("bottom") ? pitch <= -kToward * std::atan(bottomTan) * kDeg : true;
-    return across && upDown;
+  // A module's zone on the Visor's plane, a metre out (x right, y up): its own area there (where
+  // it stands, or would when shown) grown by its zone's degrees, within the edges. False when the
+  // module has no place in view now.
+  bool zoneRect(const Item &item, float &x0, float &x1, float &y0, float &y1) const {
+    for (const Slot &s : layout(true)) {
+      if (s.item != &item) continue;
+      // The surface faces the eyes: its corners, seen from the eye, on the plane.
+      const float w = &item == &bar ? s.width : s.width * distance, h = &item == &bar ? s.height : s.height * distance;
+      seen(column(s.pose, 3), w, h, x0, x1, y0, y1);
+      const auto grow = [](float at, float degrees) { return std::tan(std::clamp(std::atan(at) + degrees * kDegree, -1.4f, 1.4f)); };
+      x0 = std::max(-sideTan, grow(x0, -item.zoneL)); x1 = std::min(sideTan, grow(x1, item.zoneR));
+      y0 = std::max(-bottomTan, grow(y0, -item.zoneD)); y1 = std::min(topTan, grow(y1, item.zoneU));
+      return x0 < x1 && y0 < y1;
+    }
+    return false;
+  }
+  // Looking into a module's zone. `gx`, `gy`: where the gaze meets the Visor's plane.
+  bool lookingAt(const Item &item, float gx, float gy) const {
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    return zoneRect(item, x0, x1, y0, y1) && gx >= x0 && gx <= x1 && gy >= y0 && gy <= y1;
   }
   // Each frame: the gaze in the Visor's frame (the headset's under hard follow; the eased view's
   // under soft), and which Look modules it reveals or lets go. `x`, `y`, `z`: the head's axes.
   void look(V3 x, V3 y, V3 z) {
     const qint64 now = lookClock.elapsed();
-    float yaw = 0, pitch = 0;
+    // Where the gaze meets the Visor's plane (none when it points away from it).
+    float gx = 0, gy = 0;
+    bool seen = false;
     if (gazeTracked) {
       const float a = gazeYaw / 57.29578f, b = gazePitch / 57.29578f;
       const V3 g = x * (std::sin(a) * std::cos(b)) + y * std::sin(b) + z * (-std::cos(a) * std::cos(b));
       const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
       const float lx = dot(g, vx), ly = dot(g, vy), lz = dot(g, vz);
-      yaw = std::atan2(lx, -lz) * 57.29578f; pitch = std::atan2(ly, std::sqrt(lx * lx + lz * lz)) * 57.29578f;
+      if (lz < -0.05f) { gx = lx / -lz; gy = ly / -lz; seen = true; }
     }
     for (Item *i : {&bar, &panel, &clock, &battery}) {
       if (!i->lookOnly) continue;
-      const bool toward = gazeTracked && i->on && lookingToward(i->place, yaw, pitch);
+      const bool toward = seen && i->on && lookingAt(*i, gx, gy);
       bool reveal = i->revealed;
       if (toward) {
         if (i->lookingSince < 0) i->lookingSince = now;
@@ -308,12 +421,154 @@ class Visor {
     for (int i = 0; i < 4; ++i) centre = edge - std::atan(size / 2 * std::cos(centre) / distance);
     return std::max(0.0f, std::tan(centre) * distance);
   }
+  // A module's size: metres across and high at a metre away (as large in view at any distance).
+  void size(const Item &i, float &w, float &h) const {
+    if (&i == &bar) { w = barW > 0 ? barW : 0.30f; h = barH > 0 ? barH : 0.05f; }
+    else if (&i == &panel) { w = 0.07f; h = 0.07f; }
+    else if (&i == &clock) { w = 0.12f; h = 0.048f; }
+    else { w = 0.10f; h = 0.048f; }
+  }
+  // `x`, `y` (degrees) kept so a free module of that size stays inside the edges. The Command
+  // Bar's point is its held edge: its top above the middle of the view, its bottom below.
+  void clampAt(const Item &i, float w, float h, float x, float y, float &outX, float &outY) const {
+    const float side = std::atan(sideTan) / kDegree, top = std::atan(topTan) / kDegree;
+    const float bottom = std::atan(bottomTan) / kDegree;
+    const float hw = std::atan(w / 2) / kDegree, hh = std::atan(h / 2) / kDegree;
+    outX = std::clamp(x, -std::max(0.0f, side - hw), std::max(0.0f, side - hw));
+    outY = &i == &bar ? std::clamp(y, -bottom, top)
+                      : std::clamp(y, -std::max(0.0f, bottom - hh), std::max(0.0f, top - hh));
+  }
+  // Where a free module's centre stands, on the Visor's plane (headset coordinates).
+  V3 freeLocal(const Item &i, float w, float h) const {
+    float x = 0, y = 0;
+    clampAt(i, w, h, i.atX, i.atY, x, y);
+    V3 at{std::tan(x * kDegree) * distance, std::tan(y * kDegree) * distance, -distance};
+    if (&i == &bar) at.y += (y >= 0 ? -0.5f : 0.5f) * h * distance;  // held by that edge
+    return at;
+  }
+  // Where a module is now, as a free `at` (degrees): from its place in the layout when shown.
+  void currentAt(const Item &item, float &x, float &y) const {
+    for (const Slot &s : layout()) {
+      if (s.item != &item) continue;
+      const float px = s.pose.m[0][3], py = s.pose.m[1][3];
+      x = std::atan2(px, distance) / kDegree;
+      // The Bar's slot height is metres already; its point is its held edge.
+      y = std::atan2(&item == &bar ? py + (py >= 0 ? 0.5f : -0.5f) * s.height : py, distance) / kDegree;
+      return;
+    }
+  }
+  static QString nameOf(const Item *i, const Visor &v) {
+    return i == &v.bar ? "bar" : i == &v.panel ? "panel" : i == &v.clock ? "clock" : "battery";
+  }
+  QString nameOf(const Item *i) const { return nameOf(i, *this); }
+  // The controller the laser came from (else the dashboard's, else either hand).
+  vr::TrackedDeviceIndex_t controllerFor(vr::TrackedDeviceIndex_t device) const {
+    vr::IVRSystem *system = vrSystem;
+    if (!system) return vr::k_unTrackedDeviceIndexInvalid;
+    const auto controller = [&](vr::TrackedDeviceIndex_t d) {
+      return d < vr::k_unMaxTrackedDeviceCount && system->GetTrackedDeviceClass(d) == vr::TrackedDeviceClass_Controller;
+    };
+    if (controller(device)) return device;
+    if (controller(overlay->GetPrimaryDashboardDevice())) return overlay->GetPrimaryDashboardDevice();
+    for (auto role : {vr::TrackedControllerRole_RightHand, vr::TrackedControllerRole_LeftHand}) {
+      const auto d = system->GetTrackedDeviceIndexForControllerRole(role);
+      if (controller(d)) return d;
+    }
+    return vr::k_unTrackedDeviceIndexInvalid;
+  }
+  // Whether the controller's trigger is down (false when its state cannot be read).
+  bool triggerDown(vr::TrackedDeviceIndex_t device, bool &down) const {
+    vr::VRControllerState_t state{};
+    vr::IVRSystem *system = vrSystem;
+    if (!system || !system->GetControllerState(device, &state, sizeof(state))) return false;
+    down = state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger);
+    return true;
+  }
+  // Where the controller's laser meets the Visor's plane, degrees from the middle of the view.
+  bool laserAt(vr::TrackedDeviceIndex_t device, float &x, float &y) const {
+    vr::TrackedDevicePose_t pose{};
+    vr::IVRSystem *system = vrSystem;
+    if (!system) return false;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
+    system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses, vr::k_unMaxTrackedDeviceCount);
+    if (device >= vr::k_unMaxTrackedDeviceCount || !poses[device].bPoseIsValid) return false;
+    pose = poses[device];
+    const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
+    const V3 from = column(pose.mDeviceToAbsoluteTracking, 3) - viewAt;
+    const V3 toward = column(pose.mDeviceToAbsoluteTracking, 2) * -1.0f;
+    const V3 o{dot(from, vx), dot(from, vy), dot(from, vz)}, d{dot(toward, vx), dot(toward, vy), dot(toward, vz)};
+    if (d.z > -0.05f) return false;  // pointing away from the Visor
+    const float t = (-distance - o.z) / d.z;
+    if (t <= 0) return false;
+    x = std::atan2(o.x + d.x * t, distance) / kDegree;
+    y = std::atan2(o.y + d.y * t, distance) / kDegree;
+    return true;
+  }
+  // Each frame while a module is held: it follows the laser; letting the trigger go (or 4 s with
+  // no trigger seen) drops it there.
+  void stepDrag() {
+    if (!dragging) return;
+    bool down = false;
+    const bool known = triggerDown(dragDevice, down);
+    if (known && down) dragTrigger = true;
+    if ((known && !down && dragTrigger) || (!dragTrigger && dragSince.elapsed() > 4000)) { finishDrag(); return; }
+    float x = 0, y = 0, w = 0, h = 0;
+    if (!laserAt(dragDevice, x, y)) return;
+    size(*dragging, w, h);
+    clampAt(*dragging, w, h, x + dragDX, y + dragDY, dragging->atX, dragging->atY);
+    used();
+  }
+  // Dropped: saved through the service (set_visor), and kept here until the state says so.
+  void finishDrag() {
+    Item *item = dragging;
+    dragging = nullptr;
+    if (!item) return;
+    const double x = std::round(item->atX * 10) / 10, y = std::round(item->atY * 10) / 10;
+    item->atX = float(x); item->atY = float(y);
+    held = item; heldClock.start();
+    const QString name = nameOf(item);
+    const QJsonObject at{{"x", x}, {"y", y}};
+    const QJsonObject change{{"items", QJsonObject{{name, QJsonObject{{"place", "free"}, {"at", at}}}}}};
+    sendLine(QJsonObject{{"type", "rpc"}, {"request", QJsonObject{{"id", kRpcId}, {"action", "set_visor"},
+                                                               {"arg", QJsonObject{{"changes", change}}}}}});
+    log(QString("Visor: the %1 placed at %2, %3 degrees").arg(name).arg(x).arg(y));
+    layoutKey.clear();
+  }
   // A pose at `local` (headset coordinates) turned to face the eyes.
   static vr::HmdMatrix34_t faceEye(V3 local) {
     const V3 z = unit(local * -1.0f);                  // toward the eye
     const V3 x = unit(cross(V3{0, 1, 0}, z));
     const V3 y = cross(z, x);
     return fromAxes(x, y, z, local);
+  }
+  // A surface w x h metres facing the eye from `local`: its extent as seen on the plane a metre
+  // out (where the edges' frame is drawn).
+  static void seen(V3 local, float w, float h, float &x0, float &x1, float &y0, float &y1) {
+    const vr::HmdMatrix34_t m = faceEye(local);
+    const V3 ax = column(m, 0), ay = column(m, 1);
+    x0 = y0 = 1e9f; x1 = y1 = -1e9f;
+    for (float i : {-0.5f, 0.5f}) for (float j : {-0.5f, 0.5f}) {
+      const V3 c = local + ax * (w * i) + ay * (h * j);
+      const float px = c.x / -c.z, py = c.y / -c.z;
+      x0 = std::min(x0, px); x1 = std::max(x1, px); y0 = std::min(y0, py); y1 = std::max(y1, py);
+    }
+  }
+  // How far to move, on the plane, for an extent to be on the edge it is held by (`sx`: -1 left,
+  // 1 right; `sy`: -1 bottom, 1 top), or else just inside the edges.
+  float onEdge(float lo, float hi, int s, float low, float high) const {
+    return s > 0 ? high - hi : s < 0 ? -low - lo : hi > high ? high - hi : lo < -low ? -low - lo : 0.0f;
+  }
+  // Moved until what is seen of it is inside the edges (on the one it is held by): its corners,
+  // turned to face the eye, are what the eye sees against the edges' frame.
+  V3 fit(V3 local, float w, float h, int sx, int sy) const {
+    for (int k = 0; k < 6; ++k) {
+      float x0, x1, y0, y1;
+      seen(local, w, h, x0, x1, y0, y1);
+      const float dx = onEdge(x0, x1, sx, sideTan, sideTan), dy = onEdge(y0, y1, sy, bottomTan, topTan);
+      if (std::abs(dx) < 1e-6f && std::abs(dy) < 1e-6f) break;
+      local.x += dx * distance; local.y += dy * distance;
+    }
+    return local;
   }
   // A headset-relative pose in the room, by the (soft) view frame.
   vr::HmdMatrix34_t world(const vr::HmdMatrix34_t &local) const {
@@ -331,22 +586,32 @@ class Visor {
   // leftward, at the left rightward. Poses are relative to the headset.
   // Sizes (width, height) are metres at a metre away.
   struct Slot { vr::VROverlayHandle_t handle; float width, height; const Item *item; vr::HmdMatrix34_t pose{}; };
-  std::vector<Slot> layout() const {
+  // `zones`: where each module would stand if it showed (a Look module hidden now included).
+  std::vector<Slot> layout(bool zones = false) const {
     std::vector<Slot> parts;
-    if (buttonShown) parts.push_back({button, 0.07f, 0.07f, &panel});
-    if (clockShown) parts.push_back({clockCard, 0.12f, 0.048f, &clock});
-    if (batteryShown) parts.push_back({batteryCard, 0.10f, 0.048f, &battery});
+    const bool barThere = zones ? bar.on && barW > 0 && barH > 0 : barShown;
+    if (zones ? panel.on && !panelOpen : buttonShown) parts.push_back({button, 0.07f, 0.07f, &panel});
+    if (zones ? clock.on && !barThere : clockShown) parts.push_back({clockCard, 0.12f, 0.048f, &clock});
+    if (zones ? battery.on && !barThere : batteryShown) parts.push_back({batteryCard, 0.10f, 0.048f, &battery});
     std::vector<Slot> out;
-    if (barShown) {
+    if (barThere) {
       // Held by its top edge at the top slot (it grows downward), by its bottom edge at the bottom.
       const float w = barW * distance, h = barH * distance;
       const float y = bar.place == "bottom" ? -inside(bottomTan, h) : inside(topTan, h);
-      out.push_back({barSurface, w, h, &bar, faceEye(V3{0, y, -distance})});
+      const V3 at = bar.free ? fit(freeLocal(bar, barW, barH), w, h, 0, 0)
+                             : fit(V3{0, y, -distance}, w, h, 0, bar.place == "bottom" ? -1 : 1);
+      out.push_back({barSurface, w, h, &bar, faceEye(at)});
+    }
+    // Free modules stand where they were put (inside the edges).
+    for (Slot s : parts) {
+      if (!s.item->free) continue;
+      s.pose = faceEye(fit(freeLocal(*s.item, s.width, s.height), s.width * distance, s.height * distance, 0, 0));
+      out.push_back(s);
     }
     for (const char *where : {"top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"}) {
       const QString w = where;
       std::vector<Slot> row;
-      for (const Slot &s : parts) if (s.item->place == w) row.push_back(s);
+      for (const Slot &s : parts) if (!s.item->free && s.item->place == w) row.push_back(s);
       if (row.empty()) continue;
       // The row's outer end on the side edge (at the middle, centred); each card's outer edge on
       // the top or bottom edge (at the sides, level with the middle).
@@ -356,12 +621,37 @@ class Visor {
       const float side = w.endsWith("right") ? 1.0f : w.endsWith("left") ? -1.0f : 0.0f;
       const float middle = side * inside(sideTan, total * distance);
       float cursor = middle / distance - total / 2;
-      for (Slot s : row) {
+      const int sy = w.startsWith("top") ? 1 : w.startsWith("bottom") ? -1 : 0;
+      std::vector<V3> at;
+      for (const Slot &s : row) {
         const float h = s.height * distance;
-        const float y = w.startsWith("top") ? inside(topTan, h) : w.startsWith("bottom") ? -inside(bottomTan, h) : 0.0f;
-        const V3 local{(cursor + s.width / 2) * distance, y, -distance};
+        const float y = sy > 0 ? inside(topTan, h) : sy < 0 ? -inside(bottomTan, h) : 0.0f;
+        at.push_back({(cursor + s.width / 2) * distance, y, -distance});
         cursor += s.width + gap;
-        s.pose = faceEye(local);
+      }
+      // Then as the eye sees them: the row's outer end on the side edge, each card on the top or
+      // bottom edge (turned to face the eye, a card's far corner reaches further than its middle).
+      for (int k = 0; k < 6; ++k) {
+        // Side by side as seen, the gap between them (as seen at a metre) kept.
+        for (size_t n = 1; n < row.size(); ++n) {
+          float a0, a1, b0, b1, c0, c1, d0, d1;
+          seen(at[n - 1], row[n - 1].width * distance, row[n - 1].height * distance, a0, a1, b0, b1);
+          seen(at[n], row[n].width * distance, row[n].height * distance, c0, c1, d0, d1);
+          at[n].x += (std::tan(std::atan(a1) + std::atan(gap)) - c0) * distance;
+        }
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t n = 0; n < row.size(); ++n) {
+          float x0, x1, y0, y1;
+          seen(at[n], row[n].width * distance, row[n].height * distance, x0, x1, y0, y1);
+          lo = std::min(lo, x0); hi = std::max(hi, x1);
+          at[n].y += onEdge(y0, y1, sy, bottomTan, topTan) * distance;
+        }
+        const float dx = onEdge(lo, hi, int(side), sideTan, sideTan);
+        for (V3 &a : at) a.x += dx * distance;
+      }
+      for (size_t n = 0; n < row.size(); ++n) {
+        Slot s = row[n];
+        s.pose = faceEye(at[n]);
         out.push_back(s);
       }
     }
@@ -372,7 +662,8 @@ class Visor {
   void place() {
     const std::vector<Slot> parts = layout();
     QString key = QString("%1 %2 %3 %4 %5").arg(hard).arg(distance).arg(sideTan).arg(topTan).arg(bottomTan);
-    for (const Slot &s : parts) key += QString(" %1:%2:%3").arg(quintptr(s.handle)).arg(s.item->place).arg(s.pose.m[1][3], 0, 'f', 4);
+    for (const Slot &s : parts)
+      key += QString(" %1:%2:%3:%4").arg(quintptr(s.handle)).arg(s.item->place).arg(s.pose.m[0][3], 0, 'f', 4).arg(s.pose.m[1][3], 0, 'f', 4);
     const bool changed = key != layoutKey;
     layoutKey = key;
     for (const Slot &s : parts) {
@@ -507,6 +798,17 @@ class Visor {
       const float dx = c.x() < w / 2 ? corner : -corner, dy = c.y() < h / 2 ? corner : -corner;
       p.drawLine(c, c + QPointF(dx, 0)); p.drawLine(c, c + QPointF(0, dy));
     }
+    // The Look modules' zones, faintly: the frame covers the plane from edge to edge.
+    QColor zoneFill = colors[2]; zoneFill.setAlphaF(0.12f);
+    QColor zoneLine = colors[2]; zoneLine.setAlphaF(0.6f);
+    p.setPen(QPen(zoneLine, line * 0.8f, Qt::DashLine)); p.setBrush(zoneFill);
+    for (const Item *i : {&bar, &panel, &clock, &battery}) {
+      float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+      if (!i->on || !i->lookOnly || !zoneRect(*i, x0, x1, y0, y1)) continue;
+      const auto px = [&](float x) { return (x + sideTan) / (2 * sideTan) * w; };
+      const auto py = [&](float y) { return (topTan - y) / (topTan + bottomTan) * h; };
+      p.drawRect(QRectF(QPointF(px(x0), py(y1)), QPointF(px(x1), py(y0))));
+    }
     p.end();
     upload(guide, image);
   }
@@ -542,21 +844,31 @@ class Visor {
     }
     show(barSurface, barWanted(), barShown);
   }
-  // SteamVR's laser on the Panel's button: a click opens the Panel on the Visor.
+  // SteamVR's laser on the Panel's button: a click opens the Panel on the Visor. Unlocked, a
+  // press on the button or a card takes it to move instead.
   void poll() {
-    if (button == vr::k_ulOverlayHandleInvalid) return;
-    vr::VREvent_t event;
-    while (overlay->PollNextOverlayEvent(button, &event, sizeof(event))) {
-      if (gate) gate->note(button, event);
-      switch (event.eventType) {
-        case vr::VREvent_FocusEnter: if (!buttonHover) { buttonHover = true; drawButton(); } break;
-        case vr::VREvent_FocusLeave: if (buttonHover) { buttonHover = false; drawButton(); } break;
-        case vr::VREvent_MouseButtonUp:
-          if (!armed || event.data.mouse.button != vr::VRMouseButton_Left) break;
-          used();
-          if (showPanel && showPanel(true)) { buttonHover = false; redraw = true; }
-          break;
-        default: break;
+    const std::pair<vr::VROverlayHandle_t, Item *> surfaces[] = {{button, &panel}, {clockCard, &clock}, {batteryCard, &battery}};
+    for (const auto &[surface, item] : surfaces) {
+      if (surface == vr::k_ulOverlayHandleInvalid) continue;
+      vr::VREvent_t event;
+      while (overlay->PollNextOverlayEvent(surface, &event, sizeof(event))) {
+        if (gate) gate->note(surface, event);
+        const bool left = event.data.mouse.button == vr::VRMouseButton_Left;
+        switch (event.eventType) {
+          case vr::VREvent_FocusEnter: if (surface == button && !buttonHover) { buttonHover = true; drawButton(); } break;
+          case vr::VREvent_FocusLeave: if (surface == button && buttonHover) { buttonHover = false; drawButton(); } break;
+          case vr::VREvent_MouseButtonDown:
+            if (unlocked && left) beginDrag(*item, event.trackedDeviceIndex);
+            break;
+          case vr::VREvent_MouseButtonUp:
+            if (!left) break;
+            if (dragging == item) { finishDrag(); break; }
+            if (surface != button || !armed || unlocked) break;
+            used();
+            if (showPanel && showPanel(true)) { buttonHover = false; redraw = true; }
+            break;
+          default: break;
+        }
       }
     }
     // The button hides while the Panel is open, and comes back when it closes.

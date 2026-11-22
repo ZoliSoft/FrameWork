@@ -51,7 +51,10 @@ def steps(win, js, preview_js):
     tab = lambda index: lambda: win.tabs.setCurrentIndex(index)
     frame = lambda view: lambda: (win.tabs.setCurrentIndex(TAB_FRAME),
                                   win.frame_switch.setCurrentIndex(list(win.FRAME_VIEWS).index(view)))
-    page = lambda name: lambda: js(f'window.FrameWorkUI?.openPage?.({json.dumps(name)})')
+    # A module opened in the settings pane and in the VR Preview (which opens as the rail alone,
+    # as the headset does, until a module is chosen).
+    page = lambda name: lambda: (js(f'window.FrameWorkUI?.openPage?.({json.dumps(name)})'),
+                                 preview_js(f'window.FrameWorkUI?.openPage?.({json.dumps(name)})'))
     click = lambda selector: lambda: js(f'document.querySelector({json.dumps(selector)})?.click()')
     settings = lambda index: lambda: win.settings_tabs.setCurrentIndex(index)
     to_bottom = ('for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 40 && '

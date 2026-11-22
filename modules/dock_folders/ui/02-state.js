@@ -7,20 +7,20 @@
   (document.body || document.documentElement).appendChild(panel);
   const callbacks = new Map();
   let sequence = 0, glyphSequence = 0, snapshot = null, visible = false, moduleClosed = false, page = 'home';
-  // Whether the panel is collapsed to its navigation rail. Kept when the panel is hidden and shown
-  // again (and across restarts), so it reopens the way it was left.
+  // Whether the panel is collapsed to its navigation rail. The puzzle piece always opens the rail
+  // alone, and a module's tab slides the panel out of it. The PC app's VR Preview is the same
+  // panel and does the same (showing it there is opening it); its settings pane has no rail.
   // The wrist's module panel (the helper's second copy of this page, `?view=wrist`) shows one
   // module at a time, without the rail or the Command Bar; closing the module retracts it.
   const wristView = !!window.frameworkPanel?.wristView;
   // The Visor's Command Bar (the helper's copy of this page at `?view=visorbar`): the bar alone.
   const visorBarView = !!window.frameworkPanel?.visorBarView;
-  try { if (!wristView) moduleClosed = localStorage.getItem('framework-module-closed') === '1'; } catch (_) {}
+  const railFirst = !wristView && !visorBarView && window.FrameWorkDesktopRole !== 'controls';
   function setModuleClosed(closed) {
     // Opened again while it was sliding shut: it stays open.
     if (!closed && panelSlide && !panelSlide.opening) stopSlide();
     moduleClosed = closed;
-    if (wristView) { if (closed) window.frameworkPanel.wristClose?.(); return; }
-    try { localStorage.setItem('framework-module-closed', closed ? '1' : '0'); } catch (_) {}
+    if (wristView && closed) window.frameworkPanel.wristClose?.();
   }
   // A second tap on the open module's tab collapses the panel to the rail.
   function collapseIfOpen(current) {

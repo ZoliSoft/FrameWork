@@ -120,20 +120,24 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
 });
 
 test('PC Frame Controls → Visor: its settings beside a map of the view', async () => {
-  const visor = {enabled:true, follow:'hard', distance:1, armed:false, gaze:'waiting',
+  const visor = {enabled:true, follow:'hard', distance:1, armed:false, gaze:'waiting', unlocked:false, bar_size:null,
     edges:{side:45, top:25, bottom:15}, look:{dwell_ms:300, linger_ms:1500},
     items:{bar:{on:false, place:'top', show:'always', opacity:100}, panel:{on:true, place:'right', show:'armed', opacity:100},
-      clock:{on:true, place:'top-left', show:'look', opacity:90}, battery:{on:true, place:'top-left', show:'always', opacity:90}},
+      clock:{on:true, place:'top-left', show:'look', opacity:90, zone:{left:6, right:6, up:6, down:6}},
+      battery:{on:true, place:'top-left', show:'always', opacity:90}},
     chord:{buttons:['left.grip', 'right.grip'], hold_ms:2000}, idle_seconds:20,
     buttons:{left:['grip', 'thumbstick'], right:['grip', 'thumbstick']}};
   const state = {config:{modules:{dock_folders:{enabled:true, root_members:[], folders:[]}, control_strip:{enabled:false}}},
     themes:[], candidates:[], visor, panel_state:{available:true}};
+  const calls = [];
+  const lastSet = () => calls.findLast(([name]) => name === 'set_visor')?.[1].changes.items;
   const open = role => {
     const head = new Element('head'), body = new Element('body');
     const document = {head, body, documentElement:new Element('html'), createElement:tag => new Element(tag),
       createElementNS:(_, tag) => new Element(tag), addEventListener() {}, removeEventListener() {}};
     const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:role, frameworkCall(raw) {
       const req = JSON.parse(raw);
+      calls.push([req.action, req.arg]);
       queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value:state}));
     }};
     vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval() {}, setTimeout:() => 1, clearTimeout() {},
@@ -141,53 +145,137 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
     window.FrameWorkUI.toggleMenu();
     return [window, body.children.find(e => e.id === 'framework-main')];
   };
+  const T = d => Math.tan(d * Math.PI / 180), D = v => Math.atan(v) * 180 / Math.PI, round = v => Math.round(v * 10) / 10;
   // The settings pane: the Visor's own settings, no Settings tabs round them.
   const [controls, pane] = open('controls');
   controls.FrameWorkUI.setView('visor'); await flush();
   assert.ok(!find(pane, e => e.dataset?.fwTab?.startsWith('manage')));
   for (const name of ['Visor', 'Visor Edges', 'Look', 'Button Chord', 'Clock'])
     assert.ok(find(pane, e => e.dataset?.fwGroup === name), name + ' settings');
+  // Move Modules unlocks the Visor in the headset.
+  const unlock = find(pane, e => e.attributes?.get('aria-label') === 'Unlock the Visor');
+  unlock.checked = true; unlock.fire('change'); await flush();
+  assert.deepEqual(calls.findLast(([name]) => name === 'visor_unlock'), ['visor_unlock', {on:true}]);
+  // A Look module's zone: one slider for every side.
+  const zoneSlider = find(pane, e => e.attributes?.get('aria-label') === 'Clock look zone');
+  assert.ok(zoneSlider, 'the clock is on a look: its zone');
+  assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Battery look zone'), 'the battery is not');
+  // Free, in the middle of a card's places: it stays where it is now.
+  const freeButtons = descendants(pane).filter(e => e.attributes?.get('aria-label') === 'Free: where you put it');
+  assert.equal(freeButtons.length, 2, 'clock and battery');
+  freeButtons[0].click(); await flush();
+  const clockAt = lastSet().clock.at;
+  assert.equal(lastSet().clock.place, 'free');
+  assert.ok(clockAt.x < -38 && clockAt.x > -45 && clockAt.y > 20 && clockAt.y < 25, 'top left, inside the edges');
+  // The Command Bar's and the Panel's slots have Free too.
+  assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
   // The PC's Settings → FrameWork no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
   assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), ['General', 'System']);
   assert.match(pane.textContent, /Bracers and Visor are in Frame Controls/);
   controls.FrameWorkUI.dispose();
-  // The VR Preview: the map, with the edges and each module where the Frame puts it.
+
+  // The VR Preview: the map, on the Visor's plane a metre out (100 units a metre), as the headset places things.
   const [preview, view] = open('preview');
+  // The VR Preview's panel is the headset's: it opens as the rail alone; a tab slides a module out.
+  const collapsed = () => !!find(view, e => e.classList?.contains('fw-module-closed'));
+  await flush();
+  assert.ok(collapsed(), 'the rail alone, as the puzzle piece opens it');
+  find(view, e => e.attributes?.get('aria-label') === 'Cooling').fire('click'); await flush();
+  assert.ok(!collapsed());
+  assert.equal(find(view, e => e.className === 'fw-head-title')?.textContent, 'Cooling');
   preview.FrameWorkUI.setView('visor'); await flush();
   assert.match(view.className, /fw-visor-view/, 'no rail');
-  const map = find(view, e => e.attributes?.get('class') === 'fw-visor-map');
+  let map = find(view, e => e.attributes?.get('class') === 'fw-visor-map');
   assert.ok(map, 'the map is drawn');
   assert.match(map.attributes.get('aria-label'), /45° to the sides, 25° up, 15° down/);
-  const frame = descendants(map).find(e => e.tag === 'rect' && e.attributes.get('stroke-dasharray') === '2 1.2');
-  assert.equal(Number(frame.attributes.get('width')), 90);
-  assert.equal(Number(frame.attributes.get('y')), -25);
-  assert.equal(Number(frame.attributes.get('height')), 40);
-  const shapes = Object.fromEntries(descendants(map).filter(e => e.dataset?.fwVisorItem).map(e => [e.dataset.fwVisorItem, e]));
-  assert.deepEqual(Object.keys(shapes).sort(), ['battery', 'clock', 'panel'], 'Command Bar off: clock and battery are cards');
-  // The Panel's button: its outer edge on the right edge; the cards' row starts at the left edge, tops on the top edge.
   const at = (e, key) => Number(e.attributes.get(key));
-  assert.ok(Math.abs(at(shapes.panel, 'x') + at(shapes.panel, 'width') - 45) < 1e-6);
-  assert.ok(Math.abs(at(shapes.clock, 'x') + 45) < 1e-6);
-  assert.ok(Math.abs(at(shapes.clock, 'y') + 25) < 1e-6);
-  assert.ok(at(shapes.battery, 'x') > at(shapes.clock, 'x') + at(shapes.clock, 'width'), 'battery beside it, inward');
-  assert.equal(shapes.panel.attributes.get('stroke-dasharray'), '2 1', 'interacting: dashed');
-  assert.equal(shapes.clock.attributes.get('stroke-dasharray'), '0.8 0.8', 'look: dotted');
-  // The clock is Look: the top-left of the view past 60% of the way to those edges is shaded.
-  const zone = descendants(map).find(e => e.tag === 'rect' && e.attributes.get('stroke-dasharray') === '1 1');
-  assert.ok(Math.abs(at(zone, 'x') + at(zone, 'width') + 27) < 1e-6);
-  assert.ok(Math.abs(at(zone, 'y') + at(zone, 'height') + 15) < 1e-6);
+  const near = (a, b, within = 0.01) => Math.abs(a - b) < within;
+  // The edges: the flat frame the headset shows.
+  const frame = descendants(map).find(e => e.tag === 'rect' && e.attributes.get('stroke-dasharray') === '6 4');
+  assert.ok(near(at(frame, 'x'), -100) && near(at(frame, 'width'), 200));
+  assert.ok(near(at(frame, 'y'), -T(25) * 100) && near(at(frame, 'height'), (T(25) + T(15)) * 100));
+  const shapes = () => Object.fromEntries(descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map'))
+    .filter(e => e.dataset?.fwVisorItem).map(e => [e.dataset.fwVisorItem,
+      e.attributes.get('points').split(' ').map(p => p.split(',').map(Number)).map(([x, y]) => [x / 100, -y / 100])]));
+  const extent = (points, i, f) => f(...points.map(p => p[i]));
+  let s = shapes();
+  assert.deepEqual(Object.keys(s).sort(), ['battery', 'clock', 'panel'], 'Command Bar off: clock and battery are cards');
+  // The Panel's button: its outer edge exactly on the right edge (level with the middle, as the headset works it out).
+  assert.ok(near(extent(s.panel, 0, Math.max), 1, 1e-4));
+  // The top-left row: the clock outermost, its top on the top edge; the battery beside it, inward.
+  // As the eye sees them: corners on the edges, not just middles.
+  assert.ok(near(D(extent(s.clock, 0, Math.min)), -45, 0.02) && near(D(extent(s.clock, 1, Math.max)), 25, 0.02));
+  assert.ok(near(D(extent(s.battery, 1, Math.max)), 25, 0.02));
+  assert.ok(extent(s.battery, 0, Math.min) > extent(s.clock, 0, Math.max));
+  const dash = item => descendants(map).find(e => e.dataset?.fwVisorItem === item).attributes.get('stroke-dasharray');
+  assert.equal(dash('panel'), '3.5 2', 'interacting: dashed');
+  assert.equal(dash('clock'), '1.2 1.2', 'look: dotted');
+  // The map is the edges and a little round them.
+  const [vx, vy, vw, vh] = map.attributes.get('viewBox').split(' ').map(Number);
+  assert.ok(near(vx, -114) && near(vw, 228) && near(vy, -(T(25) + 0.14) * 100) && near(vh, (T(25) + T(15) + 0.28) * 100));
+  // The clock's look zone: 6 degrees round it, kept within the edges (at the left and top it is the edge).
+  const zone = descendants(map).find(e => e.dataset?.fwVisorZone === 'clock');
+  assert.ok(near(at(zone, 'x'), -100) && near(at(zone, 'y'), -T(25) * 100));
+  assert.ok(near(D((at(zone, 'x') + at(zone, 'width')) / 100), D(extent(s.clock, 0, Math.max)) + 6, 0.02));
+  assert.ok(near(D(-(at(zone, 'y') + at(zone, 'height')) / 100), D(extent(s.clock, 1, Math.min)) - 6, 0.02));
+  assert.ok(!descendants(map).some(e => e.dataset?.fwVisorZone === 'battery'), 'no zone unless on a look');
   assert.match(view.textContent, /Clock · Battery/);
-  assert.match(view.textContent, /Top left · Look · 90%/);
+  assert.match(view.textContent, /Top left · Look · zone 6° · 90%/);
   assert.match(view.textContent, /Left Grip \+ Right Grip, held 2\.0 s/);
   assert.match(view.textContent, /Waiting/);
-  // With the Command Bar on, the clock and battery ride in it.
-  preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items, bar:{...visor.items.bar, on:true}}}}); await flush();
-  const after = descendants(view).filter(e => e.dataset?.fwVisorItem).map(e => e.dataset.fwVisorItem).sort();
-  assert.deepEqual(after, ['bar', 'panel']);
+  // Pointer at a plane point (1 px a unit).
+  map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
+  const px = (x, y) => ({clientX:x * 100 - vx, clientY:-y * 100 - vy, pointerId:7});
+  // Dragging the zone's right side 10 degrees out from the clock sets that side alone.
+  const right = descendants(map).find(e => e.dataset?.fwZoneHandle === 'clock:right');
+  const edgeX = extent(s.clock, 0, Math.max), midY = (extent(s.clock, 1, Math.min) + extent(s.clock, 1, Math.max)) / 2;
+  right.fire('pointerdown', px(T(D(edgeX) + 6), midY));
+  map.fire('pointermove', px(T(D(edgeX) + 10), midY));
+  map.fire('pointerup', {pointerId:7}); await flush();
+  assert.deepEqual(lastSet(), {clock:{zone:{right:10}}});
+  // Dragging the clock 10 degrees right and 5 down places it freely there.
+  map = find(view, e => e.attributes?.get('class') === 'fw-visor-map');
+  map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
+  const clockShape = descendants(map).find(e => e.dataset?.fwVisorItem === 'clock');
+  const from = [T(clockAt.x), T(clockAt.y)];
+  clockShape.fire('pointerdown', px(...from));
+  map.fire('pointermove', px(T(clockAt.x + 10), T(clockAt.y - 5)));
+  map.fire('pointerup', {pointerId:7}); await flush();
+  const moved = lastSet().clock;
+  assert.equal(moved.place, 'free');
+  assert.ok(near(moved.at.x, clockAt.x + 10, 0.11) && near(moved.at.y, clockAt.y - 5, 0.11), JSON.stringify(moved));
+  // Dragged past the edge, it stops at it.
+  clockShape.fire('pointerdown', px(...from));
+  map.fire('pointermove', px(from[0], T(clockAt.y + 20)));
+  map.fire('pointerup', {pointerId:7}); await flush();
+  assert.ok(lastSet().clock.at.y <= 25 - D(0.024) + 0.05);
+  // A click without moving changes nothing.
+  const sets = calls.filter(([name]) => name === 'set_visor').length;
+  clockShape.fire('pointerdown', px(...from)); map.fire('pointerup', {pointerId:7}); await flush();
+  assert.equal(calls.filter(([name]) => name === 'set_visor').length, sets);
+  // A free module stands at its `at`; its zone goes round it.
+  preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items,
+    clock:{...visor.items.clock, place:'free', at:{x:-10, y:5}}}}}); await flush();
+  s = shapes();
+  const mid = (points, i) => (extent(points, i, Math.min) + extent(points, i, Math.max)) / 2;
+  assert.ok(near(mid(s.clock, 0), T(-10), 0.003) && near(mid(s.clock, 1), T(5), 0.003));
+  const freeZone = descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map')).find(e => e.dataset?.fwVisorZone === 'clock');
+  assert.ok(at(freeZone, 'x') / 100 < extent(s.clock, 0, Math.min) && (at(freeZone, 'x') + at(freeZone, 'width')) / 100 > extent(s.clock, 0, Math.max));
+  assert.match(view.textContent, /Free \(-10°, 5°\)/);
+  // The Command Bar at its size in the headset; with it on, the clock and battery ride in it.
+  preview.FrameWorkUI.receiveState({...state, visor:{...visor, bar_size:[0.5, 0.06], items:{...visor.items, bar:{...visor.items.bar, on:true}}}});
+  await flush();
+  s = shapes();
+  assert.deepEqual(Object.keys(s).sort(), ['bar', 'panel']);
+  assert.ok(near(extent(s.bar, 0, Math.max) - extent(s.bar, 0, Math.min), 0.5 / Math.cos(Math.atan(T(25))) ** 0, 0.03));
+  assert.ok(near(D(extent(s.bar, 1, Math.max)), 25, 0.02), 'its top on the top edge, corners included');
   assert.match(view.textContent, /In the Command Bar/);
-  // Back to the panel.
+  // Back to the panel: shown as the headset opens it, the rail alone; its tab opens the module.
   preview.FrameWorkUI.setView('panel'); await flush();
   assert.doesNotMatch(view.className, /fw-visor-view/);
+  assert.ok(collapsed());
+  find(view, e => e.attributes?.get('aria-label') === 'Cooling').fire('click'); await flush();
+  assert.equal(find(view, e => e.className === 'fw-head-title')?.textContent, 'Cooling');
   preview.FrameWorkUI.dispose();
 });

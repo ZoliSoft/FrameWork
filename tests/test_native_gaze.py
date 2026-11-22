@@ -25,6 +25,10 @@ class GazeHelperSourceTest(unittest.TestCase):
             bound = json.loads((ROOT / 'native/gaze' / binding['binding_url']).read_text())
             self.assertEqual(bound['controller_type'], binding['controller_type'])
             self.assertEqual(set(bound['bindings']['/actions/visor']), {'eyetracking'})
+            # Where the Frame's driver puts its eye tracking (as "/eyetracking" on the headset);
+            # OpenXR's /user/eyes_ext/input/gaze_ext binds nothing (seen on the Frame, 2026-11-22).
+            self.assertEqual([b['path'] for b in bound['bindings']['/actions/visor']['eyetracking']],
+                             ['/user/head/eyetracking'])
 
     @unittest.skipUnless((HEADERS / 'openvr.h').is_file(), 'OpenVR headers not found')
     def test_interface_matches_openvr(self):

@@ -89,14 +89,17 @@
   }
   function toggleMenu() {
     if (visible) { hide(); return false; }
-    // Shown again the way it was hidden: collapsed to the rail, or open on Apps (the first module).
+    // In the headset, the rail alone: the panel slides out once a module is chosen.
+    if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
     visible = true; page = snapshot ? firstPage() : 'home'; error = ''; render();
-    if (page === 'cooling') refreshCooling();
-    if (page === 'diagnostics') refreshDiagnostics();
-    if (page === 'tweaks') refreshTweaks();
-    if (page === 'devices') refreshDevices();
-    if (page === 'controls') refreshControls();
-    if (page === 'customization') refreshCustomization();
+    if (!moduleClosed) {
+      if (page === 'cooling') refreshCooling();
+      if (page === 'diagnostics') refreshDiagnostics();
+      if (page === 'tweaks') refreshTweaks();
+      if (page === 'devices') refreshDevices();
+      if (page === 'controls') refreshControls();
+      if (page === 'customization') refreshCustomization();
+    }
     refreshStrip(true);
     call('get_state').then(r => { if (r.ok) receiveState(r.value);
       else setError(r.error || 'Could not refresh panel'); });

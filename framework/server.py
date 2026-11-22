@@ -189,11 +189,14 @@ class FrameWork(*MIXINS):
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
                 # The Visor's settings with defaults filled in, the buttons a chord may use,
-                # whether interaction is on now, and its eye tracking's state (for Look modules).
+                # whether interaction is on now, its eye tracking's state (for Look modules), and whether it
+                # is unlocked (modules movable by hand in the headset), and the Command Bar's size there.
                 'visor': {**visor_settings(self.store.state['modules'].get('visor')),
                           'buttons': {hand: list(names) for hand, names in VISOR_BUTTONS.items()},
                           'armed': getattr(self.overlay, 'visor_armed', False) is True,
-                          'gaze': getattr(self.overlay, 'visor_gaze', 'off')},
+                          'gaze': getattr(self.overlay, 'visor_gaze', 'off'),
+                          'unlocked': getattr(self.overlay, 'visor_unlocked', False) is True,
+                          'bar_size': getattr(self.overlay, 'visor_bar_size', None)},
                 'recovered': self.store.recovered}
 
     def update_visor(self):

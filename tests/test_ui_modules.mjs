@@ -62,6 +62,7 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
   const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
   assert.ok(byLabel('Controls'), 'Controls is on the rail');
+  byLabel('Controls').fire('click'); await flush(); await flush();
   assert.match(panel.textContent, /Controls is on/);
   // The other apps are still running: taking over needs a second tap.
   assert.match(panel.textContent, /Frame Aux Shortcuts and KnockThru are still running/);
@@ -105,10 +106,10 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   // The check after ten knocks, then saved with Undo.
   live.calibration = {...live.calibration, state:'checking', count:10, time_left:25,
     check:{state:'wrong_count', heard_count:3, heard_kind:'together'}};
-  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); byLabel('Controls').fire('click'); await flush(); await flush(); await flush();
   assert.match(panel.textContent, /Heard 3 knocks: knock exactly twice/);
   live.calibration = {...live.calibration, state:'saved', check:{state:'passed', heard_count:2, heard_kind:'together'}};
-  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); await flush(); await flush(); await flush();
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.toggleMenu(); byLabel('Controls').fire('click'); await flush(); await flush(); await flush();
   assert.match(panel.textContent, /Saved\. Knocks controllers together now use your calibration/);
   button('Undo').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'controls_calibration_undo'), ['controls_calibration_undo', {}]);

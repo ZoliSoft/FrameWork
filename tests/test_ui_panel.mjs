@@ -238,6 +238,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(panel);
   window.FrameWorkUI.toggleMenu(); await flush();
   assert.equal(panel.style.display, 'flex');
+  // The puzzle piece opens the rail alone, no tab marked open; a module's tab slides the panel out.
+  assert.ok(find(panel, el => el.classList?.contains('fw-module-closed')), 'the rail alone');
+  assert.ok(!find(panel, el => el.className === 'fw-head'));
+  assert.ok(!find(panel, el => el.className?.includes?.('fw-rail-tab') && el.className.includes('fw-active')));
+  assert.equal(find(panel, el => el.attributes?.get('aria-label') === 'Apps').attributes.get('aria-current'), 'false');
+  find(panel, el => el.attributes?.get('aria-label') === 'Apps').fire('click'); await flush();
+  assert.ok(!find(panel, el => el.classList?.contains('fw-module-closed')));
   assert.equal(find(panel, el => el.className === 'fw-head')?.textContent.includes('Apps'), true);
   assert.ok(!find(panel, el => el.className === 'fw-section' && ['Panel apps','Folders'].includes(el.textContent)));
 
@@ -957,6 +964,7 @@ test('closed launch-menu programs stay launchable and appear in Add; aliased win
   await flush();
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush();
+  find(panel, el => el.attributes?.get('aria-label') === 'Apps').fire('click'); await flush();
   assert.ok(find(panel, el => el.className === 'fw-running'), 'running program is marked');
   assert.equal(find(panel, el => el.className === 'fw-count').textContent, '2');
   find(panel, el => el.attributes.get('aria-label') === 'Close Chromium').fire('click'); await flush();
@@ -1010,6 +1018,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  byLabel('Apps').fire('click'); await flush();
   assert.equal(byLabel('Unlock layout').attributes.get('aria-pressed'), 'true');
   assert.equal(byLabel('Detach from the active window').attributes.get('aria-pressed'), 'true');
   // Docking is on the navigation rail, just above Settings, not on the Command Bar.
@@ -1125,6 +1134,7 @@ test('plus creates folders, unlocked folders rename and reorder, and trash remov
   panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  byLabel('Apps').fire('click'); await flush();
   byLabel('Add app or folder').fire('click');
   const addType = byLabel('Add type');
   find(addType, el => el.dataset.fwChoice === 'folder').fire('click');
@@ -1248,12 +1258,12 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
   assert.ok(find(panel, el => el.classList.contains('fw-module-closed')));
   assert.ok(byLabel('FrameWork settings'), 'the rail stays');
   assert.ok(find(panel, el => /fw-strip\b/.test(el.className || '')), 'the Command Bar stays');
-  // Hidden with the puzzle piece and shown again, the panel comes back collapsed, as it was left.
+  // Hidden with the puzzle piece and shown again, the panel comes back as the rail alone.
   const collapsed = () => !!find(panel, el => el.classList?.contains('fw-module-closed'));
   window.FrameWorkUI.toggleMenu(); await flush();
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   assert.ok(collapsed(), 'reopens collapsed to the rail');
-  assert.equal(stored.get('framework-module-closed'), '1', 'remembered across restarts too');
+  assert.ok(!stored.has('framework-module-closed'), 'nothing to remember: the headset always opens the rail');
   // A module's tab opens it; a second tap on the open module's tab collapses the panel again.
   byLabel('Apps').fire('click'); await flush();
   assert.ok(!collapsed());
@@ -1274,11 +1284,13 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
   byLabel('Apps').fire('click'); await flush();
   window.FrameWorkUI.toggleMenu(); await flush();
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
-  assert.ok(!collapsed(), 'reopens open, on Apps');
+  assert.ok(collapsed(), 'left open on Apps, it still reopens as the rail alone');
+  assert.equal(JSON.stringify(layouts.at(-1)[0]), 'true', 'the native panel learns it is mostly empty');
+  byLabel('Apps').fire('click'); await flush();
+  assert.ok(!collapsed());
   assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
   byLabel('Apps').fire('click'); await flush();
   assert.ok(collapsed(), 'a second tap on the open module collapses it');
-  assert.equal(stored.get('framework-module-closed'), '1');
   byLabel('Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there').fire('click');
   assert.deepEqual(strips, [true]);
   native.stripDetached = true;

@@ -12,7 +12,13 @@
 //   gaze <yaw> <pitch>       degrees from straight ahead, relative to the headset (right, up
 //                            positive), when it moves a quarter degree or more (at most ~30 a second)
 //   none                     the eyes are not tracked now (headset off, eye tracking off...)
+//   flags <a> <v> <t>        SteamVR's active, valid and tracked flags (0 or 1), when they change:
+//                            for the log, to tell an unbound action from eyes not seen
 //   error <text>             and exits
+//
+// Its binding (native/gaze/bindings_*.json) is /user/head/eyetracking: the Frame's driver makes
+// its eye-tracking component on the headset as "/eyetracking". (/user/eyes_ext/input/gaze_ext,
+// OpenXR's name for it, binds nothing in SteamVR Input.)
 // It exits when stdin closes (the panel ended) or SteamVR quits.
 #include <openvr.h>
 
@@ -97,6 +103,7 @@ int main(int argc, char **argv) {
   vr::VRActiveActionSet_t active{};
   active.ulActionSet = set;
   bool tracked = false, said = false;
+  int lastFlags = -1;
   float lastYaw = 0, lastPitch = 0;
   for (;;) {
     // ~30 a second; stdin closing (the panel ended) ends it.
@@ -118,7 +125,16 @@ int main(int argc, char **argv) {
     const float d[3] = {data.vGazeTarget.v[0] - data.vGazeOrigin.v[0], data.vGazeTarget.v[1] - data.vGazeOrigin.v[1],
                         data.vGazeTarget.v[2] - data.vGazeOrigin.v[2]};
     const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    const bool now = read && data.bActive && data.bValid && data.bTracked && head.bPoseIsValid && length > 1e-4f;
+    const int flags = read ? (data.bActive ? 4 : 0) | (data.bValid ? 2 : 0) | (data.bTracked ? 1 : 0) : 8;
+    if (flags != lastFlags) {
+      if (read) std::printf("flags %d %d %d\n", int(data.bActive), int(data.bValid), int(data.bTracked));
+      else std::printf("flags read failed\n");
+      std::fflush(stdout);
+      lastFlags = flags;
+    }
+    // Valid and tracked is a gaze; "active" is not required (it reports the action set's focus,
+    // which an overlay may not have while a game does).
+    const bool now = read && data.bValid && data.bTracked && head.bPoseIsValid && length > 1e-4f;
     if (!now) {
       if (tracked || !said) say("none");
       tracked = false; said = true;
