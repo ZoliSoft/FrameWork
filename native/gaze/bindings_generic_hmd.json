@@ -1,0 +1,11 @@
+{
+  "controller_type": "generic_hmd",
+  "category": "steamvr_input",
+  "name": "FrameWork Visor gaze",
+  "description": "Where the wearer looks, for the FrameWork Visor. No buttons.",
+  "bindings": {
+    "/actions/visor": {
+      "eyetracking": [{"path": "/user/eyes_ext/input/gaze_ext", "output": "/actions/visor/in/gaze"}]
+    }
+  }
+}

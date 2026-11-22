@@ -26,6 +26,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProcess>
 #include <QSvgRenderer>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -1032,6 +1033,61 @@ int main(int argc, char **argv) {
   };
   visor.cue = [&](const QString &kind) {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
+  };
+  // The Visor's gaze helper (native/framework_gaze.cpp), run while a Visor module shows on a look.
+  // It is its own OpenVR client: reading gaze takes an action manifest, which would end this
+  // one's legacy controller input. Stopped by closing its stdin (killed if it lingers); one that
+  // fails within 10 s is tried again after 30 s.
+  QProcess gaze;
+  gaze.setStandardErrorFile(QProcess::nullDevice());
+  QElapsedTimer gazeClock; gazeClock.start();
+  qint64 gazeRetryAt = 0, gazeStartedAt = 0, gazeStopAskedAt = -1;
+  const QString nativeDir = QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
+  const auto gazeLog = [](const QString &text) { sendLine(QJsonObject{{"type", "log"}, {"text", text}}); };
+  QObject::connect(&gaze, &QProcess::readyReadStandardOutput, [&]() {
+    while (gaze.canReadLine()) {
+      const QString line = QString::fromUtf8(gaze.readLine()).trimmed();
+      const QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+      if (parts.size() == 3 && parts[0] == "gaze") {
+        visor.setGaze(true, parts[1].toFloat(), parts[2].toFloat());
+        visor.setGazeState("tracking");
+      } else if (line == "none") {
+        visor.setGaze(false);
+        visor.setGazeState("waiting");
+      } else if (parts.value(0) == "error") {
+        gazeLog("Visor gaze helper: " + line.mid(6));
+      }
+    }
+  });
+  QObject::connect(&gaze, &QProcess::finished, [&](int code, QProcess::ExitStatus) {
+    visor.setGaze(false);
+    const bool asked = gazeStopAskedAt >= 0;
+    gazeStopAskedAt = -1;
+    if (asked) { gazeRetryAt = 0; return; }
+    const bool quick = gazeClock.elapsed() - gazeStartedAt < 10000;
+    gazeRetryAt = gazeClock.elapsed() + (quick ? 30000 : 3000);
+    gazeLog(QString("Visor gaze helper ended (%1)%2").arg(code).arg(quick ? "; trying again in 30 s" : ""));
+    if (visor.gazeWanted()) visor.setGazeState(quick ? "unavailable" : "waiting");
+  });
+  const auto syncGaze = [&]() {
+    const bool running = gaze.state() != QProcess::NotRunning;
+    if (!visor.gazeWanted()) {
+      visor.setGazeState("off");
+      if (!running) return;
+      if (gazeStopAskedAt < 0) { gazeStopAskedAt = gazeClock.elapsed(); gaze.closeWriteChannel(); }
+      else if (gazeClock.elapsed() - gazeStopAskedAt > 2000) gaze.kill();
+      return;
+    }
+    if (running || gazeClock.elapsed() < gazeRetryAt) return;
+    const QString binary = nativeDir + "/framework_gaze";
+    if (!QFileInfo(binary).isExecutable()) {
+      gazeLog("Visor gaze helper missing: " + binary);
+      visor.setGazeState("unavailable"); gazeRetryAt = gazeClock.elapsed() + 30000;
+      return;
+    }
+    gazeStartedAt = gazeClock.elapsed();
+    visor.setGazeState("waiting");
+    gaze.start(binary, {nativeDir + "/gaze/actions.json"});
   };
   std::function<void(const QJsonObject &)> panelAction;
   std::function<void()> pullBar;
@@ -2149,6 +2205,7 @@ int main(int argc, char **argv) {
     // Used while its Panel is being used: interaction stays on.
     if (visor.armed && visorPanel && (sinceInput.elapsed() < 500 || laserGate.active())) visor.used();
     visor.update(vr::VRSystem());
+    syncGaze();
     if (pollVisorBar) pollVisorBar();
     // The Panel on the Visor with the Command Bar there too: the Panel's own copy of the bar hides.
     const bool hidePageStrip = open && visorPanel && visor.barMounted();
@@ -2394,6 +2451,10 @@ int main(int argc, char **argv) {
   keyboardTimer.start();
 
   const int result = app.exec();
+  if (gaze.state() != QProcess::NotRunning) {
+    gazeStopAskedAt = 0; gaze.closeWriteChannel();
+    if (!gaze.waitForFinished(1500)) { gaze.kill(); gaze.waitForFinished(500); }
+  }
   if(previewHandle!=vr::k_ulOverlayHandleInvalid)overlay->DestroyOverlay(previewHandle);
   if (shown) overlay->HideOverlay(handle);
   overlay->DestroyOverlay(handle);

@@ -1,0 +1,9 @@
+{
+  "default_bindings": [
+    {"controller_type": "frame_hmd", "binding_url": "bindings_frame_hmd.json"},
+    {"controller_type": "generic_hmd", "binding_url": "bindings_generic_hmd.json"}
+  ],
+  "action_sets": [{"name": "/actions/visor", "usage": "single"}],
+  "actions": [{"name": "/actions/visor/in/gaze", "type": "eyetracking"}],
+  "localization": [{"language_tag": "en_US", "/actions/visor": "FrameWork Visor", "/actions/visor/in/gaze": "Where you look"}]
+}

@@ -1,6 +1,7 @@
 """The native Visor (native/overlay/visor.hpp) against a stand-in for SteamVR: where its surfaces
 stand under hard and soft follow, that it takes the laser only while interaction is on, and that
-the Panel folds back into its button when interaction turns off."""
+the Panel folds back into its button when interaction turns off, and that every surface's outer
+edge is on the wearer's edges, which a frame shows for a few seconds after they change."""
 import os
 import re
 import shlex
@@ -29,6 +30,7 @@ static std::map<vr::VROverlayHandle_t, std::string> keys;
 static std::map<std::string, bool> visible;
 static std::map<std::string, vr::HmdMatrix34_t> relative, absolute;
 static std::map<std::string, int> relativeSets;
+static std::map<std::string, float> widths;
 static vr::HmdMatrix34_t head;
 static uintptr_t noop() { return 0; }
 static vr::EVROverlayError create(void*, const char *key, const char*, vr::VROverlayHandle_t *out) {
@@ -39,6 +41,7 @@ static vr::EVROverlayError rel(void*, vr::VROverlayHandle_t h, vr::TrackedDevice
   relative[keys[h]] = *m; ++relativeSets[keys[h]]; return vr::VROverlayError_None; }
 static vr::EVROverlayError abs_(void*, vr::VROverlayHandle_t h, vr::ETrackingUniverseOrigin, const vr::HmdMatrix34_t *m) {
   absolute[keys[h]] = *m; return vr::VROverlayError_None; }
+static vr::EVROverlayError width(void*, vr::VROverlayHandle_t h, float w) { widths[keys[h]] = w; return vr::VROverlayError_None; }
 static bool poll(void*, vr::VROverlayHandle_t, vr::VREvent_t*, uint32_t) { return false; }
 static void poses(void*, vr::ETrackingUniverseOrigin, float, vr::TrackedDevicePose_t *out, uint32_t count) {
   for (uint32_t i = 0; i < count; ++i) { out[i] = {}; }
@@ -49,13 +52,20 @@ static void look(float yaw) {
   head = fromAxes({std::cos(a), 0, -std::sin(a)}, {0, 1, 0}, {std::sin(a), 0, std::cos(a)}, {0, 1.6f, 0});
 }
 static V3 at(const vr::HmdMatrix34_t &m) { return column(m, 3); }
-static float yawOf(V3 p) { return std::atan2(-(p.x), -(p.z - 0.0f)) * 180 / 3.14159265f; }
+// The direction (degrees from the middle of the view, a metre out) of the outer edge of a surface
+// `size` across whose centre is `c` (x or y) from the middle: it faces the eyes.
+static float outer(float c, float size) {
+  const float t = std::atan(std::abs(c));
+  return (t + std::atan(size / 2 * std::cos(t))) * 180 / 3.14159265f;
+}
+static bool near(float a, float b, float within = 0.05f) { return std::abs(a - b) < within; }
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);
   void *table[256]; for (auto &p : table) p = reinterpret_cast<void*>(noop);
   table[CREATE] = reinterpret_cast<void*>(create); table[SHOW] = reinterpret_cast<void*>(show);
   table[HIDE] = reinterpret_cast<void*>(hide); table[REL] = reinterpret_cast<void*>(rel);
   table[ABS] = reinterpret_cast<void*>(abs_); table[POLL] = reinterpret_cast<void*>(poll);
+  table[WIDTH] = reinterpret_cast<void*>(width);
   struct Fake { void **table; } fake{table};
   auto *overlay = reinterpret_cast<vr::IVROverlay*>(&fake);
   void *systemTable[256]; for (auto &p : systemTable) p = reinterpret_cast<void*>(noop);
@@ -75,20 +85,26 @@ int main(int argc, char **argv) {
   assert(!visible["com.framework.visor.clock"] && !visible["com.framework.visor.panel"]);
   visor.chord(); assert(!visor.armed);
 
-  // Hard follow: placed once, relative to the headset. (No Command Bar picture yet: cards.)
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"idle_seconds", 0}});
+  // Hard follow, the default: placed once, relative to the headset. (No Command Bar picture yet: cards.)
+  visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}});
+  assert(visor.hard);
   visor.setStatus(QJsonObject{{"battery", 57}, {"charging", false}, {"hour24", true}});
   visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.clock"] && visible["com.framework.visor.battery"] && visible["com.framework.visor.panel"]);
+  assert(!visible["com.framework.visor.edges"]);                              // switching on is no change of edges
   const V3 clock = at(relative["com.framework.visor.clock"]), button = at(relative["com.framework.visor.panel"]);
-  assert(clock.x > 0.1f && clock.y > 0.2f && std::abs(clock.z + 1) < 1e-4f);  // top right, a metre out
-  assert(button.x > 0.3f && std::abs(button.y) < 1e-4f);                      // right
+  assert(std::abs(clock.z + 1) < 1e-4f);                                      // a metre out
+  // The default edges: 30 degrees to the sides, 20 up and down. The button's outer edge on the
+  // right one; the clock's top on the top one, the battery (outermost of the top right) on the right.
+  assert(near(outer(button.x, 0.07f), 30) && std::abs(button.y) < 1e-4f);
+  assert(clock.x > 0.1f && near(outer(clock.y, 0.048f), 20));
   const int sets = relativeSets["com.framework.visor.clock"];
   look(40); visor.update(system);
   assert(relativeSets["com.framework.visor.clock"] == sets);                  // SteamVR keeps it in view
   // Clock and battery share the top right: side by side, not overlapping.
   const V3 battery = at(relative["com.framework.visor.battery"]);
   assert(std::abs(battery.y - clock.y) < 1e-4f && std::abs(battery.x - clock.x) > 0.1f);
+  assert(battery.x > clock.x && near(outer(battery.x, 0.10f), 30, 0.5f));
 
   // The laser only while interaction is on.
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
@@ -132,19 +148,21 @@ int main(int argc, char **argv) {
   assert(visor.barMounted());
   visor.setBarSize(0.6f, 0.05f); visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.bar"] && !visible["com.framework.visor.clock"] && !visible["com.framework.visor.battery"]);
-  const vr::HmdMatrix34_t barShort = relative["com.framework.visor.bar"];
-  const float top = at(barShort).y + 0.025f;
+  const V3 barShort = at(relative["com.framework.visor.bar"]);
+  assert(barShort.y > 0 && near(outer(barShort.y, 0.05f), 20));
   visor.setBarSize(0.6f, 0.20f); visor.update(system);
   const V3 tall = at(relative["com.framework.visor.bar"]);
-  assert(std::abs(tall.y + 0.10f - top) < 1e-4f && tall.y < at(barShort).y);   // same top, grew down
-  assert(std::abs(tall.x) < 1e-4f && top > 0.25f);
+  assert(near(outer(tall.y, 0.20f), 20) && tall.y < barShort.y - 0.06f);    // the same top edge: it grew down
+  assert(std::abs(tall.x) < 1e-4f);
   // At the bottom slot: held by its bottom edge, so it grows upward.
   visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"idle_seconds", 0},
                          {"items", QJsonObject{{"bar", QJsonObject{{"place", "bottom"}}}}}});
   visor.setBarSize(0.6f, 0.05f); visor.update(system);
-  const float bottom = at(relative["com.framework.visor.bar"]).y - 0.025f;
+  const V3 lowShort = at(relative["com.framework.visor.bar"]);
   visor.setBarSize(0.6f, 0.20f); visor.update(system);
-  assert(std::abs(at(relative["com.framework.visor.bar"]).y - 0.10f - bottom) < 1e-4f && bottom < -0.25f);
+  const V3 lowTall = at(relative["com.framework.visor.bar"]);
+  assert(lowShort.y < 0 && near(outer(lowShort.y, 0.05f), 20) && near(outer(lowTall.y, 0.20f), 20));
+  assert(lowTall.y > lowShort.y + 0.06f);
   // Its laser only while interaction is on.
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
   visor.chord(); surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 2);
@@ -152,12 +170,74 @@ int main(int argc, char **argv) {
   // The Panel: at the right it opens leftward from its slot, at the left rightward.
   vr::HmdMatrix34_t panelAt{};
   assert(visor.panelPose(true, 0.6f, panelAt));
-  const float rightEdge = at(panelAt).x + 0.3f;
-  assert(rightEdge > 0.35f && at(panelAt).x < rightEdge - 0.29f);
+  const float right = at(panelAt).x;
+  assert(right > 0 && near(outer(right, 0.6f), 30));                         // its right edge on the right edge
   visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
-  assert(visor.panelPose(true, 0.6f, panelAt) && std::abs(at(panelAt).x - 0.3f + rightEdge) < 1e-4f);
+  assert(visor.panelPose(true, 0.6f, panelAt) && std::abs(at(panelAt).x + right) < 1e-4f);
   visor.setBarSize(0, 0); visor.update(system);
   assert(!visible["com.framework.visor.bar"] && visible["com.framework.visor.clock"]);   // no bar picture: cards
+
+  // The wearer's own edges, out to where they see: everything moves out to them, and the frame
+  // shows where they are (flat across the view) for a few seconds.
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}},
+                         {"edges", QJsonObject{{"side", 50}, {"top", 35}, {"bottom", 40}}}});
+  visor.update(system); visor.update(system);
+  const V3 wide = at(relative["com.framework.visor.panel"]), card = at(relative["com.framework.visor.clock"]);
+  assert(wide.x < 0 && near(outer(wide.x, 0.07f), 50));
+  assert(near(outer(card.y, 0.048f), 35));
+  assert(visor.panelPose(true, 0.6f, panelAt) && near(outer(at(panelAt).x, 0.6f), 50));
+  assert(visible["com.framework.visor.edges"]);
+  const V3 frame = at(relative["com.framework.visor.edges"]);
+  const float tan50 = std::tan(50 * 3.14159265f / 180), tan35 = std::tan(35 * 3.14159265f / 180),
+              tan40 = std::tan(40 * 3.14159265f / 180);
+  assert(std::abs(widths["com.framework.visor.edges"] - 2 * tan50) < 1e-3f);
+  assert(std::abs(frame.y - (tan35 - tan40) / 2) < 1e-3f && std::abs(frame.z + 1) < 1e-4f);
+  // Out of range: held to the limits.
+  visor.load(QJsonObject{{"enabled", true}, {"edges", QJsonObject{{"side", 90}}}});
+  visor.update(system);
+  assert(std::abs(widths["com.framework.visor.edges"] - 2 * std::tan(60 * 3.14159265f / 180)) < 1e-3f);
+  QThread::msleep(4100); visor.update(system);
+  assert(!visible["com.framework.visor.edges"]);                             // gone again
+
+  // On a look: the clock (top right) shows once looked toward (past 60% of the way to the right
+  // and top edges, 30 and 20 degrees), and goes again after looking away.
+  look(0);
+  const QJsonObject lookItems{{"clock", QJsonObject{{"show", "look"}}}, {"battery", QJsonObject{{"on", false}}},
+                              {"bar", QJsonObject{{"on", false}}}};
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}}}}});
+  assert(!visor.gazeWanted());                                              // nothing on a look: no helper
+  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+  assert(visor.gazeWanted());
+  visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.clock"]);
+  visor.setGaze(true, 25, 15); visor.update(system); visor.update(system);
+  assert(visible["com.framework.visor.clock"]);
+  visor.setGaze(true, 25, 0); visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.clock"]);                            // right, but not up
+  // A look must last the dwell; the module stays for the linger after looking away.
+  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 300}, {"linger_ms", 300}}}});
+  visor.setGaze(true, 25, 15); visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.clock"]);                            // a glance is not enough
+  QThread::msleep(350); visor.update(system); visor.update(system);
+  assert(visible["com.framework.visor.clock"]);
+  visor.setGaze(true, 0, 0); visor.update(system); visor.update(system);
+  assert(visible["com.framework.visor.clock"]);                             // lingers
+  QThread::msleep(350); visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.clock"]);
+  // Eyes not tracked: not shown; interaction on shows it all the same.
+  visor.setGaze(false); visor.update(system);
+  visor.chord(); visor.update(system); assert(visible["com.framework.visor.clock"]);
+  visor.chord(); visor.update(system); assert(!visible["com.framework.visor.clock"]);
+  // Soft follow: the gaze counts from the eased view, not the head. Turned 6 degrees left (inside
+  // the dead zone), 22 degrees right of the head is only 16 right of the view: short of 18.
+  visor.load(QJsonObject{{"enabled", true}, {"follow", "soft"}, {"items", lookItems},
+                         {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+  visor.update(system); look(6); visor.update(system);
+  visor.setGaze(true, 22, 15); visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.clock"]);
+  visor.setGaze(true, 26, 15); visor.update(system); visor.update(system);
+  assert(visible["com.framework.visor.clock"]);
+  look(0);
 
   // Switched off: everything hidden, interaction off.
   visor.chord(); assert(visor.armed);
@@ -187,6 +267,7 @@ class NativeVisorTest(unittest.TestCase):
                                ('REL', 'IVROverlay', 'SetOverlayTransformTrackedDeviceRelative'),
                                ('ABS', 'IVROverlay', 'SetOverlayTransformAbsolute'),
                                ('POLL', 'IVROverlay', 'PollNextOverlayEvent'),
+                               ('WIDTH', 'IVROverlay', 'SetOverlayWidthInMeters'),
                                ('POSES', 'IVRSystem', 'GetDeviceToAbsoluteTrackingPose')):
             fixture = fixture.replace(f'[{key}]', f'[{slot(header, cls, name)}]')
         with tempfile.TemporaryDirectory(prefix='framework-visor-native-') as work:

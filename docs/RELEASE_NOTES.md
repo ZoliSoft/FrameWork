@@ -1,3 +1,21 @@
+# FrameWork v1.0.30-beta.8 (beta) — Visor edges; show on a look
+
+A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-06 and V-07).
+The overlay changes load with the next normal SteamVR restart on the Frame.
+
+- **Hard follow is the Visor's default.** Soft is still a choice under Follow.
+- **Visor Edges (Settings → Visor):** how far out the Visor reaches, in degrees from the middle
+  of your view — Sides (10–60°), Top and Bottom (5–50°); 30°, 20° and 20° to start, wider than
+  beta.7. The Panel button, Command Bar, Panel and cards sit with their outer edges on those
+  lines, at any distance. A frame shows where the edges are for 4 seconds after each change, so
+  you can push them out to the limit of what you see.
+- **Show on a look (eye tracking):** each Visor module's Visible setting gains **Look**: the
+  module appears when you look toward its place and stays a moment after you look away (both
+  times are settings; 0.3 s and 1.5 s to start), and shows all the time while interaction is on.
+  The Look group says whether eye tracking is working. Gaze is read by a small separate helper
+  that takes no controller input, started only while a module is set to Look. Needs Eye
+  Tracking on in the Frame's Settings → General.
+
 # FrameWork v1.0.30-beta.7 (beta) — the Visor; a themed keyboard
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-01 to V-05 and T-07).

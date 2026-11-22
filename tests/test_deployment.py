@@ -188,6 +188,12 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertTrue((root / 'current/modules/tweaks/manifest.json').is_file())
             self.assertTrue((root / 'current/modules/screens/manifest.json').is_file())
             self.assertTrue((root / 'current/native/framework.svg').is_file())
+            # The Visor's gaze helper: its source (built with the panel) and its action manifest.
+            self.assertTrue((root / 'current/native/framework_gaze.cpp').is_file())
+            gaze = root / 'current/native/gaze'
+            manifest = json.loads((gaze / 'actions.json').read_text())
+            for binding in manifest['default_bindings']:
+                self.assertTrue((gaze / binding['binding_url']).is_file(), binding)
             # Scripts the service reads at import (the system and keyboard themes) are installed,
             # and the installed service imports: a missing file would stop it starting.
             for script in (source / 'modules/customization').glob('*.js'):

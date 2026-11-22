@@ -11,6 +11,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from .visor import GAZE_STATES
 
 LOG = logging.getLogger('framework.overlay')
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,6 +326,7 @@ class OverlayWorker:
         self.toggle_reply = None
         self.open = False
         self.visor_armed = False
+        self.visor_gaze = 'off'   # the Visor's eye tracking (framework/visor.py GAZE_STATES)
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
@@ -514,7 +516,10 @@ class OverlayWorker:
                         else:
                             self.bracer = status
                 elif kind == 'visor':
-                    self.visor_armed = message.get('armed') is True
+                    if 'armed' in message:
+                        self.visor_armed = message.get('armed') is True
+                    if message.get('gaze') in GAZE_STATES:
+                        self.visor_gaze = message['gaze']
                     asyncio.create_task(self.app.publish())
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
@@ -529,6 +534,7 @@ class OverlayWorker:
                 self.monitor_tracking = None
                 self.open = False
                 self.visor_armed = False
+                self.visor_gaze = 'off'
                 if self.ready and not self.ready.done():
                     self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
                 if self.toggle_reply and not self.toggle_reply.done():

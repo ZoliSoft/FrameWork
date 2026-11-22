@@ -41,6 +41,9 @@ build_native() {
     # Controls: the aux button, knocks and headset taps (no Qt).
     g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$2/native/framework_input.cpp" \
       -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$2/native/framework_input"
+    # The Visor's gaze helper: where the wearer looks (no Qt; started by the native panel).
+    g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$2/native/framework_gaze.cpp" \
+      -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$2/native/framework_gaze"
     # The performance suite's read-only SteamVR frame-timing probe.
     g++ -std=c++17 -O2 -I"$OPENVR_HEADERS" "$2/tools/perf_timing.cpp" \
       -L/usr/lib -lopenvr_api -Wl,-rpath,/usr/lib -o "$2/tools/perf_timing"
@@ -52,7 +55,7 @@ build_native() {
 }
 native_binaries() {
   if [[ "$1" != skip ]]; then
-    printf '%s\n' native/frame_overlay native/framework_input tools/perf_timing
+    printf '%s\n' native/frame_overlay native/framework_input native/framework_gaze tools/perf_timing
   fi
   printf '%s\n' native/framework_clipboard
 }
@@ -128,7 +131,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.30-beta.7'
+VERSION='v1.0.30-beta.8'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -195,11 +198,14 @@ cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/custom
    "$SOURCE_DIR/modules/customization/keyboard_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
-   "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \
+   "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/framework_gaze.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \
    "$SOURCE_DIR/native/panel.html" "$SOURCE_DIR/native/bar.html" "$SOURCE_DIR/native/framework.svg" "$STAGE/native/"
 # frame_overlay.cpp's parts, compiled with it as one unit.
 mkdir -p "$STAGE/native/overlay"
 cp "$SOURCE_DIR/native/overlay/"*.hpp "$STAGE/native/overlay/"
+# The gaze helper's action manifest and bindings.
+mkdir -p "$STAGE/native/gaze"
+cp "$SOURCE_DIR/native/gaze/"*.json "$STAGE/native/gaze/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
    "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"

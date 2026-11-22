@@ -4518,6 +4518,12 @@
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
     ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
     ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
+  // The eye tracking's state for Look modules (the native panel's report).
+  const VISOR_GAZE = {
+    off:'Set a module’s Visible to Look to show it when you look toward its slot.',
+    waiting:'Waiting for eye tracking. It starts once the headset is on; check Eye Tracking is on in Settings → General.',
+    tracking:'Eye tracking is working.',
+    unavailable:'Eye tracking is not available: SteamVR did not give FrameWork the gaze. Update SteamVR, then FrameWork.'};
   const VISOR_BUTTON_NAMES = {grip:'Grip', trigger:'Trigger', thumbstick:'Stick Click', bumper:'Bumper', a:'A', b:'B',
     x:'X', y:'Y', menu:'Menu', view:'View', dpad_up:'D-pad Up', dpad_down:'D-pad Down', dpad_left:'D-pad Left',
     dpad_right:'D-pad Right'};
@@ -4549,11 +4555,34 @@
           'with the same chord or when left unused.'});
       if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
         'fw-muted'));
-      setting('Follow', segmented('Visor follow', [['soft','Soft','Soft follow: catches up once you turn your head'],
-        ['hard','Hard','Hard follow: fixed in view']], visor.follow, follow => setVisor({follow}), off),
-        'Soft waits until you turn past a few degrees, then catches up. Hard stays fixed in view.');
+      setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
+        ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
+        'Hard stays fixed in view. Soft waits until you turn past a few degrees, then catches up.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
+    });
+    group('Visor Edges', () => {
+      const edges = visor.edges || {side:30, top:20, bottom:20};
+      const degrees = value => value + '°';
+      setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
+        side => setVisor({edges:{side}}), off), 'The Panel and the left and right places sit here.');
+      setting('Top', slideControl('Visor top edge', 5, 50, 1, edges.top ?? 20, degrees,
+        top => setVisor({edges:{top}}), off));
+      setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
+        bottom => setVisor({edges:{bottom}}), off));
+      block(node('p', 'How far out the Visor reaches, in degrees from the middle of your view. Set each to the edge of what ' +
+        'you can see: a frame shows where the edges are for a few seconds after each change.', 'fw-muted'));
+    });
+    const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
+    group('Look', () => {
+      const look = visor.look || {dwell_ms:300, linger_ms:1500};
+      block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
+        value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
+        'How long a look toward a slot takes to show what is there.');
+      setting('Stays For', slideControl('Stay time after looking away', 0, 10, 0.5, (look.linger_ms ?? 1500) / 1000,
+        value => value.toFixed(1) + ' s', value => setVisor({look:{linger_ms:Math.round(value * 10) * 100}}), off),
+        'After you look away.');
     });
     group('Button Chord', () => {
       const chosen = new Set(chord.buttons || []);
@@ -4591,9 +4620,10 @@
         if (current.on === false) return;
         if (slots) setting('Slot', segmented(label + ' slot', slots, current.place, place => setVisor({items:{[item]:{place}}}), off));
         else setting('Place', visorPlaces(item, current), 'Where in view.');
-        setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting']],
-          current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
-          'Interacting shows it only while the chord has interaction on.');
+        setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
+          ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
+          'Interacting: only while the chord has interaction on. Look: when you look toward its slot (eye tracking), ' +
+          'and while interacting.');
         setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
           opacity => setVisor({items:{[item]:{opacity}}}), off));
       });

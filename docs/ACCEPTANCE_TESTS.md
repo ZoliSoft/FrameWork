@@ -227,9 +227,16 @@ are the ones the headset decides.
 - **V-04** Panel at Right: the FrameWork button waits at the right; clicking it opens the Panel
   leftward from there; interaction off folds it back into the button. At Left it opens rightward.
   Its own place outside the Visor is unchanged afterwards.
-- **V-05** Hard follow keeps everything fixed in view; Soft leaves it still for a small head turn
-  and catches up after a larger one. Turn the Command Bar off: the clock and battery cards appear
-  at their places.
+- **V-05** Hard follow (the default) keeps everything fixed in view; Soft leaves it still for a
+  small head turn and catches up after a larger one. Turn the Command Bar off: the clock and
+  battery cards appear at their places.
+- **V-06** Visor Edges: moving Sides, Top or Bottom shows a frame at the edges for about four
+  seconds, and the Panel button, the Command Bar and the cards move out to them; at your own
+  limits each stays fully in view (its outer edge on the frame), at the sides and in the corners.
+- **V-07** A card's Visible set to Look: the Look group reports Eye tracking is working once the
+  headset is on (Waiting with Eye Tracking off in Settings → General). The card shows after looking
+  toward its corner for the Look For time, stays for Stays For after looking away, and shows
+  throughout while interaction is on. The same during a game.
 
 ## D · The PC companion
 

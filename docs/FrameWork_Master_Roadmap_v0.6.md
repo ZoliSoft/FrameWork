@@ -2,8 +2,8 @@
 
 **Updated:** 2026-11-20 (Pacific). Adopted by the user the same day (D-031–D-033).
 
-**Baseline:** stable v1.0.29 on `main`; beta v1.0.30-beta.7 on `dev`, installed through the PC
-app's updater. Tests: 66 suites (Python modules, JavaScript suites, static checks), all passing
+**Baseline:** stable v1.0.29 on `main`; beta v1.0.30-beta.8 on `dev`, installed through the PC
+app's updater. Tests: 67 suites (Python modules, JavaScript suites, static checks), all passing
 in CI. Phases I-1 to I-4 are implemented; I-5 (acceptance) runs session by session.
 
 **Supersedes:** [v0.5](history/FrameWork_Master_Roadmap_v0.5.md), which records the November
@@ -22,11 +22,11 @@ integration, built-in modules and an optional PC companion. Module manifests are
 not a sandbox: there is no third-party permission isolation, worker supervisor or marketplace,
 and nothing here should imply one.
 
-## Where FrameWork is now (v1.0.30-beta.7)
+## Where FrameWork is now (v1.0.30-beta.8)
 
 | Area | State |
 |---|---|
-| Surfaces | Panel (docked or free), Command Bar (detachable, its own settings), two Bracers (primary and secondary arm) with touch or laser input, edit-by-hand, and a 3D preview on the PC. The Visor (beta.7): Command Bar and Panel slots, clock and battery cards, following the head, interactive only after a button chord. |
+| Surfaces | Panel (docked or free), Command Bar (detachable, its own settings), two Bracers (primary and secondary arm) with touch or laser input, edit-by-hand, and a 3D preview on the PC. The Visor (beta.7): Command Bar and Panel slots, clock and battery cards, following the head (hard by default), edges set in degrees to each wearer's view, items shown on a look (eye tracking, beta.8), interactive only after a button chord. |
 | Modules | Apps and folders, Cooling, Diagnostics, Devices, Customization, Tweaks, Controls (aux button, knocks, taps; replaced Frame Aux Shortcuts and KnockThru), Monitors (PC monitors and virtual displays while streaming), Command Bar items. |
 | PC companion | Dashboard widgets, Utilities (files, clipboard, logs), Frame Controls (Panel, Command Bar and Bracer with a live VR preview), Settings, Tweaks; a light tray process and a window process that ends when closed (Keep Running in the Tray); the window opens where it was closed (KWin rule on KDE). TLS with a pinned certificate and kept connections between Frame and PC; rsync transfers with checksums, progress, cancel and resume. |
 | Updates | Stable and Beta channels; Update Both or one device at a time, stages shown live, What's New. The Frame install is staged with rollback and reuses unchanged native helpers; the PC install snapshots and rolls back. |

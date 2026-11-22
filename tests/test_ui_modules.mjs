@@ -252,8 +252,9 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its
-  // hold time (Instant at 0) and each module's place in view.
-  state.visor={enabled:true,follow:'soft',distance:1,idle_seconds:20,armed:false,
+  // hold time (Instant at 0), each module's place in view, the edges and showing on a look.
+  state.visor={enabled:true,follow:'soft',distance:1,idle_seconds:20,armed:false,gaze:'off',
+    edges:{side:30,top:20,bottom:20},look:{dwell_ms:300,linger_ms:1500},
     items:{bar:{on:true,place:'top',show:'always',opacity:100},panel:{on:true,place:'right',show:'always',opacity:100},clock:{on:true,place:'top-right',show:'always',opacity:90},
       battery:{on:true,place:'top-right',show:'always',opacity:90}},
     chord:{buttons:['left.grip','right.grip','left.thumbstick','right.thumbstick'],hold_ms:2000},
@@ -279,6 +280,27 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(!byLabel('Visor place for panel')&&!byLabel('Visor place for bar'),'slots, not the place grid');
   find(byLabel('Visor follow'),e=>e.textContent==='Hard').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{follow:'hard'}});
+  // The edges, in degrees, out to where the wearer sees.
+  assert.equal(byLabel('Visor side edges').value,30);
+  const side=byLabel('Visor side edges');side.value='48';side.fire('input');
+  assert.ok(find(side.parentElement||panel,e=>e.textContent==='48°'));
+  side.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{edges:{side:48}}});
+  const bottom=byLabel('Visor bottom edge');bottom.value='35';bottom.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{edges:{bottom:35}}});
+  // Visible on a look (eye tracking), and the look's timing and state.
+  assert.ok(find(panel,e=>e.textContent.startsWith('Set a module’s Visible to Look')),'no Look modules yet');
+  find(byLabel('Clock visible'),e=>e.getAttribute('aria-label')==='Shown when you look toward it').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{show:'look'}}}});
+  const dwell=byLabel('Look time');dwell.value='0';dwell.fire('input');
+  assert.ok(find(dwell.parentElement||panel,e=>e.textContent==='Instant'));
+  dwell.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{dwell_ms:0}}});
+  const linger=byLabel('Stay time after looking away');linger.value='2.5';linger.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{linger_ms:2500}}});
+  window.FrameWorkUI.receiveState({...state,visor:{...state.visor,items:{...state.visor.items,clock:{...state.visor.items.clock,show:'look'}},
+    gaze:'tracking'}});await flush();await flush();
+  assert.ok(find(panel,e=>e.textContent==='Eye tracking is working.'));
   window.FrameWorkUI.dispose();
 });
 

@@ -3,10 +3,13 @@
 The Visor has slots round the edge of the view (native/overlay/visor.hpp): the Command Bar
 mounts at the top or bottom, and grows away from that edge (down from the top, up from the
 bottom) as its cards open; the Panel mounts at the left or right as its FrameWork button, and
-opens from there toward the middle. The clock and battery are in the Command Bar when it is
+opens from there toward the middle. Where those edges are is the wearer's own (`edges`: degrees
+from the middle of the view to the sides, the top and the bottom), as far out as they see. The clock and battery are in the Command Bar when it is
 mounted, else cards of their own at any of eight places. Interaction is off until the wearer turns
 it on with a button chord, so a game keeps its controllers: the Visor takes SteamVR's laser only
-while interaction is on. The same chord turns it off again, as does a spell without using the
+while interaction is on. Each module shows always, only while interaction is on, or when the
+wearer looks toward its slot (eye tracking, read by native/framework_gaze.cpp; `look` sets how
+long a look takes and how long the module stays after looking away). The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
 
 Settings live in modules.visor (see DEFAULTS). Buttons are read from SteamVR's controller feed
@@ -26,16 +29,23 @@ PLACES = ('top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'botto
 # Each module and where it may go: the Command Bar's and the Panel's slots, the cards' places.
 ITEM_PLACES = {'bar': ('top', 'bottom'), 'panel': ('left', 'right'), 'clock': PLACES, 'battery': PLACES}
 ITEMS = tuple(ITEM_PLACES)
-SHOW = ('always', 'armed')
+SHOW = ('always', 'armed', 'look')
+# The eye tracking's state, as the native panel reports it: no Look modules, the helper started
+# but no gaze yet (headset off, eye tracking off in SteamVR), gaze arriving, or no eye tracking.
+GAZE_STATES = ('off', 'waiting', 'tracking', 'unavailable')
+LOOK_LIMITS = {'dwell_ms': 2000, 'linger_ms': 10000}
 FOLLOW = ('soft', 'hard')
+# The Visor's edges, in degrees from the middle of the view: (smallest, largest) for each.
+EDGE_LIMITS = {'side': (10, 60), 'top': (5, 50), 'bottom': (5, 50)}
 MAX_CHORD = 4
 HOLD_LIMIT_MS = 5000
 IDLE_LIMIT_S = 300
 
 DEFAULTS = {
     'enabled': False,
-    'follow': 'soft',
+    'follow': 'hard',
     'distance': 1.0,
+    'edges': {'side': 30, 'top': 20, 'bottom': 20},
     'items': {
         'bar': {'on': True, 'place': 'top', 'show': 'always', 'opacity': 100},
         'panel': {'on': True, 'place': 'right', 'show': 'always', 'opacity': 100},
@@ -44,6 +54,7 @@ DEFAULTS = {
     },
     'chord': {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'], 'hold_ms': 2000},
     'idle_seconds': 20,
+    'look': {'dwell_ms': 300, 'linger_ms': 1500},
 }
 
 
@@ -57,8 +68,9 @@ def visor_settings(visor):
     for item, values in (saved.get('items') or {}).items():
         if item in out['items'] and isinstance(values, dict):
             out['items'][item].update(values)
-    if isinstance(saved.get('chord'), dict):
-        out['chord'].update(saved['chord'])
+    for key in ('chord', 'edges', 'look'):
+        if isinstance(saved.get(key), dict):
+            out[key].update(saved[key])
     return out
 
 
@@ -68,7 +80,7 @@ def validate_visor(visor):
         raise ValueError('Invalid Visor settings')
     if not isinstance(visor.get('enabled', False), bool):
         raise ValueError('Invalid Visor switch')
-    if visor.get('follow', 'soft') not in FOLLOW:
+    if visor.get('follow', 'hard') not in FOLLOW:
         raise ValueError('Choose Soft or Hard follow')
     distance = visor.get('distance', 1.0)
     if type(distance) not in (int, float) or not 0.5 <= distance <= 2.0:
@@ -76,6 +88,19 @@ def validate_visor(visor):
     idle = visor.get('idle_seconds', 20)
     if type(idle) is not int or not 0 <= idle <= IDLE_LIMIT_S:
         raise ValueError(f'Turning interaction off must be after 0 (never) to {IDLE_LIMIT_S} seconds')
+    edges = visor.get('edges', {})
+    if not isinstance(edges, dict) or set(edges) - set(EDGE_LIMITS):
+        raise ValueError('Invalid Visor edges')
+    for name, value in edges.items():
+        low, high = EDGE_LIMITS[name]
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f'The Visor\'s {name} edge must be {low} to {high} degrees out')
+    look = visor.get('look', {})
+    if not isinstance(look, dict) or set(look) - set(LOOK_LIMITS):
+        raise ValueError('Invalid Visor look settings')
+    for name, value in look.items():
+        if type(value) is not int or not 0 <= value <= LOOK_LIMITS[name] or value % 100:
+            raise ValueError(f'Look times are 0 to {LOOK_LIMITS[name] // 1000} seconds, in tenths of a second')
     items = visor.get('items', {})
     if not isinstance(items, dict) or set(items) - set(ITEMS):
         raise ValueError('Unknown Visor module')
@@ -103,7 +128,7 @@ def validate_visor(visor):
 
 
 def change_visor(modules, changes):
-    """`modules` with `changes` merged into modules.visor (items and chord merge one level down).
+    """`modules` with `changes` merged into modules.visor (items, chord, edges and look merge one level down).
     Raises ValueError, changing nothing, when the result is invalid."""
     if not isinstance(changes, dict) or not changes or set(changes) - set(DEFAULTS):
         raise ValueError('Choose a Visor setting to change')
@@ -117,10 +142,10 @@ def change_visor(modules, changes):
                 if not isinstance(item, dict):
                     raise ValueError('Invalid Visor module settings')
                 items[name] = {**(items.get(name) or {}), **item}
-        elif key == 'chord':
+        elif key in ('chord', 'edges', 'look'):
             if not isinstance(value, dict) or not value:
-                raise ValueError('Invalid Visor chord')
-            current['chord'] = {**(current.get('chord') or {}), **value}
+                raise ValueError(f'Invalid Visor {key}')
+            current[key] = {**(current.get(key) or {}), **value}
         else:
             current[key] = value
     validate_visor(current)

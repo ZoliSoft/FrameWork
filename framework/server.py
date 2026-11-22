@@ -188,11 +188,12 @@ class FrameWork(*MIXINS):
                 'modules': self.registry.list(self.store.state['modules']),
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
-                # The Visor's settings with defaults filled in, the buttons a chord may use, and
-                # whether interaction is on now.
+                # The Visor's settings with defaults filled in, the buttons a chord may use,
+                # whether interaction is on now, and its eye tracking's state (for Look modules).
                 'visor': {**visor_settings(self.store.state['modules'].get('visor')),
                           'buttons': {hand: list(names) for hand, names in VISOR_BUTTONS.items()},
-                          'armed': getattr(self.overlay, 'visor_armed', False) is True},
+                          'armed': getattr(self.overlay, 'visor_armed', False) is True,
+                          'gaze': getattr(self.overlay, 'visor_gaze', 'off')},
                 'recovered': self.store.recovered}
 
     def update_visor(self):

@@ -18,7 +18,9 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertFalse(settings['enabled'], 'off until switched on')
         self.assertEqual(settings['chord'], {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'],
                                              'hold_ms': 2000}, 'both grips and L3 + R3, held two seconds')
-        self.assertEqual(settings['follow'], 'soft')
+        self.assertEqual(settings['follow'], 'hard', 'fixed in view unless soft is chosen')
+        self.assertEqual(settings['edges'], {'side': 30, 'top': 20, 'bottom': 20})
+        self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500})
         self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery'})
         self.assertEqual((settings['items']['bar']['place'], settings['items']['panel']['place']), ('top', 'right'))
         validate_visor(DEFAULTS)
@@ -30,12 +32,19 @@ class VisorSettingsTest(unittest.TestCase):
         change_visor(modules, {'items': {'clock': {'show': 'armed'}}})
         change_visor(modules, {'chord': {'buttons': ['right.a', 'right.b']}})
         change_visor(modules, {'chord': {'hold_ms': 0}})
+        change_visor(modules, {'edges': {'side': 52}})
+        change_visor(modules, {'edges': {'bottom': 41}})
+        change_visor(modules, {'items': {'battery': {'show': 'look'}}, 'look': {'dwell_ms': 0}})
         self.assertEqual(modules['visor'], {'enabled': True, 'follow': 'hard',
-                                            'items': {'clock': {'place': 'bottom-left', 'show': 'armed'}},
-                                            'chord': {'buttons': ['right.a', 'right.b'], 'hold_ms': 0}})
+                                            'items': {'clock': {'place': 'bottom-left', 'show': 'armed'},
+                                                      'battery': {'show': 'look'}},
+                                            'chord': {'buttons': ['right.a', 'right.b'], 'hold_ms': 0},
+                                            'edges': {'side': 52, 'bottom': 41}, 'look': {'dwell_ms': 0}})
         settings = visor_settings(modules['visor'])
         self.assertEqual(settings['items']['clock'], {'on': True, 'place': 'bottom-left', 'show': 'armed', 'opacity': 90})
         self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
+        self.assertEqual(settings['edges'], {'side': 52, 'top': 20, 'bottom': 41})
+        self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500})
 
     def test_invalid_changes_change_nothing(self):
         modules = {'visor': {'enabled': True}}
@@ -48,6 +57,10 @@ class VisorSettingsTest(unittest.TestCase):
                     {'chord': {'buttons': ['left.system']}}, {'chord': {'buttons': ['left.a']}},
                     {'chord': {'buttons': ['left.grip', 'right.grip', 'left.trigger', 'right.trigger', 'right.a']}},
                     {'chord': {'hold_ms': 5100}}, {'chord': {'hold_ms': 150}}, {'chord': {'hold_ms': 1.5}},
+                    {'edges': {'side': 9}}, {'edges': {'side': 61}}, {'edges': {'top': 4}}, {'edges': {'bottom': 51}},
+                    {'edges': {'top': 20.5}}, {'edges': {'left': 30}}, {'edges': {}}, {'edges': 30},
+                    {'look': {'dwell_ms': 2100}}, {'look': {'linger_ms': 150}}, {'look': {'linger_ms': -100}},
+                    {'look': {'glance': 1}}, {'items': {'clock': {'show': 'gaze'}}},
                     {'enabled': 'yes'}, {'unknown': 1}, {}, None):
             with self.assertRaises(ValueError, msg=bad):
                 change_visor(json.loads(json.dumps(modules)), bad)
@@ -143,6 +156,7 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
                              {'enabled': True, 'chord': {'hold_ms': 0, 'buttons': ['right.a']}})
             self.assertEqual(state['visor']['buttons']['left'][0], 'grip')
             self.assertFalse(state['visor']['armed'])
+            self.assertEqual(state['visor']['gaze'], 'off', 'no eye tracking until a module shows on a look')
             with self.assertRaises(ValueError):
                 await rpc('set_visor', changes={'chord': {'hold_ms': 9000}})
             self.assertEqual(app.store.state['modules']['visor']['chord']['hold_ms'], 0, 'unchanged')
