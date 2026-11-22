@@ -52,6 +52,7 @@ from .rpc.common import LAUNCH_SECONDS, LOG, PANEL, TRAY_NAMES
 from .desktop_utilities import transfer_folder
 
 STRIP_CACHE = 4  # seconds; the Control Strip polls every 5 s while the panel is open
+CHORD_GRACE_SECONDS = 2.5  # the Visor's chord is kept through the controller feed resubscribing
 ROOT = Path(__file__).resolve().parents[1]
 STEAM_CONFIG = Path.home() / '.local/share/Steam/config'
 
@@ -196,7 +197,8 @@ class FrameWork(*MIXINS):
                           'armed': getattr(self.overlay, 'visor_armed', False) is True,
                           'gaze': getattr(self.overlay, 'visor_gaze', 'off'),
                           'unlocked': getattr(self.overlay, 'visor_unlocked', False) is True,
-                          'bar_size': getattr(self.overlay, 'visor_bar_size', None)},
+                          'bar_size': getattr(self.overlay, 'visor_bar_size', None),
+                          'calibration': getattr(self.overlay, 'visor_calibration', None)},
                 'recovered': self.store.recovered}
 
     def update_visor(self):
@@ -216,6 +218,10 @@ class FrameWork(*MIXINS):
         readings (the headset's battery, the clock's format) go every 30 seconds."""
         sent_progress = 0.0
         status_at = float('-inf')
+        # SteamVR sends a controller's state when it changes, so a held button is held until an
+        # update says otherwise; and the feed resubscribes now and then (monitor_input.py), which
+        # must not cut a hold short: what was held is kept until both hands report again.
+        kept, kept_at = set(), float('-inf')
         while not self.stop.is_set():
             grip = getattr(self, 'monitor_grip', None)
             if not self.visor_on or grip is None:
@@ -238,8 +244,14 @@ class FrameWork(*MIXINS):
                                              'hour24': (strip.get('clock') or {}).get('hour24')})
                 except (OSError, RuntimeError, ValueError) as exc:
                     LOG.debug('Visor status unavailable: %s', exc)
-            live = grip.connected and time.monotonic() - grip.last_message <= 0.5
-            fired = self.visor_chord.update(pressed_buttons(grip.hands) if live else set(), time.monotonic())
+            now = time.monotonic()
+            hands = {button.split('.', 1)[0] for button in self.visor_chord.buttons}
+            if grip.connected and all(hand in grip.hands for hand in hands):
+                kept, kept_at = pressed_buttons(grip.hands), now
+                pressed = kept
+            else:
+                pressed = kept if now - kept_at <= CHORD_GRACE_SECONDS else set()
+            fired = self.visor_chord.update(pressed, now)
             if fired:
                 LOG.info('Visor chord completed')
                 await self.overlay.send({'type': 'visor_chord'})

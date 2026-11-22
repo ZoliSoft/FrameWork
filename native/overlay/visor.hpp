@@ -22,7 +22,13 @@
 // view): unlocked (setUnlocked, from the service), every module shows, the edges' frame stays up,
 // and the laser drags a module (its button, card or bar) to where it points; letting go saves it
 // through the service's set_visor. Unlocking turns interaction on; interaction off locks it.
+// A press that does not move is still a click (the button opens the Panel). While unlocked, a dot
+// shows where the Visor sees the wearer look.
+// Eye trackers read a little off, differently for each wearer: calibrate() shows a target at nine
+// places in turn and fits the gaze read at each to where it was (`look.calibration`, a linear
+// correction of yaw and pitch), saved through set_visor and applied to every gaze after.
 #pragma once
+#include <array>
 class Visor {
  public:
   struct Item {
@@ -62,6 +68,8 @@ class Visor {
     ring = make("com.framework.visor.hold", "FrameWork Visor Hold", 13);
     barSurface = make("com.framework.visor.bar", "FrameWork Visor Command Bar", 12);
     guide = make("com.framework.visor.edges", "FrameWork Visor Edges", 10);
+    target = make("com.framework.visor.target", "FrameWork Visor Calibration Target", 16);
+    cursor = make("com.framework.visor.gaze", "FrameWork Visor Gaze", 16);
     if (barSurface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(barSurface, vr::VROverlayInputMethod_Mouse);
     if (button != vr::k_ulOverlayHandleInvalid) {
       overlay->SetOverlayInputMethod(button, vr::VROverlayInputMethod_Mouse);
@@ -127,6 +135,15 @@ class Visor {
     const QJsonObject look = v.value("look").toObject();
     dwellMs = std::clamp(look.value("dwell_ms").toInt(300), 0, 2000);
     lingerMs = std::clamp(look.value("linger_ms").toInt(1500), 0, 10000);
+    // The wearer's gaze correction (none: the gaze as read).
+    const QJsonObject fix = look.value("calibration").toObject();
+    const QJsonArray fy = fix.value("yaw").toArray(), fp = fix.value("pitch").toArray();
+    const bool fixed = fy.size() == 3 && fp.size() == 3;
+    for (int i = 0; i < 3; ++i) {
+      fixYaw[i] = fixed ? float(fy[i].toDouble()) : (i == 0 ? 1.0f : 0.0f);
+      fixPitch[i] = fixed ? float(fp[i].toDouble()) : (i == 1 ? 1.0f : 0.0f);
+    }
+    if (!enabled && cal.active) calibrate(false);
     if (!enabled && armed) setArmed(false);
     if (!enabled && unlocked) setUnlocked(false);
     if (enabled != wasEnabled) log(enabled ? "Visor on" : "Visor off");
@@ -135,7 +152,7 @@ class Visor {
   void setColors(QColor surface, QColor accent, QColor blue, QColor soft) {
     if (surface == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = surface; colors[1] = accent; colors[2] = blue; colors[3] = soft;
-    redraw = true;
+    redraw = true; targetDirty = cursorDirty = true;
   }
   void setStatus(const QJsonObject &o) {
     const int percent = o.value("battery").toInt(-1);
@@ -179,12 +196,14 @@ class Visor {
     if (device == vr::k_unTrackedDeviceIndexInvalid || !laserAt(device, hitX, hitY)) return;
     float x = item.atX, y = item.atY;
     currentAt(item, x, y);
+    dragWas = Was{item.free, item.place, item.atX, item.atY};
     item.free = true; item.place = "free"; item.atX = x; item.atY = y;
     dragging = &item; dragDevice = device; dragDX = x - hitX; dragDY = y - hitY;
+    dragStartX = hitX; dragStartY = hitY; dragMoved = false;
     bool down = false;
     dragTrigger = triggerDown(device, down) && down;
     dragSince.start(); used(); layoutKey.clear();
-    log("Visor: moving the " + nameOf(&item));
+    log("Visor: the " + nameOf(&item) + " taken by the laser");
   }
   // The laser let go over a module's own surface.
   void released(const Item &item) { if (dragging == &item) finishDrag(); }
@@ -202,11 +221,43 @@ class Visor {
   // A module shows on a look: the gaze helper is wanted.
   bool gazeWanted() const {
     if (!enabled) return false;
+    if (cal.active) return true;
     for (const Item *i : {&bar, &panel, &clock, &battery}) if (i->on && i->lookOnly) return true;
     return false;
   }
+  // Eye-tracking calibration, asked by the service (visor_calibrate): a target at nine places in
+  // turn, each looked at until it moves; on (true) starts it again, off cancels it. What happens
+  // is reported to the service ({"type": "visor", "calibration": {...}}).
+  void calibrate(bool on) {
+    if (!on) {
+      if (!cal.active) return;
+      cal.active = false; targetDirty = true;
+      report("cancelled");
+      log("Visor eye tracking calibration cancelled");
+      return;
+    }
+    if (!enabled) { report("failed", "Turn the Visor on first"); return; }
+    // Inside the edges, most of the way out: the middle, the corners and the middles of the sides.
+    const float sx = std::tan(0.7f * std::atan(sideTan)), up = std::tan(0.7f * std::atan(topTan));
+    const float down = -std::tan(0.7f * std::atan(bottomTan));
+    cal = Calibration{};
+    cal.targets = {{0, 0}, {-sx, up}, {0, up}, {sx, up}, {sx, 0}, {sx, down}, {0, down}, {-sx, down}, {-sx, 0}};
+    cal.active = true; cal.clock.start(); targetDirty = true;
+    report("running");
+    log("Visor eye tracking calibration started");
+  }
+  bool calibrating() const { return cal.active; }
+  // For tests: how long each target waits before it is read, how long it is read, and the first
+  // target's extra wait (ms).
+  void calibrationTiming(int settle, int sample, int intro) { calSettleMs = settle; calSampleMs = sample; calIntroMs = intro; }
+  // While calibrating: where the target is now, from the headset (degrees, right and up positive).
+  bool calibrationTarget(float &yaw, float &pitch) const {
+    if (!cal.active) return false;
+    yaw = cal.trueYaw; pitch = cal.truePitch;
+    return true;
+  }
   // Where the wearer looks: degrees from straight ahead, relative to the headset (right and up
-  // positive); `tracked` false when the eyes are not tracked now.
+  // positive), as the eye tracker reads it; `tracked` false when the eyes are not tracked now.
   void setGaze(bool tracked, float yaw = 0, float pitch = 0) {
     gazeTracked = tracked; gazeYaw = yaw; gazePitch = pitch;
   }
@@ -287,7 +338,7 @@ class Visor {
     stepDrag();
     if (redraw) { redraw = false; drawAll(); }
     if (ringDirty) { ringDirty = false; drawRing(); }
-    const bool guideWanted = unlocked || (guideFor.isValid() && guideFor.elapsed() < kGuideMs);
+    const bool guideWanted = unlocked || cal.active || (guideFor.isValid() && guideFor.elapsed() < kGuideMs);
     if (guideWanted && guideDirty) { guideDirty = false; drawGuide(); }
     if (!guideWanted && guideFor.isValid()) guideFor.invalidate();
     show(guide, guideWanted, guideShown);
@@ -295,6 +346,7 @@ class Visor {
     const QString minute = QTime::currentTime().toString("hh:mm");
     if (minute != drawnMinute && clockWanted()) drawClock();
     place();
+    updateMarkers();
   }
   vr::VROverlayHandle_t buttonHandle() const { return button; }
 
@@ -315,6 +367,25 @@ class Visor {
   float barW = 0, barH = 0, barAlpha = -1;
   bool gazeTracked = false;
   float gazeYaw = 0, gazePitch = 0;
+  // The gaze correction (look.calibration): yaw = fixYaw . (yaw, pitch, 1), pitch likewise.
+  float fixYaw[3] = {1, 0, 0}, fixPitch[3] = {0, 1, 0};
+  // Where the corrected gaze meets the Visor's plane (a metre out), for the dot shown while unlocked.
+  bool gazeSeen = false;
+  float gazeX = 0, gazeY = 0;
+  // Calibrating: the targets (on the plane a metre out, from the middle of the view), which one
+  // is up and since when, whether it is being read, the readings (yaw and pitch read, and where the
+  // target was, degrees from the headset) for it and the medians kept for each target.
+  struct Calibration {
+    bool active = false, sampling = false;
+    int step = 0;
+    QElapsedTimer clock;
+    std::vector<std::array<float, 2>> targets;
+    std::vector<std::array<float, 4>> samples, points;
+    float trueYaw = 0, truePitch = 0;
+  } cal;
+  int calSettleMs = 1200, calSampleMs = 1000, calIntroMs = 1500;
+  vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid, cursor = vr::k_ulOverlayHandleInvalid;
+  bool targetShown = false, cursorShown = false, targetDirty = true, cursorDirty = true;
   // A module held by the laser (unlocked): its controller, the offset from the laser's point to
   // the module's `at` (degrees), whether its trigger has been seen down, and since when. `held`:
   // just dropped, kept where it was put until the service's state agrees (or 3 s).
@@ -323,6 +394,12 @@ class Visor {
   vr::TrackedDeviceIndex_t dragDevice = vr::k_unTrackedDeviceIndexInvalid;
   float dragDX = 0, dragDY = 0;
   bool dragTrigger = false;
+  // Where the module was before it was taken (put back if it was only pressed), and the laser's
+  // point then: it moves once the laser has moved kDragStart degrees.
+  struct Was { bool free = false; QString place; float x = 0, y = 0; } dragWas;
+  float dragStartX = 0, dragStartY = 0;
+  bool dragMoved = false;
+  static constexpr float kDragStart = 1.5f;
   QElapsedTimer dragSince, heldClock;
   QString gazeState = "off";
   QElapsedTimer lookClock;
@@ -387,18 +464,24 @@ class Visor {
   void look(V3 x, V3 y, V3 z) {
     const qint64 now = lookClock.elapsed();
     // Where the gaze meets the Visor's plane (none when it points away from it).
+    const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
+    if (cal.active) stepCalibration(x, y, z, vx, vy, vz);
     float gx = 0, gy = 0;
     bool seen = false;
     if (gazeTracked) {
-      const float a = gazeYaw / 57.29578f, b = gazePitch / 57.29578f;
+      // As the wearer's calibration corrects it.
+      const float yaw = fixYaw[0] * gazeYaw + fixYaw[1] * gazePitch + fixYaw[2];
+      const float pitch = fixPitch[0] * gazeYaw + fixPitch[1] * gazePitch + fixPitch[2];
+      const float a = yaw / 57.29578f, b = pitch / 57.29578f;
       const V3 g = x * (std::sin(a) * std::cos(b)) + y * std::sin(b) + z * (-std::cos(a) * std::cos(b));
-      const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
       const float lx = dot(g, vx), ly = dot(g, vy), lz = dot(g, vz);
       if (lz < -0.05f) { gx = lx / -lz; gy = ly / -lz; seen = true; }
     }
+    gazeSeen = seen; gazeX = gx; gazeY = gy;
     for (Item *i : {&bar, &panel, &clock, &battery}) {
       if (!i->lookOnly) continue;
-      const bool toward = seen && i->on && lookingAt(*i, gx, gy);
+      // (While calibrating, a look reveals nothing: the wearer is looking at the targets.)
+      const bool toward = seen && !cal.active && i->on && lookingAt(*i, gx, gy);
       bool reveal = i->revealed;
       if (toward) {
         if (i->lookingSince < 0) i->lookingSince = now;
@@ -411,6 +494,146 @@ class Visor {
     }
   }
 
+  // Each frame while calibrating: where the target is from the headset, and, once it has waited,
+  // the gaze read while it is looked at; then the next target, and after the last, the fit.
+  void stepCalibration(V3 x, V3 y, V3 z, V3 vx, V3 vy, V3 vz) {
+    if (cal.step >= int(cal.targets.size())) return;
+    const std::array<float, 2> &t = cal.targets[cal.step];
+    const V3 p = vx * t[0] + vy * t[1] - vz;
+    const float hx = dot(p, x), hy = dot(p, y), hz = dot(p, z);
+    cal.trueYaw = std::atan2(hx, -hz) * 57.29578f;
+    cal.truePitch = std::atan2(hy, std::sqrt(hx * hx + hz * hz)) * 57.29578f;
+    const qint64 settle = calSettleMs + (cal.step == 0 ? calIntroMs : 0), now = cal.clock.elapsed();
+    const bool sampling = now >= settle;
+    if (sampling != cal.sampling) { cal.sampling = sampling; targetDirty = true; }
+    if (sampling && gazeTracked) cal.samples.push_back({gazeYaw, gazePitch, cal.trueYaw, cal.truePitch});
+    if (now < settle + calSampleMs) return;
+    // The middle of the readings: a blink or a glance away does not count.
+    if (cal.samples.size() >= 8) {
+      std::array<float, 4> point{};
+      for (int c = 0; c < 4; ++c) {
+        std::vector<float> column;
+        for (const auto &s : cal.samples) column.push_back(s[c]);
+        std::nth_element(column.begin(), column.begin() + column.size() / 2, column.end());
+        point[c] = column[column.size() / 2];
+      }
+      cal.points.push_back(point);
+    }
+    cal.samples.clear(); cal.sampling = false; targetDirty = true;
+    ++cal.step; cal.clock.restart();
+    if (cal.step >= int(cal.targets.size())) finishCalibration();
+    else report("running");
+  }
+  // The least-squares fit of where the targets were (column 2 + `of`) to what was read: true =
+  // out[0] * yaw + out[1] * pitch + out[2].
+  bool fitGaze(int of, float out[3]) const {
+    double m[3][3] = {}, r[3] = {};
+    for (const auto &p : cal.points) {
+      const double row[3] = {p[0], p[1], 1.0};
+      for (int i = 0; i < 3; ++i) { r[i] += row[i] * p[2 + of]; for (int j = 0; j < 3; ++j) m[i][j] += row[i] * row[j]; }
+    }
+    const auto det = [](const double a[3][3]) {
+      return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+             a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    };
+    const double d = det(m);
+    if (std::abs(d) < 1e-6) return false;
+    for (int k = 0; k < 3; ++k) {
+      double a[3][3];
+      for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) a[i][j] = j == k ? r[i] : m[i][j];
+      out[k] = float(det(a) / d);
+    }
+    return true;
+  }
+  void finishCalibration() {
+    cal.active = false; targetDirty = true;
+    const int n = int(cal.points.size());
+    if (n < 6) {
+      report("failed", QString("The eyes were tracked at %1 of the 9 targets; at least 6 are needed").arg(n));
+      return;
+    }
+    float yaw[3], pitch[3];
+    const bool fitted = fitGaze(0, yaw) && fitGaze(1, pitch);
+    // A sane correction only (as framework/visor.py accepts): a scale of 0.5 to 2, a little of one
+    // axis in the other, and an offset of at most 15 degrees.
+    if (!fitted || yaw[0] < 0.5f || yaw[0] > 2 || pitch[1] < 0.5f || pitch[1] > 2 || std::abs(yaw[1]) > 0.5f ||
+        std::abs(pitch[0]) > 0.5f || std::abs(yaw[2]) > 15 || std::abs(pitch[2]) > 15) {
+      report("failed", "The readings were too scattered to use: try again, looking at each target until it moves");
+      return;
+    }
+    double before = 0, after = 0;
+    for (const auto &p : cal.points) {
+      before += std::hypot(p[0] - p[2], p[1] - p[3]);
+      after += std::hypot(yaw[0] * p[0] + yaw[1] * p[1] + yaw[2] - p[2], pitch[0] * p[0] + pitch[1] * p[1] + pitch[2] - p[3]);
+    }
+    before /= n; after /= n;
+    const auto round4 = [](float v) { return std::round(double(v) * 1e4) / 1e4; };
+    QJsonArray fy, fp;
+    for (int i = 0; i < 3; ++i) { fixYaw[i] = float(round4(yaw[i])); fixPitch[i] = float(round4(pitch[i])); fy.append(round4(yaw[i])); fp.append(round4(pitch[i])); }
+    const QJsonObject change{{"look", QJsonObject{{"calibration", QJsonObject{{"yaw", fy}, {"pitch", fp}}}}}};
+    sendLine(QJsonObject{{"type", "rpc"}, {"request", QJsonObject{{"id", kRpcId}, {"action", "set_visor"},
+                                                               {"arg", QJsonObject{{"changes", change}}}}}});
+    report("done", QString(), n, before, after);
+    log(QString("Visor eye tracking calibrated from %1 targets: off by %2 degrees on average before, %3 after")
+          .arg(n).arg(before, 0, 'f', 1).arg(after, 0, 'f', 1));
+  }
+  void report(const QString &state, const QString &reason = QString(), int points = -1, double before = -1, double after = -1) {
+    QJsonObject o{{"state", state}, {"step", cal.step}, {"of", int(cal.targets.size())}};
+    if (!reason.isEmpty()) { o["reason"] = reason; log("Visor eye tracking calibration: " + reason); }
+    if (points >= 0) o["points"] = points;
+    if (before >= 0) { o["before"] = std::round(before * 10) / 10; o["after"] = std::round(after * 10) / 10; }
+    sendLine(QJsonObject{{"type", "visor"}, {"calibration", o}});
+  }
+  // The calibration's target and the gaze's dot: small surfaces on the Visor's plane, facing the eye.
+  void placeMarker(vr::VROverlayHandle_t h, float x, float y, float width) {
+    if (h == vr::k_ulOverlayHandleInvalid) return;
+    const vr::HmdMatrix34_t pose = faceEye(V3{x * distance, y * distance, -distance});
+    overlay->SetOverlayWidthInMeters(h, width * distance);
+    if (hard) overlay->SetOverlayTransformTrackedDeviceRelative(h, vr::k_unTrackedDeviceIndex_Hmd, &pose);
+    else { const vr::HmdMatrix34_t at = world(pose); overlay->SetOverlayTransformAbsolute(h, vr::TrackingUniverseStanding, &at); }
+  }
+  void drawTarget() {
+    const int px = 128;
+    QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    // Waiting: a ring to find; being read: filled, so the eyes stay on it until it moves.
+    QColor fill = colors[1]; fill.setAlphaF(cal.sampling ? 0.9f : 0.15f);
+    p.setPen(QPen(colors[1], 10)); p.setBrush(fill);
+    p.drawEllipse(QRectF(8, 8, px - 16, px - 16));
+    p.setPen(Qt::NoPen); p.setBrush(Qt::white);
+    p.drawEllipse(QPointF(px / 2.0, px / 2.0), 9, 9);
+    p.end();
+    upload(target, image);
+  }
+  void drawCursor() {
+    const int px = 64;
+    QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    QColor dot = colors[2]; dot.setAlphaF(0.85f);
+    p.setPen(QPen(QColor(255, 255, 255, 220), 5)); p.setBrush(dot);
+    p.drawEllipse(QRectF(6, 6, px - 12, px - 12));
+    p.end();
+    upload(cursor, image);
+  }
+  void updateMarkers() {
+    const bool wantTarget = cal.active && cal.step < int(cal.targets.size());
+    if (wantTarget) {
+      if (targetDirty) { targetDirty = false; drawTarget(); }
+      placeMarker(target, cal.targets[cal.step][0], cal.targets[cal.step][1], 0.05f);
+    }
+    show(target, wantTarget, targetShown);
+    // While unlocked: where the Visor sees the wearer look, with their calibration.
+    const bool wantCursor = unlocked && !cal.active && gazeSeen;
+    if (wantCursor) {
+      if (cursorDirty) { cursorDirty = false; drawCursor(); }
+      placeMarker(cursor, gazeX, gazeY, 0.022f);
+    }
+    show(cursor, wantCursor, cursorShown);
+  }
   // How far from the middle (metres, on the Visor's plane `distance` out) a surface `size` metres
   // across stands for its outer edge to be on the edge whose direction is `edgeTan`. Surfaces turn
   // to face the eyes, so it is worked out by angle: the outer edge reaches no further out than the
@@ -511,19 +734,33 @@ class Visor {
     bool down = false;
     const bool known = triggerDown(dragDevice, down);
     if (known && down) dragTrigger = true;
-    if ((known && !down && dragTrigger) || (!dragTrigger && dragSince.elapsed() > 4000)) { finishDrag(); return; }
+    if (known && !down && dragTrigger) { finishDrag(); return; }
+    if (!dragTrigger && dragSince.elapsed() > 4000) { finishDrag(false); return; }
     float x = 0, y = 0, w = 0, h = 0;
     if (!laserAt(dragDevice, x, y)) return;
+    if (!dragMoved) {
+      if (std::hypot(x - dragStartX, y - dragStartY) < kDragStart) return;
+      dragMoved = true;
+    }
     size(*dragging, w, h);
     clampAt(*dragging, w, h, x + dragDX, y + dragDY, dragging->atX, dragging->atY);
     used();
   }
-  // Dropped: saved through the service (set_visor), and kept here until the state says so.
-  void finishDrag() {
+  // Dropped: saved through the service (set_visor), and kept here until the state says so. Let go
+  // without moving, it stays where it was and the press was a click (`click`: a real let-go, not
+  // the wait for a trigger that was never seen): the button opens the Panel.
+  void finishDrag(bool click = true) {
     Item *item = dragging;
     dragging = nullptr;
     if (!item) return;
-    const double x = std::round(item->atX * 10) / 10, y = std::round(item->atY * 10) / 10;
+    if (!dragMoved) {
+      item->free = dragWas.free; item->place = dragWas.place; item->atX = dragWas.x; item->atY = dragWas.y;
+      layoutKey.clear(); redraw = true;
+      if (click && item == &panel && armed && showPanel && showPanel(true)) { used(); buttonHover = false; }
+      return;
+    }
+    // (In double: a float's tenth, widened, is not a tenth, and would be saved as 27.100000381.)
+    const double x = std::round(double(item->atX) * 10) / 10, y = std::round(double(item->atY) * 10) / 10;
     item->atX = float(x); item->atY = float(y);
     held = item; heldClock.start();
     const QString name = nameOf(item);
@@ -705,6 +942,7 @@ class Visor {
     show(button, false, buttonShown); show(clockCard, false, clockShown);
     show(batteryCard, false, batteryShown); show(ring, false, ringShown);
     show(guide, false, guideShown); guideFor.invalidate();
+    show(target, false, targetShown); show(cursor, false, cursorShown);
     haveFrame = false;
   }
   void upload(vr::VROverlayHandle_t h, QImage &image) {

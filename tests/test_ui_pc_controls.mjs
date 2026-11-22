@@ -156,6 +156,21 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const unlock = find(pane, e => e.attributes?.get('aria-label') === 'Unlock the Visor');
   unlock.checked = true; unlock.fire('change'); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_unlock'), ['visor_unlock', {on:true}]);
+  // Eye tracking calibration: started in the headset; while it runs, Cancel and its progress.
+  assert.match(pane.textContent, /Not calibrated/);
+  find(pane, e => e.attributes?.get('aria-label') === 'Calibrate eye tracking').click(); await flush();
+  assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:true}]);
+  controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:9}}}); await flush();
+  assert.match(pane.textContent, /Look at each target until it moves: 4 of 9/);
+  find(pane, e => e.attributes?.get('aria-label') === 'Cancel the eye tracking calibration').click(); await flush();
+  assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:false}]);
+  const fit = {yaw:[1.23, 0, 5.7], pitch:[0, 1.26, 0.3]};
+  controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
+    calibration:{state:'done', step:9, of:9, points:9, before:6.4, after:1.1}}}); await flush();
+  assert.match(pane.textContent, /looks were off by 6\.4° on average, now 1\.1°/);
+  find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
+  assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
+  controls.FrameWorkUI.receiveState(state); await flush();
   // A Look module's zone: one slider for every side.
   const zoneSlider = find(pane, e => e.attributes?.get('aria-label') === 'Clock look zone');
   assert.ok(zoneSlider, 'the clock is on a look: its zone');
@@ -256,7 +271,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(calls.filter(([name]) => name === 'set_visor').length, sets);
   // A free module stands at its `at`; its zone goes round it.
   preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items,
-    clock:{...visor.items.clock, place:'free', at:{x:-10, y:5}}}}}); await flush();
+    clock:{...visor.items.clock, place:'free', at:{x:-10.000000381469727, y:5}}}}}); await flush();
   s = shapes();
   const mid = (points, i) => (extent(points, i, Math.min) + extent(points, i, Math.max)) / 2;
   assert.ok(near(mid(s.clock, 0), T(-10), 0.003) && near(mid(s.clock, 1), T(5), 0.003));

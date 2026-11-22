@@ -7,6 +7,7 @@ from pathlib import Path
 
 from framework.config import Store, default, validate
 from framework.monitor_input import MonitorGripInput
+from framework.overlay import calibration_report
 from framework.server import FrameWork
 from framework.visor import (BUTTON_IDS, DEFAULTS, ChordDetector, change_visor, pressed_buttons, validate_visor,
                              visor_settings)
@@ -46,6 +47,22 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
         self.assertEqual(settings['edges'], {'side': 52, 'top': 20, 'bottom': 41})
         self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500})
+
+    def test_gaze_calibration(self):
+        modules = {}
+        fit = {'yaw': [1.23, 0.02, 5.7], 'pitch': [-0.01, 1.26, 0.3]}
+        change_visor(modules, {'look': {'calibration': fit}})
+        self.assertEqual(visor_settings(modules['visor'])['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'calibration': fit})
+        # Other look settings leave it alone; None clears it.
+        change_visor(modules, {'look': {'dwell_ms': 500}})
+        self.assertEqual(modules['visor']['look']['calibration'], fit)
+        change_visor(modules, {'look': {'calibration': None}})
+        self.assertIsNone(visor_settings(modules['visor'])['look']['calibration'])
+        for bad in ({'yaw': [1, 0, 0]}, {'yaw': [1, 0], 'pitch': [0, 1, 0]}, {'yaw': [3, 0, 0], 'pitch': [0, 1, 0]},
+                    {'yaw': [1, 0.9, 0], 'pitch': [0, 1, 0]}, {'yaw': [1, 0, 0], 'pitch': [0, 1, 20]},
+                    {'yaw': [1, 0, float('nan')], 'pitch': [0, 1, 0]}, {'yaw': ['1', 0, 0], 'pitch': [0, 1, 0]}, [1]):
+            with self.assertRaises(ValueError, msg=bad):
+                change_visor({}, {'look': {'calibration': bad}})
 
     def test_free_places_and_look_zones(self):
         modules = {}
@@ -202,6 +219,25 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
                          'components': {'/input/a/click': True}})
             await asyncio.sleep(0.1)
             self.assertEqual([m for m in sent if m['type'] == 'visor_chord'], [{'type': 'visor_chord'}])
+            # Held still, with no updates (SteamVR sends only changes) and the feed resubscribing
+            # part way through, a hold completes.
+            grip.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                         'components': {'/input/a/click': False}})
+            await rpc('set_visor', changes={'chord': {'hold_ms': 1000, 'buttons': ['right.a']}})
+            await asyncio.sleep(0.1)
+            sent.clear()
+            grip.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                         'components': {'/input/a/click': True}})
+            await asyncio.sleep(0.6)
+            grip.connected = False
+            grip.hands.clear()
+            await asyncio.sleep(0.2)
+            grip.connected = True
+            await asyncio.sleep(0.1)
+            grip.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                         'components': {'/input/a/click': True}})
+            await asyncio.sleep(0.4)
+            self.assertEqual([m for m in sent if m['type'] == 'visor_chord'], [{'type': 'visor_chord'}])
             await rpc('set_visor', changes={'enabled': False})
             await asyncio.sleep(0.1)
             self.assertNotIn('visor', grip.owners, 'off: the feed is let go')
@@ -219,6 +255,23 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await rpc('visor_unlock', on='yes')
             self.assertIsNone(state['visor']['bar_size'])
+
+            # The eye tracking calibration: asked of the headset, its progress and result reported.
+            self.assertIsNone(state['visor']['calibration'])
+            state = await rpc('visor_calibrate', on=True)
+            self.assertIn({'type': 'visor_calibrate', 'on': True}, sent)
+            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 9})
+            report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 9, 'of': 9, 'points': 9,
+                                                         'before': 6.42, 'after': 1.07, 'junk': 'x'}}
+            app.overlay.visor_calibration = calibration_report(report['calibration'])
+            self.assertEqual(app.state()['visor']['calibration'],
+                             {'state': 'done', 'step': 9, 'of': 9, 'points': 9, 'before': 6.4, 'after': 1.1})
+            self.assertIsNone(calibration_report({'state': 'exploded'}))
+            with self.assertRaises(ValueError):
+                await rpc('visor_calibrate', on=1)
+            await rpc('set_visor', changes={'enabled': False})
+            with self.assertRaises(ValueError):
+                await rpc('visor_calibrate', on=True)
 
 
 if __name__ == '__main__':

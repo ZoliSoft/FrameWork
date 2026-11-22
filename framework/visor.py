@@ -9,7 +9,9 @@ mounted, else cards of their own at any of eight places. Interaction is off unti
 it on with a button chord, so a game keeps its controllers: the Visor takes SteamVR's laser only
 while interaction is on. Each module shows always, only while interaction is on, or when the
 wearer looks into its zone (eye tracking, read by native/framework_gaze.cpp): the module's own
-area grown by `zone` degrees on each side, within the edges. `look` sets how long a look takes
+area grown by `zone` degrees on each side, within the edges. `look.calibration` is the wearer's
+gaze correction, found by the headset's calibration (visor_calibrate): yaw and pitch, as read, go
+to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`. `look` sets how long a look takes
 and how long the module stays after looking away. The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
 
@@ -116,9 +118,12 @@ def validate_visor(visor):
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f'The Visor\'s {name} edge must be {low} to {high} degrees out')
     look = visor.get('look', {})
-    if not isinstance(look, dict) or set(look) - set(LOOK_LIMITS):
+    if not isinstance(look, dict) or set(look) - set(LOOK_LIMITS) - {'calibration'}:
         raise ValueError('Invalid Visor look settings')
+    validate_calibration(look.get('calibration'))
     for name, value in look.items():
+        if name == 'calibration':
+            continue
         if type(value) is not int or not 0 <= value <= LOOK_LIMITS[name] or value % 100:
             raise ValueError(f'Look times are 0 to {LOOK_LIMITS[name] // 1000} seconds, in tenths of a second')
     items = visor.get('items', {})
@@ -156,6 +161,23 @@ def validate_visor(visor):
     hold = chord.get('hold_ms', 2000)
     if type(hold) is not int or not 0 <= hold <= HOLD_LIMIT_MS or hold % 100:
         raise ValueError('Hold the chord for 0 to 5 seconds, in tenths of a second')
+
+
+def validate_calibration(fix):
+    """None (the gaze as read), or {'yaw': [a, b, c], 'pitch': [d, e, f]}: a sane correction, as
+    the headset makes one (native/overlay/visor.hpp finishCalibration): each axis scaled 0.5 to 2,
+    a little of the other in it, offset at most 15 degrees."""
+    if fix is None:
+        return
+    if not isinstance(fix, dict) or set(fix) != {'yaw', 'pitch'}:
+        raise ValueError('Invalid eye tracking calibration')
+    for axis, own in (('yaw', 0), ('pitch', 1)):
+        row = fix[axis]
+        if (not isinstance(row, list) or len(row) != 3 or
+                any(type(v) not in (int, float) or not math.isfinite(v) for v in row)):
+            raise ValueError('Invalid eye tracking calibration')
+        if not 0.5 <= row[own] <= 2 or abs(row[1 - own]) > 0.5 or abs(row[2]) > 15:
+            raise ValueError('That eye tracking calibration is out of range')
 
 
 def change_visor(modules, changes):

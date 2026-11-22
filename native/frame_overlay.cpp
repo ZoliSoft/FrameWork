@@ -1381,6 +1381,7 @@ int main(int argc, char **argv) {
       const QString type = object.value("type").toString();
       if(type=="visor_chord")visor.chord();
       else if(type=="visor_unlock")visor.setUnlocked(object.value("on").toBool());
+      else if(type=="visor_calibrate")visor.calibrate(object.value("on").toBool());
       else if(type=="visor_progress")visor.setProgress(float(object.value("value").toDouble()));
       else if(type=="visor_status")visor.setStatus(object);
       else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}

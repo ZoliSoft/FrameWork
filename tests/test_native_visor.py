@@ -345,6 +345,28 @@ int main(int argc, char **argv) {
   visor.setUnlocked(true); visor.update(system); visor.update(system);
   assert(visor.unlocked && visor.armed && visible["com.framework.visor.edges"] && visible["com.framework.visor.clock"]);
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 3);   // button, clock, battery
+  // A press that does not move is a click: the button opens the Panel and stays in its slot.
+  {
+    const int before = opened;
+    aim(28, 0); trigger = true;
+    visor.beginDrag(visor.panel, 1); assert(visor.draggingNow());
+    aim(28.5f, 0.3f); visor.update(system);
+    trigger = false; visor.update(system);
+    assert(!visor.draggingNow() && !visor.panel.free && visor.panel.place == "right" && opened == before + 1);
+    // Pressed on a card, nothing moves either.
+    aim(0, 0); trigger = true;
+    visor.beginDrag(visor.clock, 1); trigger = false; visor.update(system);
+    assert(!visor.clock.free);
+  }
+  // While unlocked, a dot shows where the Visor sees the wearer look.
+  visor.setGaze(true, 10, 5); visor.update(system);
+  assert(visible["com.framework.visor.gaze"]);
+  {
+    const V3 dot = at(relative["com.framework.visor.gaze"]);
+    assert(near(std::atan2(dot.x, -dot.z) * 180 / 3.14159265f, 10, 0.05f));
+  }
+  visor.setGaze(false); visor.update(system);
+  assert(!visible["com.framework.visor.gaze"]);
   // The laser takes the clock and drags it: it moves as far as the laser does, then stays when let go.
   const V3 slotClock = at(relative["com.framework.visor.clock"]);
   aim(10, 5); trigger = true;
@@ -370,6 +392,48 @@ int main(int argc, char **argv) {
   // Interaction off locks it again.
   visor.chord(); assert(!visor.armed && !visor.unlocked);
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
+
+  // Calibration: a target at nine places in turn; an eye tracker that reads 80% of the way, 4
+  // degrees to the left, is corrected.
+  {
+    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"edges", QJsonObject{{"side", 34}, {"top", 25}, {"bottom", 30}}},
+                           {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+    visor.update(system);
+    visor.calibrationTiming(0, 40, 0);
+    visor.calibrate(true);
+    assert(visor.calibrating() && visor.gazeWanted());
+    std::vector<std::pair<float, float>> seenTargets;
+    for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
+      visor.update(system);
+      float yaw = 0, pitch = 0;
+      if (!visor.calibrationTarget(yaw, pitch)) break;
+      if (seenTargets.empty() || std::abs(seenTargets.back().first - yaw) > 0.1f || std::abs(seenTargets.back().second - pitch) > 0.1f)
+        seenTargets.push_back({yaw, pitch});
+      assert(visible["com.framework.visor.target"] && visible["com.framework.visor.edges"]);   // the target, in the frame
+      visor.setGaze(true, 0.8f * yaw - 4, 0.8f * pitch);
+      QThread::msleep(2);
+    }
+    assert(!visor.calibrating() && seenTargets.size() == 9);
+    // The middle first, then round the edges (inside them).
+    assert(std::abs(seenTargets[0].first) < 0.01f && seenTargets[3].first > 20 && seenTargets[3].second > 14);
+    // Corrected: a look read short at the clock's place shows it.
+    float x0, x1, y0, y1;
+    assert(visor.lookZone(visor.clock, x0, x1, y0, y1));
+    // (The edges' frame went with the calibration.)
+    const float cx = degrees((x0 + x1) / 2), cy = std::atan((y0 + y1) / 2 / std::sqrt(1 + (x0 + x1) * (x0 + x1) / 4)) * 180 / 3.14159265f;
+    visor.update(system);
+    visor.setGaze(true, 0.8f * cx - 4, 0.8f * cy); visor.update(system); visor.update(system);
+    assert(visible["com.framework.visor.clock"]);
+    assert(!visible["com.framework.visor.target"]);
+    visor.setGaze(false);
+    // Too few readings (the eyes not tracked): it fails and the correction stays as it was.
+    visor.calibrate(true);
+    for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) { visor.update(system); QThread::msleep(2); }
+    assert(!visor.calibrating());
+    // Cancelled part way.
+    visor.calibrate(true); visor.update(system); visor.calibrate(false);
+    assert(!visor.calibrating());
+  }
 
   // Switched off: everything hidden, interaction off.
   visor.chord(); assert(visor.armed);
@@ -417,6 +481,32 @@ class NativeVisorTest(unittest.TestCase):
                                     env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'}, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr[-3000:])
             self.assertIn('visor ok', result.stdout)
+            import json
+            lines = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+            # The press without a move saved nothing; the drag saved the clock.
+            saved = [m['request']['arg']['changes'] for m in lines if m.get('type') == 'rpc']
+            self.assertFalse(any('panel' in c.get('items', {}) for c in saved), 'a click is not a move')
+            places = [item['at'] for c in saved for item in c.get('items', {}).values()]
+            self.assertTrue(places)
+            for at in places:
+                self.assertEqual((round(at['x'], 1), round(at['y'], 1)), (at['x'], at['y']), 'saved in tenths')
+            # The calibration's fit, saved through set_visor, undoes the tracker's error.
+            fits = [c['look']['calibration'] for c in saved if 'look' in c]
+            self.assertEqual(len(fits), 1, 'one calibration saved (the failed one is not)')
+            yaw, pitch = fits[0]['yaw'], fits[0]['pitch']
+            self.assertAlmostEqual(yaw[0], 1.25, delta=0.02)
+            self.assertAlmostEqual(yaw[2], 5.0, delta=0.2)
+            self.assertAlmostEqual(abs(yaw[1]) + abs(pitch[0]), 0, delta=0.02)
+            self.assertAlmostEqual(pitch[1], 1.25, delta=0.02)
+            reports = [m['calibration'] for m in lines if m.get('type') == 'visor' and 'calibration' in m]
+            states = [r['state'] for r in reports]
+            self.assertEqual(states.count('done'), 1)
+            done = next(r for r in reports if r['state'] == 'done')
+            self.assertEqual(done['points'], 9)
+            self.assertGreater(done['before'], 3)
+            self.assertLess(done['after'], 0.3)
+            self.assertEqual(states[-2:], ['running', 'cancelled'])
+            self.assertIn('failed', states)
 
 
 if __name__ == '__main__':

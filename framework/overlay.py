@@ -316,6 +316,28 @@ def valid_placement(value):
     return result
 
 
+
+CALIBRATION_STATES = ('running', 'done', 'failed', 'cancelled')
+
+
+def calibration_report(report):
+    """The headset's eye tracking calibration report, checked: its state, the target it is on (of
+    how many), and when done the targets used and the average error before and after (degrees);
+    when failed, why."""
+    state = report.get('state')
+    if state not in CALIBRATION_STATES:
+        return None
+    out = {'state': state}
+    for key, high in (('step', 20), ('of', 20), ('points', 20)):
+        if type(report.get(key)) is int and 0 <= report[key] <= high:
+            out[key] = report[key]
+    for key in ('before', 'after'):
+        if type(report.get(key)) in (int, float) and 0 <= report[key] < 90:
+            out[key] = round(float(report[key]), 1)
+    if isinstance(report.get('reason'), str):
+        out['reason'] = report['reason'][:200]
+    return out
+
 class OverlayWorker:
     def __init__(self, app):
         self.app = app
@@ -329,6 +351,8 @@ class OverlayWorker:
         self.visor_gaze = 'off'   # the Visor's eye tracking (framework/visor.py GAZE_STATES)
         self.visor_unlocked = False  # its modules can be moved by hand in the headset
         self.visor_bar_size = None   # the Visor's Command Bar now: [width, height], metres at a metre
+        # The eye tracking calibration's progress or last result (visor.hpp report()), or None.
+        self.visor_calibration = None
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
@@ -528,6 +552,8 @@ class OverlayWorker:
                     if (isinstance(size, list) and len(size) == 2 and
                             all(type(v) in (int, float) and 0 <= v < 10 for v in size)):
                         self.visor_bar_size = [round(float(v), 4) for v in size] if all(size) else None
+                    if isinstance(message.get('calibration'), dict):
+                        self.visor_calibration = calibration_report(message['calibration'])
                     asyncio.create_task(self.app.publish())
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
@@ -544,6 +570,8 @@ class OverlayWorker:
                 self.visor_armed = False
                 self.visor_gaze = 'off'
                 self.visor_unlocked = False
+                if (self.visor_calibration or {}).get('state') == 'running':
+                    self.visor_calibration = None
                 if self.ready and not self.ready.done():
                     self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
                 if self.toggle_reply and not self.toggle_reply.done():

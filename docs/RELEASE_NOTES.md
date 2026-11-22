@@ -1,3 +1,21 @@
+# FrameWork v1.0.30-beta.11 (beta) — eye tracking calibration; the Visor's chord and button work
+
+A beta, tagged on `dev`. Hardware acceptance remains open (updated V-01 and V-10; new V-12). The
+headset and the PC app both change.
+
+- **The button chord works when held still:** SteamVR reports a controller only when something
+  changes, and the service took a few quiet moments as "nothing held", so a steady hold reset
+  itself and interaction never turned on. Held buttons now stay held until they are let go, also
+  while the controller feed reconnects.
+- **A click is a click while unlocked:** with Move Modules on, a press that does not move no longer
+  moves (or pins) the module, and on the FrameWork button it opens the Panel.
+- **Eye tracking calibration:** Visor → Look → Calibrate shows a target at nine places in turn;
+  look at each until it moves. The fit corrects every look after (an eye tracker can read short,
+  or to one side; one measured here read about 80% of the real angle, 4–5° to the left). Settings
+  show the error before and after; Reset removes it.
+- **Where you look:** while Move Modules is on, a dot shows where the Visor sees you look.
+- Free positions are saved and shown to a tenth of a degree (no more 27.100000381469727°).
+
 # FrameWork v1.0.30-beta.10 (beta) — Visor eye tracking, Free Place and look zones; the Panel opens to its rail
 
 A beta, tagged on `dev`. Hardware acceptance remains open (updated P-01, V-07, V-08; new V-09 to

@@ -220,7 +220,8 @@ are the ones the headset decides.
 - **V-01** Settings → Visor on: hold both grips and L3 + R3 for 2 s; a ring fills below the middle
   of the view, then interaction turns on (sound, accent edges) and the laser reaches the Visor
   only. The same chord turns it off; left unused for 20 s it turns off by itself. With interaction
-  off, pointing at the Visor in a game shows no laser.
+  off, pointing at the Visor in a game shows no laser. Holding the chord perfectly still completes
+  it too (the log says "Visor chord completed").
 - **V-02** Change the chord (for example right A + B) and the hold (Instant, then 1.0 s): the new
   chord works and the old one does not; Instant turns on as soon as the buttons are down.
 - **V-03** Command Bar at Top: its top edge stays put and the volume card opens downward; at
@@ -249,9 +250,16 @@ are the ones the headset decides.
   Free (x°, y°); it cannot be dragged past the edges. Choosing Free in Place keeps it where it was.
 - **V-10** Move Modules (or `visor_unlock`): every module and the edges' frame with the zones show
   in the headset and interaction turns on; point at a module, hold the trigger, move it, let go: it
-  stays there, Free, and the PC map agrees. Switching it off, or interaction turning off, locks it.
+  stays there, Free, and the PC map agrees. A click without moving does not move it, and on the
+  FrameWork button opens the Panel. A dot shows where the Visor sees you look. Switching it off, or
+  interaction turning off, locks it.
 - **V-11** Look Zone: the slider grows a Look module's zone on every side (the headset shows the
   zones for about four seconds); dragging one side of a zone on the PC map changes that side only.
+- **V-12** Eye tracking calibration (Visor → Look → Calibrate): a target shows at nine places in
+  turn (middle, corners, sides) inside the edges' frame; looking at each until it moves ends with
+  "Calibrated: looks were off by X° on average, now Y°". Afterwards a Look module shows when you look
+  at it (no overshoot), and Move Modules' gaze dot sits where you look. Reset returns to the
+  uncorrected gaze; Cancel stops part way, changing nothing.
 
 ## D · The PC companion
 

@@ -154,9 +154,23 @@
     group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
       block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
+      const progress = visor.calibration, fitted = !!look.calibration, running = progress?.state === 'running';
+      const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',
+        () => request('visor_calibrate', {on:!running}), running ? '' : 'fw-on', off && !running);
+      calibrate.setAttribute('aria-label', running ? 'Cancel the eye tracking calibration' : 'Calibrate eye tracking');
+      const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
+      if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
+      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, progress.of ?? 9)} of ${progress.of ?? 9}.` :
+        progress?.state === 'failed' ? 'Calibration failed: ' + (progress.reason || 'try again') + '.' :
+        progress?.state === 'done' && fitted ? `Calibrated: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
+        fitted ? 'Calibrated.' : 'Not calibrated: you may need to look past a module to show it.';
+      setting('Calibration', line(calibrate, ...(reset ? [reset] : [])),
+        status + (running ? '' : ' In the headset, a target shows at nine places in turn; look at each until it moves. ' +
+          'Turn on Move Modules afterwards to see a dot where the Visor sees you look.'));
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
-        'How long a look toward a slot takes to show what is there.');
+        'How long a look into a zone takes to show its module.');
       setting('Stays For', slideControl('Stay time after looking away', 0, 10, 0.5, (look.linger_ms ?? 1500) / 1000,
         value => value.toFixed(1) + ' s', value => setVisor({look:{linger_ms:Math.round(value * 10) * 100}}), off),
         'After you look away.');
@@ -195,7 +209,7 @@
         switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
           {hint, aria:'Show ' + label + ' on the Visor', disabled:off});
         if (current.on === false) return;
-        const freeHint = current.place === 'free' ? `Free, at ${current.at?.x ?? 0}° across and ${current.at?.y ?? 0}° up. ` +
+        const freeHint = current.place === 'free' ? `Free, at ${visorDegrees(current.at?.x)}° across and ${visorDegrees(current.at?.y)}° up. ` +
           (desktopControls ? 'Drag it on the map to move it.' : 'Turn on Move Modules to drag it.') : '';
         if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
           place => setVisorPlace(item, place), off), freeHint);
@@ -231,6 +245,8 @@
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
   const VISOR_ZONE_LIMIT = 30;
   let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  // A free module's place as shown: to a tenth of a degree.
+  const visorDegrees = value => Math.round((Number(value) || 0) * 10) / 10 || 0;
   const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
   // How far from the middle a surface `size` across stands for its outer edge to be on the edge
   // at `edgeTan` (it faces the eye): as the headset works it out.
@@ -528,7 +544,7 @@
     group('In View', () => {
       for (const [item, label] of VISOR_ITEMS) {
         const current = items[item] || {};
-        const place = current.place === 'free' ? `Free (${current.at?.x ?? 0}°, ${current.at?.y ?? 0}°)` :
+        const place = current.place === 'free' ? `Free (${visorDegrees(current.at?.x)}°, ${visorDegrees(current.at?.y)}°)` :
           VISOR_PLACES.find(p => p?.[0] === current.place)?.[2] || current.place;
         const zone = current.zone || {}, sides = ['left', 'right', 'up', 'down'].map(s => zone[s] ?? 6);
         const look = current.show === 'look' ? ' · zone ' + (new Set(sides).size === 1 ? sides[0] + '°' : sides.map(v => v + '°').join('/')) : '';
@@ -547,7 +563,8 @@
       const looks = VISOR_ITEMS.some(([item]) => items[item]?.on !== false && items[item]?.show === 'look');
       setting('Eye Tracking', node('span', !looks ? 'Not used' : {tracking:'Working', waiting:'Waiting',
         unavailable:'Not available', off:'Starting'}[visor.gaze] || 'Waiting', visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'),
-        looks ? 'Look for ' + ((visor.look?.dwell_ms ?? 300) / 1000).toFixed(1) + ' s, stays ' + ((visor.look?.linger_ms ?? 1500) / 1000).toFixed(1) + ' s' : '');
+        looks ? 'Look for ' + ((visor.look?.dwell_ms ?? 300) / 1000).toFixed(1) + ' s, stays ' + ((visor.look?.linger_ms ?? 1500) / 1000).toFixed(1) + ' s; ' +
+          (visor.look?.calibration ? 'calibrated' : 'not calibrated') : '');
     });
   }
   function renderSettings() {
