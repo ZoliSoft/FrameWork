@@ -1,5 +1,4 @@
 """Keyboard theme: settings, the colours it resolves, which page it reaches, and the RPC."""
-import asyncio
 import json
 import subprocess
 import tempfile
