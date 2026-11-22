@@ -5,7 +5,11 @@ mounts at the top or bottom, and grows away from that edge (down from the top, u
 bottom) as its cards open; the Panel mounts at the left or right as its FrameWork button, and
 opens from there toward the middle. Where those edges are is the wearer's own (`edges`: degrees
 from the middle of the view to the sides, the top and the bottom), as far out as they see. The clock and battery are in the Command Bar when it is
-mounted, else cards of their own at any of eight places. Interaction is off until the wearer turns
+mounted, else cards of their own at any of eight places; so are the other cards (CARDS), off until
+turned on: the Diagnostics card (SteamVR's frame timing, read by the headset), the Frame's load
+and temperatures, the controllers' batteries, the Wi-Fi link and Steam's latest notification
+(shown for a while when it arrives, or on a look). The service sends what the headset cannot read
+itself (`visor_info`). Interaction is off until the wearer turns
 it on with a button chord, so a game keeps its controllers: the Visor takes SteamVR's laser only
 while interaction is on. Each module shows always, only while interaction is on, or when the
 wearer looks into its zone (eye tracking, read by native/framework_gaze.cpp): the module's own
@@ -17,10 +21,14 @@ yaw and pitch as read, and where the target was) and the fit made from them (`fi
 affine correction, or 'spline', a thin-plate spline with `smooth`), worked out again by the headset
 when it loads them. Older calibrations are {'yaw': [...], 'pitch': [...]}: yaw and pitch, as read,
 go to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`, plus, for a curved fit
-(six terms), `yaw[3] * yaw² + yaw[4] * yaw * pitch + yaw[5] * pitch²`. `look` also sets how long a
+(six terms), `yaw[3] * yaw² + yaw[4] * yaw * pitch + yaw[5] * pitch²`. Either may carry the quick check's
+`drift` ({x, y, roll}, degrees): how the headset sits now, a turn about straight ahead and a shift
+of the readings, applied before the fit (or alone, with no calibration). `look` also sets how long a
 look takes and how long the module stays after looking away. The Panel's `expand` says which way
 the Visor's Panel opens from its button ({x: auto|left|right, y: auto|down|up}; auto: toward the
-middle, and up when the button is below the middle of the view). The same chord turns it off again, as does a spell without using the
+middle, and up when the button is below the middle of the view). Its `open_at` is where the open
+Panel was moved on its own (its corner nearest the button, degrees like `at`), or None: beside its
+button. The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
 
 Any module may instead be placed freely (`place` 'free', `at`: degrees from the middle of the
@@ -46,8 +54,12 @@ BUTTONS = {
 BUTTON_IDS = tuple(f'{hand}.{name}' for hand, names in BUTTONS.items() for name in names)
 PLACES = ('top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right')
 # Each module and where it may go: the Command Bar's and the Panel's slots, the cards' places.
+# Cards: the clock and battery (in the Command Bar while it shows), and cards of their own: the
+# Diagnostics card (SteamVR's frame timing, as its performance graph shows it), the Frame's load
+# and temperatures, the controllers' batteries, the Wi-Fi link, and Steam's latest notification.
+CARDS = ('clock', 'battery', 'diagnostics', 'system', 'controllers', 'network', 'notifications')
 ITEM_PLACES = {'bar': ('top', 'bottom', 'free'), 'panel': ('left', 'right', 'free'),
-               'clock': PLACES + ('free',), 'battery': PLACES + ('free',)}
+               **{card: PLACES + ('free',) for card in CARDS}}
 ITEMS = tuple(ITEM_PLACES)
 SHOW = ('always', 'armed', 'look')
 # The eye tracking's state, as the native panel reports it: no Look modules, the helper started
@@ -77,10 +89,21 @@ DEFAULTS = {
         'bar': {'on': True, 'place': 'top', 'show': 'always', 'opacity': 100,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
         'panel': {'on': True, 'place': 'right', 'show': 'always', 'opacity': 100,
-                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}, 'expand': {'x': 'auto', 'y': 'auto'}},
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}, 'expand': {'x': 'auto', 'y': 'auto'},
+                'open_at': None},
         'clock': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
         'battery': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'diagnostics': {'on': False, 'place': 'top-left', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'system': {'on': False, 'place': 'bottom-left', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'controllers': {'on': False, 'place': 'bottom-right', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'network': {'on': False, 'place': 'bottom-right', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'notifications': {'on': False, 'place': 'top', 'show': 'always', 'opacity': 90,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
     },
     'chord': {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'], 'hold_ms': 2000},
@@ -147,8 +170,10 @@ def validate_visor(visor):
     if not isinstance(items, dict) or set(items) - set(ITEMS):
         raise ValueError('Unknown Visor module')
     for name, item in items.items():
-        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity', 'at', 'zone', 'expand'}:
+        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity', 'at', 'zone', 'expand', 'open_at'}:
             raise ValueError('Invalid Visor module settings')
+        if 'open_at' in item and (name != 'panel' or (item['open_at'] is not None and not in_view(item['open_at']))):
+            raise ValueError('The Visor\'s open Panel must be within the Visor\'s widest edges')
         if 'expand' in item:
             expand = item['expand']
             if (name != 'panel' or not isinstance(expand, dict) or set(expand) - set(EXPAND) or
@@ -159,12 +184,8 @@ def validate_visor(visor):
             if (not isinstance(zone, dict) or set(zone) - set(ZONE_SIDES) or
                     any(type(v) is not int or not 0 <= v <= ZONE_LIMIT for v in zone.values())):
                 raise ValueError(f'A look zone reaches 0 to {ZONE_LIMIT} degrees round its module')
-        if 'at' in item:
-            at = item['at']
-            if (not isinstance(at, dict) or set(at) != {'x', 'y'} or
-                    any(type(at[k]) not in (int, float) or not math.isfinite(at[k]) for k in 'xy') or
-                    abs(at['x']) > EDGE_LIMITS['side'][1] or abs(at['y']) > max(EDGE_LIMITS['top'][1], EDGE_LIMITS['bottom'][1])):
-                raise ValueError('A freely placed Visor module must be within the Visor\'s widest edges')
+        if 'at' in item and not in_view(item['at']):
+            raise ValueError('A freely placed Visor module must be within the Visor\'s widest edges')
         if not isinstance(item.get('on', True), bool) or item.get('show', 'always') not in SHOW:
             raise ValueError('Invalid Visor module settings')
         if item.get('place', DEFAULTS['items'][name]['place']) not in ITEM_PLACES[name]:
@@ -190,8 +211,18 @@ CALIBRATION_CURVE = 0.02
 # The targets a calibration shows (native/overlay/visor.hpp calibrate), the fewest it keeps, and the
 # spline smoothing amounts it tries.
 CALIBRATION_TARGETS = 25
+# The quick check's targets, and how far its correction (`drift`) may move a gaze and turn it.
+QUICK_CHECK_TARGETS = 5
+DRIFT_LIMIT = 15
 CALIBRATION_MIN_POINTS = 9
 CALIBRATION_SMOOTH = (1, 4, 16, 64, 256)
+
+
+def in_view(at):
+    """A free place: {'x', 'y'} degrees from the middle of the view, within the widest edges."""
+    return (isinstance(at, dict) and set(at) == {'x', 'y'} and
+            all(type(at[k]) in (int, float) and math.isfinite(at[k]) for k in 'xy') and
+            abs(at['x']) <= EDGE_LIMITS['side'][1] and abs(at['y']) <= max(EDGE_LIMITS['top'][1], EDGE_LIMITS['bottom'][1]))
 
 
 def validate_calibration(fix):
@@ -203,6 +234,15 @@ def validate_calibration(fix):
     a gentle curve."""
     if fix is None:
         return
+    if isinstance(fix, dict) and 'drift' in fix:
+        # The quick check's correction on top (how the headset sits now): a turn and a shift.
+        drift = fix['drift']
+        if (not isinstance(drift, dict) or set(drift) != {'x', 'y', 'roll'} or
+                any(type(v) not in (int, float) or not math.isfinite(v) or abs(v) > DRIFT_LIMIT for v in drift.values())):
+            raise ValueError('Invalid eye tracking quick check')
+        fix = {key: value for key, value in fix.items() if key != 'drift'}
+        if not fix:
+            return
     if isinstance(fix, dict) and 'points' in fix:
         points, kind = fix.get('points'), fix.get('fit')
         if (set(fix) - {'points', 'fit', 'smooth'} or kind not in ('straight', 'spline') or

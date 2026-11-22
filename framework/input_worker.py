@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import audio, controls, vrsettings
 from .overlay import steamvr_running
+from .visor import visor_settings
 
 LOG = logging.getLogger('framework.controls')
 ACTED_ON = {'aux', 'aux_state', 'knock', 'tap', 'trial'}
@@ -292,6 +293,36 @@ class InputWorker:
             raise ValueError(reply.get('error') or 'It did not work')
         return reply.get('value', '')
 
+    async def visor(self, action):
+        """The Visor's actions: through the service's own requests, as the panel makes them."""
+        app = self.app
+        visor = visor_settings(app.store.state['modules'].get('visor'))
+        def call(name, arg):
+            return app.rpc('main', {'action': name, 'arg': arg})
+        if action == 'visor_toggle':
+            await call('set_visor', {'changes': {'enabled': not visor['enabled']}})
+            return 'off' if visor['enabled'] else 'on'
+        if action == 'visor_diagnostics':
+            # Shown turns the Visor on too (the card is on the Visor); hidden leaves it as it is.
+            on = not (visor['enabled'] and visor['items']['diagnostics']['on'])
+            changes = {'items': {'diagnostics': {'on': on}}, **({'enabled': True} if on else {})}
+            await call('set_visor', {'changes': changes})
+            return 'shown' if on else 'hidden'
+        if not visor['enabled']:
+            raise ValueError('The Visor is off: turn it on first')
+        if action == 'visor_access':
+            if not await app.overlay.send({'type': 'visor_chord'}):
+                raise ValueError('The headset overlay is not running')
+            return 'off' if getattr(app.overlay, 'visor_armed', False) else 'on'
+        if action == 'visor_unlock':
+            on = not getattr(app.overlay, 'visor_unlocked', False)
+            await call('visor_unlock', {'on': on})
+            return 'unlocked' if on else 'locked'
+        if action == 'visor_quick_check':
+            await call('visor_calibrate', {'on': True, 'quick': True})
+            return 'started'
+        raise ValueError('Unknown Visor action')
+
     # ---- actions ----------------------------------------------------------------------------
     async def run(self, action, conf=None, held=False):
         conf = conf or self.conf()
@@ -349,6 +380,8 @@ class InputWorker:
         if action == 'framework_panel':
             await self.app.overlay.toggle()
             return 'switched'
+        if action.startswith('visor_'):
+            return await self.visor(action)
         if action.startswith('command:'):
             ident = action[8:]
             for command in conf['commands']:

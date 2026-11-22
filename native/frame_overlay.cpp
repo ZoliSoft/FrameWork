@@ -335,7 +335,7 @@ struct VisorBarPage {
 struct VisorPanelPage {
   std::unique_ptr<QWebEngineView> view;
   BridgePage *page = nullptr;
-  bool loaded = false, down = false, captureQueued = false, shown = false, barHidden = false;
+  bool loaded = false, down = false, captureQueued = false, shown = false;
   QString side;
   QByteArray hash;
   QRect rail, region;
@@ -421,6 +421,36 @@ int main(int argc, char **argv) {
   // The Visor: the Panel's button and the clock and battery cards, held in view.
   Visor visor(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
   visor.gate = &laserGate;
+  // The Diagnostics card's frames: SteamVR's frame timings since the last reading (up to 64, about
+  // half a second at 120 Hz: it reads five times a second), and the headset's refresh rate.
+  visor.readTimings = [](std::vector<vr::Compositor_FrameTiming> &out, float &hz) {
+    vr::IVRCompositor *compositor = vr::VRCompositor();
+    vr::IVRSystem *system = vr::VRSystem();
+    if (system) hz = system->GetFloatTrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd, vr::Prop_DisplayFrequency_Float);
+    if (!compositor) return;
+    out.assign(64, vr::Compositor_FrameTiming{});
+    out[0].m_nSize = sizeof(vr::Compositor_FrameTiming);
+    out.resize(compositor->GetFrameTimings(out.data(), uint32_t(out.size())));
+  };
+  // The Controllers card: each hand's controller battery, from SteamVR.
+  visor.readControllers = [](std::vector<Visor::Controller> &out) {
+    out.clear();
+    vr::IVRSystem *system = vr::VRSystem();
+    if (!system) return;
+    for (vr::TrackedDeviceIndex_t d = 1; d < vr::k_unMaxTrackedDeviceCount; ++d) {
+      if (system->GetTrackedDeviceClass(d) != vr::TrackedDeviceClass_Controller || !system->IsTrackedDeviceConnected(d)) continue;
+      const vr::ETrackedControllerRole role = system->GetControllerRoleForTrackedDeviceIndex(d);
+      if (role != vr::TrackedControllerRole_LeftHand && role != vr::TrackedControllerRole_RightHand) continue;
+      vr::ETrackedPropertyError error = vr::TrackedProp_Success;
+      const float level = system->GetFloatTrackedDeviceProperty(d, vr::Prop_DeviceBatteryPercentage_Float, &error);
+      Visor::Controller c;
+      c.left = role == vr::TrackedControllerRole_LeftHand;
+      c.percent = error == vr::TrackedProp_Success ? std::clamp(int(std::lround(level * 100)), 0, 100) : -1;
+      c.charging = system->GetBoolTrackedDeviceProperty(d, vr::Prop_DeviceIsCharging_Bool);
+      out.push_back(c);
+    }
+    std::sort(out.begin(), out.end(), [](const Visor::Controller &a, const Visor::Controller &b) { return a.left > b.left; });
+  };
   // `split*`: page rows (pixels) where the bar ends and the panel body begins, reported by
   // the page. `splitActive`: the two surfaces currently show separate bands of the page.
   BarPanelRelease barRelease;
@@ -885,6 +915,8 @@ int main(int argc, char **argv) {
     if(!previewShown){overlay->ShowOverlay(previewHandle);previewShown=true;}
   };
   bool keyboardShown = false,desktopKeyboard=false;
+  // Any SteamVR keyboard up (FrameWork's or another app's): SteamVR hides the hands' places then.
+  bool systemKeyboardUp = false;
   QString keyboardField;
   // The surface the keyboard types into: the panel (`handle`, `page`), a Bracer panel or the
   // Visor's Panel.
@@ -1057,7 +1089,9 @@ int main(int argc, char **argv) {
   // The Visor's gaze helper (native/framework_gaze.cpp), run while a Visor module shows on a look.
   // It is its own OpenVR client: reading gaze takes an action manifest, which would end this
   // one's legacy controller input. Stopped by closing its stdin (killed if it lingers); one that
-  // fails within 10 s is tried again after 30 s.
+  // fails within 10 s is tried again after 30 s. While the headset rests it is told to rest, not
+  // stopped: a client leaving SteamVR wakes the headset from standby (stopping it there woke the
+  // headset again within a second, every few seconds, for as long as it was off).
   QProcess gaze;
   gaze.setStandardErrorFile(QProcess::nullDevice());
   QElapsedTimer gazeClock; gazeClock.start();
@@ -1092,16 +1126,25 @@ int main(int argc, char **argv) {
     if (visor.gazeWanted()) visor.setGazeState(quick ? "unavailable" : "waiting");
   });
   bool gazeResting = false;  // the headset resting: no eyes to follow (see the event tick)
+  bool gazeToldRest = false;  // the running helper was told to rest
+  QObject::connect(&gaze, &QProcess::started, [&]() { gazeToldRest = false; });
   const auto syncGaze = [&]() {
-    const bool running = gaze.state() != QProcess::NotRunning;
-    if (!visor.gazeWanted() || gazeResting) {
-      visor.setGazeState(visor.gazeWanted() ? "waiting" : "off");
-      if (!running) return;
+    const bool running = gaze.state() == QProcess::Running;
+    if (!visor.gazeWanted()) {
+      visor.setGazeState("off");
+      if (gaze.state() == QProcess::NotRunning) return;
       if (gazeStopAskedAt < 0) { gazeStopAskedAt = gazeClock.elapsed(); gaze.closeWriteChannel(); }
       else if (gazeClock.elapsed() - gazeStopAskedAt > 2000) gaze.kill();
       return;
     }
-    if (running || gazeClock.elapsed() < gazeRetryAt) return;
+    if (gazeResting) {
+      // Kept connected, reading nothing (and not started while resting).
+      visor.setGazeState("waiting");
+      if (running && !gazeToldRest && gazeStopAskedAt < 0) { gaze.write("rest\n"); gazeToldRest = true; visor.setGaze(false); }
+      return;
+    }
+    if (running && gazeToldRest) { gaze.write("wake\n"); gazeToldRest = false; }
+    if (gaze.state() != QProcess::NotRunning || gazeClock.elapsed() < gazeRetryAt) return;
     const QString binary = nativeDir + "/framework_gaze";
     if (!QFileInfo(binary).isExecutable()) {
       gazeLog("Visor gaze helper missing: " + binary);
@@ -1402,9 +1445,10 @@ int main(int argc, char **argv) {
       const QString type = object.value("type").toString();
       if(type=="visor_chord")visor.chord();
       else if(type=="visor_unlock")visor.setUnlocked(object.value("on").toBool());
-      else if(type=="visor_calibrate")visor.calibrate(object.value("on").toBool());
+      else if(type=="visor_calibrate")visor.calibrate(object.value("on").toBool(),object.value("quick").toBool(false));
       else if(type=="visor_progress")visor.setProgress(float(object.value("value").toDouble()));
       else if(type=="visor_status")visor.setStatus(object);
+      else if(type=="visor_info")visor.setInfo(object);
       else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
       else if(type=="desktop_keyboard"){
         showDesktopKeyboard(object.value("on").toBool());
@@ -1985,6 +2029,15 @@ int main(int argc, char **argv) {
       }
     }
   };
+  // A touch began on the Bracer panel: is what is under it dragged (else the touch scrolls)?
+  wrist.touchStarted = [&](QPointF uv) {
+    if (!wristView || !wristLoaded) { wrist.touchIsDrag(false); return; }
+    const double zoom = std::max(0.1, wristView->zoomFactor());
+    const QPointF at(uv.x() * wristView->width() / zoom, uv.y() * wristView->height() / zoom);
+    wristPage->runJavaScript(QString("!!(window.frameworkPanel&&frameworkPanel.touchDrags&&frameworkPanel.touchDrags(%1,%2))")
+                             .arg(at.x(), 0, 'f', 1).arg(at.y(), 0, 'f', 1),
+                             [&](const QVariant &result) { wrist.touchIsDrag(result.toBool()); });
+  };
   // The Bracer button's and arm buttons' sounds: the panel's own tap cues, played by its page.
   wrist.report = [&](const QJsonObject &now) { sendLine(QJsonObject{{"type", "bracer"}, {"bracer",wrist.id}, {"state", now}}); };
   wrist.cue = [&](const QString &kind) {
@@ -2233,7 +2286,7 @@ int main(int argc, char **argv) {
       vp.shown=false;
       if(vp.view && vp.wanted.elapsed()>60000){
         if(keyboardPage==vp.page){closeKeyboardIfGone();keyboardOwner=handle;keyboardPage=page;}
-        vp.view.reset();vp.page=nullptr;vp.loaded=false;vp.hash.clear();vp.side.clear();vp.barHidden=false;
+        vp.view.reset();vp.page=nullptr;vp.loaded=false;vp.hash.clear();vp.side.clear();
         visor.setPanelSize(0,0);
       }
       return;
@@ -2283,8 +2336,8 @@ int main(int argc, char **argv) {
                   int(std::lround(rail.value("width").toDouble()*zoom)),int(std::lround(rail.value("height").toDouble(-1)*zoom))) : QRect();
           vp.hash.clear();
         }else if(action=="grab" && object.value("mode").toString()=="move"){
-          // Its grip moves it (with its button), locked or not.
-          if(vp.device!=vr::k_unTrackedDeviceIndexInvalid)visor.beginDrag(visor.panel,vp.device,true);
+          // Its grip moves it on its own (its button stays), locked or not.
+          if(vp.device!=vr::k_unTrackedDeviceIndexInvalid)visor.beginDrag(visor.panelBody,vp.device,true);
         }else if(action=="keyboard"){
           openKeyboard(visor.panelHandle(),vp.page,object);
         }else if(action=="wrist" || action=="zoomTo" || action=="attach" || action=="strip" ||
@@ -2311,15 +2364,11 @@ int main(int argc, char **argv) {
     if(vp.view->width()!=px.w || vp.view->height()!=px.h){vp.view->resize(px.w,px.h);vp.hash.clear();}
     if(std::abs(vp.view->zoomFactor()-px.zoom)>0.001){vp.view->setZoomFactor(px.zoom);vp.hash.clear();}
     if(!vp.loaded)return;
-    // Open, with its rail toward the button; the Command Bar off it while the Visor has its own.
+    // Open, with its rail toward the button (the page never carries the Command Bar).
     const QString side=visor.panelSide();
     if(!vp.shown || vp.side!=side){
       vp.shown=true;vp.side=side;vp.hash.clear();
       vp.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.visorPanel("+jsString(side)+")");
-    }
-    if(vp.barHidden!=visor.barMounted()){
-      vp.barHidden=visor.barMounted();
-      vp.page->runJavaScript(QString("document.body.classList.toggle('fw-visor-panel',%1)").arg(vp.barHidden?"true":"false"));
     }
   };
   // Its picture (the rail's column alone while closed to it) onto the Visor's Panel surface, while
@@ -2353,7 +2402,7 @@ int main(int argc, char **argv) {
     const float perMetre=panelPose.targetWidthMeters()>0?full.width()/panelPose.targetWidthMeters():kDensity;
     visor.setPanelSize(w/perMetre,h/perMetre);
   };
-  // SteamVR's laser on the Visor's Panel: to its page; unlocked, a press moves it with its button.
+  // SteamVR's laser on the Visor's Panel: to its page; unlocked, a press moves the Panel (not its button).
   pollVisorPanel=[&](){
     const vr::VROverlayHandle_t surface=visor.panelHandle();
     if(surface==vr::k_ulOverlayHandleInvalid)return;
@@ -2365,9 +2414,9 @@ int main(int argc, char **argv) {
       if(event.trackedDeviceIndex!=vr::k_unTrackedDeviceIndexInvalid)vp.device=event.trackedDeviceIndex;
       if(visor.unlocked || visor.draggingNow()){
         if(event.eventType==vr::VREvent_MouseButtonDown && event.data.mouse.button==vr::VRMouseButton_Left)
-          visor.beginDrag(visor.panel,event.trackedDeviceIndex);
+          visor.beginDrag(visor.panelBody,event.trackedDeviceIndex);
         else if(event.eventType==vr::VREvent_MouseButtonUp && event.data.mouse.button==vr::VRMouseButton_Left)
-          visor.released(visor.panel);
+          visor.released(visor.panelBody);
         continue;
       }
       if(!vp.view || !vp.loaded || !visor.armed)continue;
@@ -2391,7 +2440,7 @@ int main(int argc, char **argv) {
           moved=false;vp.down=false;vp.input.restart();
           pageMouse(v,QEvent::MouseButtonRelease,vp.at,Qt::LeftButton,Qt::NoButton);
           // A grip held on the page lets go with the trigger.
-          if(visor.draggingNow())visor.released(visor.panel);
+          if(visor.draggingNow())visor.released(visor.panelBody);
           break;
         case vr::VREvent_ScrollSmooth: wheel+=QPointF(event.data.scroll.xdelta*240.0,event.data.scroll.ydelta*240.0); break;
         case vr::VREvent_ScrollDiscrete: wheel+=QPointF(event.data.scroll.xdelta*120.0,event.data.scroll.ydelta*120.0); break;
@@ -2480,6 +2529,7 @@ int main(int argc, char **argv) {
     const bool still = resting && !busy;
     if (eventTimer.interval() != (still ? 250 : 16)) eventTimer.setInterval(still ? 250 : 16);
     syncTimers();
+    wrist.keyboardUp = secondaryWrist.keyboardUp = keyboardShown || systemKeyboardUp;
     wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
     if (pollWristLaser) pollWristLaser();
     visor.update(vr::VRSystem());
@@ -2517,6 +2567,8 @@ int main(int argc, char **argv) {
           app.quit();
           return;
         }
+        if (event.eventType == vr::VREvent_KeyboardOpened_Global) systemKeyboardUp = true;
+        if (event.eventType == vr::VREvent_KeyboardClosed_Global) systemKeyboardUp = false;
         if (event.eventType == vr::VREvent_KeyboardOpened_Global) {
           std::fprintf(stderr, "FrameWork keyboard opened globally owner=%llu self=%llu shown=%d\n",
                        static_cast<unsigned long long>(event.data.keyboard.overlayHandle),

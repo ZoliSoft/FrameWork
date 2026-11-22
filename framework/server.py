@@ -22,7 +22,7 @@ from .cooling import MAX_PWM, controller_state
 from . import audio
 from .conflicts import scan as scan_conflicts
 from .incidents import Recorder as IncidentRecorder
-from .diagnostics import _route as wifi_route, _wifi as wifi_link, _battery as frame_battery
+from .diagnostics import _route as wifi_route, _wifi as wifi_link, _battery as frame_battery, visor_system
 from .connection import Health
 from . import notifications
 from .stream_indicator import read_indicator, read_hosts
@@ -217,6 +217,60 @@ class FrameWork(*MIXINS):
         if grip is not None:
             grip.want('visor', self.visor_on)
         self.visor_wake.set()
+
+    async def watch_visor_cards(self):
+        """The Visor's System, Network and Notifications cards: what the headset cannot read itself
+        (its own Diagnostics and Controllers cards it reads from SteamVR), sent as `visor_info` while
+        the Visor and the card are on and the headset is not resting: the System card every 2 s, the
+        others every 5 s."""
+        every = {'system': 2, 'network': 5, 'notifications': 5}
+        due = dict.fromkeys(every, 0.0)
+        cpu = None
+        while not self.stop.is_set():
+            visor = visor_settings(self.store.state['modules'].get('visor'))
+            wanted = [card for card in every if visor['enabled'] and visor['items'][card]['on']]
+            if not wanted or self.resting():
+                cpu = None
+                due = dict.fromkeys(every, 0.0)
+                await self.pause(2, 30)
+                continue
+            now, info = time.monotonic(), {}
+            try:
+                if 'system' in wanted and now >= due['system']:
+                    info['system'], cpu = await asyncio.to_thread(visor_system, cpu)
+                if 'network' in wanted and now >= due['network']:
+                    info['network'] = await asyncio.to_thread(self.visor_network)
+                if 'notifications' in wanted and now >= due['notifications']:
+                    info['notifications'] = await self.visor_notifications()
+            except (OSError, RuntimeError, ValueError) as exc:
+                LOG.debug('Visor card readings unavailable: %s', exc)
+            for card in info:
+                due[card] = now + every[card]
+            if info:
+                await self.overlay.send({'type': 'visor_info', **info})
+            await self.pause(1)
+
+    def visor_network(self):
+        """The Visor's Network card: the Wi-Fi link (no names or addresses) and the PC stream."""
+        interface, _gateway = wifi_route(Path('/proc'))
+        link = wifi_link(interface, subprocess.run)
+        return {'connected': link['connected'] is True, 'signal_dbm': link['signal_dbm'],
+                'frequency_mhz': link['frequency_mhz'], 'rx_mbps': link['rx_mbps'], 'tx_mbps': link['tx_mbps'],
+                'streaming': self.health.streaming is True,
+                'links': sum(1 for item in self.health.links.values() if item['connected']) if self.health.streaming else 0}
+
+    async def visor_notifications(self):
+        """The Visor's Notifications card: Steam's latest notification (shared with the Control
+        Strip's reading, at most every few seconds) and how many are unread."""
+        if not self._notes or time.monotonic() - self._notes[0] > 4:
+            try:
+                self._notes = (time.monotonic(), await asyncio.wait_for(notifications.read(), 3))
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError):
+                self._notes = (time.monotonic(), notifications.parse(None))
+        notes = self._notes[1]
+        latest = notes['items'][0] if notes['items'] else None
+        return {'unread': notes['unread'],
+                'latest': {key: latest[key] for key in ('id', 'kind', 'title', 'detail', 'timestamp')} if latest else None}
 
     async def watch_visor(self):
         """Watches the controllers for the Visor's chord, and tells the native overlay when it
@@ -1203,6 +1257,7 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.watch_visor()))
+        tasks.append(asyncio.create_task(self.watch_visor_cards()))
         tasks.append(asyncio.create_task(self.screenshots.run(self.stop)))
         tasks.append(asyncio.create_task(desktop_rpc.serve(self, self.stop)))
         try:

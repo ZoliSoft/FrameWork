@@ -120,13 +120,17 @@
       `background:var(--background-color)!important}` +
     `${keys}{border-radius:${config.roundness}px!important;border-color:transparent!important;` +
       `box-shadow:${rest}!important;text-shadow:none!important}` +
-    `${hovered.join(',')}{box-shadow:${lit(hover)}!important;${shine(hover)}}` +
+    // Steam's keyboard skins (NightShift, DEX, Candy, ...) give the pointed-at key a fill of their
+    // own (a red one in some): the key pointed at is filled in the Hover colour instead.
+    `${hovered.join(',')}{background:${hover}!important;color:${onHover}!important;` +
+      `box-shadow:${lit(hover)}!important;${shine(hover)}}` +
     // After the pointed-at rule: a key pressed is also pointed at, and shows as pressed.
     `${pressing.join(',')}{background:${pressed}!important;color:${onPressed}!important;` +
       `box-shadow:${lit(pressed)}!important;${shine(pressed)}}` +
     // Steam's keyboard themes add glows and a press flash on the keys' ::before and ::after,
     // in their own colours: in FrameWork's instead (the flash in the pressed colour).
     `${keys}::before{box-shadow:none!important}` +
+    `${[...hovered, ...pressing].map(part => part + '::before').join(',')}{background:none!important}` +
     `${keys}::after{border-radius:${config.roundness}px!important;` +
       (glow ? `background-color:transparent!important;box-shadow:0 0 10px 3px ${pressed}!important}`
             : `background-color:${rgba(pressed, 0.35)}!important;box-shadow:none!important}`) +

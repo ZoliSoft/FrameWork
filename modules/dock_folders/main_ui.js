@@ -1454,6 +1454,7 @@
               Math.max(0, Math.min(1, (event.clientY - box.top) / Math.max(1, box.height))));
         paint();
       };
+      element.dataset.fwTouchDrag = '';  // a touch on the Bracer drags it (not scrolls)
       element.addEventListener('pointerdown', event => {
         if (event.button > 0) return;
         event.preventDefault(); holdRender(); move(event);
@@ -2512,6 +2513,7 @@
         }, 'fw-tile-close'));
       }
       if (layoutUnlocked) {
+        entry.dataset.fwTouchDrag = '';  // rearranged by a held touch on the Bracer
         entry.addEventListener('pointerdown', event => {
           if (event.target?.closest?.('.fw-tile-edit') || event.target?.closest?.('.fw-tile-close') ||
               event.button > 0) return;
@@ -2568,6 +2570,7 @@
       row.dataset.fwFolder = folder.id; row.dataset.fwLocation = folder.id;
       if (layoutUnlocked) {
         button.title = 'Tap to expand; drag to reorder ' + folder.name;
+        button.dataset.fwTouchDrag = '';
         button.addEventListener('pointerdown', event => {
           if (event.button > 0) return;
           onPointerCancel();
@@ -4548,10 +4551,18 @@
   const VISOR_ITEMS = [
     ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it (toward the middle and down unless set below), its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves it with the button.',
+    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it (toward the middle and down unless set below), its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves the open Panel on its own; Move Modules moves the button.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
     ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
-    ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
+    ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.'],
+    ['diagnostics','Diagnostics','A card with SteamVR’s frame timing, as its performance graph shows it: the game’s frame rate, ' +
+      'CPU and GPU frame times against the frame’s budget, how many frames were reprojected or dropped, and a graph of each ' +
+      '(amber over budget or reprojected, red dropped). An aux button can show and hide it.'],
+    ['system','System','A card with the Frame’s CPU and GPU load, their temperatures and memory in use.'],
+    ['controllers','Controllers','A card with each controller’s battery, once SteamVR sees them.'],
+    ['network','Network','A card with the Wi-Fi signal, band and speed, and whether a PC stream is running.'],
+    ['notifications','Notifications','A card with Steam’s latest notification. It shows for 10 seconds when one arrives, ' +
+      'and the latest while interacting; on Look, the latest whenever you look toward it.']];
   // The eye tracking's state for Look modules (the native panel's report).
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
@@ -4624,17 +4635,25 @@
       const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',
         () => request('visor_calibrate', {on:!running}), running ? '' : 'fw-on', off && !running);
       calibrate.setAttribute('aria-label', running ? 'Cancel the eye tracking calibration' : 'Calibrate eye tracking');
+      // The quick check: five targets, for how the headset sits now (kept on top of the calibration).
+      const check = running ? null : action('Quick Check', () => request('visor_calibrate', {on:true, quick:true}), '', off);
+      if (check) check.setAttribute('aria-label', 'Quick check of the eye tracking');
       const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
       if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
-      const of = progress?.of ?? 25;
+      const quick = progress?.check === true, of = progress?.of ?? (quick ? 5 : 25);
+      const drift = look.calibration?.drift;
       const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
-        progress?.state === 'failed' ? 'Calibration failed: ' + (progress.reason || 'try again') + '.' :
+        progress?.state === 'failed' ? (quick ? 'Quick check failed: ' : 'Calibration failed: ') + (progress.reason || 'try again') + '.' :
+        progress?.state === 'done' && quick && fitted ? `Checked: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
         progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', fitted to every target' : ''}: looks were off by ` +
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
-        fitted ? 'Calibrated.' : 'Not calibrated: you may need to look past a module to show it.';
-      setting('Calibration', line(calibrate, ...(reset ? [reset] : [])),
-        status + (running ? '' : ' In the headset, a target shows at 25 places in turn, out to the corners (about 45 seconds); ' +
-          'look at each until it moves. The gaze ring then shows where the Visor sees you look for 10 seconds.'));
+        fitted ? 'Calibrated' + (drift ? `, and checked (turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°).` : '.') :
+        'Not calibrated: you may need to look past a module to show it.';
+      setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])),
+        status + (running ? '' : ' Calibrate: a target shows at 25 places in turn, out to the corners (about 45 seconds); ' +
+          'look at each until it moves. Quick Check: five targets (about 10 seconds) for how the headset sits now, kept on ' +
+          'top of the calibration: run it after putting the headset on, or when the ring seems off. The gaze ring then shows ' +
+          'where the Visor sees you look for 10 seconds.'));
       // The gaze ring: where the Visor sees you look, and how much a look forgives.
       setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
         ring => setVisor({look:{ring}}), off),
@@ -4679,6 +4698,8 @@
         'these presses, so pick buttons it does not need while you hold them.', 'fw-muted'));
     });
     for (const [item, label, hint, slots] of VISOR_ITEMS) {
+      // (An older FrameWork on the Frame has no such card.)
+      if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
       const current = visor.items?.[item] || {};
       group(label, () => {
         switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
@@ -4703,7 +4724,15 @@
               ' Turn on Move Modules to see the zones in the headset.'));
         }
         if (item === 'panel') {
-          // Which way the Visor's Panel opens from its button: across and up or down.
+          // Where the open Panel stands: beside its button, or where it was moved on its own.
+          const openAt = current.open_at;
+          const beside = action('Beside the Button', () => setVisor({items:{panel:{open_at:null}}}), '', off || !openAt);
+          beside.setAttribute('aria-label', 'Open the Visor\'s Panel beside its button again');
+          setting('Panel Place', beside, openAt ?
+            `Moved on its own: its corner by the rail at ${visorDegrees(openAt.x)}° across and ${visorDegrees(openAt.y)}° up. ` +
+              'It opens there; its button stays where it is.' :
+            'Beside its button. Hold the open Panel\'s grip to move it on its own (or point and drag with Move Modules on).');
+          // Which way the Visor's Panel opens from its button (or from where it was moved): across and up or down.
           const expand = {x:'auto', y:'auto', ...(current.expand || {})};
           setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
             ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
@@ -4725,7 +4754,10 @@
   // outer edges on the edges, rows growing inward, free modules at their `at`, each surface turned
   // to face the eye. The Look modules' zones are drawn as the headset tests them. Dragging a
   // module places it freely; dragging a zone's side sets how far it reaches.
-  const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05]};
+  // (As native/overlay/visor.hpp sizes them: metres at a metre.)
+  const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05],
+    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06]};
+  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications'];
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
   const VISOR_UNIT = 100;                        // map units for a metre on the plane
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
@@ -4811,7 +4843,8 @@
       const [x, y] = visorFit(0, low ? -visorInside(tans.bottom, h) : visorInside(tans.top, h), w, h, 0, low ? -1 : 1, tans);
       boxes.push(free('bar') ? freeBox('bar', w, h) : visorBox('bar', x, y, w, h, low ? 'bottom' : 'top'));
     }
-    const parts = [['panel', on('panel')], ['clock', !barOn && on('clock')], ['battery', !barOn && on('battery')]];
+    const parts = [['panel', on('panel')], ['clock', !barOn && on('clock')], ['battery', !barOn && on('battery')],
+      ...VISOR_CARDS.map(card => [card, on(card)])];
     for (const [place] of VISOR_PLACES.filter(Boolean)) {
       const row = parts.filter(([item, shown]) => shown && !free(item) && items[item].place === place).map(([item]) => item);
       if (!row.length) continue;
@@ -4870,6 +4903,7 @@
     if (visor.unlocked) block(node('p', 'Unlocked in the headset: every module and zone shows there, and the laser moves modules.', 'fw-muted'));
     const svg = svgNode('svg', {viewBox:`${left} ${top} ${width} ${height}`, class:'fw-visor-map', role:'img',
       'aria-label':`Map of the Visor: edges ${edges.side}° to the sides, ${edges.top}° up, ${edges.bottom}° down`});
+    svg.dataset.fwTouchDrag = '';  // modules and zones are dragged on it
     if (!visor.enabled) svg.setAttribute('opacity', '0.55');
     const text = (x, y, value, attributes = {}) => {
       const t = svgNode('text', {x, y, 'font-size':6.5, fill:'var(--fw-text)', 'text-anchor':'middle',
@@ -4962,14 +4996,17 @@
       if (box.item === 'panel') {
         // It opens from its button as set (expand), as the headset places it: Auto is toward the
         // middle across, and up when the button is below the middle of the view.
-        const expand = current.expand || {};
-        const dir = expand.x === 'left' ? -1 : expand.x === 'right' ? 1 : box.x >= 0 ? -1 : 1;
-        const up = expand.y === 'up' || (expand.y !== 'down' && box.y < -0.02);
-        const from = (dir > 0 ? box.box[1] : box.box[0]) * U + dir * 4, y = -box.y * U, to = y + (up ? -8 : 8);
+        // Moved on its own (open_at), it opens from that corner instead, the same way.
+        const expand = current.expand || {}, moved = current.open_at;
+        const ax = moved ? visorTan(moved.x) : box.x, ay = moved ? visorTan(moved.y) : box.y;
+        const dir = expand.x === 'left' ? -1 : expand.x === 'right' ? 1 : ax >= 0 ? -1 : 1;
+        const up = expand.y === 'up' || (expand.y !== 'down' && ay < -0.02);
+        const from = moved ? ax * U : (dir > 0 ? box.box[1] : box.box[0]) * U + dir * 4, y = -ay * U, to = y + (up ? -8 : 8);
         const arrow = svgNode('polyline', {points:`${from},${y} ${from + dir * 12},${y} ${from + dir * 12},${to}`, fill:'none',
           stroke:'var(--fw-accent)', 'stroke-width':0.6, 'stroke-dasharray':'2 1.5'});
-        arrow.dataset.fwVisorOpens = (dir > 0 ? 'right' : 'left') + ' ' + (up ? 'up' : 'down');
-        append(svg, arrow, text(from + dir * 14, y + (up ? 1.6 : 0), 'opens ' + (up ? '↑' : '↓'),
+        arrow.dataset.fwVisorOpens = (dir > 0 ? 'right' : 'left') + ' ' + (up ? 'up' : 'down') + (moved ? ' moved' : '');
+        if (moved) append(svg, svgNode('circle', {cx:from, cy:y, r:1.6, fill:'var(--fw-accent)'}));
+        append(svg, arrow, text(from + dir * 14, y + (up ? 1.6 : 0), (moved ? 'Panel ' : 'opens ') + (up ? '↑' : '↓'),
           {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
@@ -5510,6 +5547,7 @@
       if(!cell||!drag)return null;
       const plan=cuffPlan(wrist,drag.key,Number(cell.dataset.face),Number(cell.dataset.slot));
       cell.classList.add(plan.error?'fw-blocked':plan.swap?'fw-swap':'fw-drop');return plan;};
+    board.dataset.fwTouchDrag='';
     board.addEventListener('pointerdown',event=>{
       const cell=event.target?.closest?.('.fw-cuff-cell')||cells.find(c=>c===event.target);
       const key=cell&&occupant[cell.dataset.face+':'+cell.dataset.slot];
@@ -5584,7 +5622,7 @@
       else stage._paintCamera?.();
     };
     if(!stage._orbitBound){
-      stage._orbitBound=true;const wrap=value=>((value+180)%360+360)%360-180;
+      stage._orbitBound=true;stage.dataset.fwTouchDrag='';const wrap=value=>((value+180)%360+360)%360-180;
       stage.addEventListener('pointerdown',event=>{
         if(![0,2].includes(event.button)||(event.button===0&&event.target?.closest?.('button,iframe,input,select')))return;
         event.preventDefault();event.stopPropagation();holdRender();
@@ -6267,7 +6305,9 @@
     const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
     const pickerScroll = pickerListElement?.scrollTop || 0;
     syncBracerPoll();
-    const withStrip = !desktopControls && stripEnabled() && !!snapshot && ((page !== 'bracer' && page !== 'visor') || visorBarView);
+    // The Visor's own Panel stands alone: the Command Bar is the Visor's own module there.
+    const withStrip = !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
+      ((page !== 'bracer' && page !== 'visor') || visorBarView);
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +

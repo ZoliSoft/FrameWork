@@ -1,3 +1,52 @@
+# FrameWork v1.0.30-beta.14 (beta): Visor cards for frame timing and more, a quick check for eye tracking, and SteamVR left to rest
+
+A beta, tagged on `dev`. Hardware acceptance remains open: the quick check, the Panel's own place, touch
+on the Bracer in a game, the new cards and the headset resting need checking in the headset. The
+headset and the PC app's Visor map change.
+
+- **SteamVR rests again (lower CPU and GPU):** since beta.12, FrameWork's eye tracking helper
+  stopped whenever the headset went to standby, and a program leaving SteamVR wakes the headset:
+  it woke every few seconds (over a thousand times in three hours), keeping SteamVR and the
+  compositor busy. The helper now stays connected and rests instead. FrameWork's own processes
+  were small throughout (about 3% of one core, no GPU time of their own).
+- **Eye tracking Quick Check:** five targets, about 10 seconds, under Visor → Look → Calibration.
+  It measures how the headset sits now (the eye tracker's reading turns and shifts a little each
+  time it is put on) and corrects for it on top of the calibration, which it keeps. Run it after
+  putting the headset on, or when the ring seems off. A full calibration starts again without it.
+- **Move the Visor's Panel on its own:** the open Panel's grip now moves the Panel and leaves its
+  button where it is. The Panel opens at its new place from then on; Visor → Panel → Beside the
+  Button puts it back. The PC app's map shows where it opens.
+- **The Visor's Panel stands alone:** it no longer shows the Command Bar (the Visor has the
+  Command Bar as its own module).
+- **Thumbstick scrolling on the Visor's Panel** (and its Command Bar) while the laser is on it.
+- **The Bracer with SteamVR's keyboard up:** SteamVR hides the controllers from other programs
+  while its keyboard shows, so the Bracer used to fold away until the keyboard closed. It now stays
+  where it was and takes the laser; touch comes back when the keyboard closes.
+- **Touch on the Bracer in a game:** moving the tip while touching scrolls the page (sliders,
+  colours and things being rearranged still drag); the tip may go well through the panel and
+  still touch, since in a game the controllers are drawn under the Bracer; and a ring on the
+  panel shows where the tip is, filled while touching.
+- **New Visor cards:** Diagnostics, System, Controllers, Network and Notifications, under
+  Visor in Settings, each placed, faded and shown (always, while interacting, or on a look) like
+  the clock and battery, and moved with Move Modules or on the PC app's map. All start off.
+  - **Diagnostics:** SteamVR's frame timing, as its performance graph shows it: the game's frame
+    rate against the refresh rate, CPU and GPU frame times against the frame's budget, how many
+    frames were reprojected or dropped, and a graph of each (amber over budget or reprojected,
+    red dropped).
+  - **System:** the Frame's CPU and GPU load, their temperatures and memory in use.
+  - **Controllers:** each controller's battery. **Network:** the Wi-Fi signal, band and speed,
+    and whether a PC stream is running. **Notifications:** Steam's latest notification, shown for
+    10 seconds when it arrives (on Look, whenever you look toward it).
+- **Visor actions for the aux button (and knocks):** Visor Access (interaction on or off), Move
+  Visor modules, the Diagnostics card (show or hide; it turns the Visor on), Visor on or off, and
+  the eye tracking Quick Check.
+- **Diagnostics' GPU load:** it read a part of the GPU that always says 0% on the Frame; it now
+  reads the real load.
+- **The keyboard's pointed-at key in your colour:** with the FrameWork keyboard theme on, the key
+  pointed at is now filled in the Hover colour (the Highlight unless chosen). It used to keep the
+  fill of the Steam keyboard skin underneath (a dark red in NightShift) and only its outline
+  changed. The headset only.
+
 # FrameWork v1.0.30-beta.13 (beta): a gaze ring, sharper eye tracking, FrameWork updates itself, and an Updates tab
 
 A beta, tagged on `dev`. Hardware acceptance remains open (eye tracking accuracy at the corners

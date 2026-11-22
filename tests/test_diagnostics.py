@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from framework.config import Store
-from framework.diagnostics import collect
+from framework.diagnostics import collect, visor_system
 from framework.server import FrameWork
 from framework.stream_indicator import parse_links, parse_store
 from framework.steam_frame import active_view, pc_tab_selected, valid_keys
@@ -105,6 +105,25 @@ class CollectorTests(unittest.TestCase):
                                  system_storage_path=system_storage_path,
                                  dev_root=render_node.parent)
             self.assertIsNone(invalid['system']['gpu']['percent'])
+            # The card node's load is the GPU's (the render node's reads 0 on the Frame).
+            (render_node.parent / 'card0').touch()
+            card_debug = sys_root / 'kernel/debug/dri/0'
+            card_debug.mkdir(parents=True)
+            (card_debug / 'name').write_text('msm dev=ae01000.display-controller\n')
+            (card_debug / 'load').write_text('29\n')
+            (gpu_debug / 'load').write_text('0\n')
+            # The Visor's System card: load, the hottest CPU and GPU zones, and memory.
+            for n, (kind, milli) in enumerate((('cpu7-middle-thermal', 47900), ('cpuss0-thermal', 43600),
+                                               ('gpuss-0-thermal', 41000), ('gpuss-2-thermal', 41500),
+                                               ('ddr-thermal', 60000), ('cpu1-thermal', 'junk'))):
+                zone = sys_root / f'class/thermal/thermal_zone{n}'
+                zone.mkdir(parents=True)
+                (zone / 'type').write_text(kind + '\n')
+                (zone / 'temp').write_text(f'{milli}\n')
+            card, ticks = visor_system(previous, sys_root=sys_root, proc_root=proc_root, dev_root=render_node.parent)
+            self.assertEqual(card, {'cpu': 66.7, 'gpu': 29, 'cpu_c': 47.9, 'gpu_c': 41.5,
+                                    'memory_used_mib': 2000, 'memory_total_mib': 4000})
+            self.assertIsNotNone(ticks)
 
     def test_stream_indicator_preserves_separate_links_and_rejects_invalid_values(self):
         links = parse_links([

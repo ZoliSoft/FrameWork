@@ -22,7 +22,12 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertEqual(settings['follow'], 'hard', 'fixed in view unless soft is chosen')
         self.assertEqual(settings['edges'], {'side': 30, 'top': 20, 'bottom': 20})
         self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
-        self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery'})
+        self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery', 'diagnostics', 'system',
+                                                  'controllers', 'network', 'notifications'})
+        # The newer cards start off; each has the settings every module has.
+        for card in ('diagnostics', 'system', 'controllers', 'network', 'notifications'):
+            self.assertFalse(settings['items'][card]['on'])
+            self.assertEqual(set(settings['items'][card]), {'on', 'place', 'show', 'opacity', 'zone'})
         self.assertEqual((settings['items']['bar']['place'], settings['items']['panel']['place']), ('top', 'right'))
         validate_visor(DEFAULTS)
 
@@ -84,6 +89,22 @@ class VisorSettingsTest(unittest.TestCase):
                     {'points': [[0, 0, 0]] * 9, 'fit': 'straight'}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 change_visor({}, {'look': {'calibration': bad}})
+        # The quick check's correction rides on the calibration, or stands alone.
+        drift = {'x': 1.5, 'y': -2.25, 'roll': -6.9}
+        for fix in ({'points': points, 'fit': 'spline', 'smooth': 16, 'drift': drift}, {'drift': drift},
+                    {'yaw': [1, 0, 0], 'pitch': [0, 1, 0], 'drift': drift}):
+            self.assertEqual(change_visor({}, {'look': {'calibration': fix}})['visor']['look']['calibration'], fix)
+        for bad in ({'drift': {'x': 16, 'y': 0, 'roll': 0}}, {'drift': {'x': 0, 'y': 0}}, {'drift': [0, 0, 0]},
+                    {'drift': {'x': 0, 'y': 0, 'roll': float('nan')}}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                change_visor({}, {'look': {'calibration': bad}})
+        # The open Panel moved on its own, and back beside its button.
+        moved = change_visor({}, {'items': {'panel': {'open_at': {'x': -12.5, 'y': 20}}}})
+        self.assertEqual(moved['visor']['items']['panel']['open_at'], {'x': -12.5, 'y': 20})
+        self.assertIsNone(change_visor(moved, {'items': {'panel': {'open_at': None}}})['visor']['items']['panel']['open_at'])
+        for bad in ({'panel': {'open_at': {'x': 90, 'y': 0}}}, {'panel': {'open_at': [1, 2]}}, {'clock': {'open_at': None}}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                change_visor({}, {'items': bad})
         # The gaze ring: 0 to 15 degrees, shown while moving modules, always or never.
         look = change_visor({}, {'look': {'ring': 6, 'ring_show': 'always'}})['visor']['look']
         self.assertEqual((look['ring'], look['ring_show']), (6, 'always'))
@@ -321,14 +342,22 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
             # The eye tracking calibration: asked of the headset, its progress and result reported.
             self.assertIsNone(state['visor']['calibration'])
             state = await rpc('visor_calibrate', on=True)
-            self.assertIn({'type': 'visor_calibrate', 'on': True}, sent)
+            self.assertIn({'type': 'visor_calibrate', 'on': True, 'quick': False}, sent)
             self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 25})
-            report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 13, 'of': 13, 'points': 12,
+            # Past the 20th of 25 targets, the progress still shows.
+            report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 25, 'of': 25, 'points': 23,
                                                          'before': 6.42, 'after': 1.07, 'curved': True, 'junk': 'x'}}
             app.overlay.visor_calibration = calibration_report(report['calibration'])
             self.assertEqual(app.state()['visor']['calibration'],
-                             {'state': 'done', 'step': 13, 'of': 13, 'points': 12, 'before': 6.4, 'after': 1.1,
+                             {'state': 'done', 'step': 25, 'of': 25, 'points': 23, 'before': 6.4, 'after': 1.1,
                               'curved': True})
+            # The quick check: five targets.
+            state = await rpc('visor_calibrate', on=True, quick=True)
+            self.assertIn({'type': 'visor_calibrate', 'on': True, 'quick': True}, sent)
+            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 5, 'check': True})
+            self.assertEqual(calibration_report({'state': 'done', 'step': 5, 'of': 5, 'check': True})['check'], True)
+            with self.assertRaises(ValueError):
+                await rpc('visor_calibrate', on=True, quick='yes')
             self.assertNotIn('curved', calibration_report({'state': 'done', 'curved': 'yes'}))
             self.assertIsNone(calibration_report({'state': 'exploded'}))
             with self.assertRaises(ValueError):

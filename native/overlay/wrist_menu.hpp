@@ -17,6 +17,8 @@ class WristMenu {
     grip = make(key(".grip").c_str(), "FrameWork Bracer Panel Handle", 8);
     lockButton = make(key(".lock").c_str(), "FrameWork Bracer Lock", 10);
     hint = make(key(".hint").c_str(), "FrameWork Bracer Hint", 9);
+    tipMark = make(key(".tip").c_str(), "FrameWork Bracer Touch Point", 9);
+    if (tipMark != vr::k_ulOverlayHandleInvalid) drawTipMark(0);
     sinceDevices.start(); sincePress.start(); sinceMissLog.start(); clock.start(); touchSince.start(); sinceHover.start();
     sinceActive.start(); sinceViewed.start();
     uptime.start();
@@ -44,6 +46,10 @@ class WristMenu {
   // Something is being carried by the laser.
   bool laserBusy() const { return grab != Grab::None && grabByLaser; }
   std::function<void(Pointer, QPointF uv, QPointF moved)> pointer;
+  // A touch began on the panel at `uv`: the owner asks the page whether what is there is dragged
+  // (a slider, a colour, something being rearranged) and answers with touchIsDrag.
+  std::function<void(QPointF uv)> touchStarted;
+  void touchIsDrag(bool drag) { if (touch == Touch::Touching && touchDrag < 0) touchDrag = drag ? 1 : 0; }
   vr::VROverlayHandle_t panelHandle() const { return panel; }
   // The page needs drawing: a module is (or is about to be) on the panel.
   bool panelWanted() const { return !module.isEmpty(); }
@@ -79,12 +85,18 @@ class WristMenu {
   std::function<void()> changed;
   std::function<void()> togglePanel;
   std::function<void()> showKeyboard;
+  // SteamVR's keyboard is up (set by the owner each frame). SteamVR keeps the controllers' places
+  // from other apps while it is (its typing privacy), so the Bracer works from where the arm and
+  // head last were (SteamVR still carries it on the hand): it stays as it was instead of
+  // retracting, touch waits (the other hand cannot be seen) and its buttons take the laser.
+  bool keyboardUp = false;
+  bool handsHidden() const { return hidden; }
   // Theme colours: the button's face, its edge (gradient from `blue` to `accent`), and the
   // face when touched or open.
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft;
-    drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1;
+    drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1; tipMarkDrawn = -1;
     shellDirty=true;
     for (Item &item : items) item.drawn = -1;
   }
@@ -165,8 +177,17 @@ class WristMenu {
       system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses, vr::k_unMaxTrackedDeviceCount);
       const auto &wrist = poses[hand], &head = poses[vr::k_unTrackedDeviceIndex_Hmd];
       poseOk = placedDevice == hand && wrist.bPoseIsValid && wrist.bDeviceIsConnected && head.bPoseIsValid;
-      if (poseOk) {
-        wristPose = wrist.mDeviceToAbsoluteTracking; headPose = head.mDeviceToAbsoluteTracking;
+      // SteamVR's keyboard hiding the hands: the last places they were seen at.
+      hidden = !poseOk && keyboardUp && lastSeen && placedDevice == hand;
+      if (hidden != hiddenLogged) {
+        hiddenLogged = hidden;
+        log(hidden ? "Bracer: SteamVR's keyboard hides the hands; the Bracer stays as it was and takes the laser"
+                   : "Bracer: the hands are seen again");
+      }
+      if (poseOk) { lastWrist = wrist.mDeviceToAbsoluteTracking; lastHead = head.mDeviceToAbsoluteTracking; lastSeen = true; }
+      if (poseOk || hidden) {
+        poseOk = true;
+        wristPose = lastWrist; headPose = lastHead;
         // The wearer's eyes and the world's up, in the controller's space: the handle turns to face them.
         const vr::HmdMatrix34_t toHand=invertRigid(wristPose);
         viewer=::apply(toHand,column(headPose,3));
@@ -185,7 +206,7 @@ class WristMenu {
         auxShow=auxFacing>=std::cos((settings.angle+(auxShown?4.f:0.f))*kPi/180.f) && auxFacing>facing;
         auxShown=auxShow;
         menuShow=menuShow || ((expanded || railT>0) && auxFacing>=std::cos(std::min(85.f,settings.angle+25.f)*kPi/180.f));
-        if (other < vr::k_unMaxTrackedDeviceCount && poses[other].bPoseIsValid) {
+        if (!hidden && other < vr::k_unMaxTrackedDeviceCount && poses[other].bPoseIsValid) {
           const auto &o = poses[other].mDeviceToAbsoluteTracking;
           // The other controller's tip (from SteamVR's model of it), else nearest its front 15 cm.
           if (haveTip) point = ::apply(o, tip);
@@ -463,7 +484,7 @@ class WristMenu {
     syncLaser();
     // SteamVR's laser on the panel (a setting), once it is all the way up. The laser itself comes
     // on only while it is aimed at (LaserGate), so the game keeps its input otherwise.
-    const bool laser = panelShow && panelT >= 1 && settings.panelInput != WristSettings::Touch;
+    const bool laser = panelShow && panelT >= 1 && (settings.panelInput != WristSettings::Touch || hidden);
     if (laser != laserOn) {
       overlay->SetOverlayInputMethod(panel, laser ? vr::VROverlayInputMethod_Mouse : vr::VROverlayInputMethod_None);
       laserOn = laser;
@@ -691,8 +712,12 @@ class WristMenu {
     const float across = std::max(0.0f, length(rel - face * depth) - radius);
     return std::sqrt(depth * depth + across * across);
   }
-  // Touching the panel: a short touch is a tap; moving while touching scrolls the page under
-  // it; holding still for half a second presses and drags (sliders). Nearby, the tip hovers.
+  // Touching the panel: a short touch is a tap and moving while touching scrolls the page under
+  // it, unless what was touched is dragged (a slider, a colour, something being rearranged: the
+  // page says, touchIsDrag), which is pressed and dragged. Nearby, the tip hovers, and a mark on
+  // the panel shows where the tip is (in a game the panel is drawn over the game's controllers,
+  // so the tip cannot be seen once it is at the panel). The tip may go well through the panel and
+  // still be touching: it cannot be seen there either.
   void touchPanel(vr::IVRSystem *system, const vr::HmdMatrix34_t &world, float w, float h, V3 point) {
     if (!pointer || h <= 0) return;
     const V3 x = unit(column(world, 0)), y = unit(column(world, 1)), z = unit(column(world, 2));
@@ -701,13 +726,15 @@ class WristMenu {
     const bool inside = std::abs(lx) <= w / 2 && std::abs(ly) <= h / 2;
     const QPointF uv(lx / w + 0.5, 0.5 - ly / h);
     const bool contact = inside && lz >= -0.03f && lz <= settings.touch;
-    const bool held = inside && lz >= -0.05f && lz <= settings.touch + 0.008f;  // let go a little farther out
+    const bool held = inside && lz >= -kThrough && lz <= settings.touch + 0.008f;  // let go a little farther out
     const bool near = inside && lz >= -0.03f && lz <= settings.touch + 0.04f;
+    placeTipMark(world, lx, ly, lz, near || (touch != Touch::None && held));
     switch (touch) {
       case Touch::None:
         if (contact) {
-          touch = Touch::Touching; touchStart = touchLast = uv; touchSince.restart();
+          touch = Touch::Touching; touchStart = touchLast = uv; touchSince.restart(); touchDrag = -1;
           pointer(Hover, uv, {}); hovering = true;
+          if (touchStarted) touchStarted(uv);
           system->TriggerHapticPulse(other, 0, 1000);
         } else if (near) {
           if (sinceHover.elapsed() >= 33) { sinceHover.restart(); pointer(Hover, uv, {}); hovering = true; }
@@ -720,11 +747,12 @@ class WristMenu {
         if (!held) {
           pointer(Click, touchStart, {}); touch = Touch::None;
           system->TriggerHapticPulse(other, 0, 2500);
-        } else if (std::hypot(moved.x() * w, moved.y() * h) > 0.006) {
-          touch = Touch::Scrolling; pointer(Scroll, uv, uv - touchLast); touchLast = uv;
-        } else if (touchSince.elapsed() > 500) {
-          touch = Touch::Pressed; pointer(Press, touchStart, {}); touchLast = uv;
+        } else if (touchDrag == 1 || (touchDrag < 0 && touchSince.elapsed() > 500)) {
+          // Something dragged (or no answer from the page): pressed where it was touched, then dragged.
+          touch = Touch::Pressed; pointer(Press, touchStart, {}); touchLast = touchStart;
           system->TriggerHapticPulse(other, 0, 2500);
+        } else if (std::hypot(moved.x() * w, moved.y() * h) > 0.006) {
+          touch = Touch::Scrolling; pointer(Scroll, uv, uv - touchStart); touchLast = uv;
         }
         break;
       }
@@ -739,6 +767,7 @@ class WristMenu {
     }
   }
   void endTouch() {
+    showTipMark(false);
     if (!pointer) return;
     if (touch == Touch::Pressed) pointer(Release, touchLast, {});
     if (touch != Touch::None || hovering) pointer(Leave, touchLast, {});
@@ -1038,7 +1067,7 @@ class WristMenu {
         if (lockShown) lock(system, hit.device);
         return;
       }
-      if (settings.locked && settings.buttonInput == WristSettings::Touch) return;
+      if (settings.locked && settings.buttonInput == WristSettings::Touch && !hidden) return;
       if (hit.target == kTargetButton) {
         if (!shown) return;
         if (settings.locked) pressButton(system, hit.device, wristPose, headPose, "laser");
@@ -1078,7 +1107,7 @@ class WristMenu {
     state = on;
   }
   void syncLaser() {
-    const bool buttons = settings.on && (!settings.locked || settings.buttonInput != WristSettings::Touch);
+    const bool buttons = settings.on && (!settings.locked || settings.buttonInput != WristSettings::Touch || hidden);
     setLaser(handle, buttons && settings.frameworkButton, buttonLaser);
     setLaser(bodyGrip,settings.on && !settings.locked,bodyLaser);
     for (Item &item : items) setLaser(item.handle, buttons, item.laser);
@@ -1169,6 +1198,44 @@ class WristMenu {
     upload(hint, image, kHintW);
   }
   enum class Touch { None, Touching, Scrolling, Pressed };
+  // How far behind the panel the tip may go and still be touching it (metres).
+  static constexpr float kThrough = 0.15f;
+  // Whether the touched thing is dragged: -1 not known yet, 0 no (it scrolls), 1 yes.
+  int touchDrag = -1;
+  // The touch point's mark: a ring on the panel under the tip, filled in while touching.
+  vr::VROverlayHandle_t tipMark = vr::k_ulOverlayHandleInvalid;
+  bool tipMarkShown = false; int tipMarkDrawn = -1;
+  void drawTipMark(int filled) {
+    if (tipMark == vr::k_ulOverlayHandleInvalid || filled == tipMarkDrawn) return;
+    tipMarkDrawn = filled;
+    QImage image(64, 64, QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    QColor ring = colors[1]; ring.setAlphaF(0.95f);
+    p.setPen(QPen(QColor(0, 0, 0, 150), 9)); p.setBrush(Qt::NoBrush); p.drawEllipse(QRectF(9, 9, 46, 46));
+    p.setPen(QPen(ring, 5)); p.setBrush(filled ? QBrush(ring) : QBrush(Qt::NoBrush)); p.drawEllipse(QRectF(9, 9, 46, 46));
+    p.end();
+    overlay->SetOverlayRaw(tipMark, image.bits(), 64, 64, 4);
+  }
+  void showTipMark(bool on) {
+    if (tipMark == vr::k_ulOverlayHandleInvalid || on == tipMarkShown) return;
+    if (on) overlay->ShowOverlay(tipMark); else overlay->HideOverlay(tipMark);
+    tipMarkShown = on;
+  }
+  // On the panel's face under the tip (`lx`, `ly` across and up on the panel, `lz` out from it):
+  // larger the farther out the tip is, filled in once it touches.
+  void placeTipMark(const vr::HmdMatrix34_t &world, float lx, float ly, float lz, bool on) {
+    if (tipMark == vr::k_ulOverlayHandleInvalid) return;
+    if (!on) { showTipMark(false); return; }
+    drawTipMark(lz <= settings.touch ? 1 : 0);
+    const V3 x = unit(column(world, 0)), y = unit(column(world, 1)), z = unit(column(world, 2));
+    const V3 at = column(world, 3) + x * lx + y * ly + z * 0.002f;
+    const vr::HmdMatrix34_t m = fromAxes(x, y, z, at);
+    overlay->SetOverlayTransformAbsolute(tipMark, vr::TrackingUniverseStanding, &m);
+    overlay->SetOverlayWidthInMeters(tipMark, std::clamp(0.008f + std::max(0.0f, lz) * 0.25f, 0.008f, 0.02f));
+    showTipMark(true);
+  }
   vr::IVROverlay *overlay;
   vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid, panel = vr::k_ulOverlayHandleInvalid;
   QString icon;
@@ -1210,6 +1277,9 @@ class WristMenu {
   // `module`: on the panel (or going down); `wanted`: asked for. `ready`: its page is drawn.
   QString module, wanted;
   bool ready = false, resizePage = false, laserOn = false;
+  // The arm and head where they were last seen, and whether SteamVR's keyboard hides them now.
+  vr::HmdMatrix34_t lastWrist{}, lastHead{};
+  bool lastSeen = false, hidden = false, hiddenLogged = false;
   float auxRailSign=1;bool auxShown=false;
   float railT = 0.0f, panelT = 0.0f;
   vr::HmdMatrix34_t panelPose{};

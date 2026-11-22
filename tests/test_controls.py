@@ -235,6 +235,43 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(ran, [('screenshot', False), ('recenter', True), ('passthrough_toggle', False)])
         self.assertEqual([e['ok'] for e in worker.events], [True, True, True])
 
+    def test_visor_actions_use_the_visors_own_requests(self):
+        worker, app = self.worker()
+        calls = []
+
+        async def rpc(which, req):
+            calls.append((which, req['action'], req['arg']))
+            if req['action'] == 'set_visor':
+                from framework.visor import change_visor
+                change_visor(app.store.state['modules'], req['arg']['changes'])
+            return {}
+
+        app.rpc = rpc
+        app.overlay = mock.Mock(visor_armed=False, visor_unlocked=False)
+        app.overlay.send = mock.AsyncMock(return_value=True)
+        run = lambda action: asyncio.run(worker.run(action))
+        # Off: only the switch and the Diagnostics card (which turns the Visor on) do anything.
+        with self.assertRaisesRegex(ValueError, 'The Visor is off'):
+            run('visor_access')
+        self.assertEqual(run('visor_diagnostics'), 'shown')
+        visor = app.store.state['modules']['visor']
+        self.assertTrue(visor['enabled'] and visor['items']['diagnostics']['on'])
+        self.assertEqual(run('visor_diagnostics'), 'hidden')
+        visor = app.store.state['modules']['visor']
+        self.assertTrue(visor['enabled'] and not visor['items']['diagnostics']['on'])
+        # Access: the chord's own message to the headset.
+        self.assertEqual(run('visor_access'), 'on')
+        app.overlay.send.assert_awaited_with({'type': 'visor_chord'})
+        self.assertEqual(run('visor_unlock'), 'unlocked')
+        self.assertEqual(calls[-1], ('main', 'visor_unlock', {'on': True}))
+        self.assertEqual(run('visor_quick_check'), 'started')
+        self.assertEqual(calls[-1], ('main', 'visor_calibrate', {'on': True, 'quick': True}))
+        self.assertEqual(run('visor_toggle'), 'off')
+        self.assertFalse(app.store.state['modules']['visor']['enabled'])
+        # Each is offered for the aux button, in a Visor group.
+        for action in ('visor_access', 'visor_unlock', 'visor_diagnostics', 'visor_toggle', 'visor_quick_check'):
+            self.assertEqual(controls.ACTIONS[action][1], 'Visor')
+
     def test_blocked_game_ignores_knocks(self):
         worker, app = self.worker()
         app.store.state['modules']['controls']['knocks']['blocked_apps'] = ['steam.app.42']

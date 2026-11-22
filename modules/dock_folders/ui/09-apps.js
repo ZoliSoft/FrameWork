@@ -289,6 +289,7 @@
         }, 'fw-tile-close'));
       }
       if (layoutUnlocked) {
+        entry.dataset.fwTouchDrag = '';  // rearranged by a held touch on the Bracer
         entry.addEventListener('pointerdown', event => {
           if (event.target?.closest?.('.fw-tile-edit') || event.target?.closest?.('.fw-tile-close') ||
               event.button > 0) return;
@@ -345,6 +346,7 @@
       row.dataset.fwFolder = folder.id; row.dataset.fwLocation = folder.id;
       if (layoutUnlocked) {
         button.title = 'Tap to expand; drag to reorder ' + folder.name;
+        button.dataset.fwTouchDrag = '';
         button.addEventListener('pointerdown', event => {
           if (event.button > 0) return;
           onPointerCancel();

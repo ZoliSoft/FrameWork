@@ -63,6 +63,7 @@
               Math.max(0, Math.min(1, (event.clientY - box.top) / Math.max(1, box.height))));
         paint();
       };
+      element.dataset.fwTouchDrag = '';  // a touch on the Bracer drags it (not scrolls)
       element.addEventListener('pointerdown', event => {
         if (event.button > 0) return;
         event.preventDefault(); holdRender(); move(event);

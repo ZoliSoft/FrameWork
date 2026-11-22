@@ -144,14 +144,15 @@ def _wifi(interface, runner):
 
 
 def _gpu(sys_root, dev_root):
-    """Read the Frame's MSM render node load, when debugfs exposes it."""
-    result = {'percent': None, 'source': 'MSM DRM render-node debugfs load'}
+    """Read the Frame's MSM GPU load, when debugfs exposes it: the card node's (the render node's
+    always reads 0 on the Frame, 2026-11-22). Each read is the load since the last one."""
+    result = {'percent': None, 'source': 'MSM DRM debugfs load'}
     try:
-        nodes = sorted(dev_root.glob('renderD*'))
+        nodes = sorted(dev_root.glob('card*')) + sorted(dev_root.glob('renderD*'))
     except OSError:
         return result
     for node in nodes:
-        minor = node.name.removeprefix('renderD')
+        minor = node.name.removeprefix('renderD').removeprefix('card')
         if not minor.isdigit():
             continue
         debug = sys_root / 'kernel/debug/dri' / minor
@@ -163,6 +164,31 @@ def _gpu(sys_root, dev_root):
             result['percent'] = load
             break
     return result
+
+
+def temperatures(sys_root=Path('/sys')):
+    """The hottest CPU and GPU thermal zones, in degrees C (None when there are none)."""
+    hottest = {'cpu_c': None, 'gpu_c': None}
+    try:
+        zones = sorted((sys_root / 'class/thermal').glob('thermal_zone*'))
+    except OSError:
+        return hottest
+    for zone in zones:
+        kind, milli = _read(zone / 'type') or '', _number(zone / 'temp')
+        key = 'gpu_c' if kind.startswith('gpu') else 'cpu_c' if kind.startswith('cpu') else None
+        if key is None or milli is None or not -40_000 < milli < 150_000:
+            continue
+        hottest[key] = max(hottest[key] if hottest[key] is not None else -1e9, round(milli / 1000, 1))
+    return hottest
+
+
+def visor_system(previous_cpu=None, *, sys_root=Path('/sys'), proc_root=Path('/proc'), dev_root=Path('/dev/dri')):
+    """The Visor's System card: CPU and GPU load (percent), their temperatures and memory, and the
+    CPU counter for the next reading."""
+    cpu_percent, cpu_ticks = _cpu(proc_root, previous_cpu)
+    memory = _memory(proc_root)
+    return {'cpu': cpu_percent, 'gpu': _gpu(sys_root, dev_root)['percent'], **temperatures(sys_root),
+            'memory_used_mib': memory['used_mib'], 'memory_total_mib': memory['total_mib']}, cpu_ticks
 
 
 def collect(previous_cpu=None, *, sys_root=Path('/sys'), proc_root=Path('/proc'),

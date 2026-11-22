@@ -19,6 +19,9 @@
 // Its binding (native/gaze/bindings_*.json) is /user/head/eyetracking: the Frame's driver makes
 // its eye-tracking component on the headset as "/eyetracking". (/user/eyes_ext/input/gaze_ext,
 // OpenXR's name for it, binds nothing in SteamVR Input.)
+// Lines in on stdin: `rest` (the headset is in standby: read nothing, check in once a second) and
+// `wake` (read again). Resting keeps the connection: a client leaving SteamVR wakes the headset
+// from standby, so stopping this helper whenever the headset rests woke it again a moment later.
 // It exits when stdin closes (the panel ended) or SteamVR quits.
 #include <openvr.h>
 
@@ -28,6 +31,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 // IVRInput_011: SteamVR 2.15's input interface, as the Frame's runtime serves it. The Frame's
 // SDK headers are older (IVRInput_010), so this declares 011 here: it is 010 with the two
@@ -102,20 +106,33 @@ int main(int argc, char **argv) {
   say("ready");
   vr::VRActiveActionSet_t active{};
   active.ulActionSet = set;
-  bool tracked = false, said = false;
+  bool tracked = false, said = false, resting = false;
   int lastFlags = -1;
   float lastYaw = 0, lastPitch = 0;
+  std::string pending;
   for (;;) {
-    // ~30 a second; stdin closing (the panel ended) ends it.
+    // ~30 a second (once a second resting); stdin closing (the panel ended) ends it.
     pollfd in{STDIN_FILENO, POLLIN, 0};
-    if (::poll(&in, 1, 33) > 0) {
+    if (::poll(&in, 1, resting ? 1000 : 33) > 0) {
       char buffer[256];
-      if ((in.revents & (POLLHUP | POLLERR)) || ::read(STDIN_FILENO, buffer, sizeof buffer) <= 0) break;
+      const ssize_t got = (in.revents & POLLIN) ? ::read(STDIN_FILENO, buffer, sizeof buffer) : 0;
+      if (got <= 0) break;
+      pending.append(buffer, size_t(got));
+      for (size_t end; (end = pending.find('\n')) != std::string::npos; pending.erase(0, end + 1)) {
+        const std::string line = pending.substr(0, end);
+        if (line == "rest" || line == "wake") resting = line == "rest";
+      }
+      if (pending.size() > 1024) pending.clear();
     }
     vr::VREvent_t event;
     bool quit = false;
     while (vr::VRSystem()->PollNextEvent(&event, sizeof event)) quit = quit || event.eventType == vr::VREvent_Quit;
     if (quit) break;
+    if (resting) {
+      if (tracked || !said) say("none");
+      tracked = false; said = true;
+      continue;
+    }
     EyeTrackingData data{};
     vr::TrackedDevicePose_t head{};
     const bool read = input->UpdateActionState(&active, sizeof active, 1) == vr::VRInputError_None &&

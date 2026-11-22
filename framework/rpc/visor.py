@@ -1,7 +1,7 @@
 """The Visor's settings (framework/visor.py)."""
 import json
 
-from ..visor import CALIBRATION_TARGETS, change_visor, visor_settings
+from ..visor import CALIBRATION_TARGETS, QUICK_CHECK_TARGETS, change_visor, visor_settings
 from .common import rpc_action
 
 
@@ -21,16 +21,18 @@ class VisorActions:
     @rpc_action('visor_calibrate', which=('main',))
     async def _rpc_visor_calibrate(self, action, arg, which):
         """Starts the eye tracking calibration in the headset (targets to look at in turn; the fit
-        is saved as look.calibration through set_visor), or cancels it."""
-        on = arg.get('on')
-        if not isinstance(on, bool):
+        is saved as look.calibration through set_visor), or cancels it. `quick`: the quick check
+        instead (five targets; how the headset sits now, saved as the calibration's `drift`)."""
+        on, quick = arg.get('on'), arg.get('quick', False)
+        if not isinstance(on, bool) or not isinstance(quick, bool):
             raise ValueError('Choose to start or cancel the calibration')
         if on and not visor_settings(self.store.state['modules'].get('visor'))['enabled']:
             raise ValueError('Turn the Visor on first')
-        if not await self.overlay.send({'type': 'visor_calibrate', 'on': on}):
+        if not await self.overlay.send({'type': 'visor_calibrate', 'on': on, 'quick': quick}):
             raise ValueError('The headset overlay is not running')
         if on:
-            self.overlay.visor_calibration = {'state': 'running', 'step': 0, 'of': CALIBRATION_TARGETS}
+            self.overlay.visor_calibration = {'state': 'running', 'step': 0, 'of': QUICK_CHECK_TARGETS if quick else CALIBRATION_TARGETS,
+                                              **({'check': True} if quick else {})}
         await self.publish()
         return self.state()
 

@@ -45,6 +45,7 @@
       if(!cell||!drag)return null;
       const plan=cuffPlan(wrist,drag.key,Number(cell.dataset.face),Number(cell.dataset.slot));
       cell.classList.add(plan.error?'fw-blocked':plan.swap?'fw-swap':'fw-drop');return plan;};
+    board.dataset.fwTouchDrag='';
     board.addEventListener('pointerdown',event=>{
       const cell=event.target?.closest?.('.fw-cuff-cell')||cells.find(c=>c===event.target);
       const key=cell&&occupant[cell.dataset.face+':'+cell.dataset.slot];
@@ -119,7 +120,7 @@
       else stage._paintCamera?.();
     };
     if(!stage._orbitBound){
-      stage._orbitBound=true;const wrap=value=>((value+180)%360+360)%360-180;
+      stage._orbitBound=true;stage.dataset.fwTouchDrag='';const wrap=value=>((value+180)%360+360)%360-180;
       stage.addEventListener('pointerdown',event=>{
         if(![0,2].includes(event.button)||(event.button===0&&event.target?.closest?.('button,iframe,input,select')))return;
         event.preventDefault();event.stopPropagation();holdRender();

@@ -30,6 +30,36 @@ class GazeHelperSourceTest(unittest.TestCase):
             self.assertEqual([b['path'] for b in bound['bindings']['/actions/visor']['eyetracking']],
                              ['/user/head/eyetracking'])
 
+    def test_resting_keeps_the_connection(self):
+        # A client leaving SteamVR wakes the headset from standby: stopping the helper whenever the
+        # headset rested woke it again within a second, every few seconds (seen on the Frame,
+        # 2026-11-22). Resting, it is told to rest and stays connected; it stops only when not wanted.
+        overlay = (ROOT / 'native/frame_overlay.cpp').read_text()
+        sync = overlay[overlay.index('const auto syncGaze'):]
+        sync = sync[:sync.index('\n  };')]
+        resting = sync[sync.index('if (gazeResting)'):]
+        resting = resting[:resting.index('return;')]
+        self.assertIn('gaze.write("rest\\n")', resting)
+        self.assertNotIn('closeWriteChannel', resting)
+        self.assertNotIn('kill', resting)
+        self.assertIn('gaze.write("wake\\n")', sync)
+        helper = SOURCE.read_text()
+        loop = helper[helper.index('for (;;)'):]
+        self.assertIn('line == "rest"', loop)
+        # Resting, it reads nothing (no input update) and checks in once a second.
+        self.assertLess(loop.index('if (resting)'), loop.index('UpdateActionState'))
+        self.assertIn('resting ? 1000 : 33', loop)
+
+    def test_visor_panel_takes_the_thumbstick(self):
+        # The Visor's Panel and Command Bar scroll with the thumbstick while the laser is on them:
+        # SteamVR sends scroll events only to overlays that ask, and the page turns them into wheels.
+        visor = (ROOT / 'native/overlay/visor.hpp').read_text()
+        ask = visor[visor.index('for (vr::VROverlayHandle_t h : {panelView, barSurface})'):]
+        self.assertIn('VROverlayFlags_SendVRSmoothScrollEvents, true', ask[:ask.index('\n    }')])
+        overlay = (ROOT / 'native/frame_overlay.cpp').read_text()
+        page = overlay[overlay.index('if(visor.draggingNow())visor.released(visor.panelBody);'):]
+        self.assertIn('case vr::VREvent_ScrollSmooth: wheel+=', page[:600])
+
     @unittest.skipUnless((HEADERS / 'openvr.h').is_file(), 'OpenVR headers not found')
     def test_interface_matches_openvr(self):
         header = (HEADERS / 'openvr.h').read_text()

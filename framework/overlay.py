@@ -323,19 +323,20 @@ CALIBRATION_STATES = ('running', 'done', 'failed', 'cancelled')
 def calibration_report(report):
     """The headset's eye tracking calibration report, checked: its state, the target it is on (of
     how many), and when done the targets used, the average error before and after (degrees) and
-    whether the fit is curved; when failed, why."""
+    whether the fit is curved; when failed, why. `check`: it is (or was) the quick check."""
     state = report.get('state')
     if state not in CALIBRATION_STATES:
         return None
     out = {'state': state}
-    for key, high in (('step', 20), ('of', 20), ('points', 20)):
+    for key, high in (('step', 40), ('of', 40), ('points', 40)):
         if type(report.get(key)) is int and 0 <= report[key] <= high:
             out[key] = report[key]
     for key in ('before', 'after'):
         if type(report.get(key)) in (int, float) and 0 <= report[key] < 90:
             out[key] = round(float(report[key]), 1)
-    if isinstance(report.get('curved'), bool):
-        out['curved'] = report['curved']
+    for key in ('curved', 'check'):
+        if isinstance(report.get(key), bool):
+            out[key] = report[key]
     if isinstance(report.get('reason'), str):
         out['reason'] = report['reason'][:200]
     return out

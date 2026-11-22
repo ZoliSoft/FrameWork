@@ -94,8 +94,6 @@
     /* The Visor's own Panel: sized by the Visor, so no resize marks. */
     body.fw-visor-panel-view #fw-resize,body.fw-visor-panel-view #fw-strip-resize,
     body.fw-visor-panel-view #fw-grip-panel{display:none!important}
-    /* The Panel open on the Visor while the Command Bar is mounted there too: one bar in view. */
-    body.fw-visor-panel #framework-main .fw-strip{display:none!important}
     #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
     #fw-grip-panel.fw-on-rail:hover::before,#fw-grip-panel.fw-on-rail.fw-active::before{width:36px}
   </style>
@@ -155,6 +153,11 @@
         let el = document.elementFromPoint(x, y);
         while (el && el !== document.body && !scrolls(el)) el = el.parentElement;
         (el && el !== document.body ? el : document.scrollingElement)?.scrollBy(-dx, -dy);
+      },
+      // Whether a touch at (x, y) (CSS pixels) presses and drags what is there (a slider, a colour,
+      // something being rearranged) rather than scrolling the page.
+      touchDrags(x, y) {
+        return !!document.elementFromPoint(x, y)?.closest?.('input[type=range],[data-fw-touch-drag]');
       },
       // The detached bar has a width of its own, set by dragging its right end.
       stripSized: false,

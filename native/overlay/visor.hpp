@@ -9,7 +9,10 @@
 // is) beside it, toward the middle, its top level with the button's and its rail on the button's
 // side; the button closes it again. It takes the Panel module's opacity, moves with the button,
 // and is moved by its own grip. The clock and battery are in the Command Bar while it shows, else
-// cards at any of eight places. The edges are the wearer's (`edges`, degrees from the middle of
+// cards at any of eight places. The other cards (off until turned on) stand the same way: the
+// Diagnostics card (SteamVR's frame timing, read here through readTimings, as its performance graph
+// shows it), the System card (the Frame's load, temperatures and memory), the Controllers card
+// (readControllers), the Network card and the Notifications card (the service's readings, setInfo). The edges are the wearer's (`edges`, degrees from the middle of
 // the view): each surface's outer edge is placed on them, and a frame shows where they are for a
 // few seconds after they change. Hard follow fixes the Visor to the headset; soft follow lets the
 // head turn a little before it catches up.
@@ -41,9 +44,13 @@
 // load). The ring then shows for a few seconds, to check it.
 // The Visor's Panel opens from its button toward the middle and down, unless the Panel module's
 // `expand` says otherwise ({x: auto|left|right, y: auto|down|up}; auto: toward the middle across,
-// and up when the button is below the middle of the view).
+// and up when the button is below the middle of the view). Moved on its own (its grip, or the laser
+// while unlocked), it opens where it was put instead (`open_at`: its corner nearest the button,
+// degrees), the same way; its button stays where it is.
 #pragma once
+#include <algorithm>
 #include <array>
+#include <deque>
 class Visor {
  public:
   struct Item {
@@ -66,6 +73,12 @@ class Visor {
   float sideTan = std::tan(30 * kDegree), topTan = std::tan(20 * kDegree), bottomTan = std::tan(20 * kDegree);
   int idleSeconds = 20, dwellMs = 300, lingerMs = 1500;
   Item bar, panel, clock, battery;
+  // The other cards (see framework/visor.py CARDS): SteamVR's frame timing, the Frame's load and
+  // temperatures, the controllers' batteries, the Wi-Fi link, Steam's latest notification.
+  Item diagnostics, system, controllers, network, notifications;
+  // The open Panel itself, once moved away from its button: `free` with `atX`, `atY` its corner on
+  // the rail's side (top, or bottom when it opens up), degrees. Not a module of its own.
+  Item panelBody;
   // The headset's battery (percent, -1 unknown) and the clock's format (-1 the locale's).
   int batteryPercent = -1, hour24 = -1;
   bool charging = false;
@@ -76,21 +89,43 @@ class Visor {
   // Uploads a picture (RGBA, premultiplied) to one of the Visor's surfaces without a flash; false
   // when it cannot (the raw upload is used then).
   std::function<bool(vr::VROverlayHandle_t, const QImage &)> texture;
+  // Reads SteamVR's latest frame timings (oldest first) and the display's refresh rate (Hz); the
+  // owner reads them from IVRCompositor and IVRSystem. Asked only while the Diagnostics card shows.
+  std::function<void(std::vector<vr::Compositor_FrameTiming> &, float &)> readTimings;
+  // Reads the controllers' batteries (percent, -1 unknown); asked while the Controllers card is on.
+  struct Controller { bool left = false; int percent = -1; bool charging = false; };
+  std::function<void(std::vector<Controller> &)> readControllers;
 
   Visor(vr::IVROverlay *overlay, const QString &iconPath) : overlay(overlay) {
     QFile file(iconPath);
     if (file.open(QIODevice::ReadOnly)) icon = QString::fromUtf8(file.readAll());
     button = make("com.framework.visor.panel", "FrameWork Visor Panel Button", 12);
-    clockCard = make("com.framework.visor.clock", "FrameWork Visor Clock", 11);
-    batteryCard = make("com.framework.visor.battery", "FrameWork Visor Battery", 11);
+    // Each card: its module, its surface, its size (metres at a metre away) and its picture's pixels.
+    cards = {{&clock, "clock", "Clock", 0.12f, 0.048f, 240, 96},
+             {&battery, "battery", "Battery", 0.10f, 0.048f, 200, 96},
+             {&diagnostics, "diagnostics", "Diagnostics", 0.22f, 0.13f, 440, 260},
+             {&system, "system", "System", 0.17f, 0.075f, 340, 150},
+             {&controllers, "controllers", "Controllers", 0.15f, 0.048f, 300, 96},
+             {&network, "network", "Network", 0.17f, 0.06f, 340, 120},
+             {&notifications, "notifications", "Notifications", 0.24f, 0.06f, 480, 120}};
+    for (Card &c : cards) {
+      const QByteArray key = QByteArray("com.framework.visor.") + c.name, name = "FrameWork Visor " + c.title.toUtf8();
+      c.handle = make(key.constData(), name.constData(), 11);
+      c.laserName = "the Visor's " + c.title.toLower().toStdString() + " card";
+    }
     ring = make("com.framework.visor.hold", "FrameWork Visor Hold", 13);
     barSurface = make("com.framework.visor.bar", "FrameWork Visor Command Bar", 12);
     guide = make("com.framework.visor.edges", "FrameWork Visor Edges", 10);
     target = make("com.framework.visor.target", "FrameWork Visor Calibration Target", 16);
     panelView = make("com.framework.visor.panelview", "FrameWork Visor Panel", 12);
-    if (panelView != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(panelView, vr::VROverlayInputMethod_Mouse);
     cursor = make("com.framework.visor.gaze", "FrameWork Visor Gaze", 16);
-    if (barSurface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(barSurface, vr::VROverlayInputMethod_Mouse);
+    // The Panel and the Command Bar take the laser, and the thumbstick scrolls what it is aimed at
+    // (SteamVR sends scroll events only to surfaces that ask for them).
+    for (vr::VROverlayHandle_t h : {panelView, barSurface}) {
+      if (h == vr::k_ulOverlayHandleInvalid) continue;
+      overlay->SetOverlayInputMethod(h, vr::VROverlayInputMethod_Mouse);
+      overlay->SetOverlayFlag(h, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
+    }
     if (button != vr::k_ulOverlayHandleInvalid) {
       overlay->SetOverlayInputMethod(button, vr::VROverlayInputMethod_Mouse);
       const vr::HmdVector2_t scale = {{1, 1}};
@@ -152,8 +187,24 @@ class Visor {
     if (bar.place != "bottom" && !bar.free) bar.place = "top";
     item(panel, "panel", true, "right", 100);
     if (panel.place != "left" && !panel.free) panel.place = "right";
+    {
+      // Where the open Panel was moved to (none: beside its button).
+      const QJsonValue openAt = items.value("panel").toObject().value("open_at");
+      const bool free = openAt.isObject();
+      const float x = std::clamp(float(openAt.toObject().value("x").toDouble(0)), -60.0f, 60.0f);
+      const float y = std::clamp(float(openAt.toObject().value("y").toDouble(0)), -50.0f, 50.0f);
+      if (&panelBody == held && free && std::abs(x - panelBody.atX) < 0.2f && std::abs(y - panelBody.atY) < 0.2f) held = nullptr;
+      const bool keep = &panelBody == dragging || (&panelBody == held && heldClock.isValid() && heldClock.elapsed() < 3000);
+      if (!keep) { panelBody.free = free; panelBody.place = free ? "free" : ""; panelBody.atX = x; panelBody.atY = y; }
+      panelBody.on = panel.on; panelBody.opacity = panel.opacity;
+    }
     item(clock, "clock", true, "top-right", 90);
     item(battery, "battery", true, "top-right", 90);
+    item(diagnostics, "diagnostics", false, "top-left", 90);
+    item(system, "system", false, "bottom-left", 90);
+    item(controllers, "controllers", false, "bottom-right", 90);
+    item(network, "network", false, "bottom-right", 90);
+    item(notifications, "notifications", false, "top", 90);
     if (zonesMoved) { guideFor.start(); guideDirty = true; }
     guideDirty = guideDirty || unlocked;  // (what the frame shows may have changed)
     const QJsonObject look = v.value("look").toObject();
@@ -184,6 +235,26 @@ class Visor {
     if (percent != batteryPercent || charge != charging || h24 != hour24) redraw = true;
     batteryPercent = percent; charging = charge; hour24 = h24;
   }
+  // The service's readings for the System, Network and Notifications cards (visor_info). A
+  // notification that arrives (not the one there already when the card first heard) shows for a
+  // while on its own.
+  void setInfo(const QJsonObject &o) {
+    if (o.value("system").isObject()) { systemInfo = o.value("system").toObject(); if (card(system).shown) drawCard(card(system)); }
+    if (o.value("network").isObject()) { networkInfo = o.value("network").toObject(); if (card(network).shown) drawCard(card(network)); }
+    if (o.value("notifications").isObject()) {
+      const QJsonObject notes = o.value("notifications").toObject();
+      const QString id = notes.value("latest").toObject().value("id").toString();
+      if (id != noteId) {
+        if (noteKnown && !id.isEmpty()) {
+          noteFresh = true; noteSince.start();
+          log("Visor: a notification arrived");
+        }
+        noteId = id; redraw = true;
+      }
+      noteKnown = true;
+      if (notes != noteInfo) { noteInfo = notes; if (card(notifications).shown) drawCard(card(notifications)); }
+    }
+  }
   // The button chord was completed: interaction on, or off again.
   void chord() { if (enabled) setArmed(!armed); }
   void setProgress(float value) {
@@ -201,9 +272,9 @@ class Visor {
     if (on != unlocked) {
       if (!on && dragging) finishDrag();
       unlocked = on;
-      for (vr::VROverlayHandle_t h : {clockCard, batteryCard})
-        if (h != vr::k_ulOverlayHandleInvalid)
-          overlay->SetOverlayInputMethod(h, on ? vr::VROverlayInputMethod_Mouse : vr::VROverlayInputMethod_None);
+      for (const Card &c : cards)
+        if (c.handle != vr::k_ulOverlayHandleInvalid)
+          overlay->SetOverlayInputMethod(c.handle, on ? vr::VROverlayInputMethod_Mouse : vr::VROverlayInputMethod_None);
       log(on ? "Visor unlocked: modules can be moved with the laser" : "Visor locked");
       if (on) { guideDirty = true; setArmed(true); }
       redraw = true; layoutKey.clear();
@@ -215,6 +286,7 @@ class Visor {
   // `grip`: taken by the Panel's own grip, which moves it locked or not (and is never a click).
   void beginDrag(Item &item, vr::TrackedDeviceIndex_t device, bool grip = false) {
     if ((!unlocked && !grip) || dragging || !haveFrame) return;
+    if (&item == &panelBody && !panelShown) return;
     device = controllerFor(device);
     float hitX = 0, hitY = 0;
     if (device == vr::k_unTrackedDeviceIndexInvalid || !laserAt(device, hitX, hitY)) return;
@@ -227,7 +299,7 @@ class Visor {
     bool down = false;
     dragTrigger = triggerDown(device, down) && down;
     dragSince.start(); used(); layoutKey.clear();
-    log("Visor: the " + nameOf(&item) + " taken by the laser");
+    log(&item == &panelBody ? QString("Visor: the open Panel taken by the laser") : "Visor: the " + nameOf(&item) + " taken by the laser");
   }
   // The laser let go over a module's own surface.
   void released(const Item &item) { if (dragging == &item) finishDrag(); }
@@ -246,13 +318,16 @@ class Visor {
   bool gazeWanted() const {
     if (!enabled) return false;
     if (cal.active || ringShow == 2) return true;
-    for (const Item *i : {&bar, &panel, &clock, &battery}) if (i->on && i->lookOnly) return true;
+    for (const Item *i : modules()) if (i->on && i->lookOnly) return true;
     return false;
   }
   // Eye-tracking calibration, asked by the service (visor_calibrate): a target at 25 places
   // in turn, each looked at until it moves; on (true) starts it again, off cancels it. What
   // happens is reported to the service ({"type": "visor", "calibration": {...}}).
-  void calibrate(bool on) {
+  // `quick`: the quick check instead: five targets (the middle, left, right, up and down), from which
+  // how far the corrected gaze is off now is found (a turn and a shift, as when the headset sits
+  // differently) and corrected on top of the calibration, which is kept.
+  void calibrate(bool on, bool quick = false) {
     if (!on) {
       if (!cal.active) return;
       cal.active = false; targetDirty = true;
@@ -261,6 +336,18 @@ class Visor {
       return;
     }
     if (!enabled) { report("failed", "Turn the Visor on first"); return; }
+    if (quick) {
+      const auto at = [](float edgeTan, float part) { return std::tan(part * std::atan(edgeTan)); };
+      cal = Calibration{};
+      cal.quick = true;
+      cal.targets = {{0, 0}, {at(sideTan, kQuickPart), 0}, {-at(sideTan, kQuickPart), 0},
+                     {0, at(topTan, kQuickPart)}, {0, -at(bottomTan, kQuickPart)}};
+      checkClock.invalidate();
+      cal.active = true; cal.clock.start(); targetDirty = true; gazeSeen = false;
+      report("running");
+      log("Visor eye tracking quick check started");
+      return;
+    }
     // A 5 x 5 grid inside the edges, out to kCalOuter of each (where modules stand, corners too):
     // the middle first, then row by row from the top, each row the other way from the last.
     const auto at = [](float edgeTan, float part) { return std::tan(part * std::atan(edgeTan)); };
@@ -281,6 +368,11 @@ class Visor {
     log("Visor eye tracking calibration started");
   }
   bool calibrating() const { return cal.active; }
+  // The quick check's limits: how far it may move a gaze (degrees) and turn it.
+  static constexpr double kDriftMax = 15, kDriftRoll = 15;
+  static constexpr int kQuickTargets = 5;
+  // The quick check's targets: this part of the way to each edge.
+  static constexpr float kQuickPart = 0.6f;
   // For tests: how long each target waits before it is read, how long it is read, and the first
   // target's extra wait (ms).
   void calibrationTiming(int settle, int sample, int intro) { calSettleMs = settle; calSampleMs = sample; calIntroMs = intro; }
@@ -330,8 +422,8 @@ class Visor {
     if (armed && buttonShown) out.push_back({button, "the Visor's Panel button"});
     if (armed && panelShown) out.push_back({panelView, "the Visor's Panel"});
     if (armed && barShown) out.push_back({barSurface, "the Visor's Command Bar"});
-    if (armed && unlocked && clockShown) out.push_back({clockCard, "the Visor's clock"});
-    if (armed && unlocked && batteryShown) out.push_back({batteryCard, "the Visor's battery"});
+    for (const Card &c : cards)
+      if (armed && unlocked && c.shown) out.push_back({c.handle, c.laserName.c_str()});
   }
   // The Command Bar's page is wanted (mounted, and the Visor on).
   bool barMounted() const { return enabled && bar.on; }
@@ -381,9 +473,22 @@ class Visor {
     if (guideWanted && guideDirty) { guideDirty = false; drawGuide(); }
     if (!guideWanted && guideFor.isValid()) guideFor.invalidate();
     show(guide, guideWanted, guideShown);
-    // The clock's minute changes.
+    // The clock's minute changes; the Diagnostics card's readings, five times a second while it
+    // shows; the controllers' batteries every few seconds while their card is on; a notification
+    // shown on its arrival goes after a while.
     const QString minute = QTime::currentTime().toString("hh:mm");
-    if (minute != drawnMinute && clockWanted()) drawClock();
+    if (minute != drawnMinute && wanted(card(clock))) drawCard(card(clock));
+    if (card(diagnostics).shown && (!sinceTimings.isValid() || sinceTimings.elapsed() >= kTimingsMs)) {
+      sinceTimings.start(); sampleTimings(); drawCard(card(diagnostics));
+    }
+    if (controllers.on && readControllers && (!sinceControllers.isValid() || sinceControllers.elapsed() >= 5000)) {
+      sinceControllers.start();
+      std::vector<Controller> now;
+      readControllers(now);
+      const auto same = [](const Controller &a, const Controller &b) { return a.left == b.left && a.percent == b.percent && a.charging == b.charging; };
+      if (now.size() != hands.size() || !std::equal(now.begin(), now.end(), hands.begin(), same)) { hands = now; redraw = true; }
+    }
+    if (noteFresh && noteSince.elapsed() > kNoteMs) { noteFresh = false; redraw = true; }
     place();
     updateMarkers();
   }
@@ -399,8 +504,44 @@ class Visor {
   vr::IVROverlay *overlay;
   QString icon, drawnMinute, layoutKey;
   QColor colors[4] = {QColor("#17283b"), QColor("#9d66ff"), QColor("#30b9ff"), QColor("#2a3f57")};
-  vr::VROverlayHandle_t button, clockCard, batteryCard, ring, barSurface, guide;
-  bool buttonShown = false, clockShown = false, batteryShown = false, ringShown = false, barShown = false;
+  vr::VROverlayHandle_t button, ring, barSurface, guide;
+  bool buttonShown = false, ringShown = false, barShown = false;
+  // The cards: each module's own surface.
+  struct Card {
+    Item *item; const char *name; QString title; float w, h; int pw, ph;
+    vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
+    bool shown = false;
+    std::string laserName;
+  };
+  std::vector<Card> cards;
+  Card &card(const Item &i) { for (Card &c : cards) if (c.item == &i) return c; return cards.front(); }
+  const Card *cardOf(const Item *i) const { for (const Card &c : cards) if (c.item == i) return &c; return nullptr; }
+  // Every module: the Command Bar, the Panel, then the cards.
+  std::vector<Item *> modules() { std::vector<Item *> out{&bar, &panel}; for (Card &c : cards) out.push_back(c.item); return out; }
+  std::vector<const Item *> modules() const {
+    std::vector<const Item *> out{&bar, &panel};
+    for (const Card &c : cards) out.push_back(c.item);
+    return out;
+  }
+  // The Diagnostics card: SteamVR's frames (the latest kFrames: CPU and GPU milliseconds, and
+  // whether it was reprojected or followed by dropped frames), the refresh rate, and when it read.
+  struct Frame { float cpu = 0, gpu = 0, interval = 0; bool reprojected = false; int dropped = 0; };
+  static constexpr size_t kFrames = 120;
+  static constexpr qint64 kTimingsMs = 200;
+  std::deque<Frame> frames;
+  uint32_t lastFrameIndex = 0;
+  float refreshHz = 0;
+  QElapsedTimer sinceTimings;
+  // The controllers' batteries, as last read.
+  std::vector<Controller> hands;
+  QElapsedTimer sinceControllers;
+  // The service's readings (visor_info): the System, Network and Notifications cards'.
+  QJsonObject systemInfo, networkInfo, noteInfo;
+  // The latest notification's id, and whether it arrived lately (shown for kNoteMs).
+  QString noteId;
+  bool noteKnown = false, noteFresh = false;
+  QElapsedTimer noteSince;
+  static constexpr qint64 kNoteMs = 10000;
   bool guideShown = false, guideDirty = false;
   QElapsedTimer guideFor;
   float barW = 0, barH = 0, barAlpha = -1;
@@ -421,6 +562,14 @@ class Visor {
     std::vector<double> w[2];
   };
   GazeFit gazeFit;
+  // The quick check's correction (how the headset sits now): the gaze as read is turned by `roll`
+  // degrees about straight ahead and moved `x`, `y` degrees, to what it would have read when the
+  // calibration was made, before the calibration's fit corrects it.
+  struct Drift { double x = 0, y = 0, roll = 0; } drift;
+  static void applyDrift(const Drift &d, double yaw, double pitch, double &outYaw, double &outPitch) {
+    const double r = d.roll * kDegree, c = std::cos(r), s = std::sin(r);
+    outYaw = c * yaw - s * pitch + d.x; outPitch = s * yaw + c * pitch + d.y;
+  }
   // The thin-plate spline's kernel, r² log r, from r².
   static double kernel(double r2) { return r2 > 1e-12 ? 0.5 * r2 * std::log(r2) : 0.0; }
   static void correct(const GazeFit &fit, double yaw, double pitch, double &outYaw, double &outPitch) {
@@ -485,6 +634,9 @@ class Visor {
   }
   void loadCalibration(const QJsonObject &fix) {
     gazeFit = GazeFit{};
+    const QJsonObject d = fix.value("drift").toObject();
+    drift = Drift{std::clamp(d.value("x").toDouble(0), -kDriftMax, kDriftMax), std::clamp(d.value("y").toDouble(0), -kDriftMax, kDriftMax),
+                  std::clamp(d.value("roll").toDouble(0), -kDriftRoll, kDriftRoll)};
     const QJsonArray rows = fix.value("points").toArray();
     if (!rows.isEmpty()) {
       std::vector<std::array<float, 4>> points;
@@ -528,6 +680,7 @@ class Visor {
   // target was, degrees from the headset) for it and the medians kept for each target.
   struct Calibration {
     bool active = false, sampling = false;
+    bool quick = false;  // the quick check: five targets, for how the headset sits now
     int step = 0;
     QElapsedTimer clock;
     std::vector<std::array<float, 2>> targets;
@@ -566,6 +719,8 @@ class Visor {
   // its opacity as set, and whether its button is right of it.
   vr::VROverlayHandle_t panelView = vr::k_ulOverlayHandleInvalid;
   float panelW = 0, panelH = 0, panelAlpha = -1;
+  // The open Panel's corner on the rail's side as last placed (degrees): where a move starts.
+  mutable float panelCornerX = 0, panelCornerY = 0;
   bool panelShown = false, panelRight = true;
   QElapsedTimer dragSince, heldClock;
   QString gazeState = "off";
@@ -599,10 +754,19 @@ class Visor {
   bool showing(const Item &i) const {
     return unlocked || (i.lookOnly ? armed || i.revealed : !i.armedOnly || armed);
   }
-  // The Command Bar shows its own clock and battery: the cards stand in only while it is not shown.
   bool barWanted() const { return bar.on && barW > 0 && barH > 0 && showing(bar); }
-  bool clockWanted() const { return clock.on && !barWanted() && showing(clock); }
-  bool batteryWanted() const { return battery.on && !barWanted() && batteryPercent >= 0 && showing(battery); }
+  // A card has something to show: the Command Bar shows its own clock and battery (the cards stand
+  // in only while it is not shown); the battery once known, the controllers once seen, and a
+  // notification while it is new (or while interaction is on, or on a look, the latest).
+  bool cardHas(const Card &c, bool barThere) const {
+    const Item *i = c.item;
+    if (i == &clock) return !barThere;
+    if (i == &battery) return !barThere && batteryPercent >= 0;
+    if (i == &controllers) return !hands.empty();
+    if (i == &notifications) return !noteId.isEmpty() && (noteFresh || i->lookOnly || armed || unlocked);
+    return true;
+  }
+  bool wanted(const Card &c) const { return c.item->on && cardHas(c, barWanted()) && showing(*c.item); }
   // The button stays while its Panel is open (it closes it again).
   bool buttonWanted() const { return panel.on && (panelOpen || showing(panel)); }
 
@@ -651,15 +815,16 @@ class Visor {
     }
     if (gazeTracked) {
       // As the wearer's calibration corrects it.
-      double cy = 0, cp = 0;
-      correct(gazeFit, smoothYaw, smoothPitch, cy, cp);
+      double ry = 0, rp = 0, cy = 0, cp = 0;
+      applyDrift(drift, smoothYaw, smoothPitch, ry, rp);
+      correct(gazeFit, ry, rp, cy, cp);
       const float a = float(cy) / 57.29578f, b = float(cp) / 57.29578f;
       const V3 g = x * (std::sin(a) * std::cos(b)) + y * std::sin(b) + z * (-std::cos(a) * std::cos(b));
       const float lx = dot(g, vx), ly = dot(g, vy), lz = dot(g, vz);
       if (lz < -0.05f) { gx = lx / -lz; gy = ly / -lz; seen = true; }
     }
     gazeSeen = seen; gazeX = gx; gazeY = gy;
-    for (Item *i : {&bar, &panel, &clock, &battery}) {
+    for (Item *i : modules()) {
       if (!i->lookOnly) continue;
       // (While calibrating, a look reveals nothing: the wearer is looking at the targets.)
       const bool toward = seen && !cal.active && i->on && lookingAt(*i, gx, gy, ringDeg + (i->revealed ? kKeepDeg : 0));
@@ -712,7 +877,7 @@ class Visor {
     }
     cal.samples.clear(); cal.sampling = false; targetDirty = true;
     ++cal.step; cal.clock.restart();
-    if (cal.step >= int(cal.targets.size())) finishCalibration();
+    if (cal.step >= int(cal.targets.size())) { if (cal.quick) finishQuickCheck(); else finishCalibration(); }
     else report("running");
   }
   // The least-squares fit, over `points`, of where the targets were (column 2 + `of`) to the first
@@ -809,6 +974,7 @@ class Visor {
       return;
     }
     gazeFit = spline ? best : straight;
+    drift = Drift{};  // a new calibration starts with no quick-check correction
     double before = 0;
     for (const auto &p : cal.points) before += std::hypot(p[0] - p[2], p[1] - p[3]);
     before /= n;
@@ -827,9 +993,97 @@ class Visor {
           .arg(spline ? QString("spline, smoothing %1").arg(bestSmooth) : QString("straight")).arg(n).arg(of)
           .arg(before, 0, 'f', 1).arg(after, 0, 'f', 1));
   }
+  // The quick check done: the turn and shift of the readings that best bring the calibration's
+  // corrected gaze onto the targets, saved with the calibration as its `drift`. The middle and both
+  // sides are needed (a turn is told from the two sides).
+  void finishQuickCheck() {
+    cal.active = false; targetDirty = true;
+    const int n = int(cal.points.size()), of = int(cal.targets.size());
+    bool left = false, right = false;
+    for (const auto &p : cal.points) { left = left || p[2] < -5; right = right || p[2] > 5; }
+    if (n < 4 || !left || !right) {
+      report("failed", QString("The eyes were read steadily at %1 of the %2 targets, both sides among at least 4 of them "
+                               "are needed: look at the dot in each until it moves").arg(n).arg(of));
+      return;
+    }
+    // The turn and shift of the readings that bring the calibration's corrected gaze onto the
+    // targets: least squares by Gauss-Newton (three unknowns from at least four targets), from none.
+    const auto residuals = [&](const Drift &t, std::vector<double> &out) {
+      out.clear();
+      for (const auto &p : cal.points) {
+        double ry = 0, rp = 0, y = 0, q = 0;
+        applyDrift(t, p[0], p[1], ry, rp);
+        correct(gazeFit, ry, rp, y, q);
+        out.push_back(y - p[2]); out.push_back(q - p[3]);
+      }
+    };
+    const auto cost = [](const std::vector<double> &r) { double c = 0; for (double v : r) c += v * v; return c; };
+    Drift d;
+    std::vector<double> r, rd;
+    residuals(d, r);
+    for (int iteration = 0; iteration < 20; ++iteration) {
+      // The slopes, numerically, for roll, x and y.
+      double jtj[3][3] = {}, jtr[3] = {};
+      std::vector<std::vector<double>> j(3);
+      for (int k = 0; k < 3; ++k) {
+        Drift t = d;
+        (k == 0 ? t.roll : k == 1 ? t.x : t.y) += 0.01;
+        residuals(t, rd);
+        j[size_t(k)].resize(r.size());
+        for (size_t i = 0; i < r.size(); ++i) j[size_t(k)][i] = (rd[i] - r[i]) / 0.01;
+      }
+      for (int a = 0; a < 3; ++a) {
+        for (size_t i = 0; i < r.size(); ++i) jtr[a] += j[size_t(a)][i] * r[i];
+        for (int b = 0; b < 3; ++b) for (size_t i = 0; i < r.size(); ++i) jtj[a][b] += j[size_t(a)][i] * j[size_t(b)][i];
+      }
+      // Solve (JtJ + a little) step = -Jt r (Cramer's rule for three unknowns).
+      for (int a = 0; a < 3; ++a) jtj[a][a] *= 1.0001;
+      const auto det = [](const double m[3][3]) {
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+               m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      };
+      const double whole = det(jtj);
+      if (std::abs(whole) < 1e-12) break;
+      double step[3];
+      for (int k = 0; k < 3; ++k) {
+        double m[3][3];
+        for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) m[a][b] = b == k ? -jtr[a] : jtj[a][b];
+        step[k] = det(m) / whole;
+      }
+      Drift next{d.x + step[1], d.y + step[2], d.roll + step[0]};
+      std::vector<double> rn;
+      residuals(next, rn);
+      if (cost(rn) >= cost(r)) break;
+      d = next; r = rn;
+      if (std::abs(step[0]) + std::abs(step[1]) + std::abs(step[2]) < 1e-4) break;
+    }
+    if (std::abs(d.roll) > kDriftRoll || std::abs(d.x) > kDriftMax || std::abs(d.y) > kDriftMax) {
+      report("failed", "The eyes read too far off for a quick check: calibrate again");
+      return;
+    }
+    double before = 0, after = 0;
+    {
+      std::vector<double> r0;
+      residuals(Drift{}, r0);
+      for (size_t i = 0; i + 1 < r0.size(); i += 2) { before += std::hypot(r0[i], r0[i + 1]); after += std::hypot(r[i], r[i + 1]); }
+    }
+    before /= n; after /= n;
+    d.x = std::round(d.x * 100) / 100; d.y = std::round(d.y * 100) / 100; d.roll = std::round(d.roll * 100) / 100;
+    drift = d;
+    QJsonObject saved = lastLoaded.value("look").toObject().value("calibration").toObject();
+    saved["drift"] = QJsonObject{{"x", d.x}, {"y", d.y}, {"roll", d.roll}};
+    const QJsonObject change{{"look", QJsonObject{{"calibration", saved}}}};
+    sendLine(QJsonObject{{"type", "rpc"}, {"request", QJsonObject{{"id", kRpcId}, {"action", "set_visor"},
+                                                               {"arg", QJsonObject{{"changes", change}}}}}});
+    report("done", QString(), n, before, after, false);
+    checkClock.start();
+    log(QString("Visor eye tracking checked at %1 of %2 targets: off by %3 degrees on average, %4 now (turned %5 degrees, "
+                "moved %6, %7)").arg(n).arg(of).arg(before, 0, 'f', 1).arg(after, 0, 'f', 1).arg(d.roll).arg(d.x).arg(d.y));
+  }
   void report(const QString &state, const QString &reason = QString(), int points = -1, double before = -1,
               double after = -1, bool curved = false) {
     QJsonObject o{{"state", state}, {"step", cal.step}, {"of", int(cal.targets.size())}};
+    if (cal.quick) o["check"] = true;
     if (state == "done") o["curved"] = curved;
     if (!reason.isEmpty()) { o["reason"] = reason; log("Visor eye tracking calibration: " + reason); }
     if (points >= 0) o["points"] = points;
@@ -916,8 +1170,9 @@ class Visor {
   void size(const Item &i, float &w, float &h) const {
     if (&i == &bar) { w = barW > 0 ? barW : 0.30f; h = barH > 0 ? barH : 0.05f; }
     else if (&i == &panel) { w = 0.07f; h = 0.07f; }
-    else if (&i == &clock) { w = 0.12f; h = 0.048f; }
-    else { w = 0.10f; h = 0.048f; }
+    else if (&i == &panelBody) { w = h = 0; }  // its corner: kept inside the edges
+    else if (const Card *c = cardOf(&i)) { w = c->w; h = c->h; }
+    else { w = h = 0; }
   }
   // `x`, `y` (degrees) kept so a free module of that size stays inside the edges. The Command
   // Bar's point is its held edge: its top above the middle of the view, its bottom below.
@@ -939,6 +1194,7 @@ class Visor {
   }
   // Where a module is now, as a free `at` (degrees): from its place in the layout when shown.
   void currentAt(const Item &item, float &x, float &y) const {
+    if (&item == &panelBody) { x = panelCornerX; y = panelCornerY; return; }
     for (const Slot &s : layout()) {
       if (s.item != &item) continue;
       const float px = s.pose.m[0][3], py = s.pose.m[1][3];
@@ -949,7 +1205,10 @@ class Visor {
     }
   }
   static QString nameOf(const Item *i, const Visor &v) {
-    return i == &v.bar ? "bar" : i == &v.panel ? "panel" : i == &v.clock ? "clock" : "battery";
+    if (i == &v.bar) return "bar";
+    if (i == &v.panel || i == &v.panelBody) return "panel";
+    const Card *c = v.cardOf(i);
+    return c ? c->name : "card";
   }
   QString nameOf(const Item *i) const { return nameOf(i, *this); }
   // The controller the laser came from (else the dashboard's, else either hand).
@@ -1033,10 +1292,12 @@ class Visor {
     held = item; heldClock.start();
     const QString name = nameOf(item);
     const QJsonObject at{{"x", x}, {"y", y}};
-    const QJsonObject change{{"items", QJsonObject{{name, QJsonObject{{"place", "free"}, {"at", at}}}}}};
+    // The open Panel keeps its own place; its button stays where it is.
+    const QJsonObject change{{"items", QJsonObject{{name, item == &panelBody ? QJsonObject{{"open_at", at}}
+                                                                              : QJsonObject{{"place", "free"}, {"at", at}}}}}};
     sendLine(QJsonObject{{"type", "rpc"}, {"request", QJsonObject{{"id", kRpcId}, {"action", "set_visor"},
                                                                {"arg", QJsonObject{{"changes", change}}}}}});
-    log(QString("Visor: the %1 placed at %2, %3 degrees").arg(name).arg(x).arg(y));
+    log(QString("Visor: the %1 placed at %2, %3 degrees").arg(item == &panelBody ? QString("open Panel") : name).arg(x).arg(y));
     layoutKey.clear();
   }
   // A pose at `local` (headset coordinates) turned to face the eyes.
@@ -1096,8 +1357,8 @@ class Visor {
     std::vector<Slot> parts;
     const bool barThere = zones ? bar.on && barW > 0 && barH > 0 : barShown;
     if (zones ? panel.on : buttonShown) parts.push_back({button, 0.07f, 0.07f, &panel});
-    if (zones ? clock.on && !barThere : clockShown) parts.push_back({clockCard, 0.12f, 0.048f, &clock});
-    if (zones ? battery.on && !barThere : batteryShown) parts.push_back({batteryCard, 0.10f, 0.048f, &battery});
+    for (const Card &c : cards)
+      if (zones ? c.item->on && cardHas(c, barThere) : c.shown) parts.push_back({c.handle, c.w, c.h, c.item});
     std::vector<Slot> out;
     if (barThere) {
       // Held by its top edge at the top slot (it grows downward), by its bottom edge at the bottom.
@@ -1169,6 +1430,9 @@ class Visor {
     QString key = QString("%1 %2 %3 %4 %5").arg(hard).arg(distance).arg(sideTan).arg(topTan).arg(bottomTan);
     for (const Slot &s : parts)
       key += QString(" %1:%2:%3:%4").arg(quintptr(s.handle)).arg(s.item->place).arg(s.pose.m[0][3], 0, 'f', 4).arg(s.pose.m[1][3], 0, 'f', 4);
+    if (panelOpen)
+      key += QString(" open:%1:%2:%3:%4:%5").arg(panelBody.free).arg(panelBody.atX, 0, 'f', 2).arg(panelBody.atY, 0, 'f', 2)
+                 .arg(panelW, 0, 'f', 4).arg(panelH, 0, 'f', 4);
     const bool changed = key != layoutKey;
     layoutKey = key;
     for (const Slot &s : parts) {
@@ -1211,6 +1475,24 @@ class Visor {
     for (const Slot &s : parts) if (s.item == &panel) slot = &s;
     if (!slot) return false;
     const V3 b = column(slot->pose, 3);
+    if (panelBody.free) {
+      // Moved on its own: its corner on the rail's side where it was put, opening away from it as
+      // `expand` says (auto: toward the middle, and up below the middle of the view).
+      float ax = 0, ay = 0;
+      clampAt(panelBody, 0, 0, panelBody.atX, panelBody.atY, ax, ay);
+      const V3 a{std::tan(ax * kDegree) * distance, std::tan(ay * kDegree) * distance, -distance};
+      right = panel.expandX == "left" ? true : panel.expandX == "right" ? false : a.x >= 0;
+      const bool up = panel.expandY == "up" || (panel.expandY != "down" && a.y < -0.02f * distance);
+      const float side = right ? 1.0f : -1.0f;
+      w = panelW * distance; h = panelH * distance;
+      const float roomW = std::max(0.05f, (side * a.x + sideTan * distance) * 0.97f);
+      const float roomH = std::max(0.05f, (up ? topTan * distance - a.y : a.y + bottomTan * distance) * 0.97f);
+      const float scale = std::min({1.0f, roomW / w, roomH / h});
+      w *= scale; h *= scale;
+      local = fit(V3{a.x - side * w / 2, up ? a.y + h / 2 : a.y - h / 2, -distance}, w, h, 0, 0);
+      panelCornerX = ax; panelCornerY = ay;
+      return true;
+    }
     const float half = 0.035f * distance, gap = 0.012f * distance;
     // `right`: the button is right of the Panel (it opens to the left).
     right = panel.expandX == "left" ? true : panel.expandX == "right" ? false : b.x >= 0;
@@ -1222,6 +1504,9 @@ class Visor {
     const float scale = std::min({1.0f, roomW / w, roomH / h});
     w *= scale; h *= scale;
     local = fit(V3{b.x - side * (half + gap + w / 2), up ? b.y - half + h / 2 : b.y + half - h / 2, -distance}, w, h, 0, 0);
+    // Its corner on the rail's side, as a place it could be moved from (degrees).
+    panelCornerX = std::atan2(local.x + side * w / 2, distance) / kDegree;
+    panelCornerY = std::atan2(local.y + (up ? -h / 2 : h / 2), distance) / kDegree;
     return true;
   }
   void placePanel(const std::vector<Slot> &parts, bool changed) {
@@ -1247,8 +1532,8 @@ class Visor {
   }
   void hideAll() {
     show(barSurface, false, barShown);
-    show(button, false, buttonShown); show(clockCard, false, clockShown);
-    show(batteryCard, false, batteryShown); show(ring, false, ringShown);
+    show(button, false, buttonShown); show(ring, false, ringShown);
+    for (Card &c : cards) show(c.handle, false, c.shown);
     show(guide, false, guideShown); guideFor.invalidate();
     show(target, false, targetShown); show(cursor, false, cursorShown);
     show(panelView, false, panelShown);
@@ -1263,7 +1548,7 @@ class Visor {
     overlay->SetOverlayRaw(h, image.bits(), uint32_t(image.width()), uint32_t(image.height()), 4);
   }
   // A card: the theme's surface (at the item's opacity), the accent's edge while interaction is on.
-  QImage card(int w, int h, float opacity) const {
+  QImage cardImage(int w, int h, float opacity) const {
     QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
     QPainter p(&image);
@@ -1272,42 +1557,208 @@ class Visor {
     QColor edge = armed ? colors[1] : colors[3];
     edge.setAlphaF(armed ? 1.0f : 0.8f * opacity);
     p.setPen(QPen(edge, armed ? 4 : 2)); p.setBrush(face);
-    p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), h * 0.32, h * 0.32);
+    const qreal round = std::min<qreal>(h * 0.32, 30);
+    p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), round, round);
     return image;
   }
-  void drawClock() {
-    const QTime now = QTime::currentTime();
-    drawnMinute = now.toString("hh:mm");
-    QImage image = card(240, 96, clock.opacity);
+  void drawCard(Card &c) {
+    QImage image = cardImage(c.pw, c.ph, c.item->opacity);
     QPainter p(&image);
-    p.setRenderHint(QPainter::TextAntialiasing);
-    QFont font = p.font(); font.setPixelSize(48); font.setBold(true); p.setFont(font);
-    p.setPen(QColor(255, 255, 255, int(255 * clock.opacity)));
-    const bool h24 = hour24 == 1 || (hour24 < 0 && !QLocale().timeFormat(QLocale::ShortFormat).contains("AP", Qt::CaseInsensitive));
-    p.drawText(image.rect(), Qt::AlignCenter, now.toString(h24 ? "HH:mm" : "h:mm"));
+    p.setRenderHint(QPainter::Antialiasing); p.setRenderHint(QPainter::TextAntialiasing);
+    const float o = c.item->opacity;
+    const QColor text(255, 255, 255, int(255 * o)), dim(255, 255, 255, int(170 * o));
+    const auto font = [&](int px, bool bold) { QFont f = p.font(); f.setPixelSize(px); f.setBold(bold); p.setFont(f); };
+    const auto tinted = [&](QColor color) { color.setAlphaF(o); return color; };
+    const QColor warn = tinted(QColor("#ffb020")), bad = tinted(QColor("#ff4d4d"));
+    const Item *i = c.item;
+    if (i == &clock) {
+      const QTime now = QTime::currentTime();
+      drawnMinute = now.toString("hh:mm");
+      font(48, true); p.setPen(text);
+      const bool h24 = hour24 == 1 || (hour24 < 0 && !QLocale().timeFormat(QLocale::ShortFormat).contains("AP", Qt::CaseInsensitive));
+      p.drawText(image.rect(), Qt::AlignCenter, now.toString(h24 ? "HH:mm" : "h:mm"));
+    } else if (i == &battery) {
+      drawBatteryIcon(p, QRectF(26, 30, 56, 36), batteryPercent, charging, text, o);
+      font(38, true); p.setPen(text);
+      p.drawText(QRectF(96, 0, 100, 96), Qt::AlignVCenter | Qt::AlignLeft,
+                 QString::number(batteryPercent) + (charging ? QString::fromUtf8("⚡") : "%"));
+    } else if (i == &diagnostics) {
+      drawDiagnostics(p, c, text, dim, warn, bad);
+    } else if (i == &system) {
+      const auto number = [&](const char *key) { const QJsonValue v = systemInfo.value(key); return v.isDouble() ? v.toDouble() : -1.0; };
+      const auto row = [&](qreal y, const QString &name, double load, double temp) {
+        font(26, true); p.setPen(dim); p.drawText(QRectF(24, y, 80, 40), Qt::AlignVCenter | Qt::AlignLeft, name);
+        font(30, true); p.setPen(load >= 90 ? warn : text);
+        p.drawText(QRectF(100, y, 110, 40), Qt::AlignVCenter | Qt::AlignLeft, load < 0 ? QString::fromUtf8("–") : QString::number(qRound(load)) + "%");
+        p.setPen(temp >= 80 ? bad : temp >= 65 ? warn : text);
+        p.drawText(QRectF(210, y, 110, 40), Qt::AlignVCenter | Qt::AlignRight,
+                   temp < 0 ? QString::fromUtf8("–") : QString::number(qRound(temp)) + QString::fromUtf8("°C"));
+      };
+      row(14, "CPU", number("cpu"), number("cpu_c"));
+      row(54, "GPU", number("gpu"), number("gpu_c"));
+      const double used = number("memory_used_mib"), total = number("memory_total_mib");
+      font(26, true); p.setPen(dim); p.drawText(QRectF(24, 94, 80, 40), Qt::AlignVCenter | Qt::AlignLeft, "RAM");
+      font(30, true); p.setPen(text);
+      p.drawText(QRectF(100, 94, 220, 40), Qt::AlignVCenter | Qt::AlignLeft,
+                 used < 0 || total <= 0 ? QString::fromUtf8("–")
+                                        : QString("%1 / %2 GB").arg(used / 1024, 0, 'f', 1).arg(total / 1024, 0, 'f', 1));
+    } else if (i == &controllers) {
+      qreal x = 22;
+      for (bool left : {true, false}) {
+        const auto hand = std::find_if(hands.begin(), hands.end(), [&](const Controller &h) { return h.left == left; });
+        font(28, true); p.setPen(dim); p.drawText(QRectF(x, 0, 24, 96), Qt::AlignVCenter | Qt::AlignLeft, left ? "L" : "R");
+        const int percent = hand == hands.end() ? -1 : hand->percent;
+        drawBatteryIcon(p, QRectF(x + 28, 36, 40, 24), percent, hand != hands.end() && hand->charging, text, o);
+        font(28, true); p.setPen(percent >= 0 && percent < 20 ? warn : text);
+        p.drawText(QRectF(x + 76, 0, 74, 96), Qt::AlignVCenter | Qt::AlignLeft,
+                   percent < 0 ? QString::fromUtf8("–") : QString::number(percent) + (hand->charging ? QString::fromUtf8("⚡") : "%"));
+        x += 140;
+      }
+    } else if (i == &network) {
+      const bool connected = networkInfo.value("connected").toBool(false);
+      const double dbm = networkInfo.value("signal_dbm").toDouble(0);
+      // Four bars, as strong as the signal: -55 dBm or better all four, below -85 none.
+      const int bars = !connected ? 0 : dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -75 ? 2 : dbm >= -85 ? 1 : 0;
+      for (int b = 0; b < 4; ++b) {
+        QColor color = b < bars ? (bars <= 1 ? warn : tinted(colors[2])) : QColor(255, 255, 255, int(60 * o));
+        p.setPen(Qt::NoPen); p.setBrush(color);
+        p.drawRoundedRect(QRectF(24 + b * 14, 70 - (b + 1) * 12, 9, (b + 1) * 12), 2, 2);
+      }
+      font(28, true); p.setPen(text);
+      const double ghz = networkInfo.value("frequency_mhz").toDouble(0) / 1000, rate = networkInfo.value("rx_mbps").toDouble(0);
+      p.drawText(QRectF(96, 10, 236, 40), Qt::AlignVCenter | Qt::AlignLeft,
+                 !connected ? QString("No Wi-Fi") : QString("%1 dBm").arg(qRound(dbm)) +
+                   (ghz > 0 ? QString::fromUtf8(" · %1 GHz").arg(ghz, 0, 'f', ghz < 3 ? 1 : 0) : QString()));
+      font(24, false); p.setPen(dim);
+      const int links = networkInfo.value("links").toInt(0);
+      const QString stream = networkInfo.value("streaming").toBool(false)
+                               ? (links > 1 ? QString("Streaming, %1 links").arg(links) : QString("Streaming"))
+                               : QString("Not streaming");
+      p.drawText(QRectF(24, 72, 308, 40), Qt::AlignVCenter | Qt::AlignLeft,
+                 (rate > 0 ? QString("%1 Mb/s").arg(qRound(rate)) + QString::fromUtf8(" · ") : QString()) + stream);
+    } else if (i == &notifications) {
+      const QJsonObject latest = noteInfo.value("latest").toObject();
+      const int unread = noteInfo.value("unread").toInt(0);
+      font(28, true); p.setPen(text);
+      const QFontMetrics titleFont(p.font());
+      const qreal right = unread > 0 ? c.pw - 80 : c.pw - 24;
+      p.drawText(QRectF(24, 12, right - 24, 44), Qt::AlignVCenter | Qt::AlignLeft,
+                 titleFont.elidedText(latest.value("title").toString(), Qt::ElideRight, int(right - 24)));
+      font(24, false); p.setPen(dim);
+      p.drawText(QRectF(24, 62, c.pw - 48, 44), Qt::AlignVCenter | Qt::AlignLeft,
+                 QFontMetrics(p.font()).elidedText(latest.value("detail").toString(), Qt::ElideRight, c.pw - 48));
+      if (unread > 0) {
+        p.setPen(Qt::NoPen); p.setBrush(tinted(colors[1]));
+        p.drawEllipse(QRectF(c.pw - 66, 14, 44, 40));
+        font(24, true); p.setPen(text);
+        p.drawText(QRectF(c.pw - 66, 14, 44, 40), Qt::AlignCenter, unread > 99 ? "99+" : QString::number(unread));
+      }
+    }
     p.end();
-    upload(clockCard, image);
+    upload(c.handle, image);
   }
-  void drawBattery() {
-    QImage image = card(200, 96, battery.opacity);
-    QPainter p(&image);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QColor text(255, 255, 255, int(255 * battery.opacity));
-    // The battery's outline, filled to its charge (the accent; amber under 20%).
-    const QRectF body(26, 30, 56, 36);
-    p.setPen(QPen(text, 4)); p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(body, 6, 6);
-    p.fillRect(QRectF(body.right() + 2, 41, 6, 14), text);
-    QColor fill = batteryPercent < 20 && !charging ? QColor("#ffb020") : colors[2];
-    fill.setAlphaF(battery.opacity);
+  // A battery's outline, filled to its charge (the theme's blue; amber under 20% unless charging);
+  // unknown (-1): empty.
+  void drawBatteryIcon(QPainter &p, const QRectF &body, int percent, bool charge, const QColor &text, float o) const {
+    const qreal line = body.height() > 30 ? 4 : 3, gap = line + 1;
+    p.setPen(QPen(text, line)); p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(body, body.height() / 6, body.height() / 6);
+    p.fillRect(QRectF(body.right() + 2, body.center().y() - body.height() / 5, body.height() / 6, body.height() * 2 / 5), text);
+    if (percent < 0) return;
+    QColor fill = percent < 20 && !charge ? QColor("#ffb020") : colors[2];
+    fill.setAlphaF(o);
     p.setPen(Qt::NoPen); p.setBrush(fill);
-    p.drawRoundedRect(QRectF(body.left() + 5, body.top() + 5, (body.width() - 10) * std::clamp(batteryPercent, 0, 100) / 100.0, body.height() - 10), 3, 3);
-    QFont font = p.font(); font.setPixelSize(38); font.setBold(true); p.setFont(font);
-    p.setPen(text);
-    p.drawText(QRectF(96, 0, 100, 96), Qt::AlignVCenter | Qt::AlignLeft,
-               QString::number(batteryPercent) + (charging ? QString::fromUtf8("⚡") : "%"));
-    p.end();
-    upload(batteryCard, image);
+    p.drawRoundedRect(QRectF(body.left() + gap, body.top() + gap, (body.width() - 2 * gap) * std::clamp(percent, 0, 100) / 100.0,
+                             body.height() - 2 * gap), 3, 3);
+  }
+  // SteamVR's frames since the last reading, kept (the latest kFrames). CPU: the game's time from
+  // its poses to its frame, and the compositor's; GPU: the whole frame's, as SteamVR's performance
+  // graph shows them. A frame presented more than once (or flagged so) was reprojected.
+  void sampleTimings() {
+    if (!readTimings) return;
+    std::vector<vr::Compositor_FrameTiming> read;
+    float hz = 0;
+    readTimings(read, hz);
+    if (hz > 0) refreshHz = hz;
+    for (const vr::Compositor_FrameTiming &t : read) {
+      if (t.m_nFrameIndex == 0 || (lastFrameIndex && t.m_nFrameIndex <= lastFrameIndex)) continue;
+      lastFrameIndex = t.m_nFrameIndex;
+      Frame f;
+      f.cpu = std::max(0.0f, t.m_flCompositorRenderCpuMs + std::max(0.0f, t.m_flNewFrameReadyMs - t.m_flNewPosesReadyMs));
+      f.gpu = std::max(0.0f, t.m_flTotalRenderGpuMs);
+      f.interval = t.m_flClientFrameIntervalMs;
+      f.reprojected = t.m_nNumFramePresents > 1 ||
+                      (t.m_nReprojectionFlags & (vr::VRCompositor_ReprojectionReason_Cpu | vr::VRCompositor_ReprojectionReason_Gpu)) != 0;
+      f.dropped = int(t.m_nNumDroppedFrames);
+      frames.push_back(f);
+      while (frames.size() > kFrames) frames.pop_front();
+    }
+  }
+  // The Diagnostics card: the game's frame rate, CPU and GPU frame times against the frame's
+  // budget (the refresh rate's), how many of the last frames were reprojected and dropped, and a
+  // graph of each, as SteamVR's performance graph draws them (over budget: amber; dropped: red).
+  void drawDiagnostics(QPainter &p, const Card &c, const QColor &text, const QColor &dim, const QColor &warn, const QColor &bad) {
+    const float budget = refreshHz > 0 ? 1000.0f / refreshHz : 0;
+    // The last second's frames for the numbers.
+    const size_t recent = std::min(frames.size(), size_t(std::max(1.0f, refreshHz > 0 ? refreshHz : 90)));
+    float cpu = 0, gpu = 0, interval = 0;
+    int reprojected = 0, dropped = 0, intervals = 0;
+    for (size_t k = frames.size() - recent; k < frames.size(); ++k) {
+      const Frame &f = frames[k];
+      cpu += f.cpu; gpu += f.gpu; reprojected += f.reprojected; dropped += f.dropped;
+      if (f.interval > 0) { interval += f.interval; ++intervals; }
+    }
+    const auto font = [&](int px, bool bold) { QFont f = p.font(); f.setPixelSize(px); f.setBold(bold); p.setFont(f); };
+    if (frames.empty()) {
+      font(28, true); p.setPen(dim);
+      p.drawText(QRectF(0, 0, c.pw, c.ph), Qt::AlignCenter, readTimings ? "Waiting for SteamVR's frames" : "No frame timing");
+      return;
+    }
+    cpu /= recent; gpu /= recent;
+    const float fps = intervals ? 1000.0f / (interval / intervals) : 0;
+    const float worst = std::max(cpu, gpu);
+    font(40, true); p.setPen(budget > 0 && worst > budget ? warn : text);
+    p.drawText(QRectF(24, 10, 170, 52), Qt::AlignVCenter | Qt::AlignLeft, fps > 0 ? QString::number(qRound(fps)) : QString::fromUtf8("–"));
+    font(22, true); p.setPen(dim);
+    p.drawText(QRectF(24, 54, 170, 24), Qt::AlignVCenter | Qt::AlignLeft,
+               refreshHz > 0 ? QString("fps of %1 Hz").arg(qRound(refreshHz)) : QString("fps"));
+    font(24, true);
+    const auto line = [&](qreal y, const QString &name, float ms) {
+      p.setPen(dim); p.drawText(QRectF(196, y, 60, 30), Qt::AlignVCenter | Qt::AlignLeft, name);
+      p.setPen(budget > 0 && ms > budget ? warn : text);
+      p.drawText(QRectF(250, y, 170, 30), Qt::AlignVCenter | Qt::AlignRight,
+                 QString("%1 ms").arg(ms, 0, 'f', 1) + (budget > 0 ? QString(" / %1").arg(budget, 0, 'f', 1) : QString()));
+    };
+    line(12, "CPU", cpu);
+    line(42, "GPU", gpu);
+    font(20, false); p.setPen(reprojected ? warn : dim);
+    const QString drops = dropped ? QString::fromUtf8(" · %1 dropped").arg(dropped) : QString();
+    p.drawText(QRectF(196, 72, 224, 26), Qt::AlignVCenter | Qt::AlignRight,
+               QString("%1% reprojected").arg(qRound(100.0 * reprojected / recent)) + drops);
+    // The graphs: CPU above GPU, each up to twice the budget, its line at the budget.
+    const qreal left = 24, right = c.pw - 24, width = right - left;
+    const float scale = budget > 0 ? budget * 2 : std::max(1.0f, worst * 2);
+    const auto graph = [&](qreal top, qreal height, bool isCpu) {
+      QColor track(255, 255, 255, int(25 * c.item->opacity));
+      p.fillRect(QRectF(left, top, width, height), track);
+      const qreal step = width / qreal(kFrames);
+      for (size_t k = 0; k < frames.size(); ++k) {
+        const Frame &f = frames[k];
+        const float ms = isCpu ? f.cpu : f.gpu;
+        const qreal bar = std::min<qreal>(height, height * ms / scale);
+        QColor color = f.dropped ? bad : f.reprojected || (budget > 0 && ms > budget) ? warn : colors[2];
+        color.setAlphaF(c.item->opacity);
+        p.fillRect(QRectF(right - (frames.size() - k) * step, top + height - bar, std::max<qreal>(1, step - 0.5), bar), color);
+      }
+      if (budget > 0) {
+        p.setPen(QPen(QColor(255, 255, 255, int(150 * c.item->opacity)), 1.5, Qt::DashLine));
+        p.drawLine(QPointF(left, top + height / 2), QPointF(right, top + height / 2));
+      }
+      font(16, true); p.setPen(dim);
+      p.drawText(QRectF(left + 4, top + 2, 60, 18), Qt::AlignLeft | Qt::AlignTop, isCpu ? "CPU" : "GPU");
+    };
+    graph(108, 66, true);
+    graph(180, 66, false);
   }
   // The Panel's button: FrameWork's icon (as on the Bracer), its ring the accent while it can be pressed.
   void drawButton() {
@@ -1355,7 +1806,7 @@ class Visor {
     QColor zoneFill = colors[2]; zoneFill.setAlphaF(0.12f);
     QColor zoneLine = colors[2]; zoneLine.setAlphaF(0.6f);
     p.setPen(QPen(zoneLine, line * 0.8f, Qt::DashLine)); p.setBrush(zoneFill);
-    for (const Item *i : {&bar, &panel, &clock, &battery}) {
+    for (const Item *i : modules()) {
       float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
       if (!i->on || !i->lookOnly || !zoneRect(*i, x0, x1, y0, y1)) continue;
       const auto px = [&](float x) { return (x + sideTan) / (2 * sideTan) * w; };
@@ -1386,11 +1837,12 @@ class Visor {
     show(ring, want, ringShown);
   }
   void drawAll() {
-    if (clockWanted()) drawClock();
-    if (batteryWanted()) drawBattery();
+    for (Card &c : cards) {
+      const bool want = wanted(c);
+      if (want) drawCard(c);
+      show(c.handle, want, c.shown);
+    }
     if (buttonWanted()) drawButton();
-    show(clockCard, clockWanted(), clockShown);
-    show(batteryCard, batteryWanted(), batteryShown);
     show(button, buttonWanted(), buttonShown);
     if (barSurface != vr::k_ulOverlayHandleInvalid && std::abs(barAlpha - bar.opacity) > 0.001f) {
       barAlpha = bar.opacity; overlay->SetOverlayAlpha(barSurface, barAlpha);
@@ -1400,7 +1852,8 @@ class Visor {
   // SteamVR's laser on the Panel's button: a click opens the Panel on the Visor. Unlocked, a
   // press on the button or a card takes it to move instead.
   void poll() {
-    const std::pair<vr::VROverlayHandle_t, Item *> surfaces[] = {{button, &panel}, {clockCard, &clock}, {batteryCard, &battery}};
+    std::vector<std::pair<vr::VROverlayHandle_t, Item *>> surfaces{{button, &panel}};
+    for (Card &c : cards) surfaces.push_back({c.handle, c.item});
     for (const auto &[surface, item] : surfaces) {
       if (surface == vr::k_ulOverlayHandleInvalid) continue;
       vr::VREvent_t event;
@@ -1426,6 +1879,7 @@ class Visor {
     }
     // The button hides while the Panel is open, and comes back when it closes.
     if (buttonWanted() != buttonShown || barWanted() != barShown) redraw = true;
+    for (const Card &c : cards) if (wanted(c) != c.shown) redraw = true;
   }
 
  public:

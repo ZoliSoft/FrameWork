@@ -191,7 +191,13 @@ console.log(JSON.stringify(results));
         self.assertIn('--key-focused-color:#000000!important', css, 'dark text on a light hover colour')
         self.assertIn('--key-touched-background-color:#0000ff!important', css)
         self.assertIn('--key-touched-color:#ffffff!important', css)
-        self.assertIn(':focus{box-shadow:inset 0 0 0 2px #00ff00!important', css)
+        # The key pointed at is filled in the Hover colour, over the fill Steam's keyboard skins give
+        # it (red in some, whatever the theme), and the skins' ::before layers are cleared.
+        self.assertIn(':focus{background:#00ff00!important;color:#000000!important;'
+                      'box-shadow:inset 0 0 0 2px #00ff00!important', css)
+        self.assertIn('._root ._key._focused::before,', css)
+        self.assertIn(':focus::before,', css)
+        self.assertRegex(css, r':active::before\{background:none!important\}')
         self.assertIn(':active{background:#0000ff!important;color:#ffffff!important;box-shadow:inset 0 0 0 2px #0000ff', css)
         self.assertIn('::after{border-radius:6px!important;background-color:rgba(0, 0, 255, 0.350)', css,
                       'the press flash in the pressed colour')

@@ -77,6 +77,7 @@ static float outer(float c, float size) {
   const float t = std::atan(std::abs(c));
   return (t + std::atan(size / 2 * std::cos(t))) * 180 / 3.14159265f;
 }
+static constexpr int kTimingsWait = 210;  // the Diagnostics card reads five times a second
 static bool near(float a, float b, float within = 0.05f) { return std::abs(a - b) < within; }
 // What the eye sees of a surface w x h centred at `c` and turned to face the eye, on the plane a
 // metre out (where the edges' frame is), in degrees from the middle: left, right, bottom, top.
@@ -418,16 +419,36 @@ int main(int argc, char **argv) {
       {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", 4}}}}}}}});
     visor.update(system); visor.update(system);
   }
-  // Its own grip moves it with its button, locked or not: the button goes where the laser does.
-  aim(-15, 4); trigger = true;
-  visor.beginDrag(visor.panel, 1, true); assert(visor.draggingNow());
-  aim(-5, 0); visor.update(system);
-  trigger = false; visor.update(system);
-  assert(!visor.draggingNow() && near(visor.panel.atX, -5, 2.5f) && visor.panelOpen);
+  // Its own grip moves the open Panel on its own, locked or not: the button stays where it is, and
+  // the Panel's corner by its rail goes where the laser takes it (open_at).
+  {
+    const V3 buttonBefore = at(relative["com.framework.visor.panel"]);
+    aim(-10, 4); trigger = true;
+    visor.beginDrag(visor.panelBody, 1, true); assert(visor.draggingNow());
+    aim(10, -6); visor.update(system);
+    trigger = false; visor.update(system); visor.update(system);
+    assert(!visor.draggingNow() && visor.panelOpen && visor.panelBody.free && !std::isnan(visor.panelBody.atX));
+    const V3 buttonAfter = at(relative["com.framework.visor.panel"]);
+    assert(near(buttonAfter.x, buttonBefore.x, 1e-4f) && near(buttonAfter.y, buttonBefore.y, 1e-4f));   // the button stayed
+    assert(visor.panelBody.atX > 5 && visor.panelBody.atY < 0);                                          // right and down
+    // Its corner right of the middle: it opens toward the middle, its rail on the right.
+    const V3 open = at(relative["com.framework.visor.panelview"]);
+    assert(visor.panelSide() == "right" && open.x < std::tan(visor.panelBody.atX * 3.14159265f / 180));
+    // The service saves it and sends it back; set back to beside its button, it opens there again.
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", 4}}},
+        {"open_at", QJsonObject{{"x", double(visor.panelBody.atX)}, {"y", double(visor.panelBody.atY)}}}}}}}});
+    visor.update(system); visor.update(system);
+    assert(visor.panelBody.free && visor.panelSide() == "right");
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", 4}}}, {"open_at", QJsonValue()}}}}}});
+    visor.update(system); visor.update(system);
+    assert(!visor.panelBody.free && visor.panelSide() == "left" && at(relative["com.framework.visor.panelview"]).x > freeButton.x);
+  }
   visor.openPanel(false);
-  // The service saves the drop and sends it back; then the button goes back to its slot.
+  // The button itself, moved with Move Modules: saved, sent back, then back to its slot.
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "free"},
-    {"at", QJsonObject{{"x", double(visor.panel.atX)}, {"y", double(visor.panel.atY)}}}}}}}});
+    {"at", QJsonObject{{"x", -5}, {"y", 0}}}}}}}});
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "right"}}}}}});
   assert(!visor.panel.free);
   // The Command Bar placed freely is held by its top edge above the middle (it grows down).
@@ -592,6 +613,42 @@ int main(int argc, char **argv) {
         const float gy = std::atan2(g.x, -g.z) * 180 / 3.14159265f, gp = std::atan2(g.y, std::hypot(g.x, g.z)) * 180 / 3.14159265f;
         if (std::hypot(gy - yaw, gp - pitch) > 1.0f) { std::fprintf(stderr, "corner %g %g read as %g %g\n", yaw, pitch, gy, gp); std::abort(); }
       }
+      // The headset put on again, sitting a little differently: the readings turn 6 degrees and
+      // shift. The corners are off by several degrees, until the quick check (five targets) puts
+      // them back within about a degree, the calibration kept.
+      const auto worn = [&](float yaw, float pitch, float &ry, float &rp) {
+        float ly = 0, lp = 0; lens(yaw, pitch, ly, lp);
+        const float r = 6 * 3.14159265f / 180;
+        ry = std::cos(r) * ly - std::sin(r) * lp + 2.5f; rp = std::sin(r) * ly + std::cos(r) * lp - 2;
+      };
+      const auto worst = [&]() {
+        float most = 0;
+        for (const auto &[yaw, pitch] : {std::pair{29.0f, 21.0f}, {-29.0f, 21.0f}, {0.0f, 22.0f}, {29.0f, -25.0f}, {-14.0f, -12.0f}}) {
+          float ry = 0, rp = 0; worn(yaw, pitch, ry, rp);
+          visor.setGaze(true, ry, rp); visor.update(system); visor.update(system);
+          const V3 g = at(relative["com.framework.visor.gaze"]);
+          const float gy = std::atan2(g.x, -g.z) * 180 / 3.14159265f, gp = std::atan2(g.y, std::hypot(g.x, g.z)) * 180 / 3.14159265f;
+          most = std::max(most, std::hypot(gy - yaw, gp - pitch));
+        }
+        return most;
+      };
+      assert(worst() > 3);
+      visor.calibrate(true, true);
+      assert(visor.calibrating());
+      std::vector<std::pair<float, float>> checkTargets;
+      for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
+        visor.update(system);
+        float yaw = 0, pitch = 0, ry = 0, rp = 0;
+        if (!visor.calibrationTarget(yaw, pitch)) break;
+        if (checkTargets.empty() || std::abs(checkTargets.back().first - yaw) > 0.1f || std::abs(checkTargets.back().second - pitch) > 0.1f)
+          checkTargets.push_back({yaw, pitch});
+        worn(yaw, pitch, ry, rp); visor.setGaze(true, ry, rp);
+        QThread::msleep(2);
+      }
+      assert(!visor.calibrating() && checkTargets.size() == 5);
+      assert(checkTargets[1].first > 15 && checkTargets[2].first < -15 && checkTargets[3].second > 10 && checkTargets[4].second < -10);
+      const float after = worst();
+      if (after > 1.0f) { std::fprintf(stderr, "after the quick check, a corner is still %g degrees off\n", after); std::abort(); }
     }
     // Eyes that wander over every target: none is kept, and it says why.
     visor.calibrate(true);
@@ -611,6 +668,88 @@ int main(int argc, char **argv) {
     // Cancelled part way.
     visor.calibrate(true); visor.update(system); visor.calibrate(false);
     assert(!visor.calibrating());
+  }
+
+  // The other cards: off until turned on; each stands where it is put and shows what it reads.
+  {
+    std::map<std::string, QImage> pictures;
+    visor.texture = [&](vr::VROverlayHandle_t h, const QImage &image) { pictures[keys[h]] = image.copy(); return true; };
+    // SteamVR's frames: 5 ms of CPU and 8 of GPU at 90 Hz (11.1 ms each), then slow ones (14 ms of
+    // GPU, each shown twice: reprojected).
+    uint32_t index = 0;
+    bool slow = false;
+    int asked = 0;
+    visor.readTimings = [&](std::vector<vr::Compositor_FrameTiming> &out, float &hz) {
+      ++asked; hz = 90; out.clear();
+      for (int k = 0; k < 40; ++k) {
+        vr::Compositor_FrameTiming t{};
+        t.m_nSize = sizeof t; t.m_nFrameIndex = ++index;
+        t.m_flCompositorRenderCpuMs = 1; t.m_flNewPosesReadyMs = 2; t.m_flNewFrameReadyMs = 6;
+        t.m_flTotalRenderGpuMs = slow ? 14 : 8; t.m_flClientFrameIntervalMs = 11.1f; t.m_nNumFramePresents = slow ? 2 : 1;
+        out.push_back(t);
+      }
+    };
+    std::vector<Visor::Controller> hands{{true, 80, false}, {false, 15, true}};
+    visor.readControllers = [&](std::vector<Visor::Controller> &out) { out = hands; };
+    const QJsonObject on{{"on", true}};
+    visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"diagnostics", on}, {"system", on}, {"controllers", on}, {"network", on}, {"notifications", on}}}});
+    visor.setInfo(QJsonObject{{"system", QJsonObject{{"cpu", 34.5}, {"gpu", 29}, {"cpu_c", 47.9}, {"gpu_c", 41.5},
+                                                     {"memory_used_mib", 3100}, {"memory_total_mib", 7800}}},
+                              {"network", QJsonObject{{"connected", true}, {"signal_dbm", -48}, {"frequency_mhz", 5500},
+                                                      {"rx_mbps", 1201}, {"streaming", true}, {"links", 2}}},
+                              {"notifications", QJsonObject{{"unread", 1}, {"latest", QJsonObject{{"id", "a"}, {"title", "Old news"}}}}}});
+    for (int k = 0; k < 4; ++k) { visor.update(system); visor.update(system); QThread::msleep(kTimingsWait); }
+    assert(asked >= 2);
+    for (const char *key : {"diagnostics", "system", "controllers", "network"})
+      if (!visible[std::string("com.framework.visor.") + key]) { std::fprintf(stderr, "the %s card is not shown\n", key); std::abort(); }
+    // The notification there when the card first heard is not news: it waits for interaction (or a look).
+    assert(!visible["com.framework.visor.notifications"]);
+    // Where they were put by default: the Diagnostics card top left, System bottom left, the
+    // controllers and the network side by side at the bottom right.
+    const V3 diag = at(relative["com.framework.visor.diagnostics"]), sys = at(relative["com.framework.visor.system"]);
+    const V3 pads = at(relative["com.framework.visor.controllers"]), net = at(relative["com.framework.visor.network"]);
+    assert(diag.x < 0 && diag.y > 0 && sys.x < 0 && sys.y < 0 && pads.x > 0 && pads.y < 0);
+    assert(std::abs(pads.y - net.y) < 0.02f && std::abs(pads.x - net.x) > 0.1f);
+    assert(near(widths["com.framework.visor.diagnostics"], 0.22f, 0.001f));
+    // The graph: within budget, the theme's blue; slow frames (reprojected) draw amber.
+    const auto amber = [&](const QImage &image) {
+      int n = 0;
+      for (int y = 0; y < image.height(); ++y) for (int x = 0; x < image.width(); ++x) {
+        const QColor c = image.pixelColor(x, y);
+        if (c.alpha() > 200 && c.red() > 220 && c.green() > 150 && c.green() < 195 && c.blue() < 60) ++n;
+      }
+      return n;
+    };
+    const QImage calm = pictures["com.framework.visor.diagnostics"];
+    assert(calm.width() == 440 && calm.height() == 260 && amber(calm) < 50);
+    slow = true;
+    for (int k = 0; k < 4; ++k) { visor.update(system); QThread::msleep(kTimingsWait); }
+    const int warned = amber(pictures["com.framework.visor.diagnostics"]);
+    if (warned < 400) { std::fprintf(stderr, "slow frames drew only %d amber pixels\n", warned); std::abort(); }
+    // The controllers' card: both hands, the right one low (amber) but charging.
+    assert(!pictures["com.framework.visor.controllers"].isNull());
+    // A notification that arrives shows on its own.
+    visor.setInfo(QJsonObject{{"notifications", QJsonObject{{"unread", 2}, {"latest", QJsonObject{{"id", "b"}, {"title", "A friend is online"}}}}}});
+    visor.update(system); visor.update(system);
+    assert(visible["com.framework.visor.notifications"]);
+    // Unlocked, each card takes the laser and moves, saved under its own name.
+    visor.setUnlocked(true); visor.update(system); visor.update(system);
+    surfaces.clear(); visor.laserSurfaces(surfaces);
+    assert(surfaces.size() == 8);   // the button, the clock, the battery and five cards
+    aim(-20, 12); trigger = true;
+    visor.beginDrag(visor.diagnostics, 1); assert(visor.draggingNow());
+    aim(-10, 5); visor.update(system);
+    trigger = false; visor.update(system); visor.update(system);
+    assert(!visor.draggingNow() && visor.diagnostics.free);
+    visor.setUnlocked(false); visor.update(system);
+    if (visor.armed) visor.chord();   // interaction off again (unlocking turned it on)
+    // Turned off, gone.
+    visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}}}}});
+    visor.update(system); visor.update(system);
+    for (const char *key : {"diagnostics", "system", "controllers", "network", "notifications"})
+      assert(!visible[std::string("com.framework.visor.") + key]);
+    visor.texture = nullptr;
   }
 
   // Switched off: everything hidden, interaction off.
@@ -663,17 +802,27 @@ class NativeVisorTest(unittest.TestCase):
             lines = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
             # The press without a move saved nothing; the drag saved the clock.
             saved = [m['request']['arg']['changes'] for m in lines if m.get('type') == 'rpc']
-            # The button moved once, by its Panel's grip; its clicks were not moves.
+            # The open Panel moved once, by its grip, on its own (its button did not move); the
+            # button's clicks were not moves.
+            # The Diagnostics card moved by the laser, saved under its own name.
+            self.assertTrue(any(c.get('items', {}).get('diagnostics', {}).get('place') == 'free' for c in saved))
             moves = [c['items']['panel'] for c in saved if 'panel' in c.get('items', {})]
             self.assertEqual(len(moves), 1, 'a click is not a move')
-            self.assertEqual(moves[0]['place'], 'free')
-            places = [item['at'] for c in saved for item in c.get('items', {}).values()]
+            self.assertEqual(set(moves[0]), {'open_at'})
+            self.assertGreater(moves[0]['open_at']['x'], 5)
+            places = [item.get('at') or item['open_at'] for c in saved for item in c.get('items', {}).values()]
             self.assertTrue(places)
             for at in places:
                 self.assertEqual((round(at['x'], 1), round(at['y'], 1)), (at['x'], at['y']), 'saved in tenths')
             # The calibration's fits, saved through set_visor with the readings they came from.
-            fits = [c['look']['calibration'] for c in saved if 'look' in c]
+            fits = [c['look']['calibration'] for c in saved if 'look' in c and 'points' in c['look']['calibration']]
             self.assertEqual(len(fits), 3, 'three calibrations saved (the failed ones are not)')
+            # The quick check: a turn of about 6 degrees back and a shift, saved on its own here (the
+            # fixture's settings hold no calibration to keep).
+            checks = [c['look']['calibration'] for c in saved if 'look' in c and 'drift' in c['look']['calibration']]
+            self.assertEqual(len(checks), 1)
+            self.assertAlmostEqual(checks[0]['drift']['roll'], -6, delta=1.5)
+            change_visor({}, {'look': {'calibration': checks[0]}})  # the service takes it
             self.assertEqual(fits[0]['fit'], 'straight', 'a straight error: a straight fit')
             self.assertEqual(len(fits[0]['points']), 25)
             for read_yaw, read_pitch, true_yaw, true_pitch in fits[0]['points']:
@@ -685,8 +834,11 @@ class NativeVisorTest(unittest.TestCase):
                 change_visor({}, {'look': {'calibration': fit}})  # the service takes it
             reports = [m['calibration'] for m in lines if m.get('type') == 'visor' and 'calibration' in m]
             states = [r['state'] for r in reports]
-            self.assertEqual(states.count('done'), 3)
-            straight, curved, lens = [r for r in reports if r['state'] == 'done']
+            self.assertEqual(states.count('done'), 4)
+            straight, curved, lens, check = [r for r in reports if r['state'] == 'done']
+            self.assertEqual((check['of'], check['points'], check.get('check')), (5, 5, True))
+            self.assertGreater(check['before'], 2)
+            self.assertLess(check['after'], 1)
             self.assertEqual((straight['points'], straight['of'], straight['curved']), (25, 25, False))
             self.assertGreater(straight['before'], 3)
             self.assertLess(straight['after'], 0.3)

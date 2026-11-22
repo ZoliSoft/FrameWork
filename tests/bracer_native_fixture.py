@@ -19,6 +19,8 @@ fixture=r'''
 #include <cassert>
 #include <iostream>
 #include <set>
+#include <algorithm>
+#include <QThread>
 static std::set<std::string> created;
 static std::map<vr::VROverlayHandle_t,std::string> handles;
 static int transforms=0,shows=0,widths=0;
@@ -221,6 +223,32 @@ int main(){
     const auto shownBefore=menu->buttonPose("framework");menu->expanded=false;
     auto head=identity;head.m[1][1]=-1;menu->pressButton(system,vr::k_unTrackedDeviceIndexInvalid,identity,head,"test");
     const auto shownAfter=menu->buttonPose("framework");assert(menu->expanded && !std::memcmp(&shownBefore,&shownAfter,sizeof(shownBefore)));
+  }
+  // Touching the panel: a page that is not dragged scrolls as the tip moves; a slider (the page
+  // says it is dragged) is pressed and dragged; a tip well through the panel (where it cannot be
+  // seen, the game's controllers drawn under it) still touches; out again, a tap is a click.
+  {
+    auto &menu=left;std::vector<int> kinds;QPointF lastMoved;
+    menu.pointer=[&](WristMenu::Pointer kind,QPointF,QPointF moved){kinds.push_back(int(kind));lastMoved=moved;};
+    int asked=0;menu.touchStarted=[&](QPointF){++asked;};
+    const float w=.2f,h=.1f;const auto at=[&](float x,float y,float z){return V3{x,y,z};};
+    const auto count=[&](WristMenu::Pointer kind){return int(std::count(kinds.begin(),kinds.end(),int(kind)));};
+    menu.endTouch();kinds.clear();
+    menu.touchPanel(system,identity,w,h,at(0,0,.002f));assert(asked==1);
+    menu.touchIsDrag(false);
+    menu.touchPanel(system,identity,w,h,at(0,.012f,-.08f));
+    menu.touchPanel(system,identity,w,h,at(0,.03f,-.12f));
+    assert(count(WristMenu::Scroll)==2 && count(WristMenu::Press)==0 && lastMoved.y()<0);
+    menu.touchPanel(system,identity,w,h,at(0,.03f,.2f));assert(count(WristMenu::Click)==0);
+    kinds.clear();
+    menu.touchPanel(system,identity,w,h,at(0,0,.002f));menu.touchIsDrag(true);
+    menu.touchPanel(system,identity,w,h,at(.001f,0,0));assert(count(WristMenu::Press)==1);
+    QThread::msleep(40);menu.touchPanel(system,identity,w,h,at(.05f,0,-.05f));assert(count(WristMenu::Drag)==1);
+    menu.touchPanel(system,identity,w,h,at(.05f,0,.2f));assert(count(WristMenu::Release)==1 && count(WristMenu::Scroll)==0);
+    kinds.clear();
+    menu.touchPanel(system,identity,w,h,at(0,0,.002f));menu.touchIsDrag(false);
+    menu.touchPanel(system,identity,w,h,at(0,0,.2f));assert(count(WristMenu::Click)==1);
+    menu.endTouch();menu.pointer=nullptr;menu.touchStarted=nullptr;
   }
   QFile geometry(qEnvironmentVariable("FRAMEWORK_TEST_BRACER_PREVIEW_DUMP"));assert(geometry.open(QIODevice::WriteOnly));
   geometry.write(QJsonDocument(previewGeometry).toJson(QJsonDocument::Compact));geometry.close();

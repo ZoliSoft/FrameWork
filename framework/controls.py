@@ -49,6 +49,11 @@ ACTIONS = {
     'perf_graph_toggle': ("SteamVR's performance graph", 'SteamVR'),
     'brightness_cycle': ('Brightness steps', 'Display'),
     'framework_panel': ('Open or close the FrameWork panel', 'FrameWork'),
+    'visor_access': ('Visor Access (interaction on or off)', 'Visor'),
+    'visor_unlock': ('Move Visor modules (unlock or lock)', 'Visor'),
+    'visor_diagnostics': ('Visor Diagnostics card (show or hide)', 'Visor'),
+    'visor_toggle': ('Visor on or off', 'Visor'),
+    'visor_quick_check': ('Eye tracking Quick Check', 'Visor'),
     'original_aux': ("SteamVR's own aux action", 'FrameWork'),
 }
 # Actions that drove other people's apps (Frame Perf Overlay, frameeyeosc), retired: FrameWork
