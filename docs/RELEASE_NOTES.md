@@ -1,3 +1,18 @@
+# FrameWork v1.0.30-beta.9 (beta) — the Visor in Frame Controls
+
+A beta, tagged on `dev`. Hardware acceptance remains open (new check V-08). A PC app change: the
+headset looks and works as in beta.8.
+
+- **Frame Controls → Visor (PC app):** the Visor has its own tab beside Panel, Command Bar and
+  Bracers. Its settings are on the left; its VR Preview is a map of your view: the edges' frame
+  in degrees, each module where the headset puts it (the Panel at its side and the way it opens,
+  cards in their corners, the clock and battery in the Command Bar while it is on), Look modules
+  with the part of the view a look shows them from, and a summary of follow, distance, the
+  chord, whether interaction is on and whether eye tracking is working. It follows changes made
+  in the headset.
+- The Visor's settings moved from Settings → FrameWork to that tab, as the Panel's, Command
+  Bar's and Bracers' did; the headset's Settings still has its Visor tab.
+
 # FrameWork v1.0.30-beta.8 (beta) — Visor edges; show on a look
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-06 and V-07).

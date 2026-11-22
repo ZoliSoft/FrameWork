@@ -76,6 +76,8 @@ def steps(win, js, preview_js):
     tour.append(('frame-bracer-secondary', [frame('bracer'),
                                             lambda: preview_js("window.FrameWorkUI?.selectBracer?.('secondary')"),
                                             lambda: js("window.FrameWorkUI?.selectBracer?.('secondary')")]))
+    tour.append(('frame-visor', [frame('visor')]))
+    tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
     for name in ('general', 'panel', 'bracers', 'system'):
         tour.append((f'settings-{name}', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK),
                                           click(f'[data-fw-tab="manage:{name}"]')]))

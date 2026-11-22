@@ -11,12 +11,12 @@
     const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
     const pickerScroll = pickerListElement?.scrollTop || 0;
     syncBracerPoll();
-    const withStrip = !desktopControls && stripEnabled() && !!snapshot && (page !== 'bracer' || visorBarView);
+    const withStrip = !desktopControls && stripEnabled() && !!snapshot && ((page !== 'bracer' && page !== 'visor') || visorBarView);
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
       (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '') +
-      (page === 'bracer' ? ' fw-bracer-view' : '');
+      (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : '');
     if (panel.className !== panelClass) panel.className = panelClass;
     // The bar and the body stay in place across renders (only what changed in them is redrawn);
     // dialogs and the rest go.
@@ -133,7 +133,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracers' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -153,7 +153,7 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(page!=='bracer'&&!desktopControls?[lock]:[]),...(appPage?[add]:[]), ...(page === 'bracer' || desktopControls ? [] : [close]));
+      ...(page!=='bracer'&&page!=='visor'&&!desktopControls?[lock]:[]),...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
@@ -171,6 +171,7 @@
     else if (page === 'screens') renderScreens();
     else if (page === 'customization') renderCustomization();
     else if (page === 'bracer') renderBracer();
+    else if (page === 'visor') renderVisorMap();
     else if (page === 'add') renderAdd();
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();

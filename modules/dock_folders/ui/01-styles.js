@@ -83,7 +83,9 @@
   #framework-main .fw-body.fw-sliding .fw-content{transform:translateX(var(--fw-slide,0px))}
   #framework-main .fw-body.fw-sliding .fw-rail{position:relative;z-index:1}
   #framework-main .fw-body.fw-module-closed .fw-rail{border-left:0}
-  #framework-main.fw-bracer-view .fw-rail{display:none}
+  #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail{display:none}
+  #framework-main .fw-visor-map{display:block;width:100%;height:auto;margin:2px 0 6px}
+  #framework-main .fw-visor-map text{font-family:inherit}
   #framework-main .fw-bracer-stage{position:relative;margin:4px auto 0;overflow:hidden}
   #framework-main .fw-bracer-stage>*{position:absolute;box-sizing:border-box}
   #framework-main .fw-bracer-window{overflow:hidden;border-radius:12px}

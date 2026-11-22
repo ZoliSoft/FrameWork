@@ -237,6 +237,10 @@ are the ones the headset decides.
   headset is on (Waiting with Eye Tracking off in Settings → General). The card shows after looking
   toward its corner for the Look For time, stays for Stays For after looking away, and shows
   throughout while interaction is on. The same during a game.
+- **V-08** PC app → Frame Controls → Visor: the Visor's settings, and beside them a map of the
+  view that matches the headset: the edges' frame, each module where it appears (the Panel at its
+  side, cards in their corners, clock and battery in the Command Bar while it is on) and, for Look
+  modules, the shaded part of the view a look shows them from. It follows changes made in the headset.
 
 ## D · The PC companion
 

@@ -1,15 +1,18 @@
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
+  // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
+  // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer'].includes(view)) return;
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor'].includes(view)) return;
     if (view !== 'bracer' && desktopControls) {
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }
     desktopPanelSetup = false;
-    if (view === 'bracer') {
-      if (page === 'bracer') return;
-      panelPage = page; leavePage(); page = 'bracer'; setModuleClosed(false); error = ''; wristResetConfirm = false;
-      visible = true; render(); refreshBracer();
-    } else if (page === 'bracer') {
+    if (view === 'bracer' || view === 'visor') {
+      if (page === view) return;
+      if (page !== 'bracer' && page !== 'visor') panelPage = page;
+      leavePage(); page = view; setModuleClosed(false); error = ''; wristResetConfirm = false;
+      visible = true; render(); if (view === 'bracer') refreshBracer();
+    } else if (page === 'bracer' || page === 'visor') {
       page = 'home';
       if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) openPage(panelPage);
       else render();
