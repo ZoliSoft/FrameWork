@@ -160,8 +160,8 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.match(pane.textContent, /Not calibrated/);
   find(pane, e => e.attributes?.get('aria-label') === 'Calibrate eye tracking').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:true}]);
-  controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:13}}}); await flush();
-  assert.match(pane.textContent, /Look at each target until it moves: 4 of 13/);
+  controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:25}}}); await flush();
+  assert.match(pane.textContent, /Look at each target until it moves: 4 of 25/);
   find(pane, e => e.attributes?.get('aria-label') === 'Cancel the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:false}]);
   const fit = {yaw:[1.23, 0, 5.7], pitch:[0, 1.26, 0.3]};
@@ -170,7 +170,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.match(pane.textContent, /Calibrated: looks were off by 6\.4° on average, now 1\.1° \(on targets left out of the fit\)/);
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
     calibration:{state:'done', step:13, of:13, points:13, before:6.4, after:0.8, curved:true}}}); await flush();
-  assert.match(pane.textContent, /Calibrated, with a curve: looks were off by 6\.4° on average, now 0\.8°/);
+  assert.match(pane.textContent, /Calibrated, fitted to every target: looks were off by 6\.4° on average, now 0\.8°/);
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
@@ -189,8 +189,8 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
   // The PC's Settings → FrameWork no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
-  assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), ['General', 'System']);
-  assert.match(pane.textContent, /Bracers and Visor are in Frame Controls/);
+  assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), []);
+  assert.match(pane.textContent, /Bracers and Visor are in Systems/);
   controls.FrameWorkUI.dispose();
 
   // The VR Preview: the map, on the Visor's plane a metre out (100 units a metre), as the headset places things.
@@ -229,6 +229,10 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const dash = item => descendants(map).find(e => e.dataset?.fwVisorItem === item).attributes.get('stroke-dasharray');
   assert.equal(dash('panel'), '3.5 2', 'interacting: dashed');
   assert.equal(dash('clock'), '1.2 1.2', 'look: dotted');
+  // The Panel's button on the right, level with the middle: it opens left and down (Auto).
+  const opens = () => descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map'))
+    .find(e => e.dataset?.fwVisorOpens)?.dataset.fwVisorOpens;
+  assert.equal(opens(), 'left down');
   // The map is the edges and a little round them.
   const [vx, vy, vw, vh] = map.attributes.get('viewBox').split(' ').map(Number);
   assert.ok(near(vx, -114) && near(vw, 228) && near(vy, -(T(25) + 0.14) * 100) && near(vh, (T(25) + T(15) + 0.28) * 100));
@@ -281,6 +285,10 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const freeZone = descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map')).find(e => e.dataset?.fwVisorZone === 'clock');
   assert.ok(at(freeZone, 'x') / 100 < extent(s.clock, 0, Math.min) && (at(freeZone, 'x') + at(freeZone, 'width')) / 100 > extent(s.clock, 0, Math.max));
   assert.match(view.textContent, /Free \(-10°, 5°\)/);
+  // Set to open right and up, the map shows it so.
+  preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items,
+    panel:{...visor.items.panel, expand:{x:'right', y:'up'}}}}}); await flush();
+  assert.equal(opens(), 'right up');
   // The Command Bar at its size in the headset; with it on, the clock and battery ride in it.
   preview.FrameWorkUI.receiveState({...state, visor:{...visor, bar_size:[0.5, 0.06], items:{...visor.items, bar:{...visor.items.bar, on:true}}}});
   await flush();

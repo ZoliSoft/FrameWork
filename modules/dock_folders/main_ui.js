@@ -258,6 +258,7 @@
   #framework-main .fw-cal-bar.fw-on{background:#4fd18b}
   #framework-main .fw-cal-need{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--fw-text, #fff)}
   #framework-main .fw-code{font-family:monospace;background:var(--fw-surface-raised);padding:8px;border-radius:7px;overflow-wrap:anywhere}
+  #framework-main .fw-notes{font:inherit;font-size:.92em;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;margin:0;background:var(--fw-surface-raised);padding:10px;border-radius:7px}
   #framework-main .fw-tile-edit{position:absolute;top:0;left:0;z-index:2;width:31px!important;
     min-width:31px!important;height:31px!important;min-height:31px!important;padding:0!important}
   #framework-main .fw-tile-edit .fw-symbol{width:var(--fw-secondary-icon);height:var(--fw-secondary-icon)}
@@ -2068,7 +2069,7 @@
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
     if (status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; showTab('tweaks', 'desktop'); openPage('tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
@@ -2121,7 +2122,7 @@
     error = ''; tweaksStatus = reply.value; render();
   }
   function folders() { return dock().folders || []; }
-  // The folder that holds Transfer, Logs, Boot_Videos and Splash_Images on the Frame.
+  // The folder that holds Transfer, Logs, Boot_Videos, Splash_Images and Screenshots on the Frame.
   function contentRoot() {
     const conf = snapshot?.config?.modules?.customization || {};
     const from = (path, tail) => typeof path === 'string' && path.endsWith('/' + tail) ? path.slice(0, -tail.length - 1) : '';
@@ -3564,15 +3565,21 @@
     },frameSaved?'Last known settings':'');
   }
   function renderControlIntegration(section) {
-    if(!controlsStatus){if(!controlsLoading)refreshControls();statusBanner('off','Reading integration settings…');return;}
-    if(controlsStatus.error){statusBanner('off','Integration settings unavailable',controlsStatus.error);return;}
+    // (Called for screenshots, then the integrations: one notice while their settings load.)
+    if(!controlsStatus){if(!controlsLoading)refreshControls();if(section==='screenshots')statusBanner('off','Reading screenshot and integration settings…');return;}
+    if(controlsStatus.error){if(section==='screenshots')statusBanner('off','Screenshot and integration settings unavailable',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
+    if(!conf?.screenshots)return;
     if(section==='screenshots')group('Screenshots',()=>{
-      const input=field('~/Pictures/FrameWork',conf.screenshots.folder,'controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
-      setting('Save Folder',null,'Where the screenshot action saves images on the Frame.');
-      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim()))));
+      // Empty: the Screenshots folder in FrameWork's root folder (Settings → General → Storage).
+      const inRoot=contentRoot()+'/Screenshots';
+      const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
+      setting('Save Folder',null,'Where the screenshot action saves images on the Frame. Leave it empty for '+inRoot+'.');
+      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
       switchSetting('Also in Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
         {hint:'Add captured screenshots to Steam’s screenshot library.'});
+      if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
+        {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
     if(section==='integrations')group('VRChat Mute',()=>{
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
@@ -3582,23 +3589,23 @@
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
     });
   }
+  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and the VRChat and OSC integrations.
   function renderTweaks() {
-    const tab=subnav('tweaks','Tweaks sections',[['desktop','PC Desktop'],['screenshots','Screenshots'],['integrations','Integrations']]);
-    if(tab==='screenshots'){renderControlIntegration(tab);return;}
-    if(tab==='integrations'){
-      renderControlIntegration(tab);
-      if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();return;}
+    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
+    else{
+      renderPcDesktop(tweaksStatus);
       const {pc,pcReason,pcLocked}=vrContext();
-      group('OSC Tracking',()=>{
-        vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
-        if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
-      },pcLocked?'Available while streaming':'');return;
+      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
+        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
-    if(!tweaksStatus){statusBanner('off','Checking the PC…');return;}
-    renderPcDesktop(tweaksStatus);
+    renderControlIntegration('screenshots');
+    renderControlIntegration('integrations');
+    if(!tweaksStatus)return;
     const {pc,pcReason,pcLocked}=vrContext();
-    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
+    group('OSC Tracking',()=>{
+      vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
+      if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
+    },pcLocked?'Available while streaming':'');
   }
   // ── ui/14-devices.js ──
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
@@ -4541,7 +4548,7 @@
   const VISOR_ITEMS = [
     ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it toward the middle, its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves it with the button.',
+    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it (toward the middle and down unless set below), its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves it with the button.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
     ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
     ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
@@ -4619,15 +4626,23 @@
       calibrate.setAttribute('aria-label', running ? 'Cancel the eye tracking calibration' : 'Calibrate eye tracking');
       const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
       if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
-      const of = progress?.of ?? 13;
+      const of = progress?.of ?? 25;
       const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
         progress?.state === 'failed' ? 'Calibration failed: ' + (progress.reason || 'try again') + '.' :
-        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', with a curve' : ''}: looks were off by ` +
+        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', fitted to every target' : ''}: looks were off by ` +
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
         fitted ? 'Calibrated.' : 'Not calibrated: you may need to look past a module to show it.';
       setting('Calibration', line(calibrate, ...(reset ? [reset] : [])),
-        status + (running ? '' : ' In the headset, a target shows at thirteen places in turn; look at each until it moves. ' +
-          'A dot then shows where the Visor sees you look for 10 seconds (and while Move Modules is on).'));
+        status + (running ? '' : ' In the headset, a target shows at 25 places in turn, out to the corners (about 45 seconds); ' +
+          'look at each until it moves. The gaze ring then shows where the Visor sees you look for 10 seconds.'));
+      // The gaze ring: where the Visor sees you look, and how much a look forgives.
+      setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
+        ring => setVisor({look:{ring}}), off),
+        'A module on Look shows once any part of the ring is in its zone: a larger ring is more forgiving. Once shown, ' +
+        'looking at it keeps it.');
+      setting('Show Ring', segmented('Show the gaze ring', [['moving','Moving','While Move Modules is on'],['always','Always'],
+        ['never','Never']], look.ring_show || 'moving', ring_show => setVisor({look:{ring_show}}), off),
+        'Always shows it in the headset wherever you look, to check the eye tracking.');
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
         'How long a look into a zone takes to show its module.');
@@ -4686,6 +4701,17 @@
             'How far round it a look counts, within the edges' + (same ? '.' : ' (its sides differ; this sets all four).') +
             (desktopControls ? ' Drag a side of its zone on the map to set that side alone.' :
               ' Turn on Move Modules to see the zones in the headset.'));
+        }
+        if (item === 'panel') {
+          // Which way the Visor's Panel opens from its button: across and up or down.
+          const expand = {x:'auto', y:'auto', ...(current.expand || {})};
+          setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
+            ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
+            'Auto opens toward the middle of the view.');
+          setting('Opens Up or Down', segmented('Panel opens up or down', [['auto','Auto','Up below the middle of the view, else down'],
+            ['down','Down'],['up','Up']], expand.y, y => setVisor({items:{panel:{expand:{y}}}}), off),
+            'Down: its top level with the button. Up: its bottom level with the button, for a button low in view. ' +
+            'Auto opens up when the button is below the middle of the view.');
         }
         setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
           opacity => setVisor({items:{[item]:{opacity}}}), off));
@@ -4934,12 +4960,17 @@
       shape.addEventListener('pointerdown', event => start(event, {kind:'module', item:box.item, box, shape}));
       svg.appendChild(shape);
       if (box.item === 'panel') {
-        // It opens from its button toward the middle.
-        const dir = box.place === 'left' || (box.place === 'free' && box.x < 0) ? 1 : -1;
-        const from = (dir > 0 ? box.box[1] : box.box[0]) * U + dir * 4, y = -box.y * U;
-        append(svg, svgNode('line', {x1:from, y1:y, x2:from + dir * 12, y2:y, stroke:'var(--fw-accent)', 'stroke-width':0.6,
-          'stroke-dasharray':'2 1.5'}), text(from + dir * 14, y, 'opens', {'font-size':4.5, fill:'var(--fw-inactive)',
-          'text-anchor':dir > 0 ? 'start' : 'end'}));
+        // It opens from its button as set (expand), as the headset places it: Auto is toward the
+        // middle across, and up when the button is below the middle of the view.
+        const expand = current.expand || {};
+        const dir = expand.x === 'left' ? -1 : expand.x === 'right' ? 1 : box.x >= 0 ? -1 : 1;
+        const up = expand.y === 'up' || (expand.y !== 'down' && box.y < -0.02);
+        const from = (dir > 0 ? box.box[1] : box.box[0]) * U + dir * 4, y = -box.y * U, to = y + (up ? -8 : 8);
+        const arrow = svgNode('polyline', {points:`${from},${y} ${from + dir * 12},${y} ${from + dir * 12},${to}`, fill:'none',
+          stroke:'var(--fw-accent)', 'stroke-width':0.6, 'stroke-dasharray':'2 1.5'});
+        arrow.dataset.fwVisorOpens = (dir > 0 ? 'right' : 'left') + ' ' + (up ? 'up' : 'down');
+        append(svg, arrow, text(from + dir * 14, y + (up ? 1.6 : 0), 'opens ' + (up ? '↑' : '↓'),
+          {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
@@ -5027,6 +5058,82 @@
           (visor.look?.calibration ? 'calibrated' : 'not calibrated') : '');
     });
   }
+  // Settings → Updates (in the headset): FrameWork updating itself from GitHub, with no PC needed
+  // (framework/frame_updates.py). Its steps run on the Frame; this asks how they are going every two
+  // seconds while one runs. Installing restarts FrameWork when it has finished, so it asks first.
+  let frameUpdates = null, frameUpdatesBusy = false, frameUpdatesConfirm = false, frameUpdatesPoll = 0, frameNotesOpen = false;
+  async function frameUpdateAction(name, arg = {}, quiet = false) {
+    if (!quiet) { frameUpdatesBusy = true; render(); }
+    const reply = await call(name, arg, 20000);
+    frameUpdatesBusy = false;
+    if (reply.ok) frameUpdates = reply.value;
+    else if (name === 'frame_update_status' && !frameUpdates) frameUpdates = {unavailable:true};
+    else if (!quiet) setError(reply.error || 'The update step failed');
+    render(); watchFrameUpdates();
+  }
+  function watchFrameUpdates() {
+    clearTimeout(frameUpdatesPoll);
+    const u = frameUpdates, last = u?.last_install?.state;
+    // While a step runs, and while FrameWork restarts after an install (the Frame stops answering then).
+    if (!stopped && u && !u.unavailable && (u.busy || last === 'running' || last === 'installed_pending'))
+      frameUpdatesPoll = setTimeout(() => { if (visible && page === 'manage') frameUpdateAction('frame_update_status', {}, true); else watchFrameUpdates(); }, 2000);
+  }
+  function renderFrameUpdates() {
+    if (!frameUpdates && !frameUpdatesBusy) { frameUpdateAction('frame_update_status', {}, true); }
+    const u = frameUpdates;
+    if (!u) { statusBanner('off', 'Reading update settings…'); return; }
+    if (u.unavailable) { statusBanner('off', 'Updates unavailable', 'This FrameWork on the Frame cannot update itself yet; update it from the PC app.'); return; }
+    const busy = frameUpdatesBusy || !!u.busy, check = u.check || {}, last = u.last_install;
+    if (last?.state === 'running' || last?.state === 'installed_pending')
+      statusBanner('on', 'Installing FrameWork ' + last.tag.replace(/^v/, ''), 'FrameWork restarts when it has finished; the Panel closes and comes back. SteamVR keeps running.');
+    else if (last?.state === 'failed')
+      statusBanner('off', 'FrameWork ' + last.tag.replace(/^v/, '') + ' was not installed', (last.log || '').trim().split('\n').slice(-3).join(' '));
+    group('FrameWork', () => {
+      setting('Installed', node('span', u.version, 'fw-set-value'),
+        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The version running on this Frame.');
+      setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
+        channel => frameUpdateAction('frame_update_channel', {channel}), busy),
+        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
+    });
+    group('Updates', () => {
+      const latest = check.latest ? check.latest.replace(/^v/, '') : '';
+      const said = u.busy === 'checking' ? 'Checking GitHub…' : u.busy === 'downloading' ? (u.step || 'Downloading…') :
+        u.busy === 'installing' ? 'Starting the install…' : u.error ? u.error :
+        check.state === 'done' ? (check.available ? 'FrameWork ' + latest + ' is available.' : latest ? 'Up to date: ' + latest +
+          ' is the newest on this channel.' : 'No releases on this channel yet.') :
+        'Checks GitHub for a newer FrameWork. The PC app is not needed.';
+      setting('Status', null, said);
+      const buttons = [action(u.busy === 'checking' ? 'Checking…' : 'Check for Updates', () => frameUpdateAction('frame_update_check'),
+        check.available && !u.prepared ? '' : 'fw-primary', busy)];
+      if (check.available && !u.prepared)
+        buttons.push(action(u.busy === 'downloading' ? 'Downloading…' : 'Download ' + latest, () => frameUpdateAction('frame_update_download'), 'fw-primary', busy));
+      if (u.prepared && !frameUpdatesConfirm)
+        buttons.push(action('Restart FrameWork', () => { frameUpdatesConfirm = true; render(); }, 'fw-primary', busy));
+      actions(...buttons);
+      if (u.prepared && frameUpdatesConfirm) {
+        block(node('p', 'FrameWork ' + u.prepared.replace(/^v/, '') + ' is downloaded and checked. Installing takes about a minute; ' +
+          'then FrameWork restarts, so the Panel closes and comes back. SteamVR and your game keep running.', 'fw-muted'));
+        actions(action('Install and Restart', () => { frameUpdatesConfirm = false; frameUpdateAction('frame_update_install', {confirm:true}); }, 'fw-primary', busy),
+          action('Cancel', () => { frameUpdatesConfirm = false; render(); }));
+      }
+      if (check.available && check.notes) {
+        const toggle = action((frameNotesOpen ? 'Hide' : 'Show') + ' ▾', () => { frameNotesOpen = !frameNotesOpen; render(); }, 'fw-swatch-button');
+        toggle.setAttribute('aria-label', "What's New"); toggle.setAttribute('aria-expanded', String(frameNotesOpen));
+        setting("What's New", toggle, 'What changed since ' + u.version + '.');
+        if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
+      }
+    });
+    group('GitHub Access', () => {
+      if (u.key) {
+        setting('Update Key', null, 'GitHub lets the Frame read FrameWork’s releases with this key once it is added, read-only, to ' +
+          u.deploy_keys_page + ' (Add deploy key). The PC app’s Updates tab can copy it.');
+        block(node('p', u.key, 'fw-code'));
+      } else {
+        setting('Update Key', action('Make Update Key', () => frameUpdateAction('frame_update_key'), check.needs_key ? 'fw-primary' : '', busy),
+          'Needed while FrameWork’s repository is private: a read-only key that lets this Frame download releases from GitHub.');
+      }
+    }, check.access === 'key' ? 'Using the update key' : check.access === 'public' ? 'Public' : '');
+  }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
@@ -5034,10 +5141,12 @@
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC Companion.
     const pcSettings=desktopControls&&!desktopPanelSetup;
-    const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
-      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['system','System']]);
-    if(pcSettings)block(node('p','Settings for the Panel, Command Bar, Bracers and Visor are in Frame Controls, beside their VR preview. Folders, '+
-      'backups and the PC capture service are in Settings → PC Companion.','fw-muted'));
+    // General is one pane: the interface, streaming and eye tracking, the modules, monitors, storage, backups
+    // and About (once General and System). The PC app shows only it, with no tabs.
+    const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
+      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
+    if(pcSettings)block(node('p','Settings for the Panel, Command Bar, Bracers and Visor are in Systems, beside their VR preview. Folders, '+
+      'backups and the PC capture service are in Settings → PC Companion, and updates in the Updates tab.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -5101,7 +5210,10 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
-    }else{
+    }else if(tab==='updates'){
+      renderFrameUpdates();
+    }
+    if(tab==='general'){
       group('Modules', () => switchGrid([
         ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
         ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
@@ -5132,7 +5244,7 @@
           root.maxLength = 480; root.setAttribute('aria-label', 'Root directory');
           const save = saveButton('Save root directory', () => request('set_content_folders', {frame_root: root.value.trim().replace(/\/+$/, ''),
             pc_transfer_folder: snapshot.config.modules.customization?.pc_transfer_folder || '~/Documents/FrameWork/Transfer'}));
-          setting('Root Folder', null, 'Transfer, Logs, Boot_Videos and Splash_Images are kept inside it.');
+          setting('Root Folder', null, 'Transfer, Logs, Boot_Videos, Splash_Images and Screenshots are kept inside it.');
           block(fieldRow(root, save));
         }
       });
@@ -6236,7 +6348,6 @@
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
     const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
       if (collapseIfOpen(page === 'tweaks')) return;
-      if (pcStuck()) showTab('tweaks', 'desktop');
       leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
     tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
@@ -6354,7 +6465,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);

@@ -248,6 +248,7 @@
   #framework-main .fw-cal-bar.fw-on{background:#4fd18b}
   #framework-main .fw-cal-need{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--fw-text, #fff)}
   #framework-main .fw-code{font-family:monospace;background:var(--fw-surface-raised);padding:8px;border-radius:7px;overflow-wrap:anywhere}
+  #framework-main .fw-notes{font:inherit;font-size:.92em;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;margin:0;background:var(--fw-surface-raised);padding:10px;border-radius:7px}
   #framework-main .fw-tile-edit{position:absolute;top:0;left:0;z-index:2;width:31px!important;
     min-width:31px!important;height:31px!important;min-height:31px!important;padding:0!important}
   #framework-main .fw-tile-edit .fw-symbol{width:var(--fw-secondary-icon);height:var(--fw-secondary-icon)}

@@ -219,7 +219,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   const head=new Element('head'),body=new Element('body');
   const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
   const conf={aux:{enabled:false},knocks:{enabled:false},taps:{enabled:false},feedback:{haptics:true,sounds:true},
-    brightness_levels:[100,60,40],screenshots:{folder:'~/Pictures/FrameWork',to_steam:true},osc:{host:'auto',port:9000},commands:[]};
+    brightness_levels:[100,60,40],screenshots:{folder:'',to_steam:true,to_pc:true},osc:{host:'auto',port:9000},commands:[]};
   const control={settings:conf,status:{available:true,running:true,aux:{},events:[]},replaced:{}};
   const vr={paired:true,streaming:{active:true},status:{steam:{running:true},capture:{state:'idle'},vr:{values:{multilink:true,osc:true,osc_face:true,share_eye_tracking:true,floor_reflections:false}}},frame_vr:{values:{eye_tracking:true,dominant_eye:1,dominant_eye_only:false}}};
   const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},controls:{enabled:true},tweaks:{enabled:true}}},themes:[],candidates:[]};
@@ -232,7 +232,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','Visor','System']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','Visor','Updates']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
@@ -245,7 +245,12 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   window.FrameWorkUI.openPage('tweaks');await flush();await flush();
   assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
   openTab(panel,'tweaks:screenshots');await flush();await flush();
-  assert.equal(byLabel('Screenshot folder').value,'~/Pictures/FrameWork');
+  // Tweaks is one pane; screenshots go to Screenshots in the root folder unless one is chosen.
+  assert.equal(byLabel('Screenshot folder').value,'');
+  assert.equal(byLabel('Screenshot folder').placeholder,'~/Documents/FrameWork/Screenshots');
+  assert.ok(byLabel('VRChat PC address'),'the integrations are in the same pane');
+  byLabel('Copy to PC').checked=false;byLabel('Copy to PC').fire('change');await flush();await flush();
+  assert.equal(conf.screenshots.to_pc,false);
   byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   openTab(panel,'tweaks:integrations');await flush();await flush();
@@ -299,6 +304,18 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{dwell_ms:0}}});
   const linger=byLabel('Stay time after looking away');linger.value='2.5';linger.fire('change');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{linger_ms:2500}}});
+  // The gaze ring: its size (a point at 0) and when it shows.
+  const ring=byLabel('Gaze ring size');assert.equal(Number(ring.value),3);
+  ring.value='0';ring.fire('input');assert.ok(find(ring.parentElement||panel,e=>e.textContent==='Point'));
+  ring.value='7';ring.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{ring:7}}});
+  find(byLabel('Show the gaze ring'),e=>e.textContent==='Always').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{ring_show:'always'}}});
+  // Which way the Visor's Panel opens from its button.
+  find(byLabel('Panel opens up or down'),e=>e.textContent==='Up').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{expand:{y:'up'}}}}});
+  find(byLabel('Panel opens across'),e=>e.textContent==='Right').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{expand:{x:'right'}}}}});
   window.FrameWorkUI.receiveState({...state,visor:{...state.visor,items:{...state.visor.items,clock:{...state.visor.items.clock,show:'look'}},
     gaze:'tracking'}});await flush();await flush();
   assert.ok(find(panel,e=>e.textContent==='Eye tracking is working.'));

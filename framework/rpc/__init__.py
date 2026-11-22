@@ -8,10 +8,11 @@ from .panel import PanelActions
 from .screens import ScreensActions
 from .strip import StripActions
 from .system import SystemActions
+from .updates import UpdatesActions
 from .visor import VisorActions
 
 MIXINS = (AppsActions, AppearanceActions, DesktopActions, PanelActions, ScreensActions, StripActions, SystemActions,
-          VisorActions)
+          UpdatesActions, VisorActions)
 ROUTES = {}
 for _mixin in MIXINS:
     for _method in vars(_mixin).values():

@@ -12,7 +12,8 @@ DEFAULT_CONTENT_ROOT = '~/Documents/FrameWork'
 DEFAULT_TRANSFER_FOLDER = DEFAULT_CONTENT_ROOT + '/Transfer'
 DEFAULT_PC_TRANSFER_FOLDER = DEFAULT_TRANSFER_FOLDER
 CONTENT_SUBFOLDERS = {'transfer': 'Transfer', 'logs': 'Logs',
-                      'boot_videos': 'Boot_Videos', 'splash_images': 'Splash_Images'}
+                      'boot_videos': 'Boot_Videos', 'splash_images': 'Splash_Images',
+                      'screenshots': 'Screenshots'}
 
 
 def content_folders(root):

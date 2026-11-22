@@ -128,6 +128,10 @@ class DesktopActions:
             root = arg.get('frame_root')
             transfer_folder(root)
             requested = content_folders(root)
+        # (Apps from before the Screenshots folder send the other four: it follows the same root.)
+        if isinstance(requested, dict) and 'screenshots' not in requested and isinstance(requested.get('logs'), str) \
+                and requested['logs'].endswith('/Logs'):
+            requested = {**requested, 'screenshots': requested['logs'][:-len('/Logs')] + '/Screenshots'}
         if not isinstance(requested, dict) or set(requested) != set(CONTENT_SUBFOLDERS):
             raise ValueError('Provide every Frame content folder')
         pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))

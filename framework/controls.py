@@ -21,7 +21,10 @@ from pathlib import Path
 HOME = Path.home()
 CONFIG_HOME = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
 COMMAND_FOLDER = CONFIG_HOME / 'framework' / 'commands'
-DEFAULT_SCREENSHOT_FOLDER = '~/Pictures/FrameWork'
+# Screenshots go to the Screenshots folder in FrameWork's root folder (`folder` ''), unless one is chosen.
+# The old default, ~/Pictures/FrameWork, now means that too.
+DEFAULT_SCREENSHOT_FOLDER = ''
+OLD_SCREENSHOT_FOLDER = '~/Pictures/FrameWork'
 SOUNDS = Path('/opt/steamvr/resources/webinterface/dashboard/sounds')
 SOUND_OK, SOUND_FAIL = SOUNDS / 'deck_ui_misc_10.wav', SOUNDS / 'activation_change_fail.wav'
 
@@ -68,7 +71,8 @@ def default():
         'taps': {'enabled': False, 'actions': {'double': 'none', 'triple': 'none'}},
         'feedback': {'haptics': True, 'sounds': True},
         'brightness_levels': [100, 60, 40],
-        'screenshots': {'folder': DEFAULT_SCREENSHOT_FOLDER, 'to_steam': True},
+        # to_pc: copied to the paired PC's Screenshots folder (in its FrameWork root) when it can be reached.
+        'screenshots': {'folder': DEFAULT_SCREENSHOT_FOLDER, 'to_steam': True, 'to_pc': True},
         'osc': {'host': 'auto', 'port': 9000, 'address': '/input/Voice'},
         'commands': [],
     }
@@ -91,6 +95,9 @@ def merged(conf):
             for slot, action in list(actions.items()):
                 if isinstance(action, str) and action in RETIRED:
                     actions[slot] = RETIRED[action]
+    shots = out.get('screenshots')
+    if isinstance(shots, dict) and shots.get('folder') == OLD_SCREENSHOT_FOLDER:
+        shots['folder'] = DEFAULT_SCREENSHOT_FOLDER
     return out
 
 
@@ -190,10 +197,12 @@ def validate(conf):
             any(type(v) is not int or not 40 <= v <= 125 or v % 5 for v in levels)):
         raise ValueError('Brightness steps are 2 to 4 values from 40 to 125%, in steps of 5')
     shots = conf.get('screenshots')
-    if not isinstance(shots, dict) or set(shots) != {'folder', 'to_steam'}:
+    if not isinstance(shots, dict) or set(shots) != {'folder', 'to_steam', 'to_pc'}:
         raise ValueError('Invalid screenshot settings')
-    valid_folder(shots['folder'])
+    if shots['folder'] != DEFAULT_SCREENSHOT_FOLDER:
+        valid_folder(shots['folder'])
     _bool(shots['to_steam'], 'Adding screenshots to Steam')
+    _bool(shots['to_pc'], 'Copying screenshots to the PC')
     osc = conf.get('osc')
     if (not isinstance(osc, dict) or set(osc) != {'host', 'port', 'address'} or
             not isinstance(osc['host'], str) or not (osc['host'] == 'auto' or _ip(osc['host'])) or

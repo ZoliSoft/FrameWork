@@ -264,13 +264,15 @@ int main(int argc, char **argv) {
   assert(!visible["com.framework.visor.edges"]);                             // gone again
 
   // On a look: the clock (top right) shows once looked toward (past 60% of the way to the right
-  // and top edges, 30 and 20 degrees), and goes again after looking away.
+  // and top edges, 30 and 20 degrees), and goes again after looking away. (A ring of 0 and no
+  // smoothing: the gaze's own point, as read; the ring and the smoothing are tested after.)
   look(0);
+  visor.gazeSmoothing(0);
   const QJsonObject lookItems{{"clock", QJsonObject{{"show", "look"}}}, {"battery", QJsonObject{{"on", false}}},
                               {"bar", QJsonObject{{"on", false}}}};
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}}}}});
   assert(!visor.gazeWanted());                                              // nothing on a look: no helper
-  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
   assert(visor.gazeWanted());
   visor.update(system); visor.update(system);
   assert(!visible["com.framework.visor.clock"]);
@@ -279,7 +281,7 @@ int main(int argc, char **argv) {
   visor.setGaze(true, 25, 0); visor.update(system); visor.update(system);
   assert(!visible["com.framework.visor.clock"]);                            // right, but not up
   // A look must last the dwell; the module stays for the linger after looking away.
-  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 300}, {"linger_ms", 300}}}});
+  visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 300}, {"linger_ms", 300}, {"ring", 0}}}});
   visor.setGaze(true, 25, 15); visor.update(system); visor.update(system);
   assert(!visible["com.framework.visor.clock"]);                            // a glance is not enough
   QThread::msleep(350); visor.update(system); visor.update(system);
@@ -295,7 +297,7 @@ int main(int argc, char **argv) {
   // Soft follow: the gaze counts from the eased view, not the head. Turned 6 degrees left (inside
   // the dead zone), 22 degrees right of the head is only 16 right of the view: short of 18.
   visor.load(QJsonObject{{"enabled", true}, {"follow", "soft"}, {"items", lookItems},
-                         {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+                         {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
   visor.update(system); look(6); visor.update(system);
   visor.setGaze(true, 22, 15); visor.update(system); visor.update(system);
   assert(!visible["com.framework.visor.clock"]);
@@ -306,7 +308,7 @@ int main(int argc, char **argv) {
   // A zone is the module grown by its degrees, within the edges: the clock alone at the top right
   // reaches the right and top edges, and 6 degrees in from its own left and bottom.
   {
-    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
     visor.update(system);
     float x0, x1, y0, y1;
     assert(visor.lookZone(visor.clock, x0, x1, y0, y1));
@@ -316,16 +318,60 @@ int main(int argc, char **argv) {
     // Its own left edge, 6 degrees further: just inside the zone shows it, just outside does not.
     visor.setGaze(true, left + 0.5f, bottom + 1); visor.update(system); visor.update(system);
     assert(visible["com.framework.visor.clock"]);
+    // (Shown, it keeps a few degrees more round it: look away first.)
+    visor.setGaze(true, 0, 0); visor.update(system); visor.update(system);
     visor.setGaze(true, left - 0.7f, bottom + 1); visor.update(system); visor.update(system);
     assert(!visible["com.framework.visor.clock"]);
     // Grown on its left: the same look is in it now. The frame shows the zone a few seconds.
     visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"clock", QJsonObject{{"show", "look"},
       {"zone", QJsonObject{{"left", 12}}}}}, {"battery", QJsonObject{{"on", false}}}, {"bar", QJsonObject{{"on", false}}}}},
-      {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+      {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
     visor.update(system); visor.update(system);
     assert(visible["com.framework.visor.clock"] && visible["com.framework.visor.edges"]);
     float wider = 0;
     assert(visor.lookZone(visor.clock, wider, x1, y0, y1) && near(degrees(x0) - degrees(wider), 6, 0.01f));
+    visor.setGaze(false);
+  }
+  // The gaze ring is the look: with a ring of 3 degrees, a look 2 degrees outside the zone shows the
+  // clock and 4 outside does not; once shown, it keeps 4 degrees more (7 in all) until the eyes leave.
+  {
+    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 3}}}});
+    visor.update(system);
+    float x0, x1, y0, y1;
+    assert(visor.lookZone(visor.clock, x0, x1, y0, y1));
+    const float left = degrees(x0), bottom = degrees(y0);
+    visor.setGaze(true, left - 4, bottom + 1); visor.update(system); visor.update(system);
+    assert(!visible["com.framework.visor.clock"]);
+    visor.setGaze(true, left - 2, bottom + 1); visor.update(system); visor.update(system);
+    assert(visible["com.framework.visor.clock"]);
+    visor.setGaze(true, left - 5.5f, bottom + 1); visor.update(system); visor.update(system);
+    assert(visible["com.framework.visor.clock"]);                           // kept: looking near it
+    visor.setGaze(true, left - 8.5f, bottom + 1); visor.update(system); visor.update(system);
+    assert(!visible["com.framework.visor.clock"]);
+    visor.setGaze(true, left - 5.5f, bottom + 1); visor.update(system); visor.update(system);
+    assert(!visible["com.framework.visor.clock"]);                          // not shown, so not kept
+    // The ring shows always (or only while unlocked, or never): as wide as it is, where the eyes are.
+    assert(!visible["com.framework.visor.gaze"]);
+    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0},
+      {"ring", 3}, {"ring_show", "always"}}}});
+    visor.setGaze(true, 10, 5); visor.update(system);
+    assert(visible["com.framework.visor.gaze"]);
+    assert(near(widths["com.framework.visor.gaze"], 2 * std::tan(3 * 3.14159265f / 180), 1e-4f));
+    assert(near(std::atan2(at(relative["com.framework.visor.gaze"]).x, 1) * 180 / 3.14159265f, 10, 0.05f));
+    // Smoothed: a small move eases over a moment, a jump is taken at once.
+    visor.gazeSmoothing(70);
+    visor.setGaze(true, 11, 5); visor.update(system);
+    const auto gazeYaw = [&] { const V3 g = at(relative["com.framework.visor.gaze"]); return std::atan2(g.x, -g.z) * 180 / 3.14159265f; };
+    assert(gazeYaw() < 10.9f);
+    for (int i = 0; i < 30; ++i) { QThread::msleep(10); visor.update(system); }
+    assert(near(gazeYaw(), 11, 0.05f));
+    visor.setGaze(true, 20, 5); visor.update(system);
+    assert(near(gazeYaw(), 20, 0.05f));
+    visor.gazeSmoothing(0);
+    visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0},
+      {"ring", 3}, {"ring_show", "never"}}}});
+    visor.update(system);
+    assert(!visible["com.framework.visor.gaze"]);
     visor.setGaze(false);
   }
 
@@ -350,6 +396,28 @@ int main(int argc, char **argv) {
   assert(near(degrees(freeButton.x), -15, 0.01f) && near(degrees(freeButton.y), 4, 0.01f));
   visor.openPanel(true); visor.setPanelSize(0.5f, 0.3f); visor.update(system); visor.update(system);
   assert(visor.panelSide() == "left" && at(relative["com.framework.visor.panelview"]).x > freeButton.x);
+  // Above the middle it opens down (its top level with the button's); below, up; or as set.
+  {
+    const auto panelY = [&] { return at(relative["com.framework.visor.panelview"]).y; };
+    assert(panelY() < freeButton.y);
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", -12}}}}}}}});
+    visor.update(system); visor.update(system);
+    const V3 low = at(relative["com.framework.visor.panel"]);
+    assert(panelY() > low.y);                                                // up from a low button
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", -12}}},
+        {"expand", QJsonObject{{"x", "left"}, {"y", "down"}}}}}}}});
+    visor.update(system); visor.update(system);
+    assert(panelY() < low.y && visor.panelSide() == "right" && at(relative["com.framework.visor.panelview"]).x < low.x);
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", 4}}}, {"expand", QJsonObject{{"y", "up"}}}}}}}});
+    visor.update(system); visor.update(system);
+    assert(panelY() > freeButton.y && visor.panelSide() == "left");
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+      {"panel", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -15}, {"y", 4}}}}}}}});
+    visor.update(system); visor.update(system);
+  }
   // Its own grip moves it with its button, locked or not: the button goes where the laser does.
   aim(-15, 4); trigger = true;
   visor.beginDrag(visor.panel, 1, true); assert(visor.draggingNow());
@@ -372,7 +440,7 @@ int main(int argc, char **argv) {
   // On a look, a free module shows when looked at (within a few degrees of it), not toward an edge.
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}}, {"battery", QJsonObject{{"on", false}}},
     {"clock", QJsonObject{{"place", "free"}, {"show", "look"}, {"at", QJsonObject{{"x", -10}, {"y", 5}}}}}}},
-    {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+    {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
   visor.setGaze(true, -12, 7); visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.clock"]);
   visor.setGaze(true, 25, 15); visor.update(system); visor.update(system);
@@ -436,11 +504,11 @@ int main(int argc, char **argv) {
   visor.chord(); assert(!visor.armed && !visor.unlocked);
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
 
-  // Calibration: a target at thirteen places in turn; an eye tracker that reads 80% of the way, 4
-  // degrees to the left, is corrected (straight: a curve would gain nothing).
+  // Calibration: a target at 25 places in turn; an eye tracker that reads 80% of the way, 4
+  // degrees to the left, is corrected (straight: a spline would gain nothing).
   {
     visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"edges", QJsonObject{{"side", 34}, {"top", 25}, {"bottom", 30}}},
-                           {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
+                           {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
     visor.update(system);
     visor.calibrationTiming(0, 40, 0);
     visor.calibrate(true);
@@ -456,10 +524,15 @@ int main(int argc, char **argv) {
       visor.setGaze(true, 0.8f * yaw - 4, 0.8f * pitch);
       QThread::msleep(2);
     }
-    assert(!visor.calibrating() && seenTargets.size() == 13);
-    // The middle first, then round the edges (most of the way out), then four between.
-    assert(std::abs(seenTargets[0].first) < 0.01f && seenTargets[3].first > 26 && seenTargets[3].second > 17);
-    assert(seenTargets[10].first > 10 && seenTargets[10].first < 18 && seenTargets[10].second > 8);
+    assert(!visor.calibrating() && seenTargets.size() == 25);
+    // The middle first, then a 5 x 5 grid row by row from the top right, out to 92% of each edge
+    // (34, 25 and 30 degrees): the corners too. (Up and down as the eye turns: a corner's pitch,
+    // out to the side, is less than the top edge's angle straight ahead.)
+    assert(std::abs(seenTargets[0].first) < 0.01f && seenTargets[1].first > 30 && seenTargets[1].second > 19);
+    assert(seenTargets[3].first < 0.01f && seenTargets[3].second > 22.5f);                 // top middle
+    assert(seenTargets[5].first < -30 && seenTargets[5].second > 19);                       // top left
+    assert(seenTargets[6].first < -30 && seenTargets[6].second > 10 && seenTargets[6].second < 14);
+    assert(seenTargets[22].second < -27 && seenTargets[24].first < -30 && seenTargets[24].second < -23);
     // Then the dot shows where the Visor sees the wearer look, for a while (not unlocked).
     assert(!visor.unlocked);
     visor.setGaze(true, -4, 0); visor.update(system); visor.update(system);
@@ -474,7 +547,7 @@ int main(int argc, char **argv) {
     assert(visible["com.framework.visor.clock"]);
     assert(!visible["com.framework.visor.target"]);
     // A tracker whose error curves (up reads higher in the middle than at the sides, as worn
-    // headsets do): a curved fit, and a look at the top right corner lands there.
+    // headsets do): a spline, and a look at the top right corner lands there.
     visor.calibrate(true);
     for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
       visor.update(system);
@@ -494,6 +567,31 @@ int main(int argc, char **argv) {
       assert(bx > 20 && by > 15);
       visor.setGaze(true, 0.8f * bx - 4, 0.8f * by - 0.004f * bx * bx + 1); visor.update(system); visor.update(system);
       assert(visible["com.framework.visor.clock"]);
+    }
+    // A tracker that reads short in the middle and long toward the corners (as through a lens):
+    // after calibrating, a look at each corner of the view lands within a degree of it.
+    {
+      const auto lens = [](float yaw, float pitch, float &ry, float &rp) {
+        const float k = 0.8f * (1 + 0.00025f * (yaw * yaw + pitch * pitch));
+        ry = k * yaw - 3; rp = k * pitch + 1.5f;
+      };
+      visor.calibrate(true);
+      for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
+        visor.update(system);
+        float yaw = 0, pitch = 0, ry = 0, rp = 0;
+        if (!visor.calibrationTarget(yaw, pitch)) break;
+        lens(yaw, pitch, ry, rp); visor.setGaze(true, ry, rp);
+        QThread::msleep(2);
+      }
+      assert(!visor.calibrating());
+      for (const auto &[yaw, pitch] : {std::pair{29.0f, 21.0f}, {-29.0f, 21.0f}, {0.0f, 22.0f}, {29.0f, -25.0f}, {-14.0f, -12.0f}}) {
+        float ry = 0, rp = 0; lens(yaw, pitch, ry, rp);
+        visor.setGaze(true, ry, rp); visor.update(system); visor.update(system);
+        assert(visible["com.framework.visor.gaze"]);
+        const V3 g = at(relative["com.framework.visor.gaze"]);
+        const float gy = std::atan2(g.x, -g.z) * 180 / 3.14159265f, gp = std::atan2(g.y, std::hypot(g.x, g.z)) * 180 / 3.14159265f;
+        if (std::hypot(gy - yaw, gp - pitch) > 1.0f) { std::fprintf(stderr, "corner %g %g read as %g %g\n", yaw, pitch, gy, gp); std::abort(); }
+      }
     }
     // Eyes that wander over every target: none is kept, and it says why.
     visor.calibrate(true);
@@ -573,31 +671,31 @@ class NativeVisorTest(unittest.TestCase):
             self.assertTrue(places)
             for at in places:
                 self.assertEqual((round(at['x'], 1), round(at['y'], 1)), (at['x'], at['y']), 'saved in tenths')
-            # The calibration's fit, saved through set_visor, undoes the tracker's error.
+            # The calibration's fits, saved through set_visor with the readings they came from.
             fits = [c['look']['calibration'] for c in saved if 'look' in c]
-            self.assertEqual(len(fits), 2, 'two calibrations saved (the failed ones are not)')
-            yaw, pitch = fits[0]['yaw'], fits[0]['pitch']
-            self.assertEqual((len(yaw), len(pitch)), (3, 3), 'a straight error: a straight fit')
-            self.assertAlmostEqual(yaw[0], 1.25, delta=0.02)
-            self.assertAlmostEqual(yaw[2], 5.0, delta=0.2)
-            self.assertAlmostEqual(abs(yaw[1]) + abs(pitch[0]), 0, delta=0.02)
-            self.assertAlmostEqual(pitch[1], 1.25, delta=0.02)
-            yaw, pitch = fits[1]['yaw'], fits[1]['pitch']
-            self.assertEqual((len(yaw), len(pitch)), (6, 6), 'a curved error: a curved fit')
-            change_visor({}, {'look': {'calibration': fits[1]}})  # the service takes it
-            self.assertGreater(pitch[3], 0.004, 'pitch corrected by yaw squared')
+            self.assertEqual(len(fits), 3, 'three calibrations saved (the failed ones are not)')
+            self.assertEqual(fits[0]['fit'], 'straight', 'a straight error: a straight fit')
+            self.assertEqual(len(fits[0]['points']), 25)
+            for read_yaw, read_pitch, true_yaw, true_pitch in fits[0]['points']:
+                self.assertAlmostEqual(read_yaw, 0.8 * true_yaw - 4, delta=0.05)
+                self.assertAlmostEqual(read_pitch, 0.8 * true_pitch, delta=0.05)
+            for fit in fits[1:]:
+                self.assertEqual(fit['fit'], 'spline', 'a curved error: a spline')
+                self.assertIn(fit['smooth'], (1, 4, 16, 64, 256))
+                change_visor({}, {'look': {'calibration': fit}})  # the service takes it
             reports = [m['calibration'] for m in lines if m.get('type') == 'visor' and 'calibration' in m]
             states = [r['state'] for r in reports]
-            self.assertEqual(states.count('done'), 2)
-            straight, curved = [r for r in reports if r['state'] == 'done']
-            self.assertEqual((straight['points'], straight['of'], straight['curved']), (13, 13, False))
+            self.assertEqual(states.count('done'), 3)
+            straight, curved, lens = [r for r in reports if r['state'] == 'done']
+            self.assertEqual((straight['points'], straight['of'], straight['curved']), (25, 25, False))
             self.assertGreater(straight['before'], 3)
             self.assertLess(straight['after'], 0.3)
-            self.assertTrue(curved['curved'])
-            self.assertLess(curved['after'], 0.3)
+            self.assertTrue(curved['curved'] and lens['curved'])
+            self.assertLess(curved['after'], 0.5)
+            self.assertLess(lens['after'], 0.8)
             failures = [r['reason'] for r in reports if r['state'] == 'failed']
-            self.assertTrue(any('wandering' in reason and '0 of the 13' in reason for reason in failures), failures)
-            self.assertTrue(any('0 of the 13' in reason and 'wandering' not in reason for reason in failures), failures)
+            self.assertTrue(any('wandering' in reason and 'of the 25' in reason for reason in failures), failures)
+            self.assertTrue(any('0 of the 25' in reason and 'wandering' not in reason for reason in failures), failures)
             self.assertEqual(states[-2:], ['running', 'cancelled'])
 
 

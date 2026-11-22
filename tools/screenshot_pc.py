@@ -46,10 +46,10 @@ def scratch_config(pairing=True):
 
 def steps(win, js, preview_js):
     """(name, [actions]) for the tour. Actions run 400 ms apart; the shot follows."""
-    from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS, TAB_UTILITIES
+    from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES
     from pc_gui.common import SETTINGS_FRAMEWORK, SETTINGS_PC
-    tab = lambda index: lambda: win.tabs.setCurrentIndex(index)
-    frame = lambda view: lambda: (win.tabs.setCurrentIndex(TAB_FRAME),
+    tab = lambda key: lambda: win._select_tab(key)
+    frame = lambda view: lambda: (win._select_tab(TAB_FRAME),
                                   win.frame_switch.setCurrentIndex(list(win.FRAME_VIEWS).index(view)))
     # A module opened in the settings pane and in the VR Preview (which opens as the rail alone,
     # as the headset does, until a module is chosen).
@@ -81,15 +81,13 @@ def steps(win, js, preview_js):
                                             lambda: js("window.FrameWorkUI?.selectBracer?.('secondary')")]))
     tour.append(('frame-visor', [frame('visor')]))
     tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
-    for name in ('general', 'panel', 'bracers', 'system'):
-        tour.append((f'settings-{name}', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK),
-                                          click(f'[data-fw-tab="manage:{name}"]')]))
-    tour.append(('settings-system-bottom', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK),
-                                            click('[data-fw-tab="manage:system"]'), lambda: js(to_bottom)]))
+    # Settings → FrameWork and Tweaks are single panes: their top and their end.
+    tour.append(('settings-framework', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK)]))
+    tour.append(('settings-framework-bottom', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK), lambda: js(to_bottom)]))
     tour.append(('settings-pc', [tab(TAB_SETTINGS), settings(SETTINGS_PC)]))
     tour.append(('tweaks', [tab(TAB_TWEAKS)]))
-    for name in ('screenshots', 'integrations'):
-        tour.append((f'tweaks-{name}', [tab(TAB_TWEAKS), click(f'[data-fw-tab="tweaks:{name}"]')]))
+    tour.append(('tweaks-bottom', [tab(TAB_TWEAKS), lambda: js(to_bottom)]))
+    tour.append(('updates', [tab(TAB_UPDATES)]))
     return tour
 
 

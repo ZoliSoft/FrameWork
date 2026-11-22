@@ -56,7 +56,7 @@ trap rollback EXIT
 bash "$here/install-screens-identities.sh"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
-  "$content_root/Boot_Videos" "$content_root/Splash_Images"
+  "$content_root/Boot_Videos" "$content_root/Splash_Images" "$content_root/Screenshots"
 # v1.0.18–1.0.20 kept splash PNGs in the content root; they belong in Splash_Images.
 for image in "$content_root"/*; do
   if [[ "${image,,}" == *.png && -f "$image" && ! -L "$image" && ! -e "$content_root/Splash_Images/${image##*/}" ]]; then

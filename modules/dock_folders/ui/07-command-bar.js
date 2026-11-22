@@ -423,7 +423,7 @@
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
     if (status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; showTab('tweaks', 'desktop'); openPage('tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));

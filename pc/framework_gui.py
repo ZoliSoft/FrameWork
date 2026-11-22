@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS,  # noqa: E402
-                           TAB_UTILITIES)
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
+                           TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST, FRAME_RPC_COMMAND,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
@@ -81,6 +81,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.close_to_tray = settings['close_to_tray']
         self.update_channel = settings['update_channel']
         self.window_geometry = settings['window_geometry']
+        self.tab_order = settings['tab_order']
         self.latest_release_notes = ''
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
@@ -233,13 +234,16 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         outer.addWidget(self.workspace_splitter, 1)
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tweaks_surface = QWidget()
-        for index, page, name in ((TAB_DASHBOARD, self._overview(), 'Dashboard'),
-                                  (TAB_UTILITIES, self._utilities(), 'Utilities'),
-                                  (TAB_FRAME, self._frame_panel(), 'Frame Controls'),
-                                  (TAB_SETTINGS, self._settings(), 'Settings'),
-                                  (TAB_TWEAKS, self.tweaks_surface, 'Tweaks')):
-            if self.tabs.addTab(page, name) != index:
-                raise RuntimeError(f'Tab {name} is not at TAB index {index}')
+        pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
+                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page()}
+        # In the user's order; dragging a tab moves it, and the order is kept for the next start.
+        self.tab_pages = {}
+        for key in self.tab_order:
+            pages[key].setProperty('frameworkTab', key)
+            self.tab_pages[key] = pages[key]
+            self.tabs.addTab(pages[key], TAB_NAMES[key])
+        self.tabs.tabBar().setMovable(True)
+        self.tabs.tabBar().tabMoved.connect(self._tab_moved)
         navigation_actions = QWidget()
         action_row = QHBoxLayout(navigation_actions)
         action_row.setContentsMargins(0, 0, 4, 0)
@@ -248,7 +252,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.add_widget_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.add_widget_button.clicked.connect(self.show_widget_menu)
         action_row.addWidget(self.add_widget_button)
-        self.frame_refresh_button = self._symbol_button('refresh', 'Refresh Frame Controls', self.refresh_frame)
+        self.frame_refresh_button = self._symbol_button('refresh', 'Refresh the Frame’s settings', self.refresh_frame)
         action_row.addWidget(self.frame_refresh_button)
         self.tabs.setCornerWidget(navigation_actions, Qt.Corner.TopRightCorner)
         self.frame_refresh_button.hide()
@@ -297,6 +301,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'close_to_tray': self.close_to_tray,
                                     'update_channel': self.update_channel,
                                     'window_geometry': self.window_geometry,
+                                    'tab_order': self.tab_order,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -311,12 +316,32 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         if hasattr(self, 'frame_view'):
             QTimer.singleShot(0, self._position_frame_view)
 
-    def _tab_changed(self, index):
-        self.frame_refresh_button.setVisible(index in SHARED_PAGE_TABS)
-        self.add_widget_button.setVisible(index == TAB_DASHBOARD)
-        if index == TAB_DASHBOARD and self.isVisible():
+    def _current_tab(self):
+        """The selected tab's name (TAB_*), wherever the user has moved it."""
+        page = self.tabs.currentWidget()
+        return page.property('frameworkTab') if page is not None else None
+
+    def _select_tab(self, key):
+        self.tabs.setCurrentWidget(self.tab_pages[key])
+
+    def _tab_moved(self, _from, _to):
+        order = [self.tabs.widget(i).property('frameworkTab') for i in range(self.tabs.count())]
+        if order != self.tab_order:
+            self.tab_order = order
+            try:
+                self._save_settings()
+            except OSError:
+                pass
+
+    def _tab_changed(self, _index):
+        tab = self._current_tab()
+        self.frame_refresh_button.setVisible(tab in SHARED_PAGE_TABS)
+        self.add_widget_button.setVisible(tab == TAB_DASHBOARD)
+        if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
-        if index == TAB_UTILITIES and self.isVisible():
+        if tab == TAB_UPDATES and self.isVisible():
+            self.refresh_frame_update_key()
+        if tab == TAB_UTILITIES and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)
@@ -340,7 +365,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
     def _show_window(self):
         self.show()
         self.refresh_theme()
-        if self.tabs.currentIndex() == TAB_FRAME:
+        if self._current_tab() == TAB_FRAME:
             self.open_frame_controls()
         self.raise_()
         self.activateWindow()

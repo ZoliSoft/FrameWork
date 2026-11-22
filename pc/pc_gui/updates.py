@@ -1,18 +1,85 @@
-"""Conflicts, the Frame installation and update checks."""
+"""The Updates tab (installing FrameWork on the Frame, update checks, the update channel), conflicts
+and the Frame installation check."""
 import json
 import re
 import sys
 import time
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
-from frame_install import (CHANNELS, GITHUB_REPO, available_updates, latest_release_tag,
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, Qt
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel, QPushButton, QTextBrowser, QVBoxLayout
+from frame_install import (CHANNELS, GITHUB_REPO, SOURCE_VERSION, available_updates, latest_release_tag,
                            is_prerelease, parse_release_manifest, release_notes, version_tuple)
 from .common import HERE
-from .install_dialog import FrameInstallDialog
+from .install_dialog import FrameInstallDialog, restart_framework_pc
+from .widgets import SettingsGroup, setting_row
 
 
 class UpdatesMixin:
     """Part of the PC app's Window (framework_gui.py)."""
+
+    def _updates_page(self):
+        page, layout = self._settings_column()
+        group = SettingsGroup('Versions')
+        self.frame_version_label = QLabel('Checking…', objectName='rowHint')
+        group.add(setting_row('On the Frame', 'The FrameWork version installed on the Frame.', self.frame_version_label))
+        self.pc_version_label = QLabel(SOURCE_VERSION, objectName='rowHint')
+        # After a PC companion update: the new version runs once FrameWork PC restarts.
+        self.restart_pc_button = QPushButton('Restart FrameWork')
+        self.restart_pc_button.setObjectName('primary')
+        self.restart_pc_button.clicked.connect(self.restart_after_update)
+        self.restart_pc_button.hide()
+        group.add(setting_row('This PC', 'The PC Companion version running here.', self.pc_version_label,
+                              self.restart_pc_button))
+        layout.addWidget(group)
+
+        group = SettingsGroup('Updates')
+        check_updates = QPushButton('Check for Updates')
+        check_updates.setObjectName('primary')
+        check_updates.clicked.connect(lambda: self.check_for_updates(manual=True))
+        self.frame_update_button = QPushButton('Update Frame')
+        self.frame_update_button.clicked.connect(lambda: self.show_updates('frame'))
+        self.frame_update_button.hide()
+        self.pc_update_button = QPushButton('Update PC Companion')
+        self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
+        self.pc_update_button.hide()
+        self.both_update_button = QPushButton('Update Both')
+        self.both_update_button.setToolTip('Update the Frame, then the PC companion')
+        self.both_update_button.clicked.connect(lambda: self.show_updates('both'))
+        self.both_update_button.hide()
+        self.notes_button = QPushButton("What's New")
+        self.notes_button.clicked.connect(self.show_release_notes)
+        self.notes_button.hide()
+        self.update_status_label = QLabel('Checks GitHub for a newer FrameWork for the Frame and this PC.', objectName='rowHint')
+        self.update_status_label.setWordWrap(True)
+        group.add(setting_row('Check for Updates', self.update_status_label, check_updates, self.notes_button,
+                              self.both_update_button, self.frame_update_button, self.pc_update_button))
+        self.channel_picker = QComboBox()
+        self.channel_picker.setAccessibleName('Update channel')
+        self.channel_picker.addItem('Stable', 'stable')
+        self.channel_picker.addItem('Beta', 'beta')
+        self.channel_picker.setCurrentIndex(max(0, self.channel_picker.findData(self.update_channel)))
+        self.channel_picker.currentIndexChanged.connect(
+            lambda _index: self.set_update_channel(self.channel_picker.currentData()))
+        group.add(setting_row('Update Channel', 'Stable: finished releases. Beta: also beta releases, which come '
+                              'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
+        layout.addWidget(group)
+
+        group = SettingsGroup('Installation')
+        install = QPushButton('Install FrameWork')
+        install.clicked.connect(self.show_installation)
+        group.add(setting_row('Install on the Frame', 'Installs FrameWork on the Frame over SSH, or installs it again '
+                              'over a damaged one. Your settings are kept.', install))
+        group.add(setting_row('Without this PC', 'The Frame can also check for and install updates on its own, '
+                              'in its Panel under Settings → Updates.'))
+        # The Frame's read-only deploy key (made there), for GitHub while the repository is private.
+        self.frame_key_label = QLabel('Open the Frame’s Settings → Updates and choose Make Update Key.', objectName='rowHint')
+        self.frame_key_label.setWordWrap(True)
+        self.frame_key_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.frame_key_copy = QPushButton('Copy Key')
+        self.frame_key_copy.clicked.connect(self.copy_frame_update_key)
+        self.frame_key_copy.hide()
+        group.add(setting_row('Frame Update Key', self.frame_key_label, self.frame_key_copy))
+        layout.addWidget(group)
+        return page
 
     def check_conflicts(self):
         if not self.isVisible():
@@ -190,6 +257,14 @@ class UpdatesMixin:
         self.frame_update_button.setVisible('frame' in self.update_targets and not all_targets)
         self.pc_update_button.setVisible('pc' in self.update_targets and not all_targets)
         self.notes_button.setVisible(bool(self.update_targets and self.latest_release_notes))
+        self.frame_version_label.setText(self.frame_version or 'Unknown (the Frame is not connected)')
+        if self.update_targets:
+            names = ('the Frame and this PC' if len(self.update_targets) == 2 else
+                     'the Frame' if 'frame' in self.update_targets else 'this PC')
+            self.update_status_label.setText(f'FrameWork {tag}{channel} is available for {names}.')
+        elif tag and self.latest_release_versions is not None:
+            self.update_status_label.setText(f'Up to date with {tag}{channel}, the newest on the '
+                                             f'{"Beta" if self.update_channel == "beta" else "Stable"} channel.')
         if manual:
             if self.update_targets:
                 names = 'Frame and PC companion' if len(self.update_targets) == 2 else (
@@ -207,6 +282,47 @@ class UpdatesMixin:
         elif target == 'pc':
             self.pc_version = version
         self._refresh_update_offer()
+
+    def refresh_frame_update_key(self):
+        def show(status):
+            key = status.get('key') if isinstance(status, dict) else None
+            self.frame_update_key = key if isinstance(key, str) else None
+            if self.frame_update_key:
+                self.frame_key_label.setText('Add this key, read-only, to github.com/ZoliSoft/FrameWork → Settings → '
+                                             'Deploy keys so the Frame can download updates by itself:\n' + key)
+            self.frame_key_copy.setVisible(bool(self.frame_update_key))
+        def unavailable(exc):
+            # An older FrameWork on the Frame (it updates itself from 1.0.30-beta.13), or the Frame away.
+            self.frame_update_key = None
+            self.frame_key_copy.hide()
+            if 'Unknown action' in str(exc):
+                self.frame_key_label.setText('Update FrameWork on the Frame first: it can update itself from the next version.')
+            return True
+        self._frame_rpc('frame_update_status', {}, show, on_error=unavailable)
+
+    def copy_frame_update_key(self):
+        if getattr(self, 'frame_update_key', None):
+            QApplication.clipboard().setText(self.frame_update_key)
+            self.message.setText('The Frame’s update key is copied.')
+
+    def pc_update_installed(self, tag):
+        """A PC companion update is installed and waits for a restart (the install dialog's
+        Restart FrameWork, or this tab's, which stays after the dialog is closed)."""
+        version = (tag or '').lstrip('v')
+        self.pc_version_label.setText(SOURCE_VERSION + (f' (FrameWork {version} is installed: restart to use it)'
+                                                        if version else ' (an update is installed: restart to use it)'))
+        self.restart_pc_button.show()
+        self.update_status_label.setText('The update is installed. Choose Restart FrameWork to start it.')
+
+    def restart_after_update(self):
+        self.restart_pc_button.setEnabled(False)
+        problem = restart_framework_pc()
+        if problem:
+            self.restart_pc_button.setEnabled(True)
+            self.message.setText('Could not restart FrameWork PC: ' + problem)
+            return
+        self.message.setText('Restarting FrameWork PC…')
+        QApplication.instance().quit()
 
     def dismiss_update(self, target):
         if self.latest_release:
@@ -247,4 +363,7 @@ class UpdatesMixin:
             return
         self.update_channel = channel
         self._save_settings()
+        # The Frame keeps a channel of its own for updating itself: it follows this one.
+        self._frame_rpc('frame_update_channel', {'channel': channel, 'check': False}, lambda _value: None,
+                        on_error=lambda _exc: True)  # an older or unreachable Frame: it follows on its next update
         self.check_for_updates(manual=True)

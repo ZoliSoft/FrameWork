@@ -52,9 +52,11 @@ class ServiceMixin:
             callback(output)
         except (OSError, ValueError, RuntimeError, KeyError, IndexError,
                 zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
+            before = self.message.text()
             self.message.setText(str(exc)[:250])
-            if on_error:
-                on_error(exc)
+            # An on_error that returns True has dealt with it: the status line stays as it was.
+            if on_error and on_error(exc) is True:
+                self.message.setText(before)
         finally:
             process.deleteLater()
 
@@ -161,7 +163,7 @@ class ServiceMixin:
 
     def _prevention_done(self, data):
         self._post_done(data)
-        if self.frame_view and self.tabs.currentIndex() == TAB_FRAME:
+        if self.frame_view and self._current_tab() == TAB_FRAME:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.refreshTweaks?.()')
 
     def confirm_repair(self):

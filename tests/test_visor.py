@@ -21,7 +21,7 @@ class VisorSettingsTest(unittest.TestCase):
                                              'hold_ms': 2000}, 'both grips and L3 + R3, held two seconds')
         self.assertEqual(settings['follow'], 'hard', 'fixed in view unless soft is chosen')
         self.assertEqual(settings['edges'], {'side': 30, 'top': 20, 'bottom': 20})
-        self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500})
+        self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
         self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery'})
         self.assertEqual((settings['items']['bar']['place'], settings['items']['panel']['place']), ('top', 'right'))
         validate_visor(DEFAULTS)
@@ -46,13 +46,13 @@ class VisorSettingsTest(unittest.TestCase):
                                                       'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}})
         self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
         self.assertEqual(settings['edges'], {'side': 52, 'top': 20, 'bottom': 41})
-        self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500})
+        self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
 
     def test_gaze_calibration(self):
         modules = {}
         fit = {'yaw': [1.23, 0.02, 5.7], 'pitch': [-0.01, 1.26, 0.3]}
         change_visor(modules, {'look': {'calibration': fit}})
-        self.assertEqual(visor_settings(modules['visor'])['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'calibration': fit})
+        self.assertEqual(visor_settings(modules['visor'])['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving', 'calibration': fit})
         # Other look settings leave it alone; None clears it.
         change_visor(modules, {'look': {'dwell_ms': 500}})
         self.assertEqual(modules['visor']['look']['calibration'], fit)
@@ -69,6 +69,37 @@ class VisorSettingsTest(unittest.TestCase):
                     {'yaw': [1, 0, float('nan')], 'pitch': [0, 1, 0]}, {'yaw': ['1', 0, 0], 'pitch': [0, 1, 0]}, [1]):
             with self.assertRaises(ValueError, msg=bad):
                 change_visor({}, {'look': {'calibration': bad}})
+
+    def test_spline_calibration_ring_and_panel_direction(self):
+        # The headset's 25 readings and the fit made from them; the service keeps them as they are.
+        points = [[round(0.8 * x - 3, 2), round(0.8 * y + 1, 2), x, y] for x in (-28, -14, 0, 14, 28) for y in (-18, -9, 0, 9, 18)]
+        for fix in ({'points': points, 'fit': 'spline', 'smooth': 16}, {'points': points[:9], 'fit': 'straight'}):
+            self.assertEqual(change_visor({}, {'look': {'calibration': fix}})['visor']['look']['calibration'], fix)
+        for bad in ({'points': points, 'fit': 'spline'},                          # a spline needs its smoothing
+                    {'points': points, 'fit': 'straight', 'smooth': 16},
+                    {'points': points, 'fit': 'spline', 'smooth': 5},
+                    {'points': points[:8], 'fit': 'straight'},                    # too few readings
+                    {'points': points + points, 'fit': 'straight'},               # too many
+                    {'points': [[0, 0, 40, 0]] * 9, 'fit': 'straight'},           # a reading far from its target
+                    {'points': [[0, 0, 0]] * 9, 'fit': 'straight'}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                change_visor({}, {'look': {'calibration': bad}})
+        # The gaze ring: 0 to 15 degrees, shown while moving modules, always or never.
+        look = change_visor({}, {'look': {'ring': 6, 'ring_show': 'always'}})['visor']['look']
+        self.assertEqual((look['ring'], look['ring_show']), (6, 'always'))
+        for bad in ({'ring': 16}, {'ring': -1}, {'ring': 2.5}, {'ring_show': 'sometimes'}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                change_visor({}, {'look': bad})
+        # Which way the Visor's Panel opens: one axis at a time; only the Panel has it.
+        modules = change_visor({}, {'items': {'panel': {'expand': {'y': 'up'}}}})
+        modules = change_visor(modules, {'items': {'panel': {'expand': {'x': 'left'}}}})
+        self.assertEqual(modules['visor']['items']['panel']['expand'], {'x': 'left', 'y': 'up'})
+        self.assertEqual(visor_settings({'items': {'panel': {'expand': {'y': 'down'}}}})['items']['panel']['expand'],
+                         {'x': 'auto', 'y': 'down'})
+        for bad in ({'panel': {'expand': {'y': 'sideways'}}}, {'panel': {'expand': {'z': 'up'}}},
+                    {'clock': {'expand': {'y': 'up'}}}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                change_visor({}, {'items': bad})
 
     def test_free_places_and_look_zones(self):
         modules = {}
@@ -291,7 +322,7 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(state['visor']['calibration'])
             state = await rpc('visor_calibrate', on=True)
             self.assertIn({'type': 'visor_calibrate', 'on': True}, sent)
-            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 13})
+            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 25})
             report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 13, 'of': 13, 'points': 12,
                                                          'before': 6.42, 'after': 1.07, 'curved': True, 'junk': 'x'}}
             app.overlay.visor_calibration = calibration_report(report['calibration'])

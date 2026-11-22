@@ -384,7 +384,7 @@ class DashboardMixin:
             item.summary.setVisible(bool(note))
 
     def refresh_dashboard_widgets(self):
-        if (self.dashboard_refreshing or not self.isVisible() or self.tabs.currentIndex() != TAB_DASHBOARD or
+        if (self.dashboard_refreshing or not self.isVisible() or self._current_tab() != TAB_DASHBOARD or
                 not self.dashboard_widgets or not self.frame_config):
             return
         requested = [name for name in self.dashboard_widgets

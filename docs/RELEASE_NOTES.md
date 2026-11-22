@@ -1,3 +1,41 @@
+# FrameWork v1.0.30-beta.13 (beta): a gaze ring, sharper eye tracking, FrameWork updates itself, and an Updates tab
+
+A beta, tagged on `dev`. Hardware acceptance remains open (eye tracking accuracy at the corners
+and the Frame updating itself need checking in the headset). The headset and the PC app both
+change.
+
+- **The gaze ring:** the Visor's gaze dot is now a ring, 0 to 15 degrees (3 by default), and the
+  ring is the look: a module on Look shows once any part of the ring is in its zone, and once it
+  shows, looking straight at it keeps it shown (it no longer vanishes when you look at it). Show
+  the ring while Move Modules is on (the default), always, or never.
+- **Sharper eye tracking at the edges and corners:** calibration now shows 25 targets in a 5 by 5
+  grid out to the corners (they used to stop short of the edges), and fits a smooth correction
+  through all of them instead of one curve per axis, which bent the left and right corners the
+  same way. Looking at the top middle no longer reads far outside it. The gaze is smoothed a
+  little (quick jumps are not), so the ring is steady. Older calibrations keep working;
+  calibrate again to get the new fit.
+- **Which way the Visor's Panel opens:** across (Auto, Left, Right) and up or down (Auto, Down,
+  Up), under Visor → Panel. A button in the bottom-right corner can open its Panel upward and to
+  the left; Auto opens toward the middle, and up when the button is below the middle of the view.
+  The PC app's map shows the way it opens.
+- **FrameWork updates itself on the Frame:** Settings → Updates on the Frame checks GitHub,
+  downloads and checks the update, then asks to Restart FrameWork to install it. No PC is needed.
+  While the repository is private, Make Update Key there makes a read-only key for the Frame to
+  add once to the repository's Deploy keys (the PC app's Updates tab shows it too, to copy). The
+  Frame follows the PC app's update channel, or its own.
+- **An Updates tab in the PC app:** the installed versions, Check for Updates, What's New, the
+  update channel, and installing FrameWork on the Frame, all in one tab (they used to be in
+  Settings → PC Companion). After an update the app no longer closes by itself: it says the update
+  is installed and offers **Restart FrameWork**.
+- **Tabs in your order:** drag the PC app's tabs into any order; it is kept. The default is
+  Dashboard, Utilities, Systems (once Frame Controls), Tweaks, Settings, Updates.
+- **Fewer tabs inside tabs:** the Frame's General and System settings are one pane, General; all
+  of Tweaks is one pane.
+- **A Screenshots folder:** screenshots go to `~/Documents/FrameWork/Screenshots` on the Frame
+  (unless you chose a folder), and are copied to the PC's FrameWork folder, under Screenshots
+  (Tweaks → Screenshots → Copy to PC turns that off). Both folders are listed in the Folders settings.
+  Screenshots taken while the PC is away are copied when it is back.
+
 # FrameWork v1.0.30-beta.12 (beta): the Visor's own Panel, steadier calibration, and FrameWork rests when the headset does
 
 A beta, tagged on `dev`. Hardware acceptance remains open (updated B-12, T-07, V-01, V-04, V-12;

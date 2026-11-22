@@ -1,6 +1,6 @@
 # Releasing FrameWork
 
-The PC app offers updates from this repository's tags (Settings → PC Companion → Update Channel):
+The PC app offers updates from this repository's tags (the Updates tab → Update Channel; on the Frame, Settings → Updates):
 
 | Channel | Offers | Tag | Cut from |
 |---|---|---|---|

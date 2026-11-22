@@ -69,13 +69,17 @@ export class Element {
 export function descendants(root) { return [root, ...root.children.flatMap(descendants)]; }
 export function find(root, predicate) { return descendants(root).find(predicate); }
 export const flush = () => new Promise(setImmediate);
-// Customization, Tweaks and Settings show one tab at a time: open the one named ('manage:bracers').
-// Settings → General and System show all their sections on one page: 'manage-general:streaming'
-// opens General.
+// Customization and Settings show one tab at a time: open the one named ('manage:bracers').
+// Settings → General is one pane (once General and System): 'manage-general:streaming' and
+// 'manage-system:about' open it; the PC app's Settings is that pane alone, with no tabs. Tweaks is
+// one pane: 'tweaks:screenshots' needs no tab.
 export function openTab(root, tab) {
   const [page] = tab.split(':');
-  const single = {'manage-general':'general','manage-system':'system'}[page];
-  if (single) return openTab(root, 'manage:' + single);
+  if (page === 'tweaks') return;
+  if (page === 'manage-general' || page === 'manage-system' || tab === 'manage:system') {
+    if (!find(root, el => el.dataset?.fwTab?.startsWith('manage:'))) return;  // the PC's single pane
+    return openTab(root, 'manage:general');
+  }
   const button = find(root, el => el.dataset?.fwTab === tab);
   assert.ok(button, 'there is a ' + tab + ' tab');
   if (button.attributes.get('aria-selected') !== 'true') button.fire('click');

@@ -21,6 +21,7 @@ from .config import ROOT
 PAIRING = ROOT / 'pc_companion.json'
 STEAM_PORTS = (27036, 27037)  # Steam's streaming ports; newer clients connect on 27037
 TIMEOUT = 2.5
+UPLOAD_TIMEOUT = 60  # sending a file (a screenshot) to the PC
 # Connections are kept for the next request (the Frame asks every few seconds; a TLS handshake
 # each time was most of the link's idle cost). A kept connection is used again only within
 # IDLE_SECONDS, below the PC server's 15-second idle timeout, so it is not one the PC is closing.
@@ -154,6 +155,42 @@ class Companion:
             if host not in ordered:
                 ordered.append(host)
         return ordered
+
+    def send_file(self, route, name, data):
+        """Posts one file (`data`, bytes) to the companion as `name`, on a connection of its own
+        (a slow upload never holds up the status requests). The PC writes it only once, so a
+        retry after a lost reply does no harm. Raises ConnectionError when unreachable."""
+        pairing = load_pairing(self.pairing_path)
+        if not pairing:
+            raise LookupError('PC companion is not paired')
+        headers = {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/octet-stream',
+                   'X-FrameWork-Name': name}
+        last = 'No streaming PC is connected'
+        for host in self._candidates(pairing):
+            connection = None
+            try:
+                connection = _connect(host, pairing)
+                connection.connect() if connection.sock is None else None
+                connection.sock.settimeout(UPLOAD_TIMEOUT)
+                status, raw, _reusable = _exchange(connection, 'POST', route, data, headers)
+            except (OSError, http.client.HTTPException) as exc:
+                last = str(getattr(exc, 'cause', None) or exc) or type(exc).__name__
+                continue
+            finally:
+                if connection is not None:
+                    connection.close()
+            if status >= 400:
+                try:
+                    message = json.loads(raw).get('error')
+                except (ValueError, AttributeError):
+                    message = None
+                raise ValueError(message or 'PC companion refused the file (%d)' % status)
+            self.host = host
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return {}
+        raise ConnectionError('PC companion unreachable: ' + last[:160])
 
     def call(self, method, path, body=None):
         """Blocking request to the companion; raises ConnectionError when unreachable."""

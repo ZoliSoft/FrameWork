@@ -4,6 +4,7 @@ No root, no device settings changes, no dependency on Framey.
 """
 import asyncio
 import json
+import os
 import re
 import signal
 import subprocess
@@ -50,6 +51,8 @@ from . import desktop_rpc
 from .rpc import MIXINS, ROUTES
 from .rpc.common import LAUNCH_SECONDS, LOG, PANEL, TRAY_NAMES
 from .desktop_utilities import transfer_folder
+from .screenshot_copy import ScreenshotCopier
+from .frame_updates import FrameUpdates
 
 STRIP_CACHE = 4  # seconds; the Control Strip polls every 5 s while the panel is open
 CHORD_GRACE_SECONDS = 2.5  # the Visor's chord is kept through the controller feed resubscribing
@@ -128,6 +131,9 @@ class FrameWork(*MIXINS):
                                                     else self.incidents.event(*args))
         self.icons = Icons(directory=self.store.path.parent / "icons")
         self.pc = Companion(self.store.path.parent / 'pc_companion.json')
+        self.updates = FrameUpdates()  # Settings → Updates: FrameWork updating itself
+        self.screenshots = ScreenshotCopier(self.pc, self.store.path.parent / 'screenshots_sent.json',
+                                            self.screenshot_copy_settings)
         self.pc_stuck = False  # last PC Desktop capture verdict, for the Tweaks badge
         # The PC's streaming settings as last read, shown (read-only) while the PC is unreachable.
         self.pc_vr_path = self.store.path.parent / 'pc_vr_saved.json'
@@ -437,6 +443,20 @@ class FrameWork(*MIXINS):
         # Any assigned or running program: the bar may meet a new window before the service.
         wanted = set(self.aliases.values()) | self.assigned_keys()
         return {p['key']: p['icon'] for p in self.programs.items if p['key'] in wanted and p['icon']}
+
+    def content_root(self):
+        """FrameWork's root folder on the Frame (~/ form): Transfer, Logs, Screenshots... are in it."""
+        logs = self.store.state['modules'].get('customization', {}).get('logs_folder', '~/Documents/FrameWork/Logs')
+        return logs[:-len('/Logs')] if isinstance(logs, str) and logs.endswith('/Logs') else '~/Documents/FrameWork'
+
+    def screenshot_folder(self):
+        """Where screenshots are saved (~/ form): the chosen folder, or Screenshots in the root."""
+        folder = controls_settings.merged(self.store.state['modules'].get('controls'))['screenshots']['folder']
+        return folder or self.content_root() + '/Screenshots'
+
+    def screenshot_copy_settings(self):
+        conf = controls_settings.merged(self.store.state['modules'].get('controls'))
+        return os.path.expanduser(self.screenshot_folder()), conf['enabled'] and conf['screenshots']['to_pc']
 
     def resting(self):
         """The headset is resting (taken off: SteamVR's standby). Nobody sees FrameWork then."""
@@ -1183,6 +1203,7 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.watch_visor()))
+        tasks.append(asyncio.create_task(self.screenshots.run(self.stop)))
         tasks.append(asyncio.create_task(desktop_rpc.serve(self, self.stop)))
         try:
             await self.stop.wait()

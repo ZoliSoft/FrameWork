@@ -27,7 +27,7 @@
     error = ''; tweaksStatus = reply.value; render();
   }
   function folders() { return dock().folders || []; }
-  // The folder that holds Transfer, Logs, Boot_Videos and Splash_Images on the Frame.
+  // The folder that holds Transfer, Logs, Boot_Videos, Splash_Images and Screenshots on the Frame.
   function contentRoot() {
     const conf = snapshot?.config?.modules?.customization || {};
     const from = (path, tail) => typeof path === 'string' && path.endsWith('/' + tail) ? path.slice(0, -tail.length - 1) : '';

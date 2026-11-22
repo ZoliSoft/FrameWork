@@ -60,10 +60,10 @@ class FrameInstallDialog(QDialog):
         if self.both:
             guidance_text = ('Updates FrameWork on the Frame, then the PC companion. It takes about a minute and a '
                              'half. FrameWork restarts on the Frame, so its panel closes and comes back (SteamVR keeps '
-                             'running); FrameWork PC restarts last and opens again on its own.')
+                             'running). When the PC companion is installed, choose Restart FrameWork to start it.')
         elif self.pc_target:
-            guidance_text = ('Updates the PC companion: downloads this release, installs it and restarts FrameWork PC, '
-                             'which opens again on its own.')
+            guidance_text = ('Updates the PC companion: downloads this release and installs it. This version keeps '
+                             'running until you choose Restart FrameWork; the window then opens again on its own.')
         elif update_tag:
             guidance_text = ('Updates FrameWork on the Frame: checks the Frame, copies this release over and installs '
                              'it. It takes about a minute. FrameWork restarts on the Frame, so its panel closes and comes '
@@ -102,7 +102,8 @@ class FrameInstallDialog(QDialog):
         self.install_button.setEnabled(False)
         if self.frame_target and not update_tag:
             buttons.addWidget(self.install_button)
-        self.restart_button = QPushButton('Restart FrameWork PC')
+        self.restart_button = QPushButton('Restart FrameWork')
+        self.restart_button.setObjectName('primary')
         self.restart_button.clicked.connect(self.restart_application)
         self.restart_button.hide()
         buttons.addWidget(self.restart_button)
@@ -390,19 +391,22 @@ class FrameInstallDialog(QDialog):
             self.workdir = None
         self.install_phase = 'restart'
         self.check_button.hide()
-        # Restarting the companion ends its SteamVR connection, which can take a running PC game
-        # with it (VR Link): while SteamVR runs on this PC, the restart waits for the user.
+        # The update is complete; the new version starts when the user restarts FrameWork PC (this
+        # one keeps running until then). Restarting ends the companion's SteamVR connection, which
+        # can take a running PC game with it (VR Link), so it is never done unasked.
         frame = self._frame_summary()
-        if ((getattr(self.window, 'status', None) or {}).get('steamvr') or {}).get('running'):
-            self.progress.setValue(2 + self.pc_offset)
-            self._done(frame + 'PC companion installed. SteamVR is running on this PC, and restarting FrameWork PC '
-                       'now can interrupt it. Restart when you are ready; until then this version keeps running.')
-            self.restart_button.show()
-            self.restart_button.setEnabled(True)
-            return
-        self.progress.setValue(3 + self.pc_offset)
-        self._done(frame + 'PC companion installed. Restarting FrameWork PC; its window opens again in a few seconds…')
-        QTimer.singleShot(1500, self.restart_application)
+        self.progress.setValue(self.progress.maximum())
+        steamvr = ((getattr(self.window, 'status', None) or {}).get('steamvr') or {}).get('running')
+        self._done(frame + 'PC companion ' + (self.release_tag.lstrip('v') + ' ' if self.release_tag else '') +
+                   'installed. Choose Restart FrameWork to start it; its window opens again in a few seconds. '
+                   'Until then this version keeps running.' +
+                   (' SteamVR is running on this PC: restarting can interrupt a PC game streaming to the Frame.'
+                    if steamvr else ''))
+        self.close_button.setText('Later')
+        self.restart_button.show()
+        self.restart_button.setEnabled(True)
+        if hasattr(self.window, 'pc_update_installed'):
+            self.window.pc_update_installed(self.release_tag)
 
     def _frame_summary(self):
         if not self.frame_done:
@@ -412,19 +416,11 @@ class FrameInstallDialog(QDialog):
 
     def restart_application(self):
         self.restart_button.setEnabled(False)
-        try:
-            request_reopen()
-            unit = 'framework-pc-update-restart-' + uuid.uuid4().hex[:12]
-            result = subprocess.run(['systemd-run', '--user', '--collect', '--on-active=2s',
-                                     '--unit=' + unit, '/usr/bin/systemctl', '--user', 'restart',
-                                     'framework-pc.service', 'framework-pc-gui.service'],
-                                    capture_output=True, text=True, timeout=8, check=False)
-            if result.returncode:
-                raise RuntimeError(result.stderr.strip() or 'Could not schedule the restart')
-        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        problem = restart_framework_pc()
+        if problem:
             self.restart_button.show()
             self.restart_button.setEnabled(True)
-            self._done('Could not restart FrameWork PC: ' + str(exc)[:180])
+            self._done('Could not restart FrameWork PC: ' + problem)
             return
         self._done('Restarting FrameWork PC…')
         QApplication.instance().quit()
@@ -442,3 +438,20 @@ class FrameInstallDialog(QDialog):
                                            self.window.frame_host, 'rm', '-f', self.archive])
             self.archive_uploaded = False
         super().reject()
+
+
+def restart_framework_pc():
+    """Restarts the PC companion service and its window (which opens again), two seconds from now
+    so this process can end first. Returns why it could not, or ''."""
+    try:
+        request_reopen()
+        unit = 'framework-pc-update-restart-' + uuid.uuid4().hex[:12]
+        result = subprocess.run(['systemd-run', '--user', '--collect', '--on-active=2s',
+                                 '--unit=' + unit, '/usr/bin/systemctl', '--user', 'restart',
+                                 'framework-pc.service', 'framework-pc-gui.service'],
+                                capture_output=True, text=True, timeout=8, check=False)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or 'Could not schedule the restart')
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        return str(exc)[:180]
+    return ''

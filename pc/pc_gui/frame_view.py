@@ -1,4 +1,4 @@
-"""The Frame Controls tab: the shared Frame UI in its web views and the VR preview."""
+"""The Systems tab (once Frame Controls): the shared Frame UI in its web views and the VR preview."""
 import json
 import sys
 import time
@@ -55,12 +55,12 @@ class FrameViewMixin:
         self._activate_shared_page()
 
     def _shared_surface(self):
-        index = self.tabs.currentIndex()
-        if index == TAB_FRAME:
+        tab = self._current_tab()
+        if tab == TAB_FRAME:
             return self.frame_surface
-        if index == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
+        if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
-        if index == TAB_TWEAKS:
+        if tab == TAB_TWEAKS:
             return self.tweaks_surface
         return None
 
@@ -75,14 +75,15 @@ class FrameViewMixin:
             self.preview_view.resize(self.preview_surface.size())
 
     def _activate_shared_page(self):
-        self.preview_area.setVisible(self.tabs.currentIndex() == TAB_FRAME)
+        tab = self._current_tab()
+        self.preview_area.setVisible(tab == TAB_FRAME)
         if self.preview_view:
             self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
-                json.dumps(self.tabs.currentIndex() == TAB_FRAME) + ')')
+                json.dumps(tab == TAB_FRAME) + ')')
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
-        if self.tabs.currentIndex() == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_PC:
+        if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_PC:
             self._request('GET', '/screens/service', callback=self._show_monitor_service)
             self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
         if self._shared_surface() is None:
@@ -91,15 +92,14 @@ class FrameViewMixin:
             self._position_frame_view()
             return
         self._create_frame_view()
-        index = self.tabs.currentIndex()
-        if index == TAB_FRAME:
+        if tab == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
             self._create_preview_view()
             self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
             self.preview_view.page().runJavaScript(command)
         else:
-            page = 'manage' if index == TAB_SETTINGS else 'tweaks'
+            page = 'manage' if tab == TAB_SETTINGS else 'tweaks'
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
         if self._frame_view_ready:
             self.frame_view.page().runJavaScript(command)
@@ -172,7 +172,7 @@ class FrameViewMixin:
         if view is self.frame_view:
             self._frame_view_ready = False
         if len(ends) > self.WEB_VIEW_RETRIES:
-            self.message.setText('Frame Controls stopped drawing. Select Refresh to try again.')
+            self.message.setText('Systems stopped drawing. Select Refresh to try again.')
             return
         QTimer.singleShot(1000, lambda: self._reload_web_view(view, role))
 
@@ -196,7 +196,7 @@ class FrameViewMixin:
             # Wayland window is mapped. First activation otherwise remaps it.
             if ok:
                 selected = self.tabs.currentIndex()
-                self.tabs.setCurrentIndex(TAB_FRAME)
+                self._select_tab(TAB_FRAME)
                 QApplication.processEvents()
                 self.tabs.setCurrentIndex(selected)
             QTimer.singleShot(100, self._show_window)

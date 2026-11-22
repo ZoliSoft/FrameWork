@@ -326,10 +326,11 @@ class InputWorker:
             await asyncio.to_thread(audio.set_muted, not status['muted'], target=audio.SOURCE)
             return 'unmuted' if status['muted'] else 'muted'
         if action == 'screenshot':
-            folder = os.path.expanduser(conf['screenshots']['folder'])
+            folder = os.path.expanduser(self.app.screenshot_folder())
             await asyncio.to_thread(os.makedirs, folder, 0o755, True)
             path = await self.helper('screenshot', urllib.parse.quote(folder, safe=''),
                                      '1' if conf['screenshots']['to_steam'] else '0', timeout=8)
+            self.app.screenshots.nudge()  # copied to the PC (Copy to PC), when it is on
             return Path(path).name
         if action == 'recenter':
             return await self.helper('recenter')

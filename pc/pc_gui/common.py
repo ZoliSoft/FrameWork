@@ -120,10 +120,27 @@ DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_captur
 DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}
 
 
-# The window's tabs, in order (Window._build checks each lands where its name says), and
-# Settings' own two tabs.
-TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS = range(5)
+# The window's tabs, by name: the user can drag them into any order, which is kept
+# (`tab_order`); TAB_ORDER is the order they start in. Settings has two tabs of its own.
+TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES = (
+    'dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates')
+TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES)
+TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_TWEAKS: 'Tweaks',
+             TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates'}
 SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
+
+
+def tab_order(saved):
+    """The tabs in the user's order: the names saved that still exist, then any new ones in
+    their default places."""
+    order = [name for name in saved if name in TAB_ORDER] if isinstance(saved, list) else []
+    order = list(dict.fromkeys(order))
+    for index, name in enumerate(TAB_ORDER):
+        if name not in order:
+            # Straight after the nearest tab that comes before it by default (or first).
+            before = [other for other in TAB_ORDER[:index] if other in order]
+            order.insert(order.index(before[-1]) + 1 if before else 0, name)
+    return order
 # Tabs that show the shared Frame page (and its Refresh button).
 SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS)
 
@@ -210,7 +227,8 @@ def read_settings(path=GUI_FILE):
             # Qt's saved window geometry (base64), restored when the window opens.
             'window_geometry': geometry if isinstance(geometry := (data.get('window_geometry') if isinstance(data, dict) else None), str)
                                and len(geometry) <= 4096 else '',
-            'dismissed_update': dismissed}
+            'dismissed_update': dismissed,
+            'tab_order': tab_order(data.get('tab_order') if isinstance(data, dict) else None)}
 
 
 # Transfers: rsync over the shared SSH connection. An interrupted file waits in this hidden folder

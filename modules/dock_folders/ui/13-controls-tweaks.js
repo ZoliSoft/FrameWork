@@ -280,15 +280,21 @@
     },frameSaved?'Last known settings':'');
   }
   function renderControlIntegration(section) {
-    if(!controlsStatus){if(!controlsLoading)refreshControls();statusBanner('off','Reading integration settings…');return;}
-    if(controlsStatus.error){statusBanner('off','Integration settings unavailable',controlsStatus.error);return;}
+    // (Called for screenshots, then the integrations: one notice while their settings load.)
+    if(!controlsStatus){if(!controlsLoading)refreshControls();if(section==='screenshots')statusBanner('off','Reading screenshot and integration settings…');return;}
+    if(controlsStatus.error){if(section==='screenshots')statusBanner('off','Screenshot and integration settings unavailable',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
+    if(!conf?.screenshots)return;
     if(section==='screenshots')group('Screenshots',()=>{
-      const input=field('~/Pictures/FrameWork',conf.screenshots.folder,'controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
-      setting('Save Folder',null,'Where the screenshot action saves images on the Frame.');
-      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim()))));
+      // Empty: the Screenshots folder in FrameWork's root folder (Settings → General → Storage).
+      const inRoot=contentRoot()+'/Screenshots';
+      const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
+      setting('Save Folder',null,'Where the screenshot action saves images on the Frame. Leave it empty for '+inRoot+'.');
+      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
       switchSetting('Also in Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
         {hint:'Add captured screenshots to Steam’s screenshot library.'});
+      if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
+        {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
     if(section==='integrations')group('VRChat Mute',()=>{
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
@@ -298,21 +304,21 @@
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
     });
   }
+  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and the VRChat and OSC integrations.
   function renderTweaks() {
-    const tab=subnav('tweaks','Tweaks sections',[['desktop','PC Desktop'],['screenshots','Screenshots'],['integrations','Integrations']]);
-    if(tab==='screenshots'){renderControlIntegration(tab);return;}
-    if(tab==='integrations'){
-      renderControlIntegration(tab);
-      if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();return;}
+    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
+    else{
+      renderPcDesktop(tweaksStatus);
       const {pc,pcReason,pcLocked}=vrContext();
-      group('OSC Tracking',()=>{
-        vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
-        if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
-      },pcLocked?'Available while streaming':'');return;
+      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
+        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
-    if(!tweaksStatus){statusBanner('off','Checking the PC…');return;}
-    renderPcDesktop(tweaksStatus);
+    renderControlIntegration('screenshots');
+    renderControlIntegration('integrations');
+    if(!tweaksStatus)return;
     const {pc,pcReason,pcLocked}=vrContext();
-    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
+    group('OSC Tracking',()=>{
+      vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
+      if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
+    },pcLocked?'Available while streaming':'');
   }

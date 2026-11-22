@@ -35,7 +35,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = '1.0.30-beta.12'
+VERSION = '1.0.30-beta.13'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
@@ -44,6 +44,48 @@ TOKEN_FILE = STATE_DIR / 'token'
 TLS_CERT = STATE_DIR / 'tls.crt'
 TLS_KEY = STATE_DIR / 'tls.key'
 PAIRING_FILE = STATE_DIR / 'pairing.json'
+GUI_FILE = STATE_DIR / 'gui.json'  # the window's settings: its FrameWork root (pc_content_root)
+DEFAULT_CONTENT_ROOT = HOME / 'Documents/FrameWork'
+SCREENSHOT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._ -]{0,118}\.(png|jpg|jpeg)$', re.IGNORECASE)
+MAX_SCREENSHOT = 64 * 1024 * 1024
+
+
+def content_root(gui_file=None):
+    """The PC's FrameWork root folder, as Settings → PC Companion → Folders sets it."""
+    try:
+        root = json.loads(Path(gui_file or GUI_FILE).read_text('utf-8')).get('pc_content_root')
+    except (OSError, ValueError, AttributeError):
+        root = None
+    path = Path(root) if isinstance(root, str) and len(root) <= 480 else None
+    return path if path is not None and path.is_absolute() and '..' not in path.parts else DEFAULT_CONTENT_ROOT
+
+
+def save_screenshot(name, data, root=None):
+    """Keeps a screenshot from the Frame in the root's Screenshots folder. A file of that name and
+    size already there is the same one sent again: nothing is written. Another of that name is kept
+    beside it under a numbered name."""
+    if not isinstance(name, str) or not SCREENSHOT_NAME.fullmatch(name):
+        raise ValueError('Invalid screenshot name')
+    folder = (root or content_root()) / 'Screenshots'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if folder.is_symlink():
+        raise ValueError('The Screenshots folder is a symbolic link')
+    stem, dot, extension = name.rpartition('.')
+    target = folder / name
+    for number in range(2, 100):
+        try:
+            if target.stat().st_size == len(data):
+                return {'saved': str(target), 'new': False}
+        except FileNotFoundError:
+            break
+        target = folder / f'{stem}_{number}{dot}{extension}'
+    else:
+        raise ValueError('Too many screenshots of that name')
+    temp = folder / ('.' + target.name + '.' + secrets.token_hex(6) + '.part')
+    with open(temp, 'xb') as out:
+        out.write(data)
+    os.replace(temp, target)
+    return {'saved': str(target), 'new': True}
 STEAM_ROOT = Path(os.environ.get('FRAMEWORK_PC_STEAM', str(HOME / '.local/share/Steam')))
 LOG = STEAM_ROOT / 'logs/console-linux.txt'
 RULES = CONFIG / 'kwinrulesrc'
@@ -977,6 +1019,18 @@ def make_handler(service, tls=None):
             if not hmac.compare_digest(supplied.encode(), service.token.encode()):
                 return self._reply(401, {'error': 'Not paired'})
             body = {}
+            if method == 'POST' and self.path == '/screenshots':
+                # A screenshot from the Frame (framework/screenshot_copy.py), as raw bytes.
+                length = int(self.headers.get('Content-Length') or 0)
+                if not 0 < length <= MAX_SCREENSHOT:
+                    return self._reply(413, {'error': 'Screenshot too large'})
+                data = self.rfile.read(length)
+                if len(data) != length:
+                    return self._reply(400, {'error': 'Incomplete screenshot'})
+                try:
+                    return self._reply(200, save_screenshot(self.headers.get('X-FrameWork-Name', ''), data))
+                except (ValueError, OSError) as exc:
+                    return self._reply(400, {'error': str(exc)[:200]})
             if method == 'POST':
                 length = int(self.headers.get('Content-Length') or 0)
                 if length > 4096:

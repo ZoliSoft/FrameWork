@@ -25,13 +25,23 @@
 // view): unlocked (setUnlocked, from the service), every module shows, the edges' frame stays up,
 // and the laser drags a module (its button, card or bar) to where it points; letting go saves it
 // through the service's set_visor. Unlocking turns interaction on; interaction off locks it.
-// A press that does not move is still a click (the button opens the Panel). While unlocked, a dot
-// shows where the Visor sees the wearer look.
-// Eye trackers read a little off, differently for each wearer and often more toward some edges than
-// others: calibrate() shows a target at thirteen places in turn and fits the gaze read at each to
-// where it was (`look.calibration`: a straight correction of yaw and pitch, or a gently curved one
-// where that fits the readings clearly better), saved through set_visor and applied to every gaze
-// after. The dot then shows where the Visor sees the wearer look for a few seconds, to check it.
+// A press that does not move is still a click (the button opens the Panel).
+// The gaze ring (`look.ring`, degrees) shows where the Visor sees the wearer look: while unlocked,
+// always, or never (`look.ring_show`), and for a few seconds after a calibration. It is also what a
+// look is: a Look module shows once any part of the ring has been in its zone for `dwell` ms, so a
+// larger ring forgives a tracker that reads a little off. A module shown keeps kKeepDeg more round
+// it, so looking right at it never lets it go. The gaze is smoothed a little (small movements eased
+// over kSmoothMs; a jump is taken at once).
+// Eye trackers read a little off, differently for each wearer and most toward the edges and
+// corners: calibrate() shows a target at 25 places in turn (a 5 x 5 grid out to kCalOuter of each
+// edge, corners included) and fits the gaze read at each to where it was. The fit is a thin-plate
+// spline through the readings, smoothed by the amount that best predicts targets left out of it, or
+// a straight (affine) correction where that predicts them as well (`look.calibration`: the readings
+// themselves and the fit, saved through set_visor; the spline is worked out again from them on
+// load). The ring then shows for a few seconds, to check it.
+// The Visor's Panel opens from its button toward the middle and down, unless the Panel module's
+// `expand` says otherwise ({x: auto|left|right, y: auto|down|up}; auto: toward the middle across,
+// and up when the button is below the middle of the view).
 #pragma once
 #include <array>
 class Visor {
@@ -43,6 +53,8 @@ class Visor {
     bool free = false; float atX = 0, atY = 0;
     // Its look zone: degrees round it to the left, right, up and down.
     float zoneL = 6, zoneR = 6, zoneU = 6, zoneD = 6;
+    // The Panel's: which way its Panel opens from the button ("auto", "left"/"right", "down"/"up").
+    QString expandX = "auto", expandY = "auto";
     // On a look: shown now, and since when it has been looked toward / when it last was (ms).
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
@@ -131,6 +143,10 @@ class Visor {
       // A Look module's zone changed: the frame shows it for a few seconds.
       if (wasEnabled && out.lookOnly && (l != out.zoneL || r != out.zoneR || u != out.zoneU || d != out.zoneD)) zonesMoved = true;
       out.zoneL = l; out.zoneR = r; out.zoneU = u; out.zoneD = d;
+      const QJsonObject expand = o.value("expand").toObject();
+      const QString ex = expand.value("x").toString("auto"), ey = expand.value("y").toString("auto");
+      out.expandX = ex == "left" || ex == "right" ? ex : "auto";
+      out.expandY = ey == "down" || ey == "up" ? ey : "auto";
     };
     item(bar, "bar", true, "top", 100);
     if (bar.place != "bottom" && !bar.free) bar.place = "top";
@@ -143,14 +159,12 @@ class Visor {
     const QJsonObject look = v.value("look").toObject();
     dwellMs = std::clamp(look.value("dwell_ms").toInt(300), 0, 2000);
     lingerMs = std::clamp(look.value("linger_ms").toInt(1500), 0, 10000);
-    // The wearer's gaze correction (none: the gaze as read): three terms, or six with a curve.
-    const QJsonObject fix = look.value("calibration").toObject();
-    const QJsonArray fy = fix.value("yaw").toArray(), fp = fix.value("pitch").toArray();
-    const bool fixed = fy.size() == fp.size() && (fy.size() == 3 || fy.size() == 6);
-    for (int i = 0; i < kTerms; ++i) {
-      fixYaw[i] = fixed && i < fy.size() ? float(fy[i].toDouble()) : (i == 0 ? 1.0f : 0.0f);
-      fixPitch[i] = fixed && i < fp.size() ? float(fp[i].toDouble()) : (i == 1 ? 1.0f : 0.0f);
-    }
+    const float ringSize = float(std::clamp(look.value("ring").toInt(kRingDefault), 0, 15));
+    const QString ringShowing = look.value("ring_show").toString("moving");
+    if (ringSize != ringDeg) cursorDirty = true;
+    ringDeg = ringSize; ringShow = ringShowing == "always" ? 2 : ringShowing == "never" ? 0 : 1;
+    // The wearer's gaze correction (none: the gaze as read).
+    loadCalibration(look.value("calibration").toObject());
     if (!enabled && cal.active) calibrate(false);
     if ((!enabled || !panel.on) && panelOpen) openPanel(false);
     if (!enabled && armed) setArmed(false);
@@ -231,11 +245,11 @@ class Visor {
   // A module shows on a look: the gaze helper is wanted.
   bool gazeWanted() const {
     if (!enabled) return false;
-    if (cal.active) return true;
+    if (cal.active || ringShow == 2) return true;
     for (const Item *i : {&bar, &panel, &clock, &battery}) if (i->on && i->lookOnly) return true;
     return false;
   }
-  // Eye-tracking calibration, asked by the service (visor_calibrate): a target at thirteen places
+  // Eye-tracking calibration, asked by the service (visor_calibrate): a target at 25 places
   // in turn, each looked at until it moves; on (true) starts it again, off cancels it. What
   // happens is reported to the service ({"type": "visor", "calibration": {...}}).
   void calibrate(bool on) {
@@ -247,14 +261,20 @@ class Visor {
       return;
     }
     if (!enabled) { report("failed", "Turn the Visor on first"); return; }
-    // Inside the edges: the middle; the corners and the middles of the sides most of the way out
-    // (where modules stand); and four between, so a curve in the readings shows.
+    // A 5 x 5 grid inside the edges, out to kCalOuter of each (where modules stand, corners too):
+    // the middle first, then row by row from the top, each row the other way from the last.
     const auto at = [](float edgeTan, float part) { return std::tan(part * std::atan(edgeTan)); };
-    const float sx = at(sideTan, kCalOuter), up = at(topTan, kCalOuter), down = -at(bottomTan, kCalOuter);
-    const float ix = at(sideTan, kCalInner), iu = at(topTan, kCalInner), id = -at(bottomTan, kCalInner);
+    const float parts[5] = {-kCalOuter, -kCalInner, 0, kCalInner, kCalOuter};
     cal = Calibration{};
-    cal.targets = {{0, 0}, {-sx, up}, {0, up}, {sx, up}, {sx, 0}, {sx, down}, {0, down}, {-sx, down}, {-sx, 0},
-                   {-ix, iu}, {ix, iu}, {ix, id}, {-ix, id}};
+    cal.targets.push_back({0, 0});
+    for (int row = 4; row >= 0; --row) {
+      const float y = parts[row] >= 0 ? at(topTan, parts[row]) : -at(bottomTan, -parts[row]);
+      for (int k = 0; k < 5; ++k) {
+        const int column = (row % 2) ? k : 4 - k;
+        const float x = parts[column] >= 0 ? at(sideTan, parts[column]) : -at(sideTan, -parts[column]);
+        if (row != 2 || column != 2) cal.targets.push_back({x, y});
+      }
+    }
     checkClock.invalidate();
     cal.active = true; cal.clock.start(); targetDirty = true;
     report("running");
@@ -264,6 +284,8 @@ class Visor {
   // For tests: how long each target waits before it is read, how long it is read, and the first
   // target's extra wait (ms).
   void calibrationTiming(int settle, int sample, int intro) { calSettleMs = settle; calSampleMs = sample; calIntroMs = intro; }
+  // For tests: how long small gaze movements are eased over (0: the gaze as read, at once).
+  void gazeSmoothing(float ms) { smoothMs = ms; }
   // While calibrating: where the target is now, from the headset (degrees, right and up positive).
   bool calibrationTarget(float &yaw, float &pitch) const {
     if (!cal.active) return false;
@@ -350,7 +372,7 @@ class Visor {
       }
     }
     viewAt = at; haveFrame = true;
-    look(column(head, 0), up, column(head, 2));
+    look(column(head, 0), up, column(head, 2), dt);
     poll();
     stepDrag();
     if (redraw) { redraw = false; drawAll(); }
@@ -384,25 +406,123 @@ class Visor {
   float barW = 0, barH = 0, barAlpha = -1;
   bool gazeTracked = false;
   float gazeYaw = 0, gazePitch = 0;
-  // The gaze correction (look.calibration): yaw = fixYaw . (yaw, pitch, 1, yaw², yaw pitch,
-  // pitch²), pitch likewise (a straight fit leaves the last three 0).
+  // The gaze correction (look.calibration). Terms of a polynomial one: (yaw, pitch, 1, yaw², yaw
+  // pitch, pitch²); a straight (affine) correction uses the first three. The older saved form is
+  // {yaw: [...], pitch: [...]} of these; the current one keeps the readings and refits from them.
   static constexpr int kTerms = 6;
-  float fixYaw[kTerms] = {1, 0, 0, 0, 0, 0}, fixPitch[kTerms] = {0, 1, 0, 0, 0, 0};
   static std::array<double, kTerms> terms(double yaw, double pitch) {
     return {yaw, pitch, 1.0, yaw * yaw, yaw * pitch, pitch * pitch};
   }
-  static float apply(const float *fix, float yaw, float pitch) {
+  // A correction: the polynomial terms (`poly`), plus, for a spline, a weight for each reading's
+  // place (`at`, the gaze as read there), for yaw and pitch: out += w . U(|gaze - at|).
+  struct GazeFit {
+    double poly[2][kTerms] = {{1, 0, 0, 0, 0, 0}, {0, 1, 0, 0, 0, 0}};
+    std::vector<std::array<double, 2>> at;
+    std::vector<double> w[2];
+  };
+  GazeFit gazeFit;
+  // The thin-plate spline's kernel, r² log r, from r².
+  static double kernel(double r2) { return r2 > 1e-12 ? 0.5 * r2 * std::log(r2) : 0.0; }
+  static void correct(const GazeFit &fit, double yaw, double pitch, double &outYaw, double &outPitch) {
     const auto t = terms(yaw, pitch);
-    double sum = 0;
-    for (int i = 0; i < kTerms; ++i) sum += fix[i] * t[size_t(i)];
-    return float(sum);
+    double out[2] = {0, 0};
+    for (int a = 0; a < 2; ++a) {
+      for (int i = 0; i < kTerms; ++i) out[a] += fit.poly[a][i] * t[size_t(i)];
+      for (size_t k = 0; k < fit.at.size(); ++k) {
+        const double dy = yaw - fit.at[k][0], dp = pitch - fit.at[k][1];
+        out[a] += fit.w[a][k] * kernel(dy * dy + dp * dp);
+      }
+    }
+    outYaw = out[0]; outPitch = out[1];
   }
-  // After a calibration, the dot shows where the Visor sees the wearer look, this long (ms).
+  // A spline through `points` (read yaw, read pitch, true yaw, true pitch), smoothed by `smooth`
+  // (larger: closer to straight, less bent to fit each reading). False when it cannot be solved.
+  static bool fitSpline(const std::vector<std::array<float, 4>> &points, double smooth, GazeFit &out) {
+    const int n = int(points.size()), m = n + 3;
+    if (n < 4) return false;
+    std::vector<double> a(size_t(m) * size_t(m + 2), 0.0);
+    const auto cell = [&](int r, int c) -> double & { return a[size_t(r) * size_t(m + 2) + size_t(c)]; };
+    for (int i = 0; i < n; ++i) {
+      for (int j = 0; j < n; ++j) {
+        const double dy = points[size_t(i)][0] - points[size_t(j)][0], dp = points[size_t(i)][1] - points[size_t(j)][1];
+        cell(i, j) = kernel(dy * dy + dp * dp) + (i == j ? smooth : 0.0);
+      }
+      const double row[3] = {points[size_t(i)][0], points[size_t(i)][1], 1.0};
+      for (int k = 0; k < 3; ++k) { cell(i, n + k) = row[k]; cell(n + k, i) = row[k]; }
+      cell(i, m) = points[size_t(i)][2]; cell(i, m + 1) = points[size_t(i)][3];
+    }
+    for (int c = 0; c < m; ++c) {
+      int pivot = c;
+      for (int r = c + 1; r < m; ++r) if (std::abs(cell(r, c)) > std::abs(cell(pivot, c))) pivot = r;
+      if (std::abs(cell(pivot, c)) < 1e-9) return false;
+      if (pivot != c) for (int k = 0; k < m + 2; ++k) std::swap(cell(c, k), cell(pivot, k));
+      for (int r = 0; r < m; ++r) {
+        if (r == c) continue;
+        const double f = cell(r, c) / cell(c, c);
+        if (f != 0) for (int k = c; k < m + 2; ++k) cell(r, k) -= f * cell(c, k);
+      }
+    }
+    out = GazeFit{};
+    for (int axis = 0; axis < 2; ++axis) {
+      out.w[axis].resize(size_t(n));
+      for (int i = 0; i < n; ++i) out.w[axis][size_t(i)] = cell(i, m + axis) / cell(i, i);
+      for (int i = 0; i < kTerms; ++i) out.poly[axis][i] = i < 3 ? cell(n + i, m + axis) / cell(n + i, n + i) : 0.0;
+    }
+    for (const auto &p : points) out.at.push_back({p[0], p[1]});
+    return true;
+  }
+  // A straight correction (an affine one, by least squares) through `points`.
+  static bool fitStraight(const std::vector<std::array<float, 4>> &points, GazeFit &out) {
+    double yaw[kTerms], pitch[kTerms];
+    if (!fitGaze(points, 0, 3, yaw) || !fitGaze(points, 1, 3, pitch)) return false;
+    out = GazeFit{};
+    for (int i = 0; i < kTerms; ++i) { out.poly[0][i] = yaw[i]; out.poly[1][i] = pitch[i]; }
+    return true;
+  }
+  // `smooth` < 0: straight.
+  static bool fitWith(const std::vector<std::array<float, 4>> &points, double smooth, GazeFit &out) {
+    return smooth < 0 ? fitStraight(points, out) : fitSpline(points, smooth, out);
+  }
+  void loadCalibration(const QJsonObject &fix) {
+    gazeFit = GazeFit{};
+    const QJsonArray rows = fix.value("points").toArray();
+    if (!rows.isEmpty()) {
+      std::vector<std::array<float, 4>> points;
+      for (const QJsonValue &row : rows) {
+        const QJsonArray r = row.toArray();
+        if (r.size() == 4) points.push_back({float(r[0].toDouble()), float(r[1].toDouble()), float(r[2].toDouble()),
+                                             float(r[3].toDouble())});
+      }
+      const double smooth = fix.value("fit").toString() == "spline" ? fix.value("smooth").toDouble(-1) : -1;
+      GazeFit fit;
+      if (fitWith(points, smooth, fit)) gazeFit = fit;
+      return;
+    }
+    const QJsonArray fy = fix.value("yaw").toArray(), fp = fix.value("pitch").toArray();
+    if (fy.size() != fp.size() || (fy.size() != 3 && fy.size() != 6)) return;
+    for (int i = 0; i < kTerms; ++i) {
+      gazeFit.poly[0][i] = i < fy.size() ? fy[i].toDouble() : 0.0;
+      gazeFit.poly[1][i] = i < fp.size() ? fp[i].toDouble() : 0.0;
+    }
+  }
+  // After a calibration, the ring shows where the Visor sees the wearer look, this long (ms).
   static constexpr qint64 kCheckMs = 10000;
   QElapsedTimer checkClock;
-  // Where the corrected gaze meets the Visor's plane (a metre out), for the dot shown while unlocked.
+  // Where the corrected gaze meets the Visor's plane (a metre out), for the ring.
   bool gazeSeen = false;
   float gazeX = 0, gazeY = 0;
+  // The gaze ring: its radius (degrees), and when it shows (0 never, 1 while unlocked, 2 always).
+  static constexpr int kRingDefault = 3;
+  float ringDeg = kRingDefault;
+  int ringShow = 1;
+  // A module shown on a look keeps this many degrees more round it, until the eyes leave that.
+  static constexpr float kKeepDeg = 4;
+  // The gaze as smoothed (degrees): small movements eased over smoothMs, a jump of more than
+  // kSnapDeg taken at once (the eyes moved to something else).
+  static constexpr float kSnapDeg = 2.5f;
+  float smoothMs = 70;
+  bool smoothed = false;
+  float smoothYaw = 0, smoothPitch = 0;
   // Calibrating: the targets (on the plane a metre out, from the middle of the view), which one
   // is up and since when, whether it is being read, the readings (yaw and pitch read, and where the
   // target was, degrees from the headset) for it and the medians kept for each target.
@@ -415,14 +535,17 @@ class Visor {
     float trueYaw = 0, truePitch = 0;
     int unsteady = 0;  // targets left out: the readings spread too widely
   } cal;
-  int calSettleMs = 1200, calSampleMs = 1000, calIntroMs = 1500;
+  int calSettleMs = 900, calSampleMs = 900, calIntroMs = 1500;
   // The targets' places (parts of each edge's angle), a target left out when the readings spread
   // more than kCalSpread degrees about their middle, the fewest kept targets for any fit and for a
   // curved one, how much closer a curve must be to be used (a part, and degrees), and its limits
   // (as framework/visor.py).
-  static constexpr float kCalOuter = 0.85f, kCalInner = 0.45f, kCalSpread = 3.0f;
-  static constexpr int kCalMinPoints = 7, kCalCurvePoints = 10;
-  static constexpr double kCalCurveGain = 0.85, kCalCurveMin = 0.2, kCalCurve = 0.02, kCalMaxShift = 25;
+  static constexpr float kCalOuter = 0.92f, kCalInner = 0.5f, kCalSpread = 3.0f;
+  static constexpr int kCalMinPoints = 9, kCalSplinePoints = 12;
+  // A spline must be this much closer on targets left out than the straight fit to be used (a part,
+  // and degrees); the smoothing amounts tried; how far any correction may move a gaze.
+  static constexpr double kCalCurveGain = 0.9, kCalCurveMin = 0.15, kCalMaxShift = 25;
+  static constexpr double kCalSmooth[5] = {1, 4, 16, 64, 256};
   vr::VROverlayHandle_t target = vr::k_ulOverlayHandleInvalid, cursor = vr::k_ulOverlayHandleInvalid;
   bool targetShown = false, cursorShown = false, targetDirty = true, cursorDirty = true;
   // A module held by the laser (unlocked): its controller, the offset from the laser's point to
@@ -499,24 +622,38 @@ class Visor {
     }
     return false;
   }
-  // Looking into a module's zone. `gx`, `gy`: where the gaze meets the Visor's plane.
-  bool lookingAt(const Item &item, float gx, float gy) const {
+  // Looking into a module's zone: some of a ring of `radius` degrees round the gaze is in it. `gx`,
+  // `gy`: where the gaze meets the Visor's plane.
+  bool lookingAt(const Item &item, float gx, float gy, float radius = 0) const {
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
-    return zoneRect(item, x0, x1, y0, y1) && gx >= x0 && gx <= x1 && gy >= y0 && gy <= y1;
+    if (!zoneRect(item, x0, x1, y0, y1)) return false;
+    const float nx = std::clamp(gx, x0, x1), ny = std::clamp(gy, y0, y1);
+    if (nx == gx && ny == gy) return true;
+    // The angle from the gaze to the zone's nearest point, as the eye sees it.
+    const float c = (gx * nx + gy * ny + 1) / (std::sqrt(gx * gx + gy * gy + 1) * std::sqrt(nx * nx + ny * ny + 1));
+    return std::acos(std::clamp(c, -1.0f, 1.0f)) <= radius * kDegree;
   }
   // Each frame: the gaze in the Visor's frame (the headset's under hard follow; the eased view's
   // under soft), and which Look modules it reveals or lets go. `x`, `y`, `z`: the head's axes.
-  void look(V3 x, V3 y, V3 z) {
+  void look(V3 x, V3 y, V3 z, qint64 dt) {
     const qint64 now = lookClock.elapsed();
     // Where the gaze meets the Visor's plane (none when it points away from it).
     const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
     if (cal.active) stepCalibration(x, y, z, vx, vy, vz);
     float gx = 0, gy = 0;
     bool seen = false;
+    if (!gazeTracked) smoothed = false;
+    else if (!smoothed || smoothMs <= 0 || std::hypot(gazeYaw - smoothYaw, gazePitch - smoothPitch) > kSnapDeg) {
+      smoothYaw = gazeYaw; smoothPitch = gazePitch; smoothed = true;
+    } else {
+      const float k = 1.0f - std::exp(-float(dt) / smoothMs);
+      smoothYaw += (gazeYaw - smoothYaw) * k; smoothPitch += (gazePitch - smoothPitch) * k;
+    }
     if (gazeTracked) {
       // As the wearer's calibration corrects it.
-      const float yaw = apply(fixYaw, gazeYaw, gazePitch), pitch = apply(fixPitch, gazeYaw, gazePitch);
-      const float a = yaw / 57.29578f, b = pitch / 57.29578f;
+      double cy = 0, cp = 0;
+      correct(gazeFit, smoothYaw, smoothPitch, cy, cp);
+      const float a = float(cy) / 57.29578f, b = float(cp) / 57.29578f;
       const V3 g = x * (std::sin(a) * std::cos(b)) + y * std::sin(b) + z * (-std::cos(a) * std::cos(b));
       const float lx = dot(g, vx), ly = dot(g, vy), lz = dot(g, vz);
       if (lz < -0.05f) { gx = lx / -lz; gy = ly / -lz; seen = true; }
@@ -525,7 +662,7 @@ class Visor {
     for (Item *i : {&bar, &panel, &clock, &battery}) {
       if (!i->lookOnly) continue;
       // (While calibrating, a look reveals nothing: the wearer is looking at the targets.)
-      const bool toward = seen && !cal.active && i->on && lookingAt(*i, gx, gy);
+      const bool toward = seen && !cal.active && i->on && lookingAt(*i, gx, gy, ringDeg + (i->revealed ? kKeepDeg : 0));
       bool reveal = i->revealed;
       if (toward) {
         if (i->lookingSince < 0) i->lookingSince = now;
@@ -604,45 +741,39 @@ class Visor {
     for (int i = 0; i < kTerms; ++i) out[i] = i < n ? m[i][n] / m[i][i] : 0.0;
     return true;
   }
-  static double fitError(const double yaw[kTerms], const double pitch[kTerms], const std::array<float, 4> &p) {
-    const auto t = terms(p[0], p[1]);
-    double y = 0, q = 0;
-    for (int i = 0; i < kTerms; ++i) { y += yaw[i] * t[size_t(i)]; q += pitch[i] * t[size_t(i)]; }
-    return std::hypot(y - p[2], q - p[3]);
-  }
-  // How far off a fit of `n` terms is on targets it has not seen: each left out in turn, fitted
-  // from the rest. -1 when it cannot be fitted.
-  double heldOutError(int n) const {
+  // How far off a fit (`smooth`; below 0: straight) is on targets it has not seen: each left out in
+  // turn, fitted from the rest. -1 when it cannot be fitted.
+  double heldOutError(double smooth) const {
     const auto &all = cal.points;
-    if (int(all.size()) < n + 2) return -1;
+    if (int(all.size()) < (smooth < 0 ? 6 : kCalSplinePoints)) return -1;
     double sum = 0;
     for (size_t k = 0; k < all.size(); ++k) {
       std::vector<std::array<float, 4>> rest;
       for (size_t i = 0; i < all.size(); ++i) if (i != k) rest.push_back(all[i]);
-      double yaw[kTerms], pitch[kTerms];
-      if (!fitGaze(rest, 0, n, yaw) || !fitGaze(rest, 1, n, pitch)) return -1;
-      sum += fitError(yaw, pitch, all[k]);
+      GazeFit fit;
+      if (!fitWith(rest, smooth, fit)) return -1;
+      double yaw = 0, pitch = 0;
+      correct(fit, all[k][0], all[k][1], yaw, pitch);
+      sum += std::hypot(yaw - all[k][2], pitch - all[k][3]);
     }
     return sum / double(all.size());
   }
   // A correction that only nudges: across the Visor (a little past its edges) it moves no gaze
-  // more than kCalMaxShift degrees, and each axis keeps going the way the eyes do (scaled 0.5 to 2
-  // there, no more of the other axis than of its own). framework/visor.py checks the same terms.
-  bool sane(const double yaw[kTerms], const double pitch[kTerms]) const {
-    if (std::abs(yaw[2]) > 15 || std::abs(pitch[2]) > 15) return false;
-    for (int i = 3; i < kTerms; ++i) if (std::abs(yaw[i]) > kCalCurve || std::abs(pitch[i]) > kCalCurve) return false;
+  // more than kCalMaxShift degrees, and each axis keeps going the way the eyes do (scaled 0.4 to
+  // 2.5 there, no more of the other axis than of its own).
+  bool sane(const GazeFit &fit) const {
     const float side = std::atan(sideTan) / kDegree + 5, top = std::atan(topTan) / kDegree + 5;
     const float bottom = std::atan(bottomTan) / kDegree + 5;
-    for (int i = 0; i <= 8; ++i) for (int j = 0; j <= 8; ++j) {
-      const double y = -side + 2 * side * i / 8.0, q = -bottom + (top + bottom) * j / 8.0;
-      // The slopes here: d(yaw)/d(yaw), d(yaw)/d(pitch), and the same for pitch.
-      const double yy = yaw[0] + 2 * yaw[3] * y + yaw[4] * q, yq = yaw[1] + yaw[4] * y + 2 * yaw[5] * q;
-      const double qy = pitch[0] + 2 * pitch[3] * y + pitch[4] * q, qq = pitch[1] + pitch[4] * y + 2 * pitch[5] * q;
-      if (yy < 0.5 || yy > 2 || qq < 0.5 || qq > 2 || std::abs(yq) > 1 || std::abs(qy) > 1) return false;
-      const auto t = terms(y, q);
-      double cy = 0, cq = 0;
-      for (int k = 0; k < kTerms; ++k) { cy += yaw[k] * t[size_t(k)]; cq += pitch[k] * t[size_t(k)]; }
+    const double h = 0.5;
+    for (int i = 0; i <= 10; ++i) for (int j = 0; j <= 10; ++j) {
+      const double y = -side + 2 * side * i / 10.0, q = -bottom + (top + bottom) * j / 10.0;
+      double cy = 0, cq = 0, ry = 0, rq = 0, uy = 0, uq = 0;
+      correct(fit, y, q, cy, cq); correct(fit, y + h, q, ry, rq); correct(fit, y, q + h, uy, uq);
+      if (!std::isfinite(cy) || !std::isfinite(cq)) return false;
       if (std::abs(cy - y) > kCalMaxShift || std::abs(cq - q) > kCalMaxShift) return false;
+      // The slopes here: d(yaw)/d(yaw), d(yaw)/d(pitch), and the same for pitch.
+      const double yy = (ry - cy) / h, yq = (uy - cy) / h, qy = (rq - cq) / h, qq = (uq - cq) / h;
+      if (yy < 0.4 || yy > 2.5 || qq < 0.4 || qq > 2.5 || std::abs(yq) > 1 || std::abs(qy) > 1) return false;
     }
     return true;
   }
@@ -656,43 +787,45 @@ class Visor {
       report("failed", why);
       return;
     }
-    // Straight, unless the curved fit is clearly closer on targets it has not seen (with few
-    // targets, a curve can fit the readings' noise and miss between them).
-    double straightYaw[kTerms], straightPitch[kTerms], curvedYaw[kTerms], curvedPitch[kTerms];
-    const bool straightFit = fitGaze(cal.points, 0, 3, straightYaw) && fitGaze(cal.points, 1, 3, straightPitch) &&
-                             sane(straightYaw, straightPitch);
-    const bool curvedFit = n >= kCalCurvePoints && fitGaze(cal.points, 0, kTerms, curvedYaw) &&
-                           fitGaze(cal.points, 1, kTerms, curvedPitch) && sane(curvedYaw, curvedPitch);
-    const double straightOff = straightFit ? heldOutError(3) : -1, curvedOff = curvedFit ? heldOutError(kTerms) : -1;
-    const bool curved = curvedOff >= 0 &&
-                        (straightOff < 0 || (curvedOff < straightOff * kCalCurveGain && straightOff - curvedOff > kCalCurveMin));
-    if (!curved && straightOff < 0) {
+    // Saved to two places; fitted from what is saved, so the fit after a restart is this one.
+    for (auto &p : cal.points) for (float &v : p) v = std::round(v * 100) / 100;
+    // Straight, unless a spline (with the smoothing that best predicts targets left out) is clearly
+    // closer on targets it has not seen.
+    GazeFit straight, best;
+    const double straightOff = fitStraight(cal.points, straight) && sane(straight) ? heldOutError(-1) : -1;
+    double bestOff = -1, bestSmooth = -1;
+    if (n >= kCalSplinePoints) {
+      for (double smooth : kCalSmooth) {
+        GazeFit fit;
+        if (!fitSpline(cal.points, smooth, fit) || !sane(fit)) continue;
+        const double off = heldOutError(smooth);
+        if (off >= 0 && (bestOff < 0 || off < bestOff)) { bestOff = off; bestSmooth = smooth; best = fit; }
+      }
+    }
+    const bool spline = bestOff >= 0 &&
+                        (straightOff < 0 || (bestOff < straightOff * kCalCurveGain && straightOff - bestOff > kCalCurveMin));
+    if (!spline && straightOff < 0) {
       report("failed", "The readings were too scattered to use: try again, looking at each target until it moves");
       return;
     }
-    const double *yaw = curved ? curvedYaw : straightYaw, *pitch = curved ? curvedPitch : straightPitch;
+    gazeFit = spline ? best : straight;
     double before = 0;
     for (const auto &p : cal.points) before += std::hypot(p[0] - p[2], p[1] - p[3]);
     before /= n;
-    const double after = curved ? curvedOff : straightOff;
-    // Saved to 4 places (the square terms, per degree squared, to 6).
-    const int count = curved ? kTerms : 3;
-    QJsonArray fy, fp;
-    for (int i = 0; i < kTerms; ++i) {
-      const double scale = i < 3 ? 1e4 : 1e6;
-      const double y = i < count ? std::round(yaw[i] * scale) / scale : 0.0;
-      const double q = i < count ? std::round(pitch[i] * scale) / scale : 0.0;
-      fixYaw[i] = float(y); fixPitch[i] = float(q);
-      if (i < count) { fy.append(y); fp.append(q); }
-    }
-    const QJsonObject change{{"look", QJsonObject{{"calibration", QJsonObject{{"yaw", fy}, {"pitch", fp}}}}}};
+    const double after = spline ? bestOff : straightOff;
+    QJsonArray rows;
+    for (const auto &p : cal.points) rows.append(QJsonArray{p[0], p[1], p[2], p[3]});
+    QJsonObject saved{{"points", rows}, {"fit", spline ? "spline" : "straight"}};
+    if (spline) saved["smooth"] = bestSmooth;
+    const QJsonObject change{{"look", QJsonObject{{"calibration", saved}}}};
     sendLine(QJsonObject{{"type", "rpc"}, {"request", QJsonObject{{"id", kRpcId}, {"action", "set_visor"},
                                                                {"arg", QJsonObject{{"changes", change}}}}}});
-    report("done", QString(), n, before, after, curved);
+    report("done", QString(), n, before, after, spline);
     checkClock.start();
     log(QString("Visor eye tracking calibrated (%1) from %2 of %3 targets: off by %4 degrees on average before, "
                 "%5 after (on targets left out of the fit)")
-          .arg(curved ? "curved" : "straight").arg(n).arg(of).arg(before, 0, 'f', 1).arg(after, 0, 'f', 1));
+          .arg(spline ? QString("spline, smoothing %1").arg(bestSmooth) : QString("straight")).arg(n).arg(of)
+          .arg(before, 0, 'f', 1).arg(after, 0, 'f', 1));
   }
   void report(const QString &state, const QString &reason = QString(), int points = -1, double before = -1,
               double after = -1, bool curved = false) {
@@ -726,18 +859,31 @@ class Visor {
     p.end();
     upload(target, image);
   }
+  // The gaze ring: a thin circle the size of the look ring, with a small dot at its middle (just
+  // the dot when the ring is 0).
   void drawCursor() {
-    const int px = 64;
+    const int px = ringDeg > 0.5f ? 256 : 64;
     QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    QColor dot = colors[2]; dot.setAlphaF(0.85f);
-    p.setPen(QPen(QColor(255, 255, 255, 220), 5)); p.setBrush(dot);
-    p.drawEllipse(QRectF(6, 6, px - 12, px - 12));
+    QColor tint = colors[2]; tint.setAlphaF(0.85f);
+    if (ringDeg > 0.5f) {
+      p.setPen(QPen(QColor(255, 255, 255, 140), 9)); p.setBrush(Qt::NoBrush);
+      p.drawEllipse(QRectF(6, 6, px - 12, px - 12));
+      p.setPen(QPen(tint, 5));
+      p.drawEllipse(QRectF(6, 6, px - 12, px - 12));
+      p.setPen(Qt::NoPen); p.setBrush(tint);
+      p.drawEllipse(QPointF(px / 2.0, px / 2.0), 7, 7);
+    } else {
+      p.setPen(QPen(QColor(255, 255, 255, 220), 5)); p.setBrush(tint);
+      p.drawEllipse(QRectF(6, 6, px - 12, px - 12));
+    }
     p.end();
     upload(cursor, image);
   }
+  // Metres across, a metre out: the ring's diameter (as the eye sees it), or the dot's.
+  float cursorWidth() const { return ringDeg > 0.5f ? 2 * std::tan(ringDeg * kDegree) : 0.022f; }
   void updateMarkers() {
     const bool wantTarget = cal.active && cal.step < int(cal.targets.size());
     if (wantTarget) {
@@ -745,14 +891,14 @@ class Visor {
       placeMarker(target, cal.targets[cal.step][0], cal.targets[cal.step][1], 0.05f);
     }
     show(target, wantTarget, targetShown);
-    // While unlocked, and for a few seconds after a calibration: where the Visor sees the wearer
-    // look, with their calibration.
+    // Where the Visor sees the wearer look, with their calibration: always, or while unlocked
+    // (`look.ring_show`), and for a few seconds after a calibration.
     const bool checking = checkClock.isValid() && checkClock.elapsed() < kCheckMs;
     if (!checking && checkClock.isValid()) checkClock.invalidate();
-    const bool wantCursor = (unlocked || checking) && !cal.active && gazeSeen;
+    const bool wantCursor = (ringShow == 2 || (ringShow == 1 && unlocked) || checking) && !cal.active && gazeSeen;
     if (wantCursor) {
       if (cursorDirty) { cursorDirty = false; drawCursor(); }
-      placeMarker(cursor, gazeX, gazeY, 0.022f);
+      placeMarker(cursor, gazeX, gazeY, cursorWidth());
     }
     show(cursor, wantCursor, cursorShown);
   }
@@ -1055,8 +1201,10 @@ class Visor {
     }
   }
   // Where the Visor's Panel stands (headset coordinates) and how wide (metres), from its button's
-  // slot: beside the button toward the middle, its top level with the button's (inside the edges),
-  // made smaller if it would not fit between the button and the far edge or between top and bottom.
+  // slot: beside the button, toward the middle unless `expand.x` says left or right; its top level
+  // with the button's (opening down), or its bottom (opening up: `expand.y`, or by itself when the
+  // button is below the middle of the view); inside the edges, and made smaller if it would not fit
+  // between the button and the edge it opens toward or between top and bottom.
   bool panelPlace(const std::vector<Slot> &parts, V3 &local, float &w, float &h, bool &right) const {
     if (panelW <= 0 || panelH <= 0) return false;
     const Slot *slot = nullptr;
@@ -1064,14 +1212,16 @@ class Visor {
     if (!slot) return false;
     const V3 b = column(slot->pose, 3);
     const float half = 0.035f * distance, gap = 0.012f * distance;
-    right = b.x >= 0;
+    // `right`: the button is right of the Panel (it opens to the left).
+    right = panel.expandX == "left" ? true : panel.expandX == "right" ? false : b.x >= 0;
+    const bool up = panel.expandY == "up" || (panel.expandY != "down" && b.y < -0.02f * distance);
     const float side = right ? 1.0f : -1.0f;
     w = panelW * distance; h = panelH * distance;
-    const float roomW = std::max(0.05f, std::abs(b.x - side * (half + gap) + side * sideTan * distance) * 0.97f);
+    const float roomW = std::max(0.05f, (side * b.x - half - gap + sideTan * distance) * 0.97f);
     const float roomH = (topTan + bottomTan) * distance * 0.95f;
     const float scale = std::min({1.0f, roomW / w, roomH / h});
     w *= scale; h *= scale;
-    local = fit(V3{b.x - side * (half + gap + w / 2), b.y + half - h / 2, -distance}, w, h, 0, 0);
+    local = fit(V3{b.x - side * (half + gap + w / 2), up ? b.y - half + h / 2 : b.y + half - h / 2, -distance}, w, h, 0, 0);
     return true;
   }
   void placePanel(const std::vector<Slot> &parts, bool changed) {

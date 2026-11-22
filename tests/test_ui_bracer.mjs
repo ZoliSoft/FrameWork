@@ -175,10 +175,11 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Panel Appearance'));
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    // The PC's Settings tab leaves out what Frame Controls and PC Companion already show.
-    for(const tab of ['general','system'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
-    for(const tab of ['panel','bracers'])assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:'+tab),`${tab} is in Frame Controls`);
-    openTab(panel,'manage:system');await flush();
+    // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC Companion and
+    // Updates already show.
+    assert.ok(!find(panel,el=>el.dataset.fwTab?.startsWith('manage:')),'one pane');
+    for(const name of ['Interface','Modules','Monitors','About'])assert.ok(find(panel,el=>el.dataset?.fwGroup===name),name+' is in the pane');
+    await flush();
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
     assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'the PC capture switch is in PC Companion');
     assert.ok(!calls.some(req=>req.action==='screens_service_status'),'no capture-service request for a switch not shown');
@@ -187,8 +188,9 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
     // As in the headset: all four tabs, and the PC capture switch usable while Frame integration is off.
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    for(const tab of ['general','panel','bracers','system'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
-    openTab(panel,'manage:system');await flush();await flush();
+    for(const tab of ['general','panel','bracers','updates'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
+    openTab(panel,'manage:general');await flush();await flush();
     const master=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
     assert.ok(master,'PC capture remains controllable while Frame integration is off');
     master.checked=false;master.fire('change');await flush();await flush();

@@ -9,11 +9,18 @@ mounted, else cards of their own at any of eight places. Interaction is off unti
 it on with a button chord, so a game keeps its controllers: the Visor takes SteamVR's laser only
 while interaction is on. Each module shows always, only while interaction is on, or when the
 wearer looks into its zone (eye tracking, read by native/framework_gaze.cpp): the module's own
-area grown by `zone` degrees on each side, within the edges. `look.calibration` is the wearer's
-gaze correction, found by the headset's calibration (visor_calibrate): yaw and pitch, as read, go
-to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`, plus, for a curved fit (six
-terms), `yaw[3] * yaw² + yaw[4] * yaw * pitch + yaw[5] * pitch²`. `look` sets how long a look takes
-and how long the module stays after looking away. The same chord turns it off again, as does a spell without using the
+area grown by `zone` degrees on each side, within the edges. The gaze ring (`look.ring`, degrees)
+is the look: a module shows when any of the ring is in its zone; it shows always, only while the
+Visor is unlocked, or never (`look.ring_show`). `look.calibration` is the wearer's gaze correction,
+found by the headset's calibration (visor_calibrate): the readings at its 25 targets (`points`:
+yaw and pitch as read, and where the target was) and the fit made from them (`fit`: 'straight', an
+affine correction, or 'spline', a thin-plate spline with `smooth`), worked out again by the headset
+when it loads them. Older calibrations are {'yaw': [...], 'pitch': [...]}: yaw and pitch, as read,
+go to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`, plus, for a curved fit
+(six terms), `yaw[3] * yaw² + yaw[4] * yaw * pitch + yaw[5] * pitch²`. `look` also sets how long a
+look takes and how long the module stays after looking away. The Panel's `expand` says which way
+the Visor's Panel opens from its button ({x: auto|left|right, y: auto|down|up}; auto: toward the
+middle, and up when the button is below the middle of the view). The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
 
 Any module may instead be placed freely (`place` 'free', `at`: degrees from the middle of the
@@ -47,6 +54,9 @@ SHOW = ('always', 'armed', 'look')
 # but no gaze yet (headset off, eye tracking off in SteamVR), gaze arriving, or no eye tracking.
 GAZE_STATES = ('off', 'waiting', 'tracking', 'unavailable')
 LOOK_LIMITS = {'dwell_ms': 2000, 'linger_ms': 10000}
+RING_LIMIT = 15
+RING_SHOW = ('moving', 'always', 'never')
+EXPAND = {'x': ('auto', 'left', 'right'), 'y': ('auto', 'down', 'up')}
 # A Look module's zone: degrees round it on each side (kept within the edges).
 ZONE_SIDES = ('left', 'right', 'up', 'down')
 ZONE_LIMIT = 30
@@ -67,7 +77,7 @@ DEFAULTS = {
         'bar': {'on': True, 'place': 'top', 'show': 'always', 'opacity': 100,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
         'panel': {'on': True, 'place': 'right', 'show': 'always', 'opacity': 100,
-                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}, 'expand': {'x': 'auto', 'y': 'auto'}},
         'clock': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
         'battery': {'on': True, 'place': 'top-right', 'show': 'always', 'opacity': 90,
@@ -75,7 +85,7 @@ DEFAULTS = {
     },
     'chord': {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'], 'hold_ms': 2000},
     'idle_seconds': 20,
-    'look': {'dwell_ms': 300, 'linger_ms': 1500},
+    'look': {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'},
 }
 
 
@@ -88,9 +98,10 @@ def visor_settings(visor):
             out[key] = saved[key]
     for item, values in (saved.get('items') or {}).items():
         if item in out['items'] and isinstance(values, dict):
-            zone = {**out['items'][item]['zone'], **(values.get('zone') if isinstance(values.get('zone'), dict) else {})}
+            merged = {key: {**out['items'][item][key], **(values.get(key) if isinstance(values.get(key), dict) else {})}
+                      for key in ('zone', 'expand') if key in out['items'][item]}
             out['items'][item].update(values)
-            out['items'][item]['zone'] = zone
+            out['items'][item].update(merged)
     for key in ('chord', 'edges', 'look'):
         if isinstance(saved.get(key), dict):
             out[key].update(saved[key])
@@ -119,11 +130,16 @@ def validate_visor(visor):
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f'The Visor\'s {name} edge must be {low} to {high} degrees out')
     look = visor.get('look', {})
-    if not isinstance(look, dict) or set(look) - set(LOOK_LIMITS) - {'calibration'}:
+    if not isinstance(look, dict) or set(look) - set(LOOK_LIMITS) - {'calibration', 'ring', 'ring_show'}:
         raise ValueError('Invalid Visor look settings')
     validate_calibration(look.get('calibration'))
+    ring = look.get('ring', 3)
+    if type(ring) is not int or not 0 <= ring <= RING_LIMIT:
+        raise ValueError(f'The gaze ring is 0 to {RING_LIMIT} degrees')
+    if look.get('ring_show', 'moving') not in RING_SHOW:
+        raise ValueError('Show the gaze ring while moving modules, always or never')
     for name, value in look.items():
-        if name == 'calibration':
+        if name in ('calibration', 'ring', 'ring_show'):
             continue
         if type(value) is not int or not 0 <= value <= LOOK_LIMITS[name] or value % 100:
             raise ValueError(f'Look times are 0 to {LOOK_LIMITS[name] // 1000} seconds, in tenths of a second')
@@ -131,8 +147,13 @@ def validate_visor(visor):
     if not isinstance(items, dict) or set(items) - set(ITEMS):
         raise ValueError('Unknown Visor module')
     for name, item in items.items():
-        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity', 'at', 'zone'}:
+        if not isinstance(item, dict) or set(item) - {'on', 'place', 'show', 'opacity', 'at', 'zone', 'expand'}:
             raise ValueError('Invalid Visor module settings')
+        if 'expand' in item:
+            expand = item['expand']
+            if (name != 'panel' or not isinstance(expand, dict) or set(expand) - set(EXPAND) or
+                    any(expand[axis] not in EXPAND[axis] for axis in expand)):
+                raise ValueError('The Visor\'s Panel opens left or right, and up or down, of its button (or Auto)')
         if 'zone' in item:
             zone = item['zone']
             if (not isinstance(zone, dict) or set(zone) - set(ZONE_SIDES) or
@@ -166,16 +187,33 @@ def validate_visor(visor):
 
 # A curved calibration's square terms (per degree): at most 0.02, about 18 degrees at 30 out.
 CALIBRATION_CURVE = 0.02
-# The targets a calibration shows (native/overlay/visor.hpp calibrate).
-CALIBRATION_TARGETS = 13
+# The targets a calibration shows (native/overlay/visor.hpp calibrate), the fewest it keeps, and the
+# spline smoothing amounts it tries.
+CALIBRATION_TARGETS = 25
+CALIBRATION_MIN_POINTS = 9
+CALIBRATION_SMOOTH = (1, 4, 16, 64, 256)
 
 
 def validate_calibration(fix):
-    """None (the gaze as read), or {'yaw': [...], 'pitch': [...]}, each three terms (a straight
-    fit) or six (curved): a sane correction, as the headset makes one (native/overlay/visor.hpp
-    finishCalibration): each axis scaled 0.5 to 2, a little of the other in it, offset at most 15
-    degrees, and a gentle curve."""
+    """None (the gaze as read); the readings and their fit, as the headset saves them
+    ({'points': [[read yaw, read pitch, true yaw, true pitch], ...], 'fit': 'straight' or 'spline',
+    'smooth': one of CALIBRATION_SMOOTH for a spline}: each reading within 30 degrees of its target,
+    in view); or the older {'yaw': [...], 'pitch': [...]}, each three terms (a straight fit) or six
+    (curved): each axis scaled 0.5 to 2, a little of the other in it, offset at most 15 degrees, and
+    a gentle curve."""
     if fix is None:
+        return
+    if isinstance(fix, dict) and 'points' in fix:
+        points, kind = fix.get('points'), fix.get('fit')
+        if (set(fix) - {'points', 'fit', 'smooth'} or kind not in ('straight', 'spline') or
+                not isinstance(points, list) or not CALIBRATION_MIN_POINTS <= len(points) <= CALIBRATION_TARGETS or
+                any(not isinstance(p, list) or len(p) != 4 or
+                    any(type(v) not in (int, float) or not math.isfinite(v) or abs(v) > 80 for v in p) for p in points)):
+            raise ValueError('Invalid eye tracking calibration')
+        if (kind == 'spline') != ('smooth' in fix) or (kind == 'spline' and fix['smooth'] not in CALIBRATION_SMOOTH):
+            raise ValueError('Invalid eye tracking calibration')
+        if any(math.hypot(p[0] - p[2], p[1] - p[3]) > 30 for p in points):
+            raise ValueError('That eye tracking calibration is out of range')
         return
     if not isinstance(fix, dict) or set(fix) != {'yaw', 'pitch'}:
         raise ValueError('Invalid eye tracking calibration')
@@ -208,8 +246,9 @@ def change_visor(modules, changes):
                     raise ValueError('Invalid Visor module settings')
                 before = items.get(name) or {}
                 items[name] = {**before, **item}
-                if isinstance(item.get('zone'), dict) and isinstance(before.get('zone'), dict):
-                    items[name]['zone'] = {**before['zone'], **item['zone']}  # one side at a time
+                for key in ('zone', 'expand'):  # one side (or axis) at a time
+                    if isinstance(item.get(key), dict) and isinstance(before.get(key), dict):
+                        items[name][key] = {**before[key], **item[key]}
         elif key in ('chord', 'edges', 'look'):
             if not isinstance(value, dict) or not value:
                 raise ValueError(f'Invalid Visor {key}')

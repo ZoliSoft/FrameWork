@@ -323,7 +323,7 @@ class PcGuiTests(unittest.TestCase):
                                       'update_banner': Widget(), 'update_channel': 'stable', 'latest_release_notes': 'notes',
                                       'frame_update_button': Widget(), 'pc_update_button': Widget(),
                                       'both_update_button': Widget(), 'notes_button': Widget(), 'message': Widget(),
-                                      **values})
+                                      'frame_version_label': Widget(), 'update_status_label': Widget(), **values})
 
         for frame, pc, label in ((None, '1.0.12', 'PC companion'),
                                  ('1.0.12', '1.0.13', 'Frame'),
@@ -340,6 +340,9 @@ class PcGuiTests(unittest.TestCase):
                     # One offer, one button: the Frame first, the PC companion's restart last.
                     self.assertTrue(rows['both'][0].visible)
                     self.assertEqual(rows['both'][1].text, 'FrameWork v1.0.13 is available for the Frame and this PC.')
+                    # The Updates tab says the same.
+                    self.assertEqual(fake.update_status_label.text, 'FrameWork v1.0.13 is available for the Frame and this PC.')
+                    self.assertEqual(fake.frame_version_label.text, '1.0.12')
                     self.assertFalse(rows['frame'][0].visible or rows['pc'][0].visible)
                     self.assertTrue(fake.both_update_button.visible)
                     self.assertFalse(fake.frame_update_button.visible or fake.pc_update_button.visible)
@@ -371,7 +374,7 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual([line for line in text.splitlines() if line.startswith('# ')],
                          ['# FrameWork v1.0.31 (stable): release 31', '# FrameWork v1.0.30: release 30', '# FrameWork v1.0.29 (stable): release 29'])
 
-    def test_pc_update_installs_then_restarts_and_reopens_on_its_own(self):
+    def test_pc_update_installs_then_waits_for_restart_framework(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
         app = QApplication.instance() or QApplication([])
@@ -394,15 +397,14 @@ class PcGuiTests(unittest.TestCase):
                 self.assertTrue(calls[0][3]['live'])
                 with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
                     calls[0][2]()
-                if steamvr:
-                    # A restart would end the companion's SteamVR connection: it waits for the user.
-                    self.assertEqual(timers, [])
-                    self.assertIn('SteamVR is running on this PC', dialog.state.text())
-                    self.assertFalse(dialog.restart_button.isHidden())
-                else:
-                    self.assertEqual(dialog.progress.value(), 3)
-                    self.assertIn('opens again', dialog.state.text())
-                    self.assertEqual(timers, [dialog.restart_application])
+                # The update completes, then waits for Restart FrameWork: nothing closes on its own.
+                self.assertEqual(timers, [])
+                self.assertEqual(dialog.progress.value(), dialog.progress.maximum())
+                self.assertFalse(dialog.restart_button.isHidden())
+                self.assertEqual(dialog.restart_button.text(), 'Restart FrameWork')
+                self.assertIn('Choose Restart FrameWork', dialog.state.text())
+                # A restart would end the companion's SteamVR connection: it says so.
+                self.assertEqual('SteamVR is running on this PC' in dialog.state.text(), steamvr)
                 with patch('subprocess.run', return_value=SimpleNamespace(returncode=0)) as scheduled, \
                         patch('pc_gui.install_dialog.QApplication') as application:
                     dialog.restart_application()
@@ -502,8 +504,10 @@ class PcGuiTests(unittest.TestCase):
             with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
                 calls[-1][2]()
             self.assertEqual(dialog.progress.value(), 8)
-            self.assertIn('FrameWork 1.0.29 is running on the Frame. PC companion installed.', dialog.state.text())
-            self.assertEqual(timers, [dialog.restart_application])
+            self.assertIn('FrameWork 1.0.29 is running on the Frame. PC companion 1.0.29 installed. Choose Restart FrameWork',
+                          dialog.state.text())
+            self.assertEqual(timers, [])
+            self.assertFalse(dialog.restart_button.isHidden())
             dialog.reject()
         self.assertIsNotNone(app)
 

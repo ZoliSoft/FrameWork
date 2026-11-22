@@ -1,9 +1,9 @@
-"""Settings → PC Companion: monitors, capture service, backups and restore."""
+"""Settings → PC Companion: the Frame's address and pairing, monitors, capture service, folders, backups
+and restore. (Installing and updating are in the Updates tab: pc_gui/updates.py.)"""
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 from pathlib import Path
-from frame_install import SOURCE_VERSION
 from . import common
 from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
 from .widgets import SettingsGroup, ThemedSwitch, row, setting_row
@@ -53,35 +53,6 @@ class CompanionMixin:
         save.setAccessibleName('Save Frame address')
         save.clicked.connect(self.save_host)
         group.add(setting_row('Frame Address', 'The SSH address this PC reaches the Frame at.', self.host_edit, save))
-        install = QPushButton('Install FrameWork')
-        install.clicked.connect(self.show_installation)
-        check_updates = QPushButton('Check for Updates')
-        check_updates.clicked.connect(lambda: self.check_for_updates(manual=True))
-        self.frame_update_button = QPushButton('Update Frame')
-        self.frame_update_button.clicked.connect(lambda: self.show_updates('frame'))
-        self.frame_update_button.hide()
-        self.pc_update_button = QPushButton('Update PC Companion')
-        self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
-        self.pc_update_button.hide()
-        self.both_update_button = QPushButton('Update Both')
-        self.both_update_button.setToolTip('Update the Frame, then the PC companion, which restarts last')
-        self.both_update_button.clicked.connect(lambda: self.show_updates('both'))
-        self.both_update_button.hide()
-        self.notes_button = QPushButton("What's New")
-        self.notes_button.clicked.connect(self.show_release_notes)
-        self.notes_button.hide()
-        group.add(setting_row('FrameWork', f'PC Companion {SOURCE_VERSION}. Installs or updates FrameWork on the Frame.',
-                              install, check_updates, self.notes_button, self.both_update_button,
-                              self.frame_update_button, self.pc_update_button))
-        self.channel_picker = QComboBox()
-        self.channel_picker.setAccessibleName('Update channel')
-        self.channel_picker.addItem('Stable', 'stable')
-        self.channel_picker.addItem('Beta', 'beta')
-        self.channel_picker.setCurrentIndex(max(0, self.channel_picker.findData(self.update_channel)))
-        self.channel_picker.currentIndexChanged.connect(
-            lambda _index: self.set_update_channel(self.channel_picker.currentData()))
-        group.add(setting_row('Update Channel', 'Stable: finished releases. Beta: also beta releases, which come '
-                              'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
         renew = QPushButton('Pair Again')
         renew.setToolTip('Make a new pairing token and certificate; the old pairing stops working')
         renew.clicked.connect(self.renew_pairing)
@@ -133,7 +104,7 @@ class CompanionMixin:
         group.add(setting_row('Secondary Limit',
             'Maximum for each additional monitor after connection capacity is measured; the shared budget can lower it further.', self.monitor_secondary_limit))
         group.add(setting_row('Frame Integration',
-                              'Turn off Frame Integration in Settings → FrameWork → System to stop monitor docking, input and tracking on the Frame.'))
+                              'Turn off Frame Integration in Settings → FrameWork (Monitors) to stop monitor docking, input and tracking on the Frame.'))
         layout.addWidget(group)
 
         group = SettingsGroup('Folders', 'Applied to both devices')
@@ -145,7 +116,7 @@ class CompanionMixin:
             root.setMinimumWidth(340)
             root.returnPressed.connect(self.save_content_folders)
             self.content_folder_edits[side]['root'] = root
-            group.add(setting_row(heading + ' Root', 'Transfer, Logs, Boot Videos and Splash Images are kept inside it.'
+            group.add(setting_row(heading + ' Root', 'Transfer, Logs, Boot Videos, Splash Images and Screenshots are kept inside it.'
                                   if side == 'pc' else 'On the Frame, under its home folder (~/).', root))
             # Where each kind of content goes, read from the root (the transfer folder can differ).
             grid = QGridLayout()
@@ -154,7 +125,8 @@ class CompanionMixin:
             grid.setColumnStretch(1, 1)
             for number, (kind, label) in enumerate((('transfer', 'Transfer'), ('logs', 'Logs'),
                                                      ('boot_videos', 'Boot Videos'),
-                                                     ('splash_images', 'Splash Images'))):
+                                                     ('splash_images', 'Splash Images'),
+                                                     ('screenshots', 'Screenshots'))):
                 path = QLabel(folders[kind], objectName='folderPath')
                 path.setAccessibleName(heading + ' ' + label + ' folder')
                 path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
