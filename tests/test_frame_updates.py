@@ -1,9 +1,7 @@
 """FrameWork updating itself on the Frame (framework/frame_updates.py), and screenshots copied to the
 paired PC (framework/screenshot_copy.py, pc/framework_pc.py)."""
-import asyncio
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -16,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'pc'))
 import frame_install  # noqa: E402
 import framework_pc  # noqa: E402
 from framework import frame_updates  # noqa: E402
-from framework.frame_updates import AccessDenied, FrameUpdates  # noqa: E402
+from framework.frame_updates import FrameUpdates  # noqa: E402
 from framework.screenshot_copy import ScreenshotCopier, pending  # noqa: E402
 
 TAGS = (b'1\trefs/tags/v1.0.29\n2\trefs/tags/v1.0.30-beta.11\n3\trefs/tags/v1.0.30-beta.13\n'
