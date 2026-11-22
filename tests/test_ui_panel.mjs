@@ -81,6 +81,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     else if (action === 'set_module_enabled') (state.config.modules[arg.module_id] ||= {enabled:true}).enabled = arg.enabled;
     else if (action === 'set_theme') state.config.modules.customization.theme = arg.theme;
     else if (action === 'set_system_theme') state.config.modules.customization.system_wide = arg.enabled;
+    else if (action === 'set_keyboard_theme') {
+      const keyboard = state.config.modules.customization.keyboard ||= {};
+      for (const [name, value] of Object.entries(arg.changes)) {
+        if (name !== 'colors') { keyboard[name] = value; continue; }
+        keyboard.colors ||= {};
+        for (const [role, color] of Object.entries(value)) { if (color === null) delete keyboard.colors[role]; else keyboard.colors[role] = color; }
+      }
+    }
     else if (action === 'save_theme' && !arg.id?.startsWith('user_') && arg.id) {
       const theme = state.themes.find(item => item.id === arg.id);
       Object.assign(theme, {colors:{...theme.defaults, passthrough:arg.colors.passthrough, accent:arg.colors.accent}, edited:true});
@@ -327,7 +335,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   rail.children[5].fire('click'); await flush(); await flush();
   // Customization shows one tab at a time (Theme, Room, Startup); the tab survives a re-render.
   assert.deepEqual(descendants(panel).filter(el => el.dataset?.fwTab?.startsWith('customization:')).map(el => el.textContent),
-    ['Theme', 'Room', 'Startup']);
+    ['Theme', 'Keyboard', 'Room', 'Startup']);
   assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').parent,
     find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').parent);
   openTab(panel, 'customization:startup');
@@ -449,6 +457,25 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const wideOff = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
   wideOff.checked = false; wideOff.fire('change'); await flush(); await flush();
   assert.equal(state.config.modules.customization.system_wide, false);
+  // Keyboard: Steam's keyboard in FrameWork colours, off until switched on, with a live preview.
+  openTab(panel, 'customization:keyboard'); await flush();
+  const keyboardPreview = find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview');
+  assert.ok(keyboardPreview, 'a preview');
+  assert.equal(keyboardPreview.style['--kb-hi'], '#ffae70', 'the highlight follows the Ember accent');
+  const keyboardSwitch = find(panel, el => el.attributes.get('aria-label') === 'Theme the Keyboard');
+  assert.equal(keyboardSwitch.checked, false, 'opt-in');
+  keyboardSwitch.checked = true; keyboardSwitch.fire('change'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.keyboard.enabled, true);
+  find(find(panel, el => el.attributes.get('aria-label') === 'Key style'), el => el.textContent === 'Outline').fire('click'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.keyboard.style, 'outline');
+  find(panel, el => el.attributes.get('aria-label') === 'Pick keyboard highlight color').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Choose color #ffffff').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.customization.keyboard.colors, {highlight:'#ffffff'});
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview').style['--kb-on-hi'], '#000', 'dark text on white');
+  assert.match(panel.textContent, /Your color/);
+  find(panel, el => el.tag === 'button' && el.textContent === 'Use Theme Color').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.customization.keyboard.colors, {}, 'back to the theme');
+  openTab(panel, 'customization:theme'); await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Edit Themes'));
   // A built-in theme opens drafted (Ember is in use): its name is fixed and it cannot be deleted.

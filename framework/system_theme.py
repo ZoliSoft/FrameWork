@@ -59,6 +59,9 @@ def ui_pages(tabs, port):
 
 
 class SystemTheme:
+    PORTS = (STEAM_PORT, STEAMVR_PORT)
+    NAME = 'System theme'
+
     def __init__(self, source=SOURCE, list_pages=pages):
         self.source = Path(source).read_text('utf-8')
         self.list_pages = list_pages
@@ -96,6 +99,10 @@ class SystemTheme:
         finally:
             await ws.close()
 
+    def targets(self, tabs, port):
+        """The pages on `port` this theme looks after."""
+        return ui_pages(tabs, port)
+
     async def sync(self, now, force=False):
         """Bring every Steam/SteamVR UI page to the wanted theme (or stock)."""
         config = self.wanted
@@ -105,11 +112,11 @@ class SystemTheme:
         if reassert:
             self.last_checked = now
         seen = set()
-        for port in (STEAM_PORT, STEAMVR_PORT):
+        for port in self.PORTS:
             try:
-                tabs = ui_pages(await self.list_pages(port), port)
+                tabs = self.targets(await self.list_pages(port), port)
             except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
-                LOG.debug('System theme: port %s unavailable: %s', port, exc)
+                LOG.debug('%s: port %s unavailable: %s', self.NAME, port, exc)
                 # Keep what we know about that port's pages; they may come back unchanged.
                 seen.update(key for key in self.applied if key[0] == port)
                 continue
@@ -124,7 +131,7 @@ class SystemTheme:
                     await self.evaluate(tab, port, config)
                     self.applied[key] = target
                 except (OSError, ConnectionError, TimeoutError, RuntimeError, ValueError) as exc:
-                    LOG.debug('System theme: %s not updated: %s', key, exc)
+                    LOG.debug('%s: %s not updated: %s', self.NAME, key, exc)
                     self.applied.pop(key, None)
         for key in set(self.applied) - seen:
             del self.applied[key]
@@ -137,7 +144,7 @@ class SystemTheme:
             try:
                 await self.sync(loop.time(), force=forced)
             except Exception:  # the watcher must never die
-                LOG.exception('System theme sync failed')
+                LOG.exception('%s sync failed', self.NAME)
             interval = ON_INTERVAL if self.wanted else OFF_INTERVAL
             waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self.changed.wait())]
             try:

@@ -586,10 +586,130 @@
         'Owned on Steam. Preview downloads it; then save it for startup.', 'fw-muted') : null,
       node('p', 'Steam plays the saved video on its next start. 16:9 (1920 × 1080) fills the screen.', 'fw-muted'));
   }
+  // Steam's headset keyboard in FrameWork's style and colours (framework/keyboard_theme.py). Each
+  // colour follows the theme colour beside it until one is chosen.
+  const KEYBOARD_COLORS = {background:['Background','surface'], key:['Keys','surface-raised'], label:['Labels','text'],
+    special:['Special keys','control'], highlight:['Highlight','accent'], active:['Toggled keys','selected']};
+  const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
+  function keyboardSettings() {
+    const saved = snapshot.config.modules.customization?.keyboard || {};
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, ...saved,
+      colors:{...(saved.colors || {})}};
+  }
+  function keyboardColor(keyboard, role) {
+    const theme = snapshot.themes?.find(item => item.id === currentTheme())?.colors || {};
+    return keyboard.colors[role] || theme[KEYBOARD_COLORS[role][1]] || THEME_DEFAULTS[KEYBOARD_COLORS[role][1]];
+  }
+  // The preview's look, worked out as keyboard_theme.js does for Steam's keyboard.
+  function keyboardLook(keyboard) {
+    const color = role => keyboardColor(keyboard, role);
+    const rgba = (hex, alpha) => `rgba(${[1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
+    const lum = hex => { const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
+    const hi = color('highlight'), label = color('label');
+    const alpha = keyboard.key_opacity / 100 * (keyboard.style === 'outline' ? .3 : 1);
+    const shadows = {glow:[`0 0 0 1px ${rgba(hi,.35)}, inset 0 0 6px ${rgba(hi,.18)}`, `0 0 10px ${rgba(hi,.85)}, inset 0 0 8px ${rgba(hi,.5)}`],
+      flat:['none', `inset 0 0 0 2px ${hi}`],
+      outline:[`inset 0 0 0 1.5px ${rgba(label,.45)}`, `inset 0 0 0 2px ${hi}, 0 0 8px ${rgba(hi,.5)}`],
+      raised:['inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 rgba(0,0,0,.5)', `inset 0 0 0 2px ${hi}, 0 2px 0 rgba(0,0,0,.5)`]}[keyboard.style];
+    return {'--kb-bg':rgba(color('background'), keyboard.background_opacity / 100), '--kb-key':rgba(color('key'), alpha),
+      '--kb-special':rgba(color('special'), alpha), '--kb-active':rgba(color('active'), Math.max(alpha, .85)),
+      '--kb-label':label, '--kb-hi':hi, '--kb-on-hi':lum(hi) > .55 ? '#000' : '#fff',
+      '--kb-radius':keyboard.roundness + 'px', '--kb-shadow':shadows[0], '--kb-shadow-hi':shadows[1]};
+  }
+  function keyboardPreview(keyboard) {
+    const preview = node('div', null, 'fw-kb-preview');
+    preview.setAttribute('role', 'img');
+    preview.setAttribute('aria-label', 'Keyboard preview');
+    const rows = [[...'QWERTYUIOP'], [...'ASDFGHJKL'], [['Shift','active'], ...'ZXCVBNM', ['⌫','special']], [['Space','space']]];
+    for (const row of rows) {
+      const line = node('div', null, 'fw-kb-row');
+      for (const key of row) {
+        const [text, kind] = Array.isArray(key) ? key : [key, key === 'F' ? 'focus' : ''];
+        line.appendChild(node('span', text, 'fw-kb-key' + (kind ? ' fw-kb-' + kind : '')));
+      }
+      preview.appendChild(line);
+    }
+    for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
+    return preview;
+  }
+  function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
+  function renderKeyboard() {
+    const keyboard = keyboardSettings(), off = !keyboard.enabled;
+    let preview = null;
+    group('Keyboard', () => {
+      switchSetting('Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
+        {hint:"Steam's headset keyboard in FrameWork's style and colors. Off gives Steam's keyboard back."});
+      preview = keyboardPreview(keyboard);
+      block(preview, node('p', off ? 'A preview: switch on to use it on the keyboard.' :
+        'Shown on Steam\'s keyboard the next time it opens, and at once if it is open.', 'fw-muted'));
+    });
+    group('Style', () => {
+      setting('Key Style', segmented('Key style', KEYBOARD_STYLES, keyboard.style, style => setKeyboard({style})));
+      setting('Roundness', slideControl('Key roundness', 0, 16, 1, keyboard.roundness, value => value + ' px',
+        roundness => setKeyboard({roundness})));
+      setting('Key Opacity', slideControl('Key opacity', 20, 100, 5, keyboard.key_opacity, value => value + '%',
+        key_opacity => setKeyboard({key_opacity})));
+      setting('Background Opacity', slideControl('Background opacity', 0, 100, 5, keyboard.background_opacity,
+        value => value + '%', background_opacity => setKeyboard({background_opacity})));
+    });
+    group('Colors', () => {
+      const grid = node('div', null, 'fw-theme-colors'), swatches = {};
+      for (const [role, [label, follows]] of Object.entries(KEYBOARD_COLORS)) {
+        const pick = action(null, () => { keyboardColorKey = keyboardColorKey === role ? '' : role; render(); }, 'fw-theme-color');
+        pick.setAttribute('aria-label', 'Pick keyboard ' + label.toLowerCase() + ' color');
+        pick.setAttribute('aria-pressed', String(keyboardColorKey === role));
+        const swatch = swatches[role] = node('span', null, 'fw-theme-swatch');
+        swatch.style.backgroundColor = keyboardColor(keyboard, role);
+        append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label),
+          node('span', keyboard.colors[role] ? 'Your color' : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase(), 'fw-muted')));
+        grid.appendChild(pick);
+      }
+      block(grid);
+      const role = keyboardColorKey;
+      if (!KEYBOARD_COLORS[role]) return;
+      const current = keyboardColor(keyboard, role);
+      const picker = node('div', null, 'fw-color-picker');
+      const sample = node('span', null, 'fw-theme-swatch');
+      sample.style.backgroundColor = current;
+      picker.appendChild(append(node('div', null, 'fw-picker-head'),
+        append(node('strong', KEYBOARD_COLORS[role][0] + ' color'), sample),
+        ...[keyboard.colors[role] ? action('Use Theme Color', () => setKeyboard({colors:{[role]:null}})) : null,
+          action('Done', () => { keyboardColorKey = ''; render(); })].filter(Boolean)));
+      const presets = node('div', null, 'fw-color-presets');
+      for (const preset of ['#ffffff','#d4dbe2','#8a99a8','#303946','#000000','#151515',
+        ...Array.from({length:12}, (_, index) => [30,58].map(light => hslToHex(index * 30, 85, light))).flat()]) {
+        const choice = action(null, () => setKeyboard({colors:{[role]:preset}}), 'fw-color-choice');
+        choice.style.backgroundColor = preset;
+        choice.setAttribute('aria-label', 'Choose color ' + preset);
+        choice.setAttribute('aria-pressed', String(current === preset));
+        presets.appendChild(choice);
+      }
+      picker.appendChild(presets);
+      // The sliders show the change on the preview as they move, and save it when let go.
+      const values = hexToHsl(current), sliders = node('div', null, 'fw-color-sliders');
+      for (const [index, label, max] of [[0,'Hue',360],[1,'Intensity',100],[2,'Brightness',100]]) {
+        const range = node('input'); range.type = 'range'; range.min = 0; range.max = max;
+        range.value = values[index]; range.setAttribute('aria-label', label);
+        range.addEventListener('pointerdown', holdRender);
+        range.addEventListener('input', () => {
+          values[index] = Number(range.value);
+          const next = hslToHex(...values);
+          sample.style.backgroundColor = next; swatches[role].style.backgroundColor = next;
+          const look = keyboardLook({...keyboard, colors:{...keyboard.colors, [role]:next}});
+          for (const [name, value] of Object.entries(look)) preview.style.setProperty(name, value);
+        });
+        range.addEventListener('change', () => { releaseRender(); setKeyboard({colors:{[role]:hslToHex(...values)}}); });
+        sliders.appendChild(append(node('label', null), node('span', label), range));
+      }
+      picker.appendChild(sliders);
+      block(picker);
+    });
+  }
   function renderCustomization() {
     const tab = subnav('customization', 'Customization sections',
-      [['theme', 'Theme'], ['room', 'Room'], ['startup', 'Startup']]);
+      [['theme', 'Theme'], ['keyboard', 'Keyboard'], ['room', 'Room'], ['startup', 'Startup']]);
     if (tab === 'theme') renderThemes();
+    else if (tab === 'keyboard') renderKeyboard();
     else if (tab === 'room') renderAppearance();
     else {
       group('Startup Video', renderStartupVideos);

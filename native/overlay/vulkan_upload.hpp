@@ -258,7 +258,7 @@ class VulkanUploader {
   }
   struct Retired { VkImage image; VkDeviceMemory memory; qint64 since; };
   std::vector<Retired> retired;
-  Surface surfaces[5];
+  Surface surfaces[6];  // panel, bar, Bracer, preview, second Bracer, the Visor's bar
   int maxW = 0, maxH = 0;
   VkInstance instance = VK_NULL_HANDLE;
   VkPhysicalDevice physical = VK_NULL_HANDLE;

@@ -1,3 +1,24 @@
+# FrameWork v1.0.30-beta.7 (beta) — the Visor; a themed keyboard
+
+A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-01 to V-05 and T-07).
+The overlay changes load with the next normal SteamVR restart on the Frame.
+
+- **The Visor (Settings → Visor):** FrameWork in view wherever you look. The Command Bar mounts
+  at the top or bottom of the view and grows away from that edge as its cards open (down from the
+  top, up from the bottom). The Panel mounts at the left or right as its FrameWork button and
+  opens from there toward the middle. With the Command Bar off, the clock and battery are cards
+  at any of eight places. Soft or Hard follow, distance, and each module's visibility (always, or
+  only while interacting) and opacity are settings.
+- **Interaction by button chord:** the Visor takes the laser only while interaction is on, so a
+  game keeps the controllers. Hold both grips and L3 + R3 for 2 seconds to turn it on (a ring
+  fills while you hold), the same again to turn it off; it also turns off after 20 seconds
+  unused. The buttons (up to four, either hand), the hold (Instant to 5 seconds) and the timeout
+  are settings. The game still sees the chord's presses.
+- **Steam's keyboard in FrameWork's style (Customization → Keyboard):** a style (Glow, Flat,
+  Outline, Raised), key roundness, key and background opacity, and six colours that follow the
+  theme unless chosen. Off gives Steam's keyboard back exactly.
+- Settings with six or more tabs use slightly smaller tab names so they fit.
+
 # FrameWork v1.0.30-beta.6 (beta) — the VR Preview stays drawn; themed tab focus
 
 A beta, tagged on `dev`. Hardware acceptance remains open.

@@ -30,6 +30,12 @@ class MonitorGripInput:
         self.error = ''
         self.hands = {}
         self.required_roles = set()
+        self.owners = set()
+
+    def want(self, owner, wanted):
+        """The feed runs while any owner (the monitors, the Visor) wants it."""
+        (self.owners.add if wanted else self.owners.discard)(owner)
+        self.set_enabled(bool(self.owners))
 
     def set_enabled(self, enabled):
         if self.enabled == enabled:
@@ -72,6 +78,13 @@ class MonitorGripInput:
                 hand[key] = value
                 hand['trigger_known'] = True
         hand['trigger'] = hand.get('trigger_click', False) or hand.get('trigger_value', 0) >= (0.45 if hand.get('trigger') else 0.5)
+        # Every button's click, for the Visor's chord (framework/visor.py): the names held now.
+        held = hand.setdefault('buttons', set())
+        for path, value in components.items():
+            if isinstance(path, str) and path.startswith('/input/') and path.endswith('/click') and type(value) is bool:
+                name = path[7:-6]
+                if '/' not in name and len(name) <= 24:
+                    (held.add if value else held.discard)(name)
         for axis in ('x', 'y'):
             path='/input/thumbstick/' + axis
             if path not in components:continue

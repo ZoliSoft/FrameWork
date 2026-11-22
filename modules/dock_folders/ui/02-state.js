@@ -12,6 +12,8 @@
   // The wrist's module panel (the helper's second copy of this page, `?view=wrist`) shows one
   // module at a time, without the rail or the Command Bar; closing the module retracts it.
   const wristView = !!window.frameworkPanel?.wristView;
+  // The Visor's Command Bar (the helper's copy of this page at `?view=visorbar`): the bar alone.
+  const visorBarView = !!window.frameworkPanel?.visorBarView;
   try { if (!wristView) moduleClosed = localStorage.getItem('framework-module-closed') === '1'; } catch (_) {}
   function setModuleClosed(closed) {
     // Opened again while it was sliding shut: it stays open.
@@ -130,6 +132,7 @@
   let devicesStatus = null, devicesLoading = false, forgetConfirm = null, deviceWorking = null;
   let customizationStatus = null, customizationLoading = false, themePreview = '', themeDraft = null;
   let themeModalOpen = false, themeModalScroll = 0, themeColorKey = '', themeDeleteConfirm = '', themeResetConfirm = '';
+  let keyboardColorKey = '';  // the keyboard colour whose picker is open
   let movieFolderDraft = '', movieModalOpen = false, movieModalScroll = 0, movieImportChoice = '';
   // Splash screen: `splashPick` holds a choice not saved yet for each slot (null: as installed).
   let splashStatus = null, splashBusy = false, splashPick = {logo:null, background:null};

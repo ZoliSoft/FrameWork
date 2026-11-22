@@ -39,6 +39,13 @@
   #framework-main .fw-clock-time{background:linear-gradient(90deg,var(--fw-accent-blue),var(--fw-accent));
     -webkit-background-clip:text;background-clip:text;color:transparent}
   #framework-main .fw-strip-tab .fw-battery-meter{height:14px}
+  /* Visor settings: the place picker (a 3 x 3 grid round the middle of the view) and the chord's buttons. */
+  #framework-main .fw-visor-places{display:grid;grid-template-columns:repeat(3,34px);grid-auto-rows:30px;gap:4px}
+  #framework-main .fw-visor-places button{min-width:0;min-height:0;padding:0;font-size:15px}
+  #framework-main .fw-visor-centre{border-radius:8px;border:1px dashed var(--fw-line,rgba(255,255,255,.18))}
+  #framework-main .fw-visor-chord{display:flex;flex-wrap:wrap;gap:6px}
+  #framework-main .fw-visor-chord button.fw-on,#framework-main .fw-visor-places button.fw-on{background:var(--fw-selected);
+    color:var(--fw-text);box-shadow:inset 0 0 0 2px var(--fw-accent);opacity:1}
   /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
   #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
   #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
@@ -393,6 +400,15 @@
   #framework-main button.fw-color-choice{width:100%;min-width:0;min-height:34px;padding:0;border-radius:6px}
   #framework-main .fw-hue-sample{width:28px;height:28px;flex:0 0 28px;border-radius:8px;border:1px solid var(--fw-border)}
   #framework-main .fw-color-sliders{display:grid;gap:4px}
+  #framework-main .fw-kb-preview{display:grid;gap:4px;padding:8px;border-radius:10px;background:var(--kb-bg);border:1px solid var(--fw-border)}
+  #framework-main .fw-kb-row{display:flex;gap:4px;justify-content:center}
+  #framework-main .fw-kb-key{flex:0 1 30px;min-width:0;height:30px;display:flex;align-items:center;justify-content:center;font-size:12px;
+    color:var(--kb-label);background:var(--kb-key);border-radius:var(--kb-radius);box-shadow:var(--kb-shadow);overflow:hidden}
+  #framework-main .fw-kb-special{flex-basis:44px;background:var(--kb-special)}
+  #framework-main .fw-kb-active{flex-basis:52px;background:var(--kb-active);font-weight:700}
+  #framework-main .fw-kb-space{flex:0 1 220px}
+  #framework-main .fw-kb-focus{background:var(--kb-hi);color:var(--kb-on-hi);box-shadow:var(--kb-shadow-hi)}
+  #framework-main .fw-kb-color-name{display:flex;flex-direction:column;min-width:0}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
   #framework-main .fw-movie-picker{position:relative}
@@ -538,6 +554,7 @@
     border-radius:12px;background:var(--fw-surface-raised)}
   #framework-main .fw-subnav button{flex:1 1 0;min-width:0;min-height:40px;padding:5px 6px;border:0;border-radius:9px;
     background:transparent;color:var(--fw-inactive);font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #framework-main .fw-subnav.fw-subnav-dense button{flex:1 1 auto;padding:5px 4px;font-size:13px}
   #framework-main .fw-subnav button:hover{color:var(--fw-text)}
   #framework-main .fw-subnav button[aria-selected=true]{background:var(--fw-selected);color:var(--fw-text);
     box-shadow:inset 0 0 0 1px var(--fw-accent-soft),inset 0 -3px 0 var(--fw-accent)}

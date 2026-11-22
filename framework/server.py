@@ -41,6 +41,8 @@ from .customization import (theme_catalog, theme_colors, passthrough_hue, movie_
                             DEFAULT_MOVIE_FOLDER)
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
+from .keyboard_theme import KeyboardTheme, keyboard_config
+from .visor import BUTTONS as VISOR_BUTTONS, ChordDetector, pressed_buttons, visor_settings
 from .screen_docking import validate_snapshot as validate_screen_docking
 from .screen_docking import (validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target,
                              validate_attachments, detach_removed)
@@ -138,7 +140,11 @@ class FrameWork(*MIXINS):
         self.state_serial = 0
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
+        self.keyboard_theme = KeyboardTheme()
         self.update_system_theme()
+        self.visor_chord = ChordDetector()
+        self.visor_wake = asyncio.Event()
+        self.update_visor()
         # Running gamescope window key -> program key, e.g. a "New Tab - Chromium" window
         # belongs to the Chromium entry of Steam's launch menu whatever its window number.
         self.aliases = {}
@@ -182,13 +188,70 @@ class FrameWork(*MIXINS):
                 'modules': self.registry.list(self.store.state['modules']),
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),
+                # The Visor's settings with defaults filled in, the buttons a chord may use, and
+                # whether interaction is on now.
+                'visor': {**visor_settings(self.store.state['modules'].get('visor')),
+                          'buttons': {hand: list(names) for hand, names in VISOR_BUTTONS.items()},
+                          'armed': getattr(self.overlay, 'visor_armed', False) is True},
                 'recovered': self.store.recovered}
+
+    def update_visor(self):
+        """The Visor's chord and its controller feed follow its settings. (The native overlay reads
+        the settings themselves from the config in every state it is sent.)"""
+        visor = visor_settings(self.store.state['modules'].get('visor'))
+        self.visor_chord.configure(visor['chord']['buttons'], visor['chord']['hold_ms'])
+        self.visor_on = visor['enabled']
+        grip = getattr(self, 'monitor_grip', None)
+        if grip is not None:
+            grip.want('visor', self.visor_on)
+        self.visor_wake.set()
+
+    async def watch_visor(self):
+        """Watches the controllers for the Visor's chord, and tells the native overlay when it
+        completes (interaction on or off) and how far through its hold the wearer is. Its cards'
+        readings (the headset's battery, the clock's format) go every 30 seconds."""
+        sent_progress = 0.0
+        status_at = float('-inf')
+        while not self.stop.is_set():
+            grip = getattr(self, 'monitor_grip', None)
+            if not self.visor_on or grip is None:
+                if grip is not None:
+                    grip.want('visor', False)
+                self.visor_wake.clear()
+                try:
+                    await asyncio.wait_for(self.visor_wake.wait(), 2)
+                except TimeoutError:
+                    pass
+                continue
+            grip.want('visor', True)
+            if time.monotonic() - status_at >= 30:
+                status_at = time.monotonic()
+                try:
+                    strip = await self.strip_status()
+                    battery = strip.get('battery') or {}
+                    await self.overlay.send({'type': 'visor_status', 'battery': battery.get('percent'),
+                                             'charging': battery.get('charging') is True,
+                                             'hour24': (strip.get('clock') or {}).get('hour24')})
+                except (OSError, RuntimeError, ValueError) as exc:
+                    LOG.debug('Visor status unavailable: %s', exc)
+            live = grip.connected and time.monotonic() - grip.last_message <= 0.5
+            fired = self.visor_chord.update(pressed_buttons(grip.hands) if live else set(), time.monotonic())
+            if fired:
+                LOG.info('Visor chord completed')
+                await self.overlay.send({'type': 'visor_chord'})
+            progress = round(self.visor_chord.progress, 2)
+            if progress != sent_progress:
+                sent_progress = progress
+                await self.overlay.send({'type': 'visor_progress', 'value': progress})
+            await asyncio.sleep(1 / 30)
 
     def update_system_theme(self):
         """Steam's and SteamVR's UI follow the applied theme only while Apply System-Wide is on."""
         conf = self.store.state['modules'].get('customization', {})
         wanted = conf.get('system_wide') is True and self.module_enabled('customization')
         self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
+        # The keyboard theme has its own switch, and follows the theme's colours too.
+        self.keyboard_theme.want(keyboard_config(conf, theme_colors(conf), self.module_enabled('customization')))
 
     def theme_tint(self):
         """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""
@@ -235,13 +298,15 @@ class FrameWork(*MIXINS):
             return {'movies': movies + owned, 'importable': importable, 'movie_folder': folder,
                     'folder_error': folder_error, 'selection': selected,
                     'selection_available': True, 'owned_error': owned_error,
-                    'system_theme': self.system_theme.status()}
+                    'system_theme': self.system_theme.status(),
+                    'keyboard_theme': self.keyboard_theme.status()}
         except (OSError, ConnectionError, TimeoutError, RuntimeError, ValueError) as exc:
             LOG.warning('Startup movie selection unavailable: %s', exc)
             return {'movies': movies, 'importable': importable, 'movie_folder': folder,
                     'folder_error': folder_error, 'selection_available': False,
                     'selection_error': 'Steam startup settings are unavailable right now',
-                    'system_theme': self.system_theme.status()}
+                    'system_theme': self.system_theme.status(),
+                    'keyboard_theme': self.keyboard_theme.status()}
 
     @staticmethod
     async def cooling_status():
@@ -915,7 +980,7 @@ class FrameWork(*MIXINS):
                 module=self.store.state['modules'].get('screens',{})
                 dock=validate_dock(module.get('dock',{}))
                 active=module.get('enabled',True) and (bool(dock['screen'] or dock['bar_screen']) or self.pc.paired())
-                grip.set_enabled(active)
+                grip.want('monitors', active)
                 if active:
                     message={'type':'monitor_dock','requested':bool(dock['screen']),'target':None,'bar_target':None,
                              'targets':[],'selection':dock,'side':dock['side'],'bar':dock['bar'],
@@ -1031,7 +1096,7 @@ class FrameWork(*MIXINS):
                 try:await asyncio.wait_for(self.stop.wait(),timeout=(1 if idle else 1/30 if moving else 0.1 if sharing else 0.25) if active else 1)
                 except TimeoutError:pass
         finally:
-            grip.set_enabled(False)
+            grip.want('monitors', False)
             grip_task.cancel()
             frame_input_task.cancel()
             await asyncio.gather(grip_task,frame_input_task,return_exceptions=True)
@@ -1068,6 +1133,8 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.watch_pc()))
         tasks.append(asyncio.create_task(self.watch_connection()))
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
+        tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
+        tasks.append(asyncio.create_task(self.watch_visor()))
         tasks.append(asyncio.create_task(desktop_rpc.serve(self, self.stop)))
         try:
             await self.stop.wait()
@@ -1081,6 +1148,7 @@ class FrameWork(*MIXINS):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await self.system_theme.restore()  # leave Steam with its own colors
+            await self.keyboard_theme.restore()  # and its own keyboard
             self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
 

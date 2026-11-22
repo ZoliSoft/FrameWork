@@ -145,6 +145,14 @@
     // the menu opened: the dashboard panel's state is its own.
     wristShow:target => { if (!target) { if (visible) hide(); return; } visible = true; openPage(target); },
     close:() => { if (visible) hide(); },
+    // The Visor's Command Bar page shows the bar at the top (`place` 'top') or bottom slot: at the
+    // bottom its cards open above it, so the bar stays at the edge it is held by.
+    visorBar:place => {
+      if (!visorBarView) return false;
+      document.body?.classList?.toggle?.('fw-visor-bottom', place === 'bottom');
+      visible = true; render(); refreshStrip(true);
+      return true;
+    },
     heartbeat:() => { lease = Date.now(); }};
   window.FrameWorkUI = api;
   call('get_state').then(r => { if (r.ok) receiveState(r.value); });

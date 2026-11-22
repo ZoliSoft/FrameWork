@@ -3,6 +3,7 @@ import asyncio
 import json
 import subprocess
 from .. import splash, vrsettings
+from ..keyboard_theme import change_keyboard
 from ..customization import delete_theme, import_movie, movie_catalog, remove_movie, reset_theme, save_movie_folder, save_theme, theme_catalog
 from ..steam_movies import SteamMovieSettings
 from .common import rpc_action
@@ -38,7 +39,7 @@ class AppearanceActions:
                 raise ValueError(str(exc)) from exc
             return {'values': None, 'reason': str(exc)}
 
-    @rpc_action('customization_status', 'delete_theme', 'download_startup_movie', 'import_startup_movie', 'remove_startup_movie', 'reset_theme', 'restore_splash_image', 'save_theme', 'select_startup_movie', 'set_movie_folder', 'set_splash_folder', 'set_splash_image', 'set_system_theme', 'set_theme', 'set_theme_tint', 'splash_status',
+    @rpc_action('customization_status', 'delete_theme', 'download_startup_movie', 'import_startup_movie', 'remove_startup_movie', 'reset_theme', 'restore_splash_image', 'save_theme', 'select_startup_movie', 'set_movie_folder', 'set_splash_folder', 'set_splash_image', 'set_keyboard_theme', 'set_system_theme', 'set_theme', 'set_theme_tint', 'splash_status',
                     which=('main',))
     async def _rpc_customization(self, action, arg, which):
         if not self.module_enabled('customization'):
@@ -85,6 +86,15 @@ class AppearanceActions:
                 self.store.mutate(lambda c: reset_theme(c['modules']['customization'], arg.get('id')))
             self.update_system_theme()
             await self.sync_theme_tint()
+            await self.publish()
+            return self.state()
+        if action == 'set_keyboard_theme':
+            changes = arg.get('changes')
+            async with self.lock:
+                # Checked on a copy first: an invalid change leaves the settings as they were.
+                change_keyboard(json.loads(json.dumps(self.store.state['modules']['customization'])), changes)
+                self.store.mutate(lambda c: change_keyboard(c['modules']['customization'], changes))
+            self.update_system_theme()
             await self.publish()
             return self.state()
         if action == 'set_system_theme':

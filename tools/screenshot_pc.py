@@ -60,6 +60,8 @@ def steps(win, js, preview_js):
             ('frame-panel-home', [frame('panel'), page('home')])]
     for name in ('cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization'):
         tour.append((f'frame-panel-{name}', [frame('panel'), page(name)]))
+    tour.append(('frame-panel-customization-keyboard', [frame('panel'), page('customization'),
+                                                        click('[data-fw-tab="customization:keyboard"]')]))
     for name in ('knocks', 'more'):
         tour.append((f'frame-panel-controls-{name}', [frame('panel'), page('controls'),
                                                       click(f'[data-fw-tab="controls:{name}"]')]))

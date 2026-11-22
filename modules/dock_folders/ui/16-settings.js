@@ -73,6 +73,101 @@
         'detached bar can be resized by holding and moving its right end.', 'fw-muted'));
     });
   }
+  // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
+  // interaction on and off so a game keeps the controllers the rest of the time.
+  const VISOR_PLACES = [['top-left','↖','Top left'],['top','↑','Top'],['top-right','↗','Top right'],
+    ['left','←','Left'],null,['right','→','Right'],['bottom-left','↙','Bottom left'],['bottom','↓','Bottom'],
+    ['bottom-right','↘','Bottom right']];
+  // The Command Bar and the Panel mount in slots (top or bottom, left or right); the clock and
+  // battery cards, shown while the Command Bar is not, go at any of eight places.
+  const VISOR_ITEMS = [
+    ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
+      [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
+    ['panel','Panel','Waits as the FrameWork button and opens from it toward the middle: leftward from the right, rightward from the left. It folds back into the button when interaction turns off.',
+      [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
+    ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
+    ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
+  const VISOR_BUTTON_NAMES = {grip:'Grip', trigger:'Trigger', thumbstick:'Stick Click', bumper:'Bumper', a:'A', b:'B',
+    x:'X', y:'Y', menu:'Menu', view:'View', dpad_up:'D-pad Up', dpad_down:'D-pad Down', dpad_left:'D-pad Left',
+    dpad_right:'D-pad Right'};
+  function visorButtonName(id) {
+    const [hand, name] = id.split('.');
+    const label = name === 'thumbstick' ? (hand === 'left' ? 'L3' : 'R3') : VISOR_BUTTON_NAMES[name] || name;
+    return (hand === 'left' ? 'Left ' : 'Right ') + label;
+  }
+  function setVisor(changes) { return request('set_visor', {changes}); }
+  function visorPlaces(item, current) {
+    const grid = node('div', null, 'fw-visor-places');
+    grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Visor place for ' + item);
+    for (const place of VISOR_PLACES) {
+      if (!place) { grid.appendChild(node('span', null, 'fw-visor-centre')); continue; }
+      const [value, arrow, label] = place, chosen = value === current.place;
+      const btn = action(arrow, () => { if (!chosen) setVisor({items:{[item]:{place:value}}}); }, chosen ? 'fw-on' : '');
+      btn.setAttribute('aria-label', label); btn.setAttribute('aria-pressed', String(chosen));
+      grid.appendChild(btn);
+    }
+    return grid;
+  }
+  function renderVisorSettings() {
+    const visor = snapshot?.visor;
+    if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
+    const off = !visor.enabled, chord = visor.chord || {buttons:[], hold_ms:2000};
+    group('Visor', () => {
+      switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
+        hint:'FrameWork in view wherever you look. Hold the button chord to point at it; it lets the controllers go again ' +
+          'with the same chord or when left unused.'});
+      if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
+        'fw-muted'));
+      setting('Follow', segmented('Visor follow', [['soft','Soft','Soft follow: catches up once you turn your head'],
+        ['hard','Hard','Hard follow: fixed in view']], visor.follow, follow => setVisor({follow}), off),
+        'Soft waits until you turn past a few degrees, then catches up. Hard stays fixed in view.');
+      setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
+        distance => setVisor({distance}), off));
+    });
+    group('Button Chord', () => {
+      const chosen = new Set(chord.buttons || []);
+      const toggleButton = id => {
+        const next = chosen.has(id) ? [...chosen].filter(b => b !== id) : [...chosen, id];
+        if (next.length >= 1 && next.length <= 4) setVisor({chord:{buttons:next}});
+      };
+      for (const hand of ['left', 'right']) {
+        const row = node('div', null, 'fw-visor-chord');
+        row.setAttribute('role', 'group'); row.setAttribute('aria-label', (hand === 'left' ? 'Left' : 'Right') + ' hand buttons');
+        for (const name of visor.buttons?.[hand] || []) {
+          const id = hand + '.' + name, on = chosen.has(id);
+          const full = !on && chosen.size >= 4, last = on && chosen.size === 1;
+          const btn = action(visorButtonName(id).replace(/^(Left|Right) /, ''), () => toggleButton(id), on ? 'fw-on' : '',
+            off || full || last);
+          btn.setAttribute('aria-label', visorButtonName(id)); btn.setAttribute('aria-pressed', String(on));
+          row.appendChild(btn);
+        }
+        setting(hand === 'left' ? 'Left Hand' : 'Right Hand', row, '', {stack:true});
+      }
+      setting('Hold For', slideControl('Chord hold time', 0, 5, 0.1, (chord.hold_ms ?? 2000) / 1000,
+        value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({chord:{hold_ms:Math.round(value * 10) * 100}}), off),
+        'Instant turns interaction on as soon as every button is down.');
+      setting('Turn Off After', slideControl('Turn interaction off after', 0, 120, 5, visor.idle_seconds ?? 20,
+        value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
+        'Unused for this long, the Visor lets the controllers go.');
+      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons. The game still sees ' +
+        'these presses, so pick buttons it does not need while you hold them.', 'fw-muted'));
+    });
+    for (const [item, label, hint, slots] of VISOR_ITEMS) {
+      const current = visor.items?.[item] || {};
+      group(label, () => {
+        switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
+          {hint, aria:'Show ' + label + ' on the Visor', disabled:off});
+        if (current.on === false) return;
+        if (slots) setting('Slot', segmented(label + ' slot', slots, current.place, place => setVisor({items:{[item]:{place}}}), off));
+        else setting('Place', visorPlaces(item, current), 'Where in view.');
+        setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting']],
+          current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
+          'Interacting shows it only while the chord has interaction on.');
+        setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
+          opacity => setVisor({items:{[item]:{opacity}}}), off));
+      });
+    }
+  }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
@@ -80,8 +175,8 @@
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC Companion.
     const pcSettings=desktopControls&&!desktopPanelSetup;
-    const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['system','System']]:[
-      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['system','System']]);
+    const tab=desktopPanelSetup||subnav('manage','Settings sections',pcSettings?[['general','General'],['visor','Visor'],['system','System']]:[
+      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['system','System']]);
     if(pcSettings)block(node('p','Settings for the Panel, Command Bar and Bracers are in Frame Controls, beside their VR preview. Folders, '+
       'backups and the PC capture service are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
@@ -142,6 +237,8 @@
       });
     }else if(tab==='bar'){
       renderBarSettings(panelHost);
+    }else if(tab==='visor'){
+      renderVisorSettings();
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');

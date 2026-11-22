@@ -428,7 +428,7 @@
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
     const barHost = panelControls();
-    if (barHost?.strip) {
+    if (barHost?.strip && !visorBarView) {
       const loose = !!barHost.stripDetached;
       strip.appendChild(stripButton('popout', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
         'Detach the Command Bar in the headset' :

@@ -128,7 +128,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.30-beta.6'
+VERSION='v1.0.30-beta.7'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -191,7 +191,8 @@ cp "$SOURCE_DIR/modules/controls/manifest.json" "$STAGE/modules/controls/"
 mkdir -p "$STAGE/modules/screens"
 cp "$SOURCE_DIR/modules/screens/manifest.json" "$STAGE/modules/screens/"
 mkdir -p "$STAGE/modules/customization"
-cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" "$STAGE/modules/customization/"
+cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" \
+   "$SOURCE_DIR/modules/customization/keyboard_theme.js" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
    "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \

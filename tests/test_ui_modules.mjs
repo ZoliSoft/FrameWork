@@ -231,7 +231,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','System']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','Visor','System']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
@@ -251,6 +251,34 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
   byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its
+  // hold time (Instant at 0) and each module's place in view.
+  state.visor={enabled:true,follow:'soft',distance:1,idle_seconds:20,armed:false,
+    items:{bar:{on:true,place:'top',show:'always',opacity:100},panel:{on:true,place:'right',show:'always',opacity:100},clock:{on:true,place:'top-right',show:'always',opacity:90},
+      battery:{on:true,place:'top-right',show:'always',opacity:90}},
+    chord:{buttons:['left.grip','right.grip','left.thumbstick','right.thumbstick'],hold_ms:2000},
+    buttons:{left:['grip','trigger','thumbstick'],right:['grip','trigger','thumbstick','a']}};
+  window.FrameWorkUI.receiveState(state);window.FrameWorkUI.openPage('manage');await flush();await flush();
+  openTab(panel,'manage:visor');await flush();await flush();
+  assert.equal(byLabel('Left L3').getAttribute('aria-pressed'),'true');assert.equal(byLabel('Right R3').getAttribute('aria-pressed'),'true');
+  assert.ok(byLabel('Right A').disabled,'four buttons already');
+  assert.equal(byLabel('Chord hold time').value,2);
+  byLabel('Left L3').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{buttons:['left.grip','right.grip','right.thumbstick']}}});
+  const hold=byLabel('Chord hold time');hold.value='0';hold.fire('input');
+  assert.ok(find(hold.parentElement||panel,e=>e.textContent==='Instant'),'no hold time');
+  hold.fire('change');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{hold_ms:0}}});
+  find(byLabel('Visor place for clock'),e=>e.getAttribute('aria-label')==='Bottom left').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{place:'bottom-left'}}}});
+  byLabel('Command Bar at the bottom of the view').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{bar:{place:'bottom'}}}});
+  assert.equal(byLabel('Panel at the right of the view').getAttribute('aria-pressed'),'true');
+  byLabel('Panel at the left of the view').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{place:'left'}}}});
+  assert.ok(!byLabel('Visor place for panel')&&!byLabel('Visor place for bar'),'slots, not the place grid');
+  find(byLabel('Visor follow'),e=>e.textContent==='Hard').fire('click');await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{follow:'hard'}});
   window.FrameWorkUI.dispose();
 });
 
@@ -269,4 +297,26 @@ test('current Steam audio presents independent headset, mirror and microphone co
   assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_volume',value:55});
   byLabel('Mute audio mirror').fire('click');await flush();await flush();assert.deepEqual(calls.findLast(c=>c.action==='strip_action').arg,{name:'mirror_mute',enabled:true});
   window.FrameWorkUI.dispose();
+});
+
+test('the Visor\'s Command Bar page shows the bar alone, its cards above it at the bottom slot',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:true}}},themes:[],candidates:[]};
+  const strip={battery:{percent:64,state:'Discharging',charging:false},audio:{available:true,backend:'steam_vr',volume:71,muted:false}};
+  let dirty=0;
+  const calls=[],window={frameworkPanel:{visorBarView:true,strip(){},dirty(){dirty++;}},
+    frameworkCall(raw){const req=JSON.parse(raw);calls.push(req);queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value:req.action==='strip_status'?strip:state}));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();
+  assert.equal(window.FrameWorkUI.visorBar('bottom'),true);await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  assert.deepEqual(panel.children.map(e=>e.className.split(' ')[0]),['fw-strip'],'the bar alone, no rail or module');
+  assert.ok(body.classList.contains('fw-visor-bottom'));
+  assert.ok(find(panel,e=>e.getAttribute('aria-label')?.startsWith('Frame battery 64%')),'the bar carries the battery');
+  assert.ok(!find(panel,e=>/(Detach|Return) the Command Bar/.test(e.getAttribute('aria-label')||'')),'no detach button');
+  assert.ok(dirty>0,'the helper is told it changed (and so its height)');
+  assert.ok(!calls.some(c=>c.action==='menu_state'),'the Panel\'s menu is its own business');
+  window.FrameWorkUI.visorBar('top');assert.ok(!body.classList.contains('fw-visor-bottom'));
+  await flush();await flush();window.FrameWorkUI.dispose();
 });

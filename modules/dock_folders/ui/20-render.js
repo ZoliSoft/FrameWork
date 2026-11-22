@@ -11,7 +11,7 @@
     const scroll = renderedPage === page ? content?.scrollTop || 0 : 0;
     const pickerScroll = pickerListElement?.scrollTop || 0;
     syncBracerPoll();
-    const withStrip = !desktopControls && stripEnabled() && !!snapshot && page !== 'bracer';
+    const withStrip = !desktopControls && stripEnabled() && !!snapshot && (page !== 'bracer' || visorBarView);
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
@@ -24,6 +24,12 @@
     const keptBody = bodyElement?.parentNode === panel ? bodyElement : null;
     for (const child of Array.from(panel.children)) if (child !== keptStrip && child !== keptBody) child.remove();
     stripElement = !withStrip ? null : keptStrip ? patchStrip(keptStrip, renderStrip()) : renderStrip();
+    if (visorBarView) {
+      // The Visor's Command Bar: the bar alone, no rail or module.
+      if (stripElement && stripElement.parentNode !== panel) panel.appendChild(stripElement);
+      window.frameworkPanel?.dirty?.();
+      return;
+    }
     const body = keptBody || node('div', null, 'fw-body');
     const bodyClass = 'fw-body' + (moduleClosed ? ' fw-module-closed' : '') + (panelSlide?.body === body ? ' fw-sliding' : '');
     if (body.className !== bodyClass) body.className = bodyClass;

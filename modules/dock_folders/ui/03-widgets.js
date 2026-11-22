@@ -320,7 +320,8 @@
   // The tab bar across the top of a page: `tabs` is [[id, label, attention]]. Returns the tab shown.
   function subnav(pageId, label, tabs) {
     const current = tabs.some(([id]) => id === pageTabs[pageId]) ? pageTabs[pageId] : tabs[0][0];
-    const bar = node('div', null, 'fw-subnav');
+    // Six or more tabs: smaller text, each tab as wide as its name, so the names still fit.
+    const bar = node('div', null, 'fw-subnav' + (tabs.length > 5 ? ' fw-subnav-dense' : ''));
     bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', label);
     for (const [id, text, attention] of tabs) {
       const tab = action(text, () => {

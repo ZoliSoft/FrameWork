@@ -307,7 +307,22 @@ struct Placement {
 #include "overlay/laser_gate.hpp"
 
 #include "overlay/wrist_menu.hpp"
+#include "overlay/visor.hpp"
 
+// The Command Bar on the Visor: a copy of the panel page showing the bar alone (`?view=visorbar`),
+// as wide as kVisorBarW and as tall as the bar is (it grows as its cards open).
+constexpr int kVisorBarW = 1000;
+constexpr float kVisorBarDensity = 1600.0f;  // pixels per metre at a metre away
+struct VisorBarPage {
+  std::unique_ptr<QWebEngineView> view;
+  BridgePage *page = nullptr;
+  bool loaded = false, down = false, captureQueued = false;
+  int height = 0, texH = 0;
+  QString place;
+  QByteArray hash;
+  QElapsedTimer dirty, upload, input, wanted;
+  QPoint at;
+};
 struct BracerPageState {
   std::unique_ptr<QWebEngineView> view;
   BridgePage *page=nullptr;
@@ -383,6 +398,9 @@ int main(int argc, char **argv) {
   WristMenu secondaryWrist(overlay,QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath()+"/framework.svg","secondary");
   LaserGate laserGate(overlay);
   wrist.gate = &laserGate;secondaryWrist.gate=&laserGate;
+  // The Visor: the Panel's button and the clock and battery cards, held in view.
+  Visor visor(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
+  visor.gate = &laserGate;
   // `split*`: page rows (pixels) where the bar ends and the panel body begins, reported by
   // the page. `splitActive`: the two surfaces currently show separate bands of the page.
   BarPanelRelease barRelease;
@@ -438,6 +456,10 @@ int main(int argc, char **argv) {
   // made when a module is first opened from the arm and let go after 5 minutes unused. Its
   // requests to the service carry ids from kWristRpc up, so their replies come back to it.
   std::array<BracerPageState,2> bracerPages;
+  VisorBarPage visorBar;
+  std::function<void()> syncVisorBar, pollVisorBar;
+  std::function<void(bool)> copyVisorBar;
+  bool pageStripHidden = false;
   auto &wristView=bracerPages[0].view;
   auto &wristPage=bracerPages[0].page;
   auto &wristLoaded=bracerPages[0].loaded;
@@ -454,6 +476,9 @@ int main(int argc, char **argv) {
   page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
   view.setPage(page);
   bool open = false, shown = false, leftDown = false, loaded = false;
+  // The Panel is open on the Visor (held in view, not at its own place).
+  bool visorPanel = false;
+  float visorPanelWidth = 0;  // its width there (0: at its own size)
   QWebEngineView *pressedView=&view;
   bool stowed = false;  // docked, with its window closed: hidden (PanelPose::away)
   // One of the streaming PC's tabs (Desktop, Library, Settings) is selected (the service says so):
@@ -981,12 +1006,32 @@ int main(int argc, char **argv) {
       sinceInput.restart();
     }
     if (!next && endGrabs()) savePlacement();
+    if (!next && visorPanel && visorPanelWidth > 0) overlay->SetOverlayWidthInMeters(handle, panelPose.widthMeters());
+    if (!next) { visorPanel = false; visorPanelWidth = 0; }
     open = next;
     if (!open) hideStrip();
     if (!open && keyboardShown && keyboardOwner == handle) { overlay->HideKeyboard(); keyboardShown = false; keyboardField.clear(); }
     if (!open && shown) { overlay->HideOverlay(handle); shown = false; }
     if (!open) previousImageHash.clear();
     sendLine(QJsonObject{{"type", "menu"}, {"open", open}});
+  };
+  // The Visor's Panel button: the Panel opens on the Visor (moved there if open elsewhere), and
+  // closes again when interaction turns off.
+  visor.showPanel = [&](bool on) {
+    if (!loaded) return false;
+    if (!on) {
+      if (open && visorPanel) { page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.toggleMenu()"); setOpen(false); }
+      return true;
+    }
+    if (open) { visorPanel = true; if (stowed && grabNow) grabNow(); return true; }
+    page->runJavaScript("window.FrameWorkUI?FrameWorkUI.toggleMenu():false", [&](const QVariant &result) {
+      setOpen(result.toBool()); visorPanel = open;
+      if (visorPanel) sendLine(QJsonObject{{"type", "log"}, {"text", "Panel opened on the Visor"}});
+    });
+    return true;
+  };
+  visor.cue = [&](const QString &kind) {
+    if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
   };
   std::function<void(const QJsonObject &)> panelAction;
   std::function<void()> pullBar;
@@ -1276,7 +1321,10 @@ int main(int argc, char **argv) {
       if (!message.isObject()) continue;
       const QJsonObject object = message.object();
       const QString type = object.value("type").toString();
-      if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
+      if(type=="visor_chord")visor.chord();
+      else if(type=="visor_progress")visor.setProgress(float(object.value("value").toDouble()));
+      else if(type=="visor_status")visor.setStatus(object);
+      else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
       else if(type=="desktop_keyboard"){
         showDesktopKeyboard(object.value("on").toBool());
       }else if(type=="monitor_watch")monitorWatch=object.value("on").toBool();
@@ -1324,10 +1372,13 @@ int main(int argc, char **argv) {
         // Gaps are saved in centimetres.
         panelPose.setGaps(float(dockConfig.value("dock_gap").toDouble(3.0)) / 100.0f,
                           float(dockConfig.value("bar_gap").toDouble(3.0)) / 100.0f);
+        visor.load(object.value("state").toObject().value("config").toObject()
+            .value("modules").toObject().value("visor").toObject());
         const QString script = "window.FrameWorkUI&&FrameWorkUI.receiveState(" + jsValue(object.value("state")) + ");";
         lastStateScript = script;
         page->runJavaScript(script);
         for(auto &p:bracerPages)if(p.loaded)p.page->runJavaScript(script);
+        if(visorBar.loaded)visorBar.page->runJavaScript(script);
       } else if (type == "target") {
         setTargetKeys(object.value("keys"));
       } else if(type=="cue" && loaded){
@@ -1335,7 +1386,10 @@ int main(int argc, char **argv) {
         if(kind=="tab" || kind=="close" || kind=="tap")page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue("+jsString(kind)+")");
       } else if(type=="reply" && object.value("id").toInt()>kWristRpc){
         const int id=object.value("id").toInt(),slot=id/kWristRpc-1;
-        if(slot>=0 && slot<2 && bracerPages[size_t(slot)].loaded)
+        if(slot==2 && visorBar.loaded)
+          visorBar.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive("+
+            QString::number(id-kWristRpc*3)+","+jsValue(object.value("reply"))+");");
+        else if(slot>=0 && slot<2 && bracerPages[size_t(slot)].loaded)
           bracerPages[size_t(slot)].page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.receive("+
             QString::number(id-kWristRpc*(slot+1))+","+jsValue(object.value("reply"))+");");
       } else if (type == "reply") {
@@ -1633,6 +1687,7 @@ int main(int argc, char **argv) {
   QObject::connect(&heartbeatTimer, &QTimer::timeout, [&]() {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
     for(auto &p:bracerPages)if(p.loaded)p.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
+    if(visorBar.loaded)visorBar.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
   });
   heartbeatTimer.start();
 
@@ -1935,6 +1990,141 @@ int main(int argc, char **argv) {
   setupBracerPage(secondaryWrist,bracerPages[1],2*kWristRpc);
   refreshWristRail=[&](){for(auto &p:bracerPages)if(p.refreshRail)p.refreshRail();};
   pollWristLaser=[&](){for(auto &p:bracerPages)if(p.pollLaser)p.pollLaser();};
+  // ---- The Command Bar on the Visor ----
+  // Made while the Visor has the bar mounted, and let go a minute after it stops being wanted.
+  for(auto *t:{&visorBar.dirty,&visorBar.upload,&visorBar.input,&visorBar.wanted})t->start();
+  syncVisorBar=[&](){
+    if(!loaded || !visor.barMounted()){
+      if(visorBar.view && visorBar.wanted.elapsed()>60000){
+        visorBar.view.reset();visorBar.page=nullptr;visorBar.loaded=false;visorBar.hash.clear();
+        visorBar.height=visorBar.texH=0;visorBar.place.clear();visor.setBarSize(0,0);
+      }
+      return;
+    }
+    visorBar.wanted.restart();
+    if(!visorBar.view){
+      visorBar.view=std::make_unique<QWebEngineView>();
+      visorBar.view->resize(kVisorBarW,200);
+      visorBar.view->setAttribute(Qt::WA_TranslucentBackground);
+      visorBar.page=new BridgePage(visorBar.view.get());
+      visorBar.page->setBackgroundColor(Qt::transparent);
+      visorBar.page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture,false);
+      visorBar.view->setPage(visorBar.page);
+      visorBar.page->onConsole=[&](const QString &message){
+        if(message.startsWith("FW_RPC:")){
+          QJsonObject object=QJsonDocument::fromJson(message.mid(7).toUtf8()).object();
+          const int id=object.value("id").toInt();
+          // Its replies come back as 3 x kWristRpc + id (see "reply"), which must stay an int.
+          if(id<=0 || id>=300000000)return;
+          if(object.value("action").toString()=="menu_state"){
+            visorBar.page->runJavaScript(QString("window.FrameWorkUI&&FrameWorkUI.receive(%1,{ok:true,value:null})").arg(id));
+            return;
+          }
+          object.insert("id",3*kWristRpc+id);
+          sendLine(QJsonObject{{"type","rpc"},{"request",object}});
+        }else if(message.startsWith("FW_PANEL:")){
+          const QJsonObject object=QJsonDocument::fromJson(message.mid(9).toUtf8()).object();
+          const QString action=object.value("action").toString();
+          if(action=="visorBarSize"){
+            visorBar.height=std::clamp(object.value("height").toInt(),0,kTexH);
+            if(visorBar.height>0 && visorBar.view && visorBar.view->height()!=visorBar.height)
+              visorBar.view->resize(kVisorBarW,visorBar.height);
+            if(visorBar.height<=0)visor.setBarSize(0,0);
+          }else if(action=="dirty"){
+            visorBar.dirty.restart();
+            if(!visorBar.captureQueued){
+              visorBar.captureQueued=true;
+              QTimer::singleShot(int(std::max<qint64>(0,45-visorBar.upload.elapsed())),[&](){
+                visorBar.captureQueued=false;if(copyVisorBar)copyVisorBar(true);
+              });
+            }
+          }
+        }
+      };
+      QObject::connect(visorBar.view.get(),&QWebEngineView::loadFinished,[&](bool ok){
+        if(!ok){sendLine(QJsonObject{{"type","log"},{"text","Visor Command Bar page failed to load"}});return;}
+        visorBar.loaded=true;
+        if(!lastStateScript.isEmpty())visorBar.page->runJavaScript(lastStateScript);
+        visorBar.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.heartbeat()");
+        visorBar.place.clear();
+      });
+      QUrl url=QUrl::fromLocalFile(panelHtml);
+      url.setQuery("view=visorbar");
+      visorBar.view->load(url);
+      visorBar.view->show();
+      sendLine(QJsonObject{{"type","log"},{"text","Visor Command Bar page made"}});
+    }
+    if(visorBar.loaded && visorBar.place!=visor.bar.place){
+      visorBar.place=visor.bar.place;
+      visorBar.page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.visorBar("+jsString(visorBar.place)+")");
+    }
+  };
+  // Its picture onto the Visor's bar surface, while it may be changing (after a tap or a change
+  // it reported), otherwise every 2 s; the Visor is told the bar's size in metres.
+  copyVisorBar=[&](bool immediate){
+    if(!visorBar.view || !visorBar.loaded || visorBar.height<=0 || !visor.barMounted())return;
+    const bool active=visorBar.input.elapsed()<250 || visorBar.dirty.elapsed()<150;
+    if(!immediate && !active && visorBar.upload.elapsed()<2000)return;
+    if(visorBar.upload.elapsed()<45)return;
+    SlowLog slow("visor bar copy");
+    visorBar.upload.restart();
+    const int w=visorBar.view->width(),h=std::min(visorBar.height,visorBar.view->height());
+    if(w<1 || h<1)return;
+    const QImage image=asTexture(visorBar.view->grab(QRect(0,0,w,h)).toImage());
+    if(image.width()!=w || image.height()!=h || image.bytesPerLine()!=w*4)return;
+    const QByteArray hash=frameHash(image.constBits(),size_t(image.sizeInBytes()))+QByteArray::number(h);
+    if(hash==visorBar.hash)return;
+    if(!uploader.upload(overlay,visor.barHandle(),image.constBits(),w,h,5) && !rawUpload(visor.barHandle(),image))return;
+    visorBar.hash=hash;visorBar.texH=h;
+    // The laser's coordinates are the texture's pixels.
+    const vr::HmdVector2_t scale={{float(w),float(h)}};
+    overlay->SetOverlayMouseScale(visor.barHandle(),&scale);
+    visor.setBarSize(w/kVisorBarDensity,h/kVisorBarDensity);
+  };
+  // SteamVR's laser on the Visor's bar (only offered while interaction is on): to its page.
+  pollVisorBar=[&](){
+    const vr::VROverlayHandle_t surface=visor.barHandle();
+    if(surface==vr::k_ulOverlayHandleInvalid)return;
+    vr::VREvent_t event;bool moved=false;QPointF wheel;
+    while(overlay->PollNextOverlayEvent(surface,&event,sizeof(event))){
+      laserGate.note(surface,event);
+      if(!visorBar.view || !visorBar.loaded || !visor.armed)continue;
+      visor.used();
+      QWebEngineView &v=*visorBar.view;
+      const int th=std::max(1,visorBar.texH);
+      if(event.eventType==vr::VREvent_MouseMove || event.eventType==vr::VREvent_MouseButtonDown || event.eventType==vr::VREvent_MouseButtonUp)
+        visorBar.at=QPoint(std::clamp(int(event.data.mouse.x),0,v.width()-1),std::clamp(th-1-int(event.data.mouse.y),0,th-1));
+      switch(event.eventType){
+        case vr::VREvent_MouseMove: moved=true; break;
+        case vr::VREvent_MouseButtonDown:
+          if(event.data.mouse.button!=vr::VRMouseButton_Left)break;
+          pageMouse(v,QEvent::MouseMove,visorBar.at,Qt::NoButton,Qt::NoButton);moved=false;
+          visorBar.down=true;visorBar.input.restart();
+          pageMouse(v,QEvent::MouseButtonPress,visorBar.at,Qt::LeftButton,Qt::LeftButton);
+          break;
+        case vr::VREvent_MouseButtonUp:
+          if(event.data.mouse.button!=vr::VRMouseButton_Left)break;
+          if(moved)pageMouse(v,QEvent::MouseMove,visorBar.at,Qt::NoButton,Qt::LeftButton);
+          moved=false;visorBar.down=false;visorBar.input.restart();
+          pageMouse(v,QEvent::MouseButtonRelease,visorBar.at,Qt::LeftButton,Qt::NoButton);
+          break;
+        case vr::VREvent_ScrollSmooth: wheel+=QPointF(event.data.scroll.xdelta*240.0,event.data.scroll.ydelta*240.0); break;
+        case vr::VREvent_ScrollDiscrete: wheel+=QPointF(event.data.scroll.xdelta*120.0,event.data.scroll.ydelta*120.0); break;
+        case vr::VREvent_FocusLeave:
+          if(visorBar.down)pageMouse(v,QEvent::MouseButtonRelease,visorBar.at,Qt::LeftButton,Qt::NoButton);
+          visorBar.down=false;
+          pageMouse(v,QEvent::MouseMove,QPoint(-50,-50),Qt::NoButton,Qt::NoButton);
+          break;
+        default: break;
+      }
+    }
+    if(!visorBar.view || !visorBar.loaded)return;
+    if(moved){visorBar.input.restart();pageMouse(*visorBar.view,QEvent::MouseMove,visorBar.at,Qt::NoButton,visorBar.down?Qt::LeftButton:Qt::NoButton);}
+    if(!wheel.isNull()){visorBar.input.restart();wheelAngle(*visorBar.view,visorBar.at,QPoint(int(std::lround(wheel.x())),int(std::lround(wheel.y()))));}
+  };
+  QTimer visorBarTimer;visorBarTimer.setInterval(50);
+  QObject::connect(&visorBarTimer,&QTimer::timeout,[&](){if(syncVisorBar)syncVisorBar();if(copyVisorBar)copyVisorBar(false);});
+  visorBarTimer.start();
   QTimer themeTimer;themeTimer.setInterval(2000);
   QObject::connect(&themeTimer,&QTimer::timeout,[&](){
     if(!loaded)return;refreshWristRail();
@@ -1946,7 +2136,7 @@ int main(int argc, char **argv) {
     }
     page->runJavaScript("(() => { const host=document.getElementById('framework-main');if(!host)return '';const style=getComputedStyle(host);return ['--fw-surface','--fw-accent','--fw-accent-blue','--fw-accent-soft'].map(name=>style.getPropertyValue(name).trim()).join('|'); })()",[&](const QVariant &result){
       const auto parts=result.toString().split('|');if(parts.size()!=4)return;QColor c[4];for(int i=0;i<4;++i){c[i]=QColor::fromString(parts[i]);if(!c[i].isValid())return;}
-      wrist.setColors(c[0],c[1],c[2],c[3]);secondaryWrist.setColors(c[0],c[1],c[2],c[3]);
+      wrist.setColors(c[0],c[1],c[2],c[3]);secondaryWrist.setColors(c[0],c[1],c[2],c[3]);visor.setColors(c[0],c[1],c[2],c[3]);
     });
   });themeTimer.start();
   QElapsedTimer sinceTick; sinceTick.start();
@@ -1955,10 +2145,22 @@ int main(int argc, char **argv) {
   QObject::connect(&eventTimer, &QTimer::timeout, [&]() {
     wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
     if (pollWristLaser) pollWristLaser();
+    visor.panelOpen = open && visorPanel;
+    // Used while its Panel is being used: interaction stays on.
+    if (visor.armed && visorPanel && (sinceInput.elapsed() < 500 || laserGate.active())) visor.used();
+    visor.update(vr::VRSystem());
+    if (pollVisorBar) pollVisorBar();
+    // The Panel on the Visor with the Command Bar there too: the Panel's own copy of the bar hides.
+    const bool hidePageStrip = open && visorPanel && visor.barMounted();
+    if (loaded && hidePageStrip != pageStripHidden) {
+      pageStripHidden = hidePageStrip;
+      page->runJavaScript(QString("document.body.classList.toggle('fw-visor-panel',%1)").arg(hidePageStrip ? "true" : "false"));
+    }
     {
       // SteamVR's laser, only while it is aimed at a visible FrameWork surface or in use on one.
       std::vector<LaserGate::Surface> surfaces;
-      if (open && shown) surfaces.push_back({handle, "the panel"});
+      if (open && shown) surfaces.push_back({handle, visorPanel ? "the Visor's Panel" : "the panel"});
+      visor.laserSurfaces(surfaces);
       if (stripShown && stripHandle != vr::k_ulOverlayHandleInvalid) surfaces.push_back({stripHandle, "the Command Bar"});
       wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces);
       laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || panelPose.grabbing() || stripPose.grabbing() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
@@ -2108,14 +2310,25 @@ int main(int argc, char **argv) {
       if(endGrabs())savePlacement();
       if(leftDown){leftDown=false;pageMouse(*pressedView,QEvent::MouseButtonRelease,lastMouse,Qt::LeftButton,Qt::NoButton);}
     }
-    panelPose.update(open);
+    if (open && visorPanel) {
+      // On the Visor: held in view, its own place kept for when it opens there again.
+      // As large in view at any distance; it opens from its slot toward the middle.
+      vr::HmdMatrix34_t pose{};
+      panelPose.flatten();
+      const float w = panelPose.widthMeters() * visor.panelScale();
+      if (std::abs(w - visorPanelWidth) > 0.0005f) { visorPanelWidth = w; overlay->SetOverlayWidthInMeters(handle, w); }
+      if (visor.hard && visor.panelPose(true, w, pose))
+        overlay->SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &pose);
+      else if (!visor.hard && visor.panelPose(false, w, pose))
+        overlay->SetOverlayTransformAbsolute(handle, vr::TrackingUniverseStanding, &pose);
+    } else panelPose.update(open);
     if (splitActive) stripPose.update(open);
     if(panelPose.moving())previewDrop(panelPose.findDrop(panelPose,false,true),false);
     else if(stripPose.moving())previewDrop(panelPose.findDrop(stripPose,true,true),true);
     else previewDrop({},false);
     // A docked panel whose window closed is put away, with a bar docked to the window; a free
     // bar stays. Both come back when the window does.
-    if ((open && (panelPose.away() || coverHides())) != stowed) {
+    if ((open && !visorPanel && (panelPose.away() || coverHides())) != stowed) {
       stowed = !stowed;
       if (stowed) {
         if(!independentBar())endGrabs();

@@ -209,6 +209,27 @@ are the ones the headset decides.
 - **T-06** Passthrough tint and content matching and each Chaperone control visibly change
   SteamVR, read back and restore; text, bounds and keyboard stay readable with HEV and High
   contrast themes.
+- **T-07** Customization → Keyboard: Theme the Keyboard on, then each style, roundness and
+  opacity, and a chosen highlight colour, show on Steam's headset keyboard (open it from a text
+  field); Use Theme Color follows the theme again; off brings back Steam's keyboard exactly.
+
+## V · The Visor
+
+- **V-01** Settings → Visor on: hold both grips and L3 + R3 for 2 s; a ring fills below the middle
+  of the view, then interaction turns on (sound, accent edges) and the laser reaches the Visor
+  only. The same chord turns it off; left unused for 20 s it turns off by itself. With interaction
+  off, pointing at the Visor in a game shows no laser.
+- **V-02** Change the chord (for example right A + B) and the hold (Instant, then 1.0 s): the new
+  chord works and the old one does not; Instant turns on as soon as the buttons are down.
+- **V-03** Command Bar at Top: its top edge stays put and the volume card opens downward; at
+  Bottom, its bottom edge stays put and the card opens upward. Its buttons work by laser while
+  interaction is on; the clock and battery cards do not show while it does.
+- **V-04** Panel at Right: the FrameWork button waits at the right; clicking it opens the Panel
+  leftward from there; interaction off folds it back into the button. At Left it opens rightward.
+  Its own place outside the Visor is unchanged afterwards.
+- **V-05** Hard follow keeps everything fixed in view; Soft leaves it still for a small head turn
+  and catches up after a larger one. Turn the Command Bar off: the clock and battery cards appear
+  at their places.
 
 ## D · The PC companion
 

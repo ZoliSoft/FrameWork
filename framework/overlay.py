@@ -324,6 +324,7 @@ class OverlayWorker:
         self.ready = None
         self.toggle_reply = None
         self.open = False
+        self.visor_armed = False
         self.toggled_at = 0.0
         self.lock = asyncio.Lock()
         self.icons = {}
@@ -512,6 +513,9 @@ class OverlayWorker:
                             self.bracer_secondary = status
                         else:
                             self.bracer = status
+                elif kind == 'visor':
+                    self.visor_armed = message.get('armed') is True
+                    asyncio.create_task(self.app.publish())
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
@@ -524,6 +528,7 @@ class OverlayWorker:
             if self.process is process:
                 self.monitor_tracking = None
                 self.open = False
+                self.visor_armed = False
                 if self.ready and not self.ready.done():
                     self.ready.set_exception(RuntimeError('Native overlay exited before ready'))
                 if self.toggle_reply and not self.toggle_reply.done():

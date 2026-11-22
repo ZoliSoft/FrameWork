@@ -1,0 +1,180 @@
+"""Visor: settings, the button chord, the controller feed's buttons, and the service's part."""
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from framework.config import Store, default, validate
+from framework.monitor_input import MonitorGripInput
+from framework.server import FrameWork
+from framework.visor import (BUTTON_IDS, DEFAULTS, ChordDetector, change_visor, pressed_buttons, validate_visor,
+                             visor_settings)
+
+
+class VisorSettingsTest(unittest.TestCase):
+    def test_defaults(self):
+        settings = visor_settings(None)
+        self.assertFalse(settings['enabled'], 'off until switched on')
+        self.assertEqual(settings['chord'], {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'],
+                                             'hold_ms': 2000}, 'both grips and L3 + R3, held two seconds')
+        self.assertEqual(settings['follow'], 'soft')
+        self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery'})
+        self.assertEqual((settings['items']['bar']['place'], settings['items']['panel']['place']), ('top', 'right'))
+        validate_visor(DEFAULTS)
+
+    def test_changes_merge_and_validate(self):
+        modules = {}
+        change_visor(modules, {'enabled': True, 'follow': 'hard'})
+        change_visor(modules, {'items': {'clock': {'place': 'bottom-left'}}})
+        change_visor(modules, {'items': {'clock': {'show': 'armed'}}})
+        change_visor(modules, {'chord': {'buttons': ['right.a', 'right.b']}})
+        change_visor(modules, {'chord': {'hold_ms': 0}})
+        self.assertEqual(modules['visor'], {'enabled': True, 'follow': 'hard',
+                                            'items': {'clock': {'place': 'bottom-left', 'show': 'armed'}},
+                                            'chord': {'buttons': ['right.a', 'right.b'], 'hold_ms': 0}})
+        settings = visor_settings(modules['visor'])
+        self.assertEqual(settings['items']['clock'], {'on': True, 'place': 'bottom-left', 'show': 'armed', 'opacity': 90})
+        self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
+
+    def test_invalid_changes_change_nothing(self):
+        modules = {'visor': {'enabled': True}}
+        for bad in ({'follow': 'loose'}, {'distance': 3}, {'distance': '1'}, {'idle_seconds': -1},
+                    {'items': {'dock': {'on': True}}}, {'items': {'clock': {'place': 'middle'}}},
+                    {'items': {'bar': {'place': 'left'}}}, {'items': {'panel': {'place': 'top'}}},
+                    {'items': {'panel': {'place': 'bottom-right'}}},
+                    {'items': {'clock': {'opacity': 5}}}, {'items': {'clock': {'show': 'never'}}},
+                    {'chord': {'buttons': []}}, {'chord': {'buttons': ['left.grip', 'left.grip']}},
+                    {'chord': {'buttons': ['left.system']}}, {'chord': {'buttons': ['left.a']}},
+                    {'chord': {'buttons': ['left.grip', 'right.grip', 'left.trigger', 'right.trigger', 'right.a']}},
+                    {'chord': {'hold_ms': 5100}}, {'chord': {'hold_ms': 150}}, {'chord': {'hold_ms': 1.5}},
+                    {'enabled': 'yes'}, {'unknown': 1}, {}, None):
+            with self.assertRaises(ValueError, msg=bad):
+                change_visor(json.loads(json.dumps(modules)), bad)
+        self.assertEqual(modules, {'visor': {'enabled': True}})
+        self.assertIn('left.thumbstick', BUTTON_IDS)
+        self.assertNotIn('left.system', BUTTON_IDS, "Steam's own button is left alone")
+
+    def test_config_validation(self):
+        config = default()
+        validate(config)
+        config['modules']['visor'] = {'enabled': True, 'chord': {'hold_ms': 0}}
+        validate(config)
+        config['modules']['visor'] = {'chord': {'buttons': ['nope']}}
+        with self.assertRaises(ValueError):
+            validate(config)
+
+
+class ChordTest(unittest.TestCase):
+    CHORD = ('left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick')
+
+    def test_held_for_the_hold_time(self):
+        chord = ChordDetector(self.CHORD, 2000)
+        all_down = set(self.CHORD)
+        self.assertFalse(chord.update(all_down, 10.0))
+        self.assertFalse(chord.update(all_down, 11.0))
+        self.assertAlmostEqual(chord.progress, 0.5)
+        self.assertFalse(chord.update(all_down - {'left.grip'}, 11.5), 'a button let go starts again')
+        self.assertEqual(chord.progress, 0)
+        self.assertFalse(chord.update(all_down | {'right.a'}, 12.0), 'other buttons may be down too')
+        self.assertFalse(chord.update(all_down, 13.9))
+        self.assertTrue(chord.update(all_down, 14.0))
+        self.assertFalse(chord.update(all_down, 20.0), 'once per hold')
+        self.assertFalse(chord.update(set(), 20.1))
+        self.assertFalse(chord.update(all_down, 20.2))
+        self.assertTrue(chord.update(all_down, 22.2), 'again after letting go')
+
+    def test_instant(self):
+        chord = ChordDetector(['right.a'], 0)
+        self.assertFalse(chord.update({'right.b'}, 1.0))
+        self.assertTrue(chord.update({'right.a'}, 1.0), 'no hold time: fires on the press')
+        self.assertFalse(chord.update({'right.a'}, 1.5))
+
+    def test_reconfigured_starts_again(self):
+        chord = ChordDetector(['right.a'], 1000)
+        chord.update({'right.a'}, 0.0)
+        chord.configure(['right.a'], 1000)
+        self.assertTrue(chord.update({'right.a'}, 1.0), 'the same settings keep the hold')
+        chord.configure(['right.b'], 1000)
+        self.assertFalse(chord.update({'right.b'}, 1.0))
+        self.assertEqual(chord.since, 1.0)
+
+
+class FeedButtonsTest(unittest.TestCase):
+    def test_every_click_is_recorded(self):
+        feed = MonitorGripInput(clock=lambda: 5.0)
+        feed.ingest({'type': 'update_component_states', 'device': '/user/hand/left',
+                     'components': {'/input/grip/click': True, '/input/thumbstick/click': True,
+                                    '/input/trigger/value': 0.2, '/input/view/click': False}})
+        feed.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                     'components': {'/input/grip/click': True, '/input/thumbstick/click': True, '/input/a/click': True}})
+        self.assertEqual(pressed_buttons(feed.hands), {'left.grip', 'left.thumbstick', 'right.grip',
+                                                       'right.thumbstick', 'right.a'})
+        feed.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                     'components': {'/input/a/click': False}})
+        self.assertNotIn('right.a', pressed_buttons(feed.hands), 'a release is recorded')
+        self.assertIn('right.grip', pressed_buttons(feed.hands), 'buttons not in an update stay as they were')
+        feed.ingest({'type': 'update_component_states', 'device': '/user/hand/left',
+                     'components': {'/input/system/click': True, '/input/x/click': True}})
+        self.assertEqual(pressed_buttons(feed.hands) & {'left.system', 'left.x'}, set(), 'not chord buttons')
+
+    def test_owners_share_the_feed(self):
+        feed = MonitorGripInput()
+        feed.want('monitors', True)
+        feed.want('visor', True)
+        feed.want('monitors', False)
+        self.assertTrue(feed.enabled, 'the Visor still wants it')
+        feed.want('visor', False)
+        self.assertFalse(feed.enabled)
+
+
+class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_rpc_and_chord(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = FrameWork(Store(Path(directory) / 'layout.json'))
+
+            async def send(which, expr, require_truthy=False):
+                return True
+            app.send_js = send
+            rpc = lambda action, **arg: app.rpc('main', {'action': action, 'arg': arg})
+            self.assertFalse(app.state()['visor']['enabled'])
+            state = await rpc('set_visor', changes={'enabled': True, 'chord': {'hold_ms': 0, 'buttons': ['right.a']}})
+            self.assertEqual(state['config']['modules']['visor'],
+                             {'enabled': True, 'chord': {'hold_ms': 0, 'buttons': ['right.a']}})
+            self.assertEqual(state['visor']['buttons']['left'][0], 'grip')
+            self.assertFalse(state['visor']['armed'])
+            with self.assertRaises(ValueError):
+                await rpc('set_visor', changes={'chord': {'hold_ms': 9000}})
+            self.assertEqual(app.store.state['modules']['visor']['chord']['hold_ms'], 0, 'unchanged')
+
+            # The chord, read from the controller feed, reaches the native overlay.
+            grip = MonitorGripInput()
+            grip.connected = True
+            app.monitor_grip = grip
+            sent = []
+
+            async def capture(message):
+                sent.append(message)
+                return True
+            app.overlay.send = capture
+
+            async def status(fresh=False):
+                return {'battery': {'percent': 64, 'charging': True}, 'clock': {'hour24': True}}
+            app.strip_status = status
+            task = asyncio.create_task(app.watch_visor())
+            await asyncio.sleep(0.1)
+            self.assertIn('visor', grip.owners, 'the Visor keeps the feed on')
+            self.assertIn({'type': 'visor_status', 'battery': 64, 'charging': True, 'hour24': True}, sent)
+            grip.ingest({'type': 'update_component_states', 'device': '/user/hand/right',
+                         'components': {'/input/a/click': True}})
+            await asyncio.sleep(0.1)
+            self.assertEqual([m for m in sent if m['type'] == 'visor_chord'], [{'type': 'visor_chord'}])
+            await rpc('set_visor', changes={'enabled': False})
+            await asyncio.sleep(0.1)
+            self.assertNotIn('visor', grip.owners, 'off: the feed is let go')
+            app.stop.set()
+            await asyncio.wait_for(task, 3)
+
+
+if __name__ == '__main__':
+    unittest.main()

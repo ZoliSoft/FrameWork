@@ -8,6 +8,8 @@ from pathlib import Path
 from . import controls
 from .screen_docking import validate_dock
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
+from .keyboard_theme import validate_keyboard
+from .visor import validate_visor
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
 from .desktop_utilities import (DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, DEFAULT_PC_TRANSFER_FOLDER,
@@ -76,6 +78,8 @@ def validate(data):
         raise ValueError('Invalid module toggles')
     cooling = mods.get('cooling', {'enabled': True})  # Older layouts predate Cooling.
     validate_cooling(cooling)
+    if 'visor' in mods:  # Older layouts predate the Visor; it is off until set up.
+        validate_visor(mods['visor'])
     diagnostics = mods.get('diagnostics', {'enabled': True})
     if (not isinstance(diagnostics, dict) or not isinstance(diagnostics.get('enabled'), bool) or
             not isinstance(diagnostics.get('incident_capture', False), bool)):
@@ -93,12 +97,14 @@ def validate(data):
         raise ValueError('Invalid Screens module toggle')
     if 'dock' in screens:validate_dock(screens['dock'])
     customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
-    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'overrides', 'passthrough_theme', 'system_wide', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
+    if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'overrides', 'passthrough_theme', 'system_wide', 'keyboard', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
             not isinstance(customization.get('enabled'), bool) or
             not isinstance(customization.get('system_wide', False), bool) or
             not isinstance(customization.get('passthrough_theme', False), bool) or
             not isinstance(customization.get('theme', 'classic'), str)):
         raise ValueError('Invalid Customization settings')
+    if 'keyboard' in customization:
+        validate_keyboard(customization['keyboard'])
     movie_folder = customization.get('movie_folder', DEFAULT_MOVIE_FOLDER)
     if (not isinstance(movie_folder, str) or len(movie_folder) > 512 or
             not movie_folder.startswith('~/') or

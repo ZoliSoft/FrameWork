@@ -188,6 +188,13 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertTrue((root / 'current/modules/tweaks/manifest.json').is_file())
             self.assertTrue((root / 'current/modules/screens/manifest.json').is_file())
             self.assertTrue((root / 'current/native/framework.svg').is_file())
+            # Scripts the service reads at import (the system and keyboard themes) are installed,
+            # and the installed service imports: a missing file would stop it starting.
+            for script in (source / 'modules/customization').glob('*.js'):
+                self.assertTrue((root / 'current/modules/customization' / script.name).is_file(), script.name)
+            imported = subprocess.run(['/usr/bin/python3', '-I', '-c', 'import sys; sys.path.insert(0, "."); import framework.server'],
+                                      cwd=root / 'current', capture_output=True, text=True, timeout=60)
+            self.assertEqual(imported.returncode, 0, imported.stderr[-2000:])
             launcher = (home / '.local/share/applications/framework.desktop').read_text()
             self.assertIn('Exec=systemctl --user start framework.service', launcher)
             self.assertIn('Icon=%s/current/native/framework.svg' % root, launcher)

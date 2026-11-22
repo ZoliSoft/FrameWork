@@ -84,6 +84,15 @@
     body.fw-wrist-view #fw-strip-resize{display:none!important}
     body.fw-wrist-view #framework-main .fw-content{padding-top:14px!important}
     body.fw-wrist-view #framework-main .fw-body{margin-right:0!important;width:100%!important;min-height:0!important}
+    /* The Visor's Command Bar: the bar alone, as tall as it is; at the bottom slot its cards
+       stack above its buttons (it grows upward from the edge it is held by). */
+    body.fw-visor-bar #framework-main{height:auto!important;overflow:visible!important}
+    body.fw-visor-bar #framework-main .fw-body,body.fw-visor-bar #fw-grip,body.fw-visor-bar #fw-grip-panel,
+    body.fw-visor-bar #fw-resize,body.fw-visor-bar #fw-strip-resize{display:none!important}
+    body.fw-visor-bar #framework-main.fw-with-strip .fw-strip{padding-top:7px!important;margin-right:0!important}
+    body.fw-visor-bar.fw-visor-bottom #framework-main .fw-strip{flex-wrap:wrap-reverse}
+    /* The Panel open on the Visor while the Command Bar is mounted there too: one bar in view. */
+    body.fw-visor-panel #framework-main .fw-strip{display:none!important}
     #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
     #fw-grip-panel.fw-on-rail:hover::before,#fw-grip-panel.fw-on-rail.fw-active::before{width:36px}
   </style>
@@ -116,6 +125,10 @@
       // module retracts the panel into the arm.
       wristView: /(^|[?&])view=wrist(&|$)/.test(window.location?.search || ''),
       wristClose: () => console.log('FW_PANEL:{"action":"wristClose"}'),
+      // This copy is the Visor's Command Bar (helper: `?view=visorbar`): the bar alone, and the
+      // helper is told its height whenever it changes (cards opening make it taller).
+      visorBarView: /(^|[?&])view=visorbar(&|$)/.test(window.location?.search || ''),
+      visorBarHeight: -1,
       wristLayout(epoch) {
         this.wristEpoch=epoch;
         if(this.wristLayoutQueued)return;
@@ -272,7 +285,18 @@
         if (queued) return;
         queued = true;
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          queued = false; console.log('FW_PANEL:{"action":"dirty"}');
+          queued = false;
+          const panel = window.frameworkPanel;
+          if (panel.visorBarView) {
+            const strip = document.querySelector('#framework-main .fw-strip');
+            const shown = strip && document.getElementById('framework-main')?.style.display !== 'none';
+            const height = shown ? Math.ceil(strip.getBoundingClientRect().bottom + 2) : 0;
+            if (height !== panel.visorBarHeight) {
+              panel.visorBarHeight = height;
+              console.log('FW_PANEL:' + JSON.stringify({action:'visorBarSize', height}));
+            }
+          }
+          console.log('FW_PANEL:{"action":"dirty"}');
         }));
       };
       window.frameworkPanel.dirty = report;
@@ -299,6 +323,7 @@
     (() => {
       document.addEventListener('DOMContentLoaded', () => {
         document.body.classList.toggle('fw-wrist-view', window.frameworkPanel.wristView);
+        document.body.classList.toggle('fw-visor-bar', window.frameworkPanel.visorBarView);
         // Held marks light up until the trigger is released anywhere.
         const handle = (id, title, mode) => {
           const mark = document.createElement('div'); mark.id = id; mark.title = title;
