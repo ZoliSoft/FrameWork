@@ -115,9 +115,8 @@
       render();
     });
     box.appendChild(append(node('label', null, 'fw-diagnostic-row'), node('span', 'Capture incidents'), toggle));
-    box.appendChild(node('p', 'When a serious stream, Wi-Fi or PC event happens, saves the minute before it and ' +
-      `30 seconds after, with a short log tail (addresses removed). At most ${limits.per_day || 20} a day, ` +
-      `kept ${limits.retention_days || 7} days, ${limits.max_mb || 5} MB in all. Stays on this Frame.`, 'fw-muted'));
+    box.appendChild(node('p', 'Saves the minute around a serious stream, Wi-Fi or PC event, on this Frame: ' +
+      `up to ${limits.per_day || 20} a day, kept ${limits.retention_days || 7} days (${limits.max_mb || 5} MB).`, 'fw-muted'));
     if (capture.collecting) box.appendChild(node('p', 'Capturing an incident now…', 'fw-muted'));
     const list = Array.isArray(capture.incidents) ? capture.incidents : [];
     if (!list.length) box.appendChild(node('p', capture.enabled ? 'No incidents captured yet.' : 'No incidents.', 'fw-muted'));

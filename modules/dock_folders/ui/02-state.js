@@ -82,6 +82,8 @@
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
+  // Settings → Visor: the modules whose options are open (each module is one row until opened).
+  const visorOpen = new Set();
   // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';

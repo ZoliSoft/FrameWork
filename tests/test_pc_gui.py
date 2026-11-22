@@ -114,6 +114,36 @@ class PcGuiTests(unittest.TestCase):
         self.assertFalse(fake.monitor_rate_picker.isEnabled())
         self.assertFalse(fake.monitor_secondary_limit.isEnabled())
 
+    def test_dropdowns_and_menus_are_rounded_and_drop_below_their_button(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QWidget
+        from pc_gui.theme import ComboListGap, chevrons, polish_popup
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        app = QApplication.instance() or QApplication([])
+        holder = QWidget(); holder.resize(300, 200)
+        holder.setStyleSheet('QComboBox { combobox-popup: 0; }')  # as the window's stylesheet has it
+        combo = QComboBox(holder); combo.addItems(['Stable', 'Beta']); combo.move(20, 20)
+        self.assertIs(polish_popup(combo), combo)
+        container = combo.view().parentWidget()
+        # A frameless, see-through list window: the stylesheet's rounded corners are what shows.
+        self.assertTrue(container.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+        self.assertTrue(container.windowFlags() & Qt.WindowType.FramelessWindowHint)
+        polish_popup(combo)  # a second call changes nothing
+        self.assertEqual(len([c for c in combo.children() if isinstance(c, ComboListGap)]), 1)
+        menu = polish_popup(QMenu(holder))
+        self.assertTrue(menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+        # The list opens a few pixels below its button, never over it.
+        holder.show(); combo.showPopup(); app.processEvents()
+        below = combo.mapToGlobal(combo.rect().bottomLeft()).y()
+        self.assertGreaterEqual(container.mapToGlobal(QPoint()).y(), below + 1)
+        combo.hidePopup(); holder.close()
+        # The chevrons are files in the theme's text colour (the stylesheet takes no inline SVG).
+        with tempfile.TemporaryDirectory() as folder:
+            down, up = chevrons('#F4F8FF', folder)
+            self.assertIn('stroke="#F4F8FF"', Path(down).read_text())
+            self.assertIn('rotate(180', Path(up).read_text())
+            self.assertEqual(chevrons('#F4F8FF', folder), [down, up])
+
     def _board(self, titles, saved=None, width=1104):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication

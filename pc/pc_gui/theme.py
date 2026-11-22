@@ -3,9 +3,10 @@ import json
 import os
 import time
 import uuid
-from PySide6.QtCore import QProcess, QTimer
+from pathlib import Path
+from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QComboBox
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER
 from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, HERE, ICON, ICON_TEMPLATE, SSH_SHARED,
                      frame_state_serial, parse_frame_status, parse_frame_theme)
@@ -28,6 +29,59 @@ def theme_palette(colors, palette):
         palette.setColor(group, QPalette.ColorRole.Link, accent)
         palette.setColor(group, QPalette.ColorRole.Accent, accent)
     return palette
+
+CHEVRON = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+           '<path d="M6 9.5l6 6 6-6" fill="none" stroke="%s" stroke-width="2.6" stroke-linecap="round" '
+           'stroke-linejoin="round"%s/></svg>')
+
+
+def chevrons(color, folder=None):
+    """A down and an up chevron in `color`, as files for the stylesheet (it takes no inline SVG)."""
+    folder = Path(folder or os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'framework-pc'
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, turn in (('down', ''), ('up', ' transform="rotate(180 12 12)"')):
+        path = folder / f'chevron-{name}-{color.lstrip("#").lower()}.svg'
+        if not path.exists():
+            path.write_text(CHEVRON % (color, turn), encoding='utf-8')
+        paths.append(path.as_posix())
+    return paths
+
+
+class ComboListGap(QObject):
+    """Watches one dropdown's list window: it opens a few pixels below its button, never over it."""
+    GAP = 4
+
+    def __init__(self, combo):
+        super().__init__(combo)
+        self.combo = combo
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Show:
+            below = self.combo.mapToGlobal(self.combo.rect().bottomLeft()).y()
+            if watched.y() >= below - 1:
+                watched.move(watched.x(), below + self.GAP)
+        return False
+
+
+def polish_popup(widget):
+    """A dropdown's list or a menu with rounded corners: its window is made frameless and
+    see-through, so the stylesheet's radius is what shows (else a square window shows behind it).
+    Called on each dropdown and menu as it is made (an application-wide event filter would see
+    objects half made, which crashes PySide); a second call does nothing."""
+    if widget.property('fwPolished'):
+        return widget
+    widget.setProperty('fwPolished', True)
+    window = widget.view().parentWidget() if isinstance(widget, QComboBox) else widget
+    if window is None:
+        return widget
+    window.setWindowFlags(window.windowFlags() | Qt.WindowType.FramelessWindowHint |
+                          Qt.WindowType.NoDropShadowWindowHint)
+    window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    if isinstance(widget, QComboBox):
+        window.installEventFilter(ComboListGap(widget))
+    return widget
+
 
 class ThemeMixin:
     """Part of the PC app's Window (framework_gui.py)."""
@@ -82,6 +136,12 @@ class ThemeMixin:
         app = QApplication.instance()
         if app is not None:
             app.setPalette(theme_palette(colors, app.palette()))
+        for combo in self.findChildren(QComboBox):
+            polish_popup(combo)
+        try:
+            c = dict(c, **dict(zip(('chevron-down', 'chevron-up'), chevrons(colors['text']))))
+        except OSError:
+            c = dict(c, **{'chevron-down': '', 'chevron-up': ''})
         self.setStyleSheet('''
             QWidget#root, QWidget#framePage, QWidget#scrollPage, QScrollArea {
                 background: %(surface)s; color: %(text)s; }
@@ -110,10 +170,20 @@ class ThemeMixin:
                 background: %(control)s; color: %(text)s; alternate-background-color: %(surface-raised)s;
                 border: 1px solid %(border)s; selection-background-color: %(selected)s;
                 selection-color: %(text)s; }
-            QComboBox { background: %(control)s; color: %(text)s;
-                border: 1px solid %(border)s; border-radius: 7px; padding: 7px; }
-            QComboBox QAbstractItemView { background: %(surface-raised)s;
-                color: %(text)s; selection-background-color: %(selected)s; }
+            QComboBox { combobox-popup: 0; background: %(control)s; color: %(text)s;
+                border: 1px solid %(border)s; border-radius: 8px; padding: 6px 34px 6px 11px; min-height: 22px; }
+            QComboBox:hover { background: %(control-hover)s; }
+            QComboBox:focus, QComboBox:on { border-color: %(accent)s; }
+            QComboBox:disabled { color: %(inactive)s; }
+            QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right;
+                width: 30px; border: 0; background: transparent; }
+            QComboBox::down-arrow { image: url(%(chevron-down)s); width: 13px; height: 13px; }
+            QComboBox::down-arrow:on { image: url(%(chevron-up)s); }
+            QComboBox QAbstractItemView { background: %(surface-raised)s; color: %(text)s;
+                border: 1px solid %(accent)s; border-radius: 10px; padding: 5px; outline: 0; }
+            QComboBox QAbstractItemView::item { min-height: 30px; padding: 2px 10px; border-radius: 7px; }
+            QComboBox QAbstractItemView::item:hover { background: %(control-hover)s; }
+            QComboBox QAbstractItemView::item:selected { background: %(selected)s; color: %(text)s; }
             QFileDialog QToolButton { background: %(control)s; color: %(text)s;
                 border: 1px solid %(border)s; border-radius: 7px; padding: 5px; }
             QFileDialog QToolButton:hover { background: %(control-hover)s; }
@@ -183,8 +253,12 @@ class ThemeMixin:
             QScrollBar::handle:horizontal { background: %(scroll-thumb)s; border-radius: 5px; }
             QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: 0; }
             QScrollBar::add-page, QScrollBar::sub-page { background: none; }
-            QMenu { background: %(surface-raised)s; border: 1px solid %(border)s; }
+            QAbstractScrollArea::corner { background: %(surface)s; border: 0; }
+            QMenu { background: %(surface-raised)s; border: 1px solid %(border)s; border-radius: 10px;
+                padding: 5px; }
+            QMenu::item { padding: 7px 18px 7px 12px; border-radius: 7px; }
             QMenu::item:selected { background: %(selected)s; }
+            QMenu::separator { height: 1px; background: %(border)s; margin: 4px 8px; }
             QMenu::item:disabled { color: %(inactive)s; background: transparent; font-style: italic; }
         ''' % c)
         QApplication.instance().setStyleSheet(self.styleSheet())

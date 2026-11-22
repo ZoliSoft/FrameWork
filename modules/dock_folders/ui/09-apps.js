@@ -20,7 +20,7 @@
     toggle.setAttribute('aria-expanded', String(appPickerOpen));
     if (chosen) toggle.appendChild(iconFrame(chosen.label, chosen.icon));
     append(toggle, node('span', chosen?.label || 'Select App...', 'fw-picker-name'),
-      node('span', appPickerOpen ? '▴' : '▾'));
+      chevron(appPickerOpen));
     wrap.appendChild(toggle);
     if (appPickerOpen) {
       const list = node('div', null, 'fw-picker-list');
@@ -60,7 +60,7 @@
     const toggle = action(null, () => { locationOpen = !locationOpen; appPickerOpen = false; render(); }, 'fw-picker-toggle');
     toggle.setAttribute('aria-label', 'Choose destination');
     toggle.setAttribute('aria-expanded', String(locationOpen));
-    append(toggle, node('span', selected.name, 'fw-picker-name'), node('span', locationOpen ? '▴' : '▾'));
+    append(toggle, node('span', selected.name, 'fw-picker-name'), chevron(locationOpen));
     wrap.appendChild(toggle);
     if (locationOpen) {
       const list = node('div', null, 'fw-picker-list');
@@ -337,7 +337,7 @@
           }
           setFolderOpen(folder.id, !expanded);
         }, 'fw-folder', false, 'tab');
-      append(button, node('span', expanded ? '▾' : '▸'), node('span', folder.name, 'fw-folder-name'),
+      append(button, chevron(expanded, 'fw-chevron-side'), node('span', folder.name, 'fw-folder-name'),
         node('span', String(folder.members.length), 'fw-folder-count'));
       button.setAttribute('aria-label', `${folder.name}, ${folder.members.length} items`);
       button.setAttribute('aria-expanded', String(expanded));

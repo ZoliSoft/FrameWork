@@ -1,3 +1,41 @@
+# FrameWork v1.1.0 (stable): polish across the Panel, Visor and PC app, a Panel that stays drawn, and a quieter SteamVR
+
+The second stable release, cut from `main`. It carries everything in the v1.0.30 betas below (the
+Visor and its cards, eye tracking and its calibration, the Bracers' editor, FrameWork updating
+itself, and SteamVR left to rest), plus this round. Hardware acceptance remains open for the
+headset-side changes.
+
+- **The Panel no longer goes missing on the Steam Dashboard.** It could open (or come back after a
+  Steam system menu) without being drawn, until the Bracer toggled it or the Command Bar was
+  grabbed. If the open Panel is beside its window but not on screen for 1.5 seconds, FrameWork now
+  draws it again (and re-opens the page's menu if the page had closed it), and logs once which step
+  held it back.
+- **SteamVR no longer streams controller updates to nobody.** Each time FrameWork restarted or
+  updated, SteamVR kept sending the old controller feed about 90 times a second until SteamVR
+  restarted, each one written to the log (about 4% of a core in SteamVR's web helper, 2% in
+  vrserver and 1.5% in the system log, while the headset rested). FrameWork now ends its feed when
+  it stops, and the first start after updating ends any left from older versions.
+- **No tracebacks when the PC is away.** A monitor request that timed out and then found the PC
+  unreachable was logged as an unhandled error; it is now handled quietly.
+- **Settings → Visor is shorter.** Its modules are one list: each row has its switch and, when on,
+  where it is and when it shows; Options opens its place, visibility, look zone and opacity under
+  it. Every hint is a line or so, and the calibration buttons sit under their text.
+- **Shorter text elsewhere:** streaming and eye tracking say why rows are locked once, at the top
+  of the group; the Diagnostics incidents note, the Monitors notes, the Panel's PC-tabs hint, the
+  Bracer editor's notice and the PC app's Settings intro are trimmed.
+- **Dropdowns, polished.** In the PC app they open just below their button (no longer over it, so
+  their corners do not cut into it), rounded, with padded rows and a chevron that turns up while
+  open; menus match. In the headset, every dropdown and disclosure has the same chevron, and the
+  lists are rounded with highlighted rows.
+- **No white scrollbar corners:** where two scrollbars meet, the corner now takes the theme, in the
+  headset pages and the PC app.
+- **No dark corners in the PC app's Frame pages:** the settings pane is flush with its frame, and
+  the VR Preview's backdrop is rounded like the frame around it.
+- **Clearer update errors:** when the Frame's check finds Steam's debugger ports open to the
+  network (Steam's Developer Mode turns them on again after a SteamOS update), the message names
+  them and gives the command that turns them off; "SSH must accept this PC's key" now shows only
+  when SSH itself failed.
+
 # FrameWork v1.0.30-beta.14 (beta): Visor cards for frame timing and more, a quick check for eye tracking, and SteamVR left to rest
 
 A beta, tagged on `dev`. Hardware acceptance remains open: the quick check, the Panel's own place, touch

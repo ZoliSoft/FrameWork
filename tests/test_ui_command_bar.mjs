@@ -389,3 +389,27 @@ test('streaming link pips take their colors from the theme', () => {
   assert.match(css, /--fw-pip:var\(--fw-accent-blue\)/, 'one link: the theme blue');
   assert.match(css, /--fw-pip:var\(--fw-accent\)/, 'Multi-Link: the theme accent');
 });
+
+test('a headset panel the helper finds open but undrawn opens its menu again to match', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}};
+  const state = {config:{modules:{dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:false,root_members:[],folders:[]}}}, recovered:false};
+  const calls = [];
+  const native = {attached:true, stripDetached:false, attach() {}, zoom() {}, reset() {}, strip() {}, layout() {}};
+  const window = {frameworkPanel:native, devicePixelRatio:1, addEventListener() {}, removeEventListener() {},
+    frameworkCall(payload) {
+      const req = JSON.parse(payload); calls.push([req.action, req.arg]);
+      queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value:state}));
+    }};
+  vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math,requestAnimationFrame:fn => fn()});
+  await flush();
+  // Closed in the page while the helper still has it open: ensureOpen opens it (the rail).
+  assert.equal(window.FrameWorkUI.ensureOpen(), true);
+  await flush();
+  assert.deepEqual(calls.filter(([action]) => action === 'menu_state'), [['menu_state', {open:true}]]);
+  // Already open: it stays open (only its layout is reported again).
+  assert.equal(window.FrameWorkUI.ensureOpen(), true);
+  assert.equal(calls.filter(([action]) => action === 'menu_state').length, 1);
+});

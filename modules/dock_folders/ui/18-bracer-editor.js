@@ -36,7 +36,7 @@
     const notice=node('p',null,'fw-muted fw-cuff-notice');notice.setAttribute('aria-live','polite');
     const selected=bracerEditButton?cuffSpot(wrist,bracerEditButton):null;
     notice.textContent=!keys.length?'Add buttons below.':`${cuffLabel(bracerEditButton)} is selected (${cuffWhere(wrist,selected,rails)}). `+
-      'Choose an empty slot to move it there, or drag it onto another button to swap them.';
+      'Choose a slot to move it, or drag it onto a button to swap.';
     // Dragging: the slot under the pointer is marked green (fits), blue (swap) or red (no room).
     let drag=null;
     const target=event=>cells.find(cell=>{const r=cell.getBoundingClientRect?.();

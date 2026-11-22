@@ -150,7 +150,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const [controls, pane] = open('controls');
   controls.FrameWorkUI.setView('visor'); await flush();
   assert.ok(!find(pane, e => e.dataset?.fwTab?.startsWith('manage')));
-  for (const name of ['Visor', 'Visor Edges', 'Look', 'Button Chord', 'Clock'])
+  for (const name of ['Visor', 'Visor Edges', 'Look', 'Button Chord', 'Modules'])
     assert.ok(find(pane, e => e.dataset?.fwGroup === name), name + ' settings');
   // Move Modules unlocks the Visor in the headset.
   const unlock = find(pane, e => e.attributes?.get('aria-label') === 'Unlock the Visor');
@@ -185,6 +185,10 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
+  // A module's options open under its row.
+  for (const name of ['Clock', 'Battery'])
+    find(pane, e => e.attributes?.get('aria-label') === name + ' options').click();
+  await flush();
   // A Look module's zone: one slider for every side.
   const zoneSlider = find(pane, e => e.attributes?.get('aria-label') === 'Clock look zone');
   assert.ok(zoneSlider, 'the clock is on a look: its zone');
@@ -197,11 +201,13 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(lastSet().clock.place, 'free');
   assert.ok(clockAt.x < -38 && clockAt.x > -45 && clockAt.y > 20 && clockAt.y < 25, 'top left, inside the edges');
   // The Command Bar's and the Panel's slots have Free too.
+  assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'its options closed');
+  find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
   assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
   // The PC's Settings → FrameWork no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
   assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), []);
-  assert.match(pane.textContent, /Bracers and Visor are in Systems/);
+  assert.match(pane.textContent, /Bracers and Visor are set up in Systems/);
   controls.FrameWorkUI.dispose();
 
   // The VR Preview: the map, on the Visor's plane a metre out (100 units a metre), as the headset places things.

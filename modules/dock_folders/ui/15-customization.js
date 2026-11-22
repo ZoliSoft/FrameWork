@@ -372,7 +372,7 @@
   // A setting whose value is picked from a list that opens under its row.
   function dropdownSetting(label, aria, shown, open, toggle, fill) {
     const button = action(null, toggle, 'fw-movie-toggle fw-dropdown');
-    append(button, node('span', shown, 'fw-picker-name'), node('span', open ? '▴' : '▾'));
+    append(button, node('span', shown, 'fw-picker-name'), chevron(open));
     button.setAttribute('aria-label', aria); button.setAttribute('aria-expanded', String(open));
     setting(label, button, '', {cls:'fw-dropdown-row'});
     if (open) {

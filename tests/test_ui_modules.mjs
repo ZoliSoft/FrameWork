@@ -276,6 +276,11 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(find(hold.parentElement||panel,e=>e.textContent==='Instant'),'no hold time');
   hold.fire('change');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{hold_ms:0}}});
+  // Each module is one row until its options are opened: its summary, then its options under it.
+  assert.ok(!byLabel('Visor place for clock'),'closed: one row');
+  assert.ok(find(panel,e=>e.textContent==='Top right · Always · 90%'),'the clock row says where it is');
+  for(const name of ['Clock','Command Bar','Panel']){byLabel(name+' options').fire('click');await flush();}
+  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
   find(byLabel('Visor place for clock'),e=>e.getAttribute('aria-label')==='Bottom left').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{place:'bottom-left'}}}});
   byLabel('Command Bar at the bottom of the view').fire('click');await flush();

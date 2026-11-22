@@ -222,9 +222,12 @@ class FrameInstallDialog(QDialog):
                 self.check_button.setText('Try Again')
             elif process.program() == 'git':
                 self._done('GitHub download failed. Check the connection and try again.')
+            elif process.program() == 'ssh' and code == 255:
+                # (ssh's own failure: it could not connect or log in.)
+                self._done('Could not reach the Frame over SSH. Check that it is on and on the network; SSH must '
+                           'accept this PC’s key without a password prompt.')
             else:
-                self._done('Check failed. Resolve the issue above and check again. SSH must accept this PC’s key '
-                           'without a password prompt.')
+                self._done('Check failed: the log above says why. Fix that and check again.')
             self.check_button.setEnabled(True)
             self._update_buttons()
             return

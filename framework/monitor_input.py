@@ -3,16 +3,29 @@
 Uses the same loopback input-server subscription as SteamVR's controller
 visualizer. This is a websocket reader, not an OpenVR client. Physical controller state leaves
 this reader; it never injects buttons or changes SteamVR bindings.
+
+SteamVR's input server keeps sending a subscription's updates until it is cancelled
+(cancel_input_state_updates, as SteamVR's own pages do): closing the websocket does not end it, and
+an uncancelled one streams every controller update into a mailbox nobody reads, logged by SteamVR's
+web helper each time, until SteamVR restarts (seen on the Frame, 2026-11-22: ~90 a second per
+leftover subscription, headset resting). So the mailbox has one fixed name, each connection
+cancels before it subscribes and before it closes, and the first one also cancels what older
+FrameWork versions left under names of their own (found in SteamVR's log).
 """
 import asyncio
 import base64
 import hashlib
+import json
 import os
+import re
+import subprocess
 import time
-import uuid
 
 from .cdp import WebSocket
 
+# The reader's mailbox at SteamVR's input server, the same for every connection and process.
+MAILBOX = 'framework_monitor_grip/frame'
+LEFTOVER = re.compile(r'framework_monitor_grip/[0-9a-f]{32}')
 READ_CHECK_SECONDS = 0.5
 SUBSCRIPTION_STALE_SECONDS = 2.0
 RETRY_SECONDS = 1.0
@@ -50,8 +63,6 @@ class MonitorGripInput:
         self.required_roles.clear()
         self.last_message = float('-inf')
         self.wake.set()
-        if not enabled and self.socket:
-            self.socket.writer.close()
 
     def ingest(self, message):
         if not isinstance(message, dict) or message.get('type') != 'update_component_states':
@@ -149,9 +160,31 @@ class MonitorGripInput:
             await writer.wait_closed()
             raise
 
+    @staticmethod
+    def leftover_mailboxes(runner=subprocess.run):
+        """Mailboxes older FrameWork versions subscribed under names of their own and SteamVR sent
+        updates to (its web helper logs each one) since the Frame started. Cancelling one that has
+        already ended does nothing, and a leftover sends only while the controllers report changes,
+        so its last 20,000 lines this boot are read rather than the last minute (while leftovers
+        are being sent they fill it)."""
+        try:
+            result = runner(['journalctl', '-b', '-n', '20000', '--no-pager', '-o', 'cat', '-t', 'vrwebhelper_main'],
+                            capture_output=True, text=True, timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return sorted(set(LEFTOVER.findall(result.stdout or '')))[:32]
+
+    @staticmethod
+    async def subscribe(socket, request, mailbox=MAILBOX):
+        """Asks the input server to start (`request`) or stop sending `mailbox` both hands' updates."""
+        kind = 'request_input_state_updates' if request else 'cancel_input_state_updates'
+        for role in ('left', 'right'):
+            message = {'type': kind, 'device_path': '/user/hand/' + role, 'returnAddress': mailbox}
+            await socket._frame(1, ('mailbox_send input_server ' + json.dumps(message)).encode())
+
     async def run(self):
-        import json
-        name = 'framework_monitor_grip/' + uuid.uuid4().hex
+        name = MAILBOX
+        leftovers = await asyncio.to_thread(self.leftover_mailboxes)
         try:
             while True:
                 if not self.enabled:
@@ -165,10 +198,12 @@ class MonitorGripInput:
                     socket = await self.connect()
                     self.socket = socket
                     await socket._frame(1, ('mailbox_open ' + name).encode())
-                    for role in ('left', 'right'):
-                        message = {'type': 'request_input_state_updates', 'device_path': '/user/hand/' + role,
-                                   'returnAddress': name}
-                        await socket._frame(1, ('mailbox_send input_server ' + json.dumps(message)).encode())
+                    for old in leftovers:
+                        await self.subscribe(socket, False, old)
+                    leftovers = []
+                    # (Cancelled first: one left by a connection that could not cancel it.)
+                    await self.subscribe(socket, False, name)
+                    await self.subscribe(socket, True, name)
                     self.connected = True
                     self.error = ''
                     subscribed_at = self.clock()
@@ -207,7 +242,12 @@ class MonitorGripInput:
                     self.last_message = float('-inf')
                     self.socket = None
                     if socket:
-                        await socket.close()  # Closing also cancels the server's subscriptions.
+                        # Closing does not end the server's subscription: it is cancelled first.
+                        try:
+                            await asyncio.wait_for(self.subscribe(socket, False, name), 1)
+                        except (OSError, ConnectionError, TimeoutError, asyncio.CancelledError):
+                            pass
+                        await socket.close()
                 if self.enabled:
                     await asyncio.sleep(RETRY_SECONDS)
         finally:

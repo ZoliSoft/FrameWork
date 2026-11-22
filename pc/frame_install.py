@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.30-beta.14'
+SOURCE_VERSION = '1.1.0'
 # Releases: vX.Y.Z is a stable release (from `main`); vX.Y.Z-beta.N is a beta release (from
 # `dev`), offered only on the Beta channel. `-test.N` is the same kind of release under its first
 # name (v1.0.29 knew only that one). Apps from before update channels read plain tags only, so

@@ -171,6 +171,7 @@
   #framework-main::-webkit-scrollbar,#framework-main *::-webkit-scrollbar{width:10px;height:10px}
   #framework-main::-webkit-scrollbar-button,#framework-main *::-webkit-scrollbar-button{display:none;width:0;height:0}
   #framework-main::-webkit-scrollbar-track,#framework-main *::-webkit-scrollbar-track{background:var(--fw-scroll-track);border-radius:10px}
+  #framework-main::-webkit-scrollbar-corner,#framework-main *::-webkit-scrollbar-corner{background:transparent}
   #framework-main::-webkit-scrollbar-thumb,#framework-main *::-webkit-scrollbar-thumb{background:linear-gradient(var(--fw-accent-blue),var(--fw-scroll-thumb));border:2px solid var(--fw-scroll-track);border-radius:10px}
   #framework-main .fw-head{display:flex;align-items:center;gap:7px;margin-bottom:7px;font-weight:700;font-size:22px}
   #framework-main .fw-head-time{font-size:13px;font-weight:400;color:var(--fw-inactive);white-space:nowrap}
@@ -311,9 +312,13 @@
   #framework-main button.fw-picker-toggle{width:100%;display:flex;align-items:center;gap:9px;text-align:left}
   #framework-main .fw-picker-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-picker-list{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:3px;
-    margin-top:4px;padding:5px;border:1px solid var(--fw-accent-soft);border-radius:9px;background:var(--fw-scroll-track)}
+    margin-top:6px;padding:5px;border:1px solid var(--fw-accent-soft);border-radius:11px;background:var(--fw-surface-raised);
+    box-shadow:0 10px 26px #00000059}
   #framework-main button.fw-picker-option{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:transparent}
-  #framework-main button.fw-picker-option[aria-selected="true"]{background:var(--fw-selected);border-color:var(--fw-accent)}
+  #framework-main button.fw-picker-option{border-color:transparent;border-radius:8px;min-height:38px}
+  #framework-main button.fw-picker-option:hover{background:var(--fw-control-hover)}
+  #framework-main button.fw-picker-option[aria-selected="true"]{background:var(--fw-selected);border-color:transparent;
+    box-shadow:inset 3px 0 0 var(--fw-accent)}
   #framework-main .fw-picker-option span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-picker-app-row{display:flex;align-items:stretch;gap:5px;min-height:52px}
   #framework-main .fw-picker-app-row .fw-picker-option{flex:1;min-width:0}
@@ -427,9 +432,12 @@
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
   #framework-main .fw-movie-picker{position:relative}
   #framework-main button.fw-movie-toggle{width:100%;text-align:left}
-  #framework-main .fw-movie-options{max-height:210px;overflow:auto;border:1px solid var(--fw-border);border-radius:8px;background:var(--fw-surface-raised)}
-  #framework-main .fw-movie-options button{display:block;width:100%;text-align:left;border:0;border-radius:0}
-  #framework-main .fw-movie-options button[aria-selected="true"]{background:var(--fw-selected)}
+  #framework-main .fw-movie-options{max-height:210px;overflow:auto;display:flex;flex-direction:column;gap:2px;padding:5px;
+    border:1px solid var(--fw-accent-soft);border-radius:11px;background:var(--fw-surface-raised);box-shadow:0 10px 26px #00000059}
+  #framework-main .fw-movie-options button{display:block;width:100%;min-height:38px;text-align:left;border:0;border-radius:8px;
+    background:transparent}
+  #framework-main .fw-movie-options button:hover{background:var(--fw-control-hover)}
+  #framework-main .fw-movie-options button[aria-selected="true"]{background:var(--fw-selected);box-shadow:inset 3px 0 0 var(--fw-accent)}
   #framework-main .fw-movie-group{padding:7px 10px 3px;font-size:13px;color:var(--fw-inactive);border-top:1px solid var(--fw-border)}
   #framework-main .fw-movie-current{margin:0 0 7px}
   #framework-main .fw-system-wide{margin-top:12px}
@@ -588,6 +596,18 @@
   #framework-main .fw-set-label{font-size:16px;font-weight:600;line-height:1.2}
   #framework-main .fw-set-hint{font-size:13px;line-height:1.3;color:var(--fw-inactive)}
   #framework-main .fw-set-why{color:var(--fw-text);margin-top:2px}
+  #framework-main .fw-visor-module .fw-set-control{gap:10px}
+  #framework-main button.fw-disclose{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 10px 4px 12px;
+    font-size:13.5px;border-radius:9px}
+  #framework-main button.fw-disclose::after{content:'';width:7px;height:7px;margin:-3px 2px 0;border:solid currentColor;
+    border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s ease,margin .15s ease}
+  #framework-main button.fw-disclose.fw-open{border-color:var(--fw-accent)}
+  #framework-main button.fw-disclose.fw-open::after{transform:rotate(-135deg);margin-top:3px}
+  #framework-main .fw-subsettings{background:color-mix(in srgb,var(--fw-surface) 70%,transparent);
+    box-shadow:inset 3px 0 0 var(--fw-accent-soft)}
+  #framework-main .fw-subsettings>*+*{border-top:1px solid #ffffff10}
+  #framework-main .fw-subsettings .fw-set{min-height:48px;padding-left:20px}
+  #framework-main .fw-subsettings .fw-block{padding-left:20px}
   #framework-main .fw-set-value{font-size:15px;color:var(--fw-inactive);text-align:right;font-variant-numeric:tabular-nums}
   #framework-main .fw-set-control{flex:none;display:flex;align-items:center;gap:6px;max-width:100%}
   #framework-main .fw-set.fw-stack{flex-wrap:wrap;row-gap:8px}
@@ -659,7 +679,15 @@
   #framework-main .fw-arm-row .fw-compact{width:38px;min-width:38px;min-height:36px;padding:0}
   #framework-main .fw-size-choices{display:flex;gap:2px}
   #framework-main .fw-dropdown-row .fw-set-control{flex:0 1 62%;min-width:0}
-  #framework-main button.fw-dropdown{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 11px;font-size:15px}
+  #framework-main button.fw-dropdown{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 12px;font-size:15px;
+    text-align:left}
+  #framework-main button.fw-dropdown[aria-expanded="true"],#framework-main button.fw-picker-toggle[aria-expanded="true"]{
+    border-color:var(--fw-accent)}
+  #framework-main .fw-chevron{flex:none;display:inline-block;width:7px;height:7px;margin:-3px 3px 0 auto;border:solid currentColor;
+    border-width:0 2px 2px 0;opacity:.85;transform:rotate(45deg);transition:transform .15s ease,margin .15s ease}
+  #framework-main .fw-chevron.fw-open{transform:rotate(-135deg);margin-top:3px}
+  #framework-main .fw-chevron.fw-chevron-side{margin:0 4px 0 0;transform:rotate(-45deg)}
+  #framework-main .fw-chevron.fw-chevron-side.fw-open{transform:rotate(45deg);margin:-3px 4px 0 0}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
@@ -750,6 +778,8 @@
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
+  // Settings → Visor: the modules whose options are open (each module is one row until opened).
+  const visorOpen = new Set();
   // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
@@ -876,6 +906,12 @@
   }
   function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
   function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
+  // A dropdown's or disclosure's chevron: down while closed, turned up while open.
+  function chevron(open, cls = '') {
+    const mark = node('span', null, 'fw-chevron' + (open ? ' fw-open' : '') + (cls ? ' ' + cls : ''));
+    mark.setAttribute('aria-hidden', 'true');
+    return mark;
+  }
   // The headset draws this page in software: anything rebuilt is laid out and repainted again
   // even when it looks the same, and a window-wide Command Bar is wide. A fresh build of the
   // bar or the rail is compared with what is showing; elements that match stay in place and
@@ -2244,7 +2280,7 @@
     toggle.setAttribute('aria-expanded', String(appPickerOpen));
     if (chosen) toggle.appendChild(iconFrame(chosen.label, chosen.icon));
     append(toggle, node('span', chosen?.label || 'Select App...', 'fw-picker-name'),
-      node('span', appPickerOpen ? '▴' : '▾'));
+      chevron(appPickerOpen));
     wrap.appendChild(toggle);
     if (appPickerOpen) {
       const list = node('div', null, 'fw-picker-list');
@@ -2284,7 +2320,7 @@
     const toggle = action(null, () => { locationOpen = !locationOpen; appPickerOpen = false; render(); }, 'fw-picker-toggle');
     toggle.setAttribute('aria-label', 'Choose destination');
     toggle.setAttribute('aria-expanded', String(locationOpen));
-    append(toggle, node('span', selected.name, 'fw-picker-name'), node('span', locationOpen ? '▴' : '▾'));
+    append(toggle, node('span', selected.name, 'fw-picker-name'), chevron(locationOpen));
     wrap.appendChild(toggle);
     if (locationOpen) {
       const list = node('div', null, 'fw-picker-list');
@@ -2561,7 +2597,7 @@
           }
           setFolderOpen(folder.id, !expanded);
         }, 'fw-folder', false, 'tab');
-      append(button, node('span', expanded ? '▾' : '▸'), node('span', folder.name, 'fw-folder-name'),
+      append(button, chevron(expanded, 'fw-chevron-side'), node('span', folder.name, 'fw-folder-name'),
         node('span', String(folder.members.length), 'fw-folder-count'));
       button.setAttribute('aria-label', `${folder.name}, ${folder.members.length} items`);
       button.setAttribute('aria-expanded', String(expanded));
@@ -2730,9 +2766,10 @@
     const profileBox = node('div', null, 'fw-cooling-profile');
     const selectedLabel = coolingNew ? 'New Profile' : selected === 'custom' ? active?.name || 'Custom' :
       builtIn.find(([id]) => id === selected)?.[1] || 'Stock';
-    const toggle = action('Profile: ' + selectedLabel + '  ▾', () => {
+    const toggle = action(null, () => {
       coolingPickerOpen = !coolingPickerOpen; render();
-    }, 'fw-cooling-profile-toggle');
+    }, 'fw-cooling-profile-toggle fw-dropdown');
+    append(toggle, node('span', 'Profile: ' + selectedLabel, 'fw-picker-name'), chevron(coolingPickerOpen));
     toggle.setAttribute('aria-label', 'Choose Cooling profile');
     toggle.setAttribute('aria-expanded', String(coolingPickerOpen));
     profileBox.appendChild(toggle);
@@ -2974,9 +3011,8 @@
       render();
     });
     box.appendChild(append(node('label', null, 'fw-diagnostic-row'), node('span', 'Capture incidents'), toggle));
-    box.appendChild(node('p', 'When a serious stream, Wi-Fi or PC event happens, saves the minute before it and ' +
-      `30 seconds after, with a short log tail (addresses removed). At most ${limits.per_day || 20} a day, ` +
-      `kept ${limits.retention_days || 7} days, ${limits.max_mb || 5} MB in all. Stays on this Frame.`, 'fw-muted'));
+    box.appendChild(node('p', 'Saves the minute around a serious stream, Wi-Fi or PC event, on this Frame: ' +
+      `up to ${limits.per_day || 20} a day, kept ${limits.retention_days || 7} days (${limits.max_mb || 5} MB).`, 'fw-muted'));
     if (capture.collecting) box.appendChild(node('p', 'Capturing an incident now…', 'fw-muted'));
     const list = Array.isArray(capture.incidents) ? capture.incidents : [];
     if (!list.length) box.appendChild(node('p', capture.enabled ? 'No incidents captured yet.' : 'No incidents.', 'fw-muted'));
@@ -3548,22 +3584,28 @@
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Reading SteamVR settings…');return;}
     const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked}=vrContext();
     group('Streaming',()=>{
-      vrToggle('Multi-Link streaming','multilink',pc,pcReason,'Use the Wireless Adapter and Wi-Fi together.',pcLocked);
+      // Why rows are locked, once at the top rather than under every row.
+      const reasons=[...new Set([pcLocked||!pc?pcReason:'',streamLocked||!frame?streamReason:''].filter(Boolean))];
+      if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
+      vrToggle('Multi-Link streaming','multilink',pc,'','Use the Wireless Adapter and Wi-Fi together.',pcLocked);
       vrStepper('Foveated area','foveated_angle',pc,{min:-20,max:20,step:2,less:'More detail',more:'More area',
-        format:v=>v===0?'Default':(v>0?'+':'')+v+'°'},pcReason,'Adjust the sharp area that follows your gaze.',pcLocked);
-      vrToggle('Foveated sharpening','foveated_sharpening',frame,streamReason,'Sharpen the running app where you look.',streamLocked);
-      vrToggle('Sharpen before encoding','encode_sharpening',pc,pcReason,'Apply FidelityFX CAS on the PC before encoding.',pcLocked);
+        format:v=>v===0?'Default':(v>0?'+':'')+v+'°'},'','Adjust the sharp area that follows your gaze.',pcLocked);
+      vrToggle('Foveated sharpening','foveated_sharpening',frame,'','Sharpen the running app where you look.',streamLocked);
+      vrToggle('Sharpen before encoding','encode_sharpening',pc,'','Apply FidelityFX CAS on the PC before encoding.',pcLocked);
       if(pc?.encode_sharpening)vrStepper('Sharpening strength','encode_sharpening_strength',pc,
-        {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},pcReason,'',pcLocked);
-      vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],streamReason,'Show the areas while tuning.',streamLocked);
+        {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},'','',pcLocked);
+      vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],'','Show the areas while tuning.',streamLocked);
     },saved?'Last known PC settings':streaming?'Applies to the active stream':'Not streaming');
     group('Eye Tracking',()=>{
-      vrToggle('Eye tracking','eye_tracking',frame,frameReason,'Use the headset’s eye tracking.',!!frameSaved);
+      const frameLocked=!frame||!!frameSaved;
+      const reasons=[...new Set([frameLocked?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
+      if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
+      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',!!frameSaved);
       if(frame?.eye_tracking!==false){
-        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],frameReason,'Used for screenshots and the spectator view.',!!frameSaved);
-        vrToggle('Track dominant eye only','dominant_eye_only',frame,frameReason,'Ignore the other eye.',!!frameSaved);
+        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',!!frameSaved);
+        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',!!frameSaved);
       }
-      vrToggle('Share with PC apps','share_eye_tracking',pc,pcReason,
+      vrToggle('Share with PC apps','share_eye_tracking',pc,'',
         'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
     },frameSaved?'Last known settings':'');
   }
@@ -4095,7 +4137,7 @@
   // A setting whose value is picked from a list that opens under its row.
   function dropdownSetting(label, aria, shown, open, toggle, fill) {
     const button = action(null, toggle, 'fw-movie-toggle fw-dropdown');
-    append(button, node('span', shown, 'fw-picker-name'), node('span', open ? '▴' : '▾'));
+    append(button, node('span', shown, 'fw-picker-name'), chevron(open));
     button.setAttribute('aria-label', aria); button.setAttribute('aria-expanded', String(open));
     setting(label, button, '', {cls:'fw-dropdown-row'});
     if (open) {
@@ -4549,26 +4591,31 @@
   // The Command Bar and the Panel mount in slots (top or bottom, left or right); the clock and
   // battery cards, shown while the Command Bar is not, go at any of eight places.
   const VISOR_ITEMS = [
-    ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
+    ['bar','Command Bar','The clock, battery and quick actions; grows away from its slot.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it (toward the middle and down unless set below), its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves the open Panel on its own; Move Modules moves the button.',
+    ['panel','Panel','The FrameWork button, which opens the Visor’s own Panel.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
-    ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
-    ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.'],
-    ['diagnostics','Diagnostics','A card with SteamVR’s frame timing, as its performance graph shows it: the game’s frame rate, ' +
-      'CPU and GPU frame times against the frame’s budget, how many frames were reprojected or dropped, and a graph of each ' +
-      '(amber over budget or reprojected, red dropped). An aux button can show and hide it.'],
-    ['system','System','A card with the Frame’s CPU and GPU load, their temperatures and memory in use.'],
-    ['controllers','Controllers','A card with each controller’s battery, once SteamVR sees them.'],
-    ['network','Network','A card with the Wi-Fi signal, band and speed, and whether a PC stream is running.'],
-    ['notifications','Notifications','A card with Steam’s latest notification. It shows for 10 seconds when one arrives, ' +
-      'and the latest while interacting; on Look, the latest whenever you look toward it.']];
+    ['clock','Clock','The time, while the Command Bar is off the Visor.'],
+    ['battery','Battery','The headset’s charge, while the Command Bar is off the Visor.'],
+    ['diagnostics','Diagnostics','Frame rate and CPU and GPU frame times, as SteamVR’s graph shows them.'],
+    ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
+    ['controllers','Controllers','Each controller’s battery.'],
+    ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+  const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
+  // A module's row while it is on: where it is and when it shows.
+  function visorSummary(current, slots) {
+    const place = current.place === 'free' ? 'Free' : slots ? slots.find(s => s[0] === current.place)?.[1] :
+      VISOR_PLACES.find(p => p?.[0] === current.place)?.[2];
+    return [place, VISOR_SHOW[current.show || 'always'], (current.opacity ?? 100) < 100 ? current.opacity + '%' : '']
+      .filter(Boolean).join(' · ');
+  }
   // The eye tracking's state for Look modules (the native panel's report).
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
-    waiting:'Waiting for eye tracking. It starts once the headset is on; check Eye Tracking is on in Settings → General.',
+    waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
     tracking:'Eye tracking is working.',
-    unavailable:'Eye tracking is not available: SteamVR did not give FrameWork the gaze. Update SteamVR, then FrameWork.'};
+    unavailable:'Eye tracking is not available from SteamVR. Update SteamVR, then FrameWork.'};
   const VISOR_BUTTON_NAMES = {grip:'Grip', trigger:'Trigger', thumbstick:'Stick Click', bumper:'Bumper', a:'A', b:'B',
     x:'X', y:'Y', menu:'Menu', view:'View', dpad_up:'D-pad Up', dpad_down:'D-pad Down', dpad_left:'D-pad Left',
     dpad_right:'D-pad Right'};
@@ -4600,17 +4647,15 @@
     const off = !visor.enabled, chord = visor.chord || {buttons:[], hold_ms:2000};
     group('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
-        hint:'FrameWork in view wherever you look. Hold the button chord to point at it; it lets the controllers go again ' +
-          'with the same chord or when left unused.'});
+        hint:'FrameWork held in view. Hold the button chord below to use it.'});
       if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
         'fw-muted'));
       if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
-        hint:'Unlocked, every module shows in the headset and the laser moves it: point at it, hold the trigger, move it, let go. ' +
-          'It turns interaction on; switching this off, or interaction turning off, locks the Visor again.' +
-          (desktopControls ? ' Here, drag modules on the map beside this instead.' : '')});
+        hint:desktopControls ? 'Shows every module in the headset. Here, drag them on the map.' :
+          'Shows every module: point at one, hold the trigger and move it.'});
       setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
         ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
-        'Hard stays fixed in view. Soft waits until you turn past a few degrees, then catches up.');
+        'Soft catches up once you turn past a few degrees.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
     });
@@ -4618,14 +4663,12 @@
       const edges = visor.edges || {side:30, top:20, bottom:20};
       const degrees = value => value + '°';
       setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
-        side => setVisor({edges:{side}}), off), 'The Panel and the left and right places sit here.');
+        side => setVisor({edges:{side}}), off), 'Where the Panel and side places sit.');
       setting('Top', slideControl('Visor top edge', 5, 50, 1, edges.top ?? 20, degrees,
         top => setVisor({edges:{top}}), off));
       setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
         bottom => setVisor({edges:{bottom}}), off));
-      block(node('p', 'How far out the Visor reaches, in degrees from the middle of your view. Set each to the edge of what ' +
-        'you can see: a frame shows where the edges are for a few seconds after each change.', 'fw-muted'));
-    });
+    }, 'Degrees from the middle of view');
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
@@ -4649,25 +4692,23 @@
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
         fitted ? 'Calibrated' + (drift ? `, and checked (turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°).` : '.') :
         'Not calibrated: you may need to look past a module to show it.';
-      setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])),
-        status + (running ? '' : ' Calibrate: a target shows at 25 places in turn, out to the corners (about 45 seconds); ' +
-          'look at each until it moves. Quick Check: five targets (about 10 seconds) for how the headset sits now, kept on ' +
-          'top of the calibration: run it after putting the headset on, or when the ring seems off. The gaze ring then shows ' +
-          'where the Visor sees you look for 10 seconds.'));
+      const calibration = setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])), status,
+        {stack:true});
+      if (!running) calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s. Quick Check: 5 ' +
+        'targets, after putting the headset on.', 'fw-set-hint'));
       // The gaze ring: where the Visor sees you look, and how much a look forgives.
       setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
         ring => setVisor({look:{ring}}), off),
-        'A module on Look shows once any part of the ring is in its zone: a larger ring is more forgiving. Once shown, ' +
-        'looking at it keeps it.');
+        'A larger ring shows Look modules more easily.');
       setting('Show Ring', segmented('Show the gaze ring', [['moving','Moving','While Move Modules is on'],['always','Always'],
         ['never','Never']], look.ring_show || 'moving', ring_show => setVisor({look:{ring_show}}), off),
-        'Always shows it in the headset wherever you look, to check the eye tracking.');
+        'Always: shows where you look, to check the tracking.');
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
-        'How long a look into a zone takes to show its module.');
+        'How long a look takes to show a module.');
       setting('Stays For', slideControl('Stay time after looking away', 0, 10, 0.5, (look.linger_ms ?? 1500) / 1000,
         value => value.toFixed(1) + ' s', value => setVisor({look:{linger_ms:Math.round(value * 10) * 100}}), off),
-        'After you look away.');
+        'How long it stays after you look away.');
     });
     group('Button Chord', () => {
       const chosen = new Set(chord.buttons || []);
@@ -4690,62 +4731,75 @@
       }
       setting('Hold For', slideControl('Chord hold time', 0, 5, 0.1, (chord.hold_ms ?? 2000) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({chord:{hold_ms:Math.round(value * 10) * 100}}), off),
-        'Instant turns interaction on as soon as every button is down.');
+        'Instant: on as soon as every button is down.');
       setting('Turn Off After', slideControl('Turn interaction off after', 0, 120, 5, visor.idle_seconds ?? 20,
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
-        'Unused for this long, the Visor lets the controllers go.');
-      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons. The game still sees ' +
-        'these presses, so pick buttons it does not need while you hold them.', 'fw-muted'));
+        'Unused this long, the controllers go back to the game.');
+      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons; the game still ' +
+        'sees them.', 'fw-muted'));
+    }, 'Turns interaction on and off');
+    // Every module as one row (its switch, and what it shows when on); its options open under it.
+    group('Modules', () => {
+      for (const [item, label, hint, slots] of VISOR_ITEMS) {
+        // (An older FrameWork on the Frame has no such card.)
+        if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
+        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && visorOpen.has(item);
+        const toggle = switchInput(on, 'Show ' + label + ' on the Visor');
+        toggle.disabled = off;
+        toggle.addEventListener('change', () => { toggle.disabled = true; setVisor({items:{[item]:{on:toggle.checked}}}); });
+        let more = null;
+        if (on) {
+          more = action('Options', () => { if (!visorOpen.delete(item)) visorOpen.add(item); render(); },
+            'fw-disclose' + (open ? ' fw-open' : ''));
+          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
+        }
+        const row = setting(label, [more, toggle], on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
+        row.dataset.fwVisorModule = item;
+        if (open) {
+          const sub = node('div', null, 'fw-subsettings'), outer = content;
+          content.appendChild(sub); content = sub;
+          try { visorModuleOptions(item, label, current, slots, off); } finally { content = outer; }
+        }
+      }
     });
-    for (const [item, label, hint, slots] of VISOR_ITEMS) {
-      // (An older FrameWork on the Frame has no such card.)
-      if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
-      const current = visor.items?.[item] || {};
-      group(label, () => {
-        switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
-          {hint, aria:'Show ' + label + ' on the Visor', disabled:off});
-        if (current.on === false) return;
-        const freeHint = current.place === 'free' ? `Free, at ${visorDegrees(current.at?.x)}° across and ${visorDegrees(current.at?.y)}° up. ` +
-          (desktopControls ? 'Drag it on the map to move it.' : 'Turn on Move Modules to drag it.') : '';
-        if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
-          place => setVisorPlace(item, place), off), freeHint);
-        else setting('Place', visorPlaces(item, current, off), freeHint || 'Where in view; the middle is Free.');
-        setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
-          ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
-          'Interacting: only while the chord has interaction on. Look: when you look into its zone (eye tracking), ' +
-          'and while interacting.');
-        if (current.show === 'look') {
-          const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-          const same = sides.every(v => v === sides[0]);
-          setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
-            value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-            'How far round it a look counts, within the edges' + (same ? '.' : ' (its sides differ; this sets all four).') +
-            (desktopControls ? ' Drag a side of its zone on the map to set that side alone.' :
-              ' Turn on Move Modules to see the zones in the headset.'));
-        }
-        if (item === 'panel') {
-          // Where the open Panel stands: beside its button, or where it was moved on its own.
-          const openAt = current.open_at;
-          const beside = action('Beside the Button', () => setVisor({items:{panel:{open_at:null}}}), '', off || !openAt);
-          beside.setAttribute('aria-label', 'Open the Visor\'s Panel beside its button again');
-          setting('Panel Place', beside, openAt ?
-            `Moved on its own: its corner by the rail at ${visorDegrees(openAt.x)}° across and ${visorDegrees(openAt.y)}° up. ` +
-              'It opens there; its button stays where it is.' :
-            'Beside its button. Hold the open Panel\'s grip to move it on its own (or point and drag with Move Modules on).');
-          // Which way the Visor's Panel opens from its button (or from where it was moved): across and up or down.
-          const expand = {x:'auto', y:'auto', ...(current.expand || {})};
-          setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
-            ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
-            'Auto opens toward the middle of the view.');
-          setting('Opens Up or Down', segmented('Panel opens up or down', [['auto','Auto','Up below the middle of the view, else down'],
-            ['down','Down'],['up','Up']], expand.y, y => setVisor({items:{panel:{expand:{y}}}}), off),
-            'Down: its top level with the button. Up: its bottom level with the button, for a button low in view. ' +
-            'Auto opens up when the button is below the middle of the view.');
-        }
-        setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
-          opacity => setVisor({items:{[item]:{opacity}}}), off));
-      });
+  }
+  // A module's options: where it is, when it shows, its look zone (on Look), the Panel's own, opacity.
+  function visorModuleOptions(item, label, current, slots, off) {
+    if (item !== 'bar' && item !== 'panel') block(node('p', VISOR_ITEMS.find(i => i[0] === item)[2], 'fw-muted'));
+    const freeHint = current.place === 'free' ? `Free, at ${visorDegrees(current.at?.x)}°, ${visorDegrees(current.at?.y)}°. ` +
+      (desktopControls ? 'Drag it on the map.' : 'Move it with Move Modules.') : '';
+    if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
+      place => setVisorPlace(item, place), off), freeHint);
+    else setting('Place', visorPlaces(item, current, off), freeHint || 'The middle is Free.');
+    setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
+      ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
+      'Look: when you look toward it, and while interacting.');
+    if (current.show === 'look') {
+      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
+      const same = sides.every(v => v === sides[0]);
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+        value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
+        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
+        (desktopControls ? ' Drag its sides on the map.' : ''));
     }
+    if (item === 'panel') {
+      // Where the open Panel stands: beside its button, or where it was moved on its own.
+      const openAt = current.open_at;
+      const beside = action('Beside the Button', () => setVisor({items:{panel:{open_at:null}}}), '', off || !openAt);
+      beside.setAttribute('aria-label', 'Open the Visor\'s Panel beside its button again');
+      setting('Panel Place', beside, openAt ? `Moved: opens at ${visorDegrees(openAt.x)}°, ${visorDegrees(openAt.y)}°.` :
+        'Beside its button. Drag the open Panel’s grip to move it.');
+      // Which way the Visor's Panel opens from its button (or from where it was moved): across and up or down.
+      const expand = {x:'auto', y:'auto', ...(current.expand || {})};
+      setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
+        ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
+        'Auto: toward the middle of the view.');
+      setting('Opens Up or Down', segmented('Panel opens up or down', [['auto','Auto','Up below the middle of the view, else down'],
+        ['down','Down'],['up','Up']], expand.y, y => setVisor({items:{panel:{expand:{y}}}}), off),
+        'Auto: up when the button is low in view.');
+    }
+    setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
+      opacity => setVisor({items:{[item]:{opacity}}}), off));
   }
   // Frame Controls → Visor, its VR Preview: a map of the wearer's view as the headset draws it,
   // on the Visor's plane a metre out (flat, so the edges' frame is the rectangle the headset shows,
@@ -5066,9 +5120,8 @@
       svg.appendChild(text(x, y, row.map(box => names[box.item]).join(' · '), {'font-size':5.5, 'text-anchor':anchor}));
     }
     block(svg);
-    block(node('p', 'As the headset shows it. Drag a module to place it freely; drag the side of a shaded look zone to ' +
-      'change how far it reaches. Outlines: solid, always shown; dashed, while interacting; dotted, on a look. ' +
-      'The dashed frame is the edges.', 'fw-muted'));
+    block(node('p', 'Drag a module to place it; drag a shaded zone’s side to resize it. Outlines: solid always, ' +
+      'dashed while interacting, dotted on a look.', 'fw-muted'));
     group('In View', () => {
       for (const [item, label] of VISOR_ITEMS) {
         const current = items[item] || {};
@@ -5154,7 +5207,8 @@
           action('Cancel', () => { frameUpdatesConfirm = false; render(); }));
       }
       if (check.available && check.notes) {
-        const toggle = action((frameNotesOpen ? 'Hide' : 'Show') + ' ▾', () => { frameNotesOpen = !frameNotesOpen; render(); }, 'fw-swatch-button');
+        const toggle = action(frameNotesOpen ? 'Hide' : 'Show', () => { frameNotesOpen = !frameNotesOpen; render(); }, 'fw-swatch-button');
+        toggle.appendChild(chevron(frameNotesOpen));
         toggle.setAttribute('aria-label', "What's New"); toggle.setAttribute('aria-expanded', String(frameNotesOpen));
         setting("What's New", toggle, 'What changed since ' + u.version + '.');
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
@@ -5182,8 +5236,8 @@
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','Settings for the Panel, Command Bar, Bracers and Visor are in Systems, beside their VR preview. Folders, '+
-      'backups and the PC capture service are in Settings → PC Companion, and updates in the Updates tab.','fw-muted'));
+    if(pcSettings)block(node('p','The Panel, Command Bar, Bracers and Visor are set up in Systems; folders, backups and '+
+      'PC capture in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -5208,8 +5262,7 @@
         }
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
-            hint:'While streaming, the Panel and Command Bar step aside on the PC’s Desktop, Library and Settings ' +
-              'tabs, where docking can’t attach. The FrameWork button brings them back.'});
+            hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
         block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
           'fw-muted'));
       });
@@ -5228,7 +5281,7 @@
         const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
         toggle.setAttribute('aria-label', 'Ignored Apps');
         toggle.setAttribute('aria-expanded', String(ignoredOpen));
-        toggle.appendChild(node('span', (ignoredOpen ? 'Hide' : 'Show') + ' ▾'));
+        append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
         setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
         if (ignoredOpen) {
           const body = block();
@@ -5262,8 +5315,7 @@
       group('Monitors', () => {
         switchSetting('Frame Integration', screensEnabled(), enabled =>
           request('set_module_enabled', {module_id:'screens', enabled}),
-          {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame. Turn this and '+
-            'the PC Capture Service off to disable Monitors completely.'});
+          {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
         if (pcSettings) return;  // the PC's own switch is in Settings → PC Companion → Monitors
         if (typeof monitorService?.enabled === 'boolean') {
           switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
@@ -5272,7 +5324,7 @@
           setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
             monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
         }
-        block(node('p', 'With PC capture disabled, monitors stop rendering and capturing. Quit SteamVR normally to release all monitor resources; they stay off next session. Other FrameWork modules keep running.', 'fw-muted'));
+        block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
       });
       if(!pcSettings){
       group('Storage', () => {
@@ -5538,7 +5590,7 @@
     const notice=node('p',null,'fw-muted fw-cuff-notice');notice.setAttribute('aria-live','polite');
     const selected=bracerEditButton?cuffSpot(wrist,bracerEditButton):null;
     notice.textContent=!keys.length?'Add buttons below.':`${cuffLabel(bracerEditButton)} is selected (${cuffWhere(wrist,selected,rails)}). `+
-      'Choose an empty slot to move it there, or drag it onto another button to swap them.';
+      'Choose a slot to move it, or drag it onto a button to swap.';
     // Dragging: the slot under the pointer is marked green (fits), blue (swap) or red (no room).
     let drag=null;
     const target=event=>cells.find(cell=>{const r=cell.getBoundingClientRect?.();
@@ -6696,6 +6748,9 @@
       if (!visible) toggleMenu(); else if (moved) render();
       return true;
     },
+    // The headset's panel is open but drew nothing for a while: its menu is open to match (it may
+    // have closed by itself), and its layout is reported again.
+    ensureOpen:() => { if (!visible) toggleMenu(); else relayout(); return visible; },
     heartbeat:() => { lease = Date.now(); }};
   window.FrameWorkUI = api;
   call('get_state').then(r => { if (r.ok) receiveState(r.value); });

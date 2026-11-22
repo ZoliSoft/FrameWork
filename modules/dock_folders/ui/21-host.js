@@ -171,6 +171,9 @@
       if (!visible) toggleMenu(); else if (moved) render();
       return true;
     },
+    // The headset's panel is open but drew nothing for a while: its menu is open to match (it may
+    // have closed by itself), and its layout is reported again.
+    ensureOpen:() => { if (!visible) toggleMenu(); else relayout(); return visible; },
     heartbeat:() => { lease = Date.now(); }};
   window.FrameWorkUI = api;
   call('get_state').then(r => { if (r.ok) receiveState(r.value); });

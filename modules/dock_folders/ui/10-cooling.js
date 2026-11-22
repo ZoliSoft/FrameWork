@@ -39,9 +39,10 @@
     const profileBox = node('div', null, 'fw-cooling-profile');
     const selectedLabel = coolingNew ? 'New Profile' : selected === 'custom' ? active?.name || 'Custom' :
       builtIn.find(([id]) => id === selected)?.[1] || 'Stock';
-    const toggle = action('Profile: ' + selectedLabel + '  ▾', () => {
+    const toggle = action(null, () => {
       coolingPickerOpen = !coolingPickerOpen; render();
-    }, 'fw-cooling-profile-toggle');
+    }, 'fw-cooling-profile-toggle fw-dropdown');
+    append(toggle, node('span', 'Profile: ' + selectedLabel, 'fw-picker-name'), chevron(coolingPickerOpen));
     toggle.setAttribute('aria-label', 'Choose Cooling profile');
     toggle.setAttribute('aria-expanded', String(coolingPickerOpen));
     profileBox.appendChild(toggle);

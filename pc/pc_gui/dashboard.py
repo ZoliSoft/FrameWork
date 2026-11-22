@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QLabel, QMen
 from pathlib import Path
 from .common import DASHBOARD_MODULES, DASHBOARD_READINGS, TAB_DASHBOARD
 from .widgets import card, OverviewBoard, ThemedSwitch, controls_widget, pill, row
+from .theme import polish_popup
 
 
 class DashboardMixin:
@@ -174,11 +175,12 @@ class DashboardMixin:
             box.toggle = switch('Knocks', lambda on: self._widget_rpc('set_controls', {'changes': [
                 [['knocks', 'enabled'], on]]}), 'Knocks on the headset or a surface')
         elif name == 'cooling':
-            box.profile_picker = QComboBox()
+            box.profile_picker = polish_popup(QComboBox())
             box.profile_picker.setAccessibleName('Fan profile')
             box.profile_picker.setMinimumContentsLength(16)
             box.profile_picker.activated.connect(lambda index: self._choose_fan_profile(box, index))
             col.addWidget(box.profile_picker)
+            col.addSpacing(12)  # (clear of the card's resize grip at its corner)
         box.buttons = buttons
         actions = row(*buttons)
         actions.setSpacing(8)
@@ -209,7 +211,7 @@ class DashboardMixin:
         self._frame_rpc(action, arg, done, lambda exc: self.message.setText('Frame: ' + str(exc)[:160]))
 
     def show_widget_menu(self):
-        menu = QMenu(self)
+        menu = polish_popup(QMenu(self))
         for name, (title, _target) in DASHBOARD_MODULES.items():
             present = name in self.dashboard_widgets
             action = menu.addAction(title + ('  ·  on Dashboard' if present else ''))

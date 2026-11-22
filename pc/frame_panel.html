@@ -20,6 +20,14 @@
     html[data-role="controls"] #framework-main .fw-rail,
     html[data-role="controls"] #framework-main .fw-strip { display:none!important; }
     html[data-role="controls"] #framework-main .fw-content { max-width:none!important; }
+    /* The page's square corners never show inside the window's rounded frames: the VR Preview's
+       backdrop (the world behind the headset's cards) is rounded like its frame, and the settings
+       pane, an editor rather than a headset view, is flush: no backdrop, no rounded card. */
+    html { background:transparent!important; }
+    body { border-radius:10px; }
+    html[data-role="controls"] body { background:transparent!important; }
+    html[data-role="controls"] #framework-main,
+    html[data-role="controls"] #framework-main .fw-body { border-radius:0!important; }
   </style>
   <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script>

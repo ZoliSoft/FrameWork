@@ -260,22 +260,28 @@
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Reading SteamVR settings…');return;}
     const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked}=vrContext();
     group('Streaming',()=>{
-      vrToggle('Multi-Link streaming','multilink',pc,pcReason,'Use the Wireless Adapter and Wi-Fi together.',pcLocked);
+      // Why rows are locked, once at the top rather than under every row.
+      const reasons=[...new Set([pcLocked||!pc?pcReason:'',streamLocked||!frame?streamReason:''].filter(Boolean))];
+      if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
+      vrToggle('Multi-Link streaming','multilink',pc,'','Use the Wireless Adapter and Wi-Fi together.',pcLocked);
       vrStepper('Foveated area','foveated_angle',pc,{min:-20,max:20,step:2,less:'More detail',more:'More area',
-        format:v=>v===0?'Default':(v>0?'+':'')+v+'°'},pcReason,'Adjust the sharp area that follows your gaze.',pcLocked);
-      vrToggle('Foveated sharpening','foveated_sharpening',frame,streamReason,'Sharpen the running app where you look.',streamLocked);
-      vrToggle('Sharpen before encoding','encode_sharpening',pc,pcReason,'Apply FidelityFX CAS on the PC before encoding.',pcLocked);
+        format:v=>v===0?'Default':(v>0?'+':'')+v+'°'},'','Adjust the sharp area that follows your gaze.',pcLocked);
+      vrToggle('Foveated sharpening','foveated_sharpening',frame,'','Sharpen the running app where you look.',streamLocked);
+      vrToggle('Sharpen before encoding','encode_sharpening',pc,'','Apply FidelityFX CAS on the PC before encoding.',pcLocked);
       if(pc?.encode_sharpening)vrStepper('Sharpening strength','encode_sharpening_strength',pc,
-        {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},pcReason,'',pcLocked);
-      vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],streamReason,'Show the areas while tuning.',streamLocked);
+        {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},'','',pcLocked);
+      vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],'','Show the areas while tuning.',streamLocked);
     },saved?'Last known PC settings':streaming?'Applies to the active stream':'Not streaming');
     group('Eye Tracking',()=>{
-      vrToggle('Eye tracking','eye_tracking',frame,frameReason,'Use the headset’s eye tracking.',!!frameSaved);
+      const frameLocked=!frame||!!frameSaved;
+      const reasons=[...new Set([frameLocked?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
+      if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
+      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',!!frameSaved);
       if(frame?.eye_tracking!==false){
-        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],frameReason,'Used for screenshots and the spectator view.',!!frameSaved);
-        vrToggle('Track dominant eye only','dominant_eye_only',frame,frameReason,'Ignore the other eye.',!!frameSaved);
+        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',!!frameSaved);
+        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',!!frameSaved);
       }
-      vrToggle('Share with PC apps','share_eye_tracking',pc,pcReason,
+      vrToggle('Share with PC apps','share_eye_tracking',pc,'',
         'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
     },frameSaved?'Last known settings':'');
   }

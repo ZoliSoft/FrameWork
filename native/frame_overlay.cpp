@@ -1683,13 +1683,35 @@ int main(int argc, char **argv) {
   };
   grabBarNow = [&]() { copyBar(true); };
   QElapsedTimer sinceResizeEnd; sinceResizeEnd.start();
+  // The panel open beside its window but not on screen: what stopped the last frame, so a panel
+  // that stays missing says why (2026-11-22: open, its window there, and nothing drawn until the
+  // Command Bar was grabbed), and is drawn again.
+  QString drawBlock; QElapsedTimer sinceUnshown, sinceUnshownFix; bool unshownReported = false;
+  auto blocked = [&](const QString &why) { if (open && !stowed && !shown) drawBlock = why; };
   auto copyFrame = [&](bool immediate) {
+    if (open && !stowed && !shown) {
+      if (!sinceUnshown.isValid()) { sinceUnshown.start(); drawBlock.clear(); }
+      else if (sinceUnshown.elapsed() > 1500 && (!sinceUnshownFix.isValid() || sinceUnshownFix.elapsed() > 3000)) {
+        sinceUnshownFix.start();
+        if (!unshownReported) {
+          unshownReported = true;
+          sendLine(QJsonObject{{"type", "log"}, {"text", "Panel open but not shown after 1.5 s (" +
+              (!loaded ? QString("its page is still loading") : drawBlock.isEmpty() ? QString("no frame drawn") : drawBlock) +
+              "): drawing it again"}});
+        }
+        // (The page may have closed its menu by itself: it opens it again to match.)
+        previousImageHash.clear(); awaitLayout = false; sinceInput.restart();
+        if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.ensureOpen&&FrameWorkUI.ensureOpen()");
+      }
+    } else if (sinceUnshown.isValid()) {
+      sinceUnshown.invalidate(); unshownReported = false;
+    }
     if (!open || !loaded) return;
     SlowLog slow("panel copy");
     // Put away (its window closed), only a free bar is still drawn.
     if (stowed && !independentBar() && (coverHides() || !(stripDetached && stripDock < 0 && splitActive && !barMode))) return;
     copyBar(false);
-    if (awaitLayout && sinceResize.elapsed() < 400) return;
+    if (awaitLayout && sinceResize.elapsed() < 400) { blocked("waiting for the page's layout"); return; }
     awaitLayout = false;
     // ~20 fps while something may be changing; otherwise one check every 2 s for anything the
     // page did not report.
@@ -1706,7 +1728,10 @@ int main(int argc, char **argv) {
     const int panelW = pagePanelW > 0 && pagePanelW < pw ? pagePanelW : pw;
     QImage image;
     { SlowLog slowGrab("panel grab", 15); image = asTexture(view.grab(QRect(0, 0, panelW, ph)).toImage()); }
-    if (image.width() != panelW || image.height() != ph || image.bytesPerLine() != panelW * 4) return;
+    if (image.width() != panelW || image.height() != ph || image.bytesPerLine() != panelW * 4) {
+      blocked(QString("the page's picture was %1x%2, not %3x%4").arg(image.width()).arg(image.height()).arg(panelW).arg(ph));
+      return;
+    }
     // The rounded corners are transparent; require the centre to be fully painted before
     // showing a new frame so a partially rendered page cannot flash through the panel.
     // A page with a closed module is mostly empty on purpose; the gap between the Command Bar
@@ -1719,7 +1744,10 @@ int main(int argc, char **argv) {
           ++samples;
           if (pixels[(y * panelW + x) * 4 + 3] != 255) ++clear;
         }
-      if (clear * 5 > samples) return;
+      if (clear * 5 > samples) {
+        blocked(QString("the page is not painted: %1 of %2 samples clear").arg(clear).arg(samples));
+        return;
+      }
     }
     layoutInFlight = false;  // the last layout is drawn: the next may be asked for
     // Resizing ends once the page is drawn for the final size: the surfaces go back to their
@@ -1776,10 +1804,11 @@ int main(int argc, char **argv) {
       if (panelCanvas) {
         fillCanvas(panelCanvasImage, kPageW, kTexH, pixels, panelW, ph);
         if (!uploader.upload(overlay, handle, panelCanvasImage.constBits(), kPageW, kTexH) &&
-            !rawUpload(handle, panelCanvasImage)) return;
+            !rawUpload(handle, panelCanvasImage)) { blocked("its texture upload failed"); return; }
         panelTex = {kPageW, kTexH, density};
         panelPose.setShowLimit(kPageW / density, kTexH / density);
       } else if (!uploader.upload(overlay, handle, pixels, panelW, ph) && !rawUpload(handle, image)) {
+        blocked("its texture upload failed");
         return;
       }
     }
@@ -1806,7 +1835,10 @@ int main(int argc, char **argv) {
     }
     applySizingBounds();
     previousImageHash = hash;
-    if (!shown && !stowed && overlay->ShowOverlay(handle) == vr::VROverlayError_None) {
+    vr::EVROverlayError shownError = vr::VROverlayError_None;
+    if (!shown && !stowed && (shownError = overlay->ShowOverlay(handle)) != vr::VROverlayError_None)
+      blocked(QString("SteamVR did not show it: ") + overlay->GetOverlayErrorNameFromEnum(shownError));
+    if (!shown && !stowed && shownError == vr::VROverlayError_None) {
       shown = true;
       sendLine(QJsonObject{{"type", "shown"}, {"width", panelW}, {"height", ph},
                            {"texture", uploader.ready ? "vulkan" : "raw"}});

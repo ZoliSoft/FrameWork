@@ -10,8 +10,17 @@ from unittest.mock import AsyncMock, patch
 
 from framework.config import Store
 from framework.monitor_input import MonitorGripInput
+
+_real_leftovers = MonitorGripInput.leftover_mailboxes  # (before setUpModule replaces it)
 from framework.screen_docking import validate_attachments
 from framework.server import FrameWork
+
+
+def setUpModule():
+    # The reader's search of SteamVR's log for older subscriptions: none, without running journalctl.
+    patcher = patch.object(MonitorGripInput, 'leftover_mailboxes', staticmethod(lambda runner=None: []))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def event(**components):
@@ -331,3 +340,52 @@ class GripBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(source.connected)
         self.assertFalse(source.hands)
         self.assertEqual(sum('request_input_state_updates' in s for s in socket.sent), 2)
+        # SteamVR keeps sending until a subscription is cancelled (closing does not end it): the
+        # reader cancels its fixed mailbox's subscriptions before it subscribes and before it closes.
+        kinds = [s.split('"type": "')[1].split('"')[0] for s in socket.sent if s.startswith('mailbox_send')]
+        self.assertEqual(kinds, ['cancel_input_state_updates'] * 2 + ['request_input_state_updates'] * 2 +
+                         ['cancel_input_state_updates'] * 2)
+        self.assertTrue(all('framework_monitor_grip/frame' in s for s in socket.sent))
+
+    async def test_reader_cancels_older_versions_leftover_subscriptions_once(self):
+        old = 'framework_monitor_grip/' + 'ab' * 16
+        class Socket:
+            writer = type('Writer', (), {'close': lambda self: None})()
+            def __init__(self): self.sent = []
+            async def _frame(self, opcode, data): self.sent.append(data.decode())
+            async def recv(self): return None  # (closed at once: the reader connects again)
+            async def close(self): pass
+        sockets = [Socket(), Socket()]
+        source = MonitorGripInput();source.set_enabled(True)
+        with patch.object(MonitorGripInput, 'leftover_mailboxes', staticmethod(lambda runner=None: [old])), \
+                patch.object(source, 'connect', new=AsyncMock(side_effect=sockets + [asyncio.CancelledError()])), \
+                patch('framework.monitor_input.RETRY_SECONDS', .001):
+            await asyncio.gather(source.run(), return_exceptions=True)
+        self.assertEqual(sum(old in s and 'cancel_input_state_updates' in s for s in sockets[0].sent), 2)
+        self.assertFalse(any(old in s for s in sockets[1].sent))
+
+    def test_leftover_mailboxes_come_from_steamvrs_log(self):
+        one, two = 'framework_monitor_grip/' + '1f' * 16, 'framework_monitor_grip/' + '7c' * 16
+        log = ''.join(f'[Info] - Unhandled message of type update_component_states was sent to {name}, but there '
+                      'was nothing to start\n' for name in (one, two, one, 'framework_monitor_grip/frame'))
+        calls = []
+        def runner(command, **_):
+            calls.append(command)
+            return type('Result', (), {'stdout': log})()
+        self.assertEqual(_real_leftovers(runner), [one, two])
+        self.assertIn('vrwebhelper_main', calls[0])
+        def missing(*_, **__): raise FileNotFoundError('journalctl')
+        self.assertEqual(_real_leftovers(missing), [])
+
+
+class MonitorRequestWaitTest(unittest.TestCase):
+    def test_monitor_requests_are_awaited_without_shield(self):
+        # Python logs a shielded task's failure after its waiter timed out as an unhandled
+        # traceback (seen on the Frame whenever the PC was unreachable): the monitor watcher waits
+        # with asyncio.wait and reads the result itself.
+        source = (Path(__file__).resolve().parents[1] / 'framework' / 'server.py').read_text()
+        body = source[source.index('    async def watch_monitors(self):'):]
+        body = body[:body.index('\n    async def ', 10)]
+        self.assertNotIn('asyncio.shield(', body)
+        self.assertIn('done,_=await asyncio.wait({pending},timeout=0.5)', body)
+        self.assertIn('reply=pending.result()', body)

@@ -81,26 +81,31 @@
   // The Command Bar and the Panel mount in slots (top or bottom, left or right); the clock and
   // battery cards, shown while the Command Bar is not, go at any of eight places.
   const VISOR_ITEMS = [
-    ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
+    ['bar','Command Bar','The clock, battery and quick actions; grows away from its slot.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it (toward the middle and down unless set below), its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves the open Panel on its own; Move Modules moves the button.',
+    ['panel','Panel','The FrameWork button, which opens the Visor’s own Panel.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
-    ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
-    ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.'],
-    ['diagnostics','Diagnostics','A card with SteamVR’s frame timing, as its performance graph shows it: the game’s frame rate, ' +
-      'CPU and GPU frame times against the frame’s budget, how many frames were reprojected or dropped, and a graph of each ' +
-      '(amber over budget or reprojected, red dropped). An aux button can show and hide it.'],
-    ['system','System','A card with the Frame’s CPU and GPU load, their temperatures and memory in use.'],
-    ['controllers','Controllers','A card with each controller’s battery, once SteamVR sees them.'],
-    ['network','Network','A card with the Wi-Fi signal, band and speed, and whether a PC stream is running.'],
-    ['notifications','Notifications','A card with Steam’s latest notification. It shows for 10 seconds when one arrives, ' +
-      'and the latest while interacting; on Look, the latest whenever you look toward it.']];
+    ['clock','Clock','The time, while the Command Bar is off the Visor.'],
+    ['battery','Battery','The headset’s charge, while the Command Bar is off the Visor.'],
+    ['diagnostics','Diagnostics','Frame rate and CPU and GPU frame times, as SteamVR’s graph shows them.'],
+    ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
+    ['controllers','Controllers','Each controller’s battery.'],
+    ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+  const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
+  // A module's row while it is on: where it is and when it shows.
+  function visorSummary(current, slots) {
+    const place = current.place === 'free' ? 'Free' : slots ? slots.find(s => s[0] === current.place)?.[1] :
+      VISOR_PLACES.find(p => p?.[0] === current.place)?.[2];
+    return [place, VISOR_SHOW[current.show || 'always'], (current.opacity ?? 100) < 100 ? current.opacity + '%' : '']
+      .filter(Boolean).join(' · ');
+  }
   // The eye tracking's state for Look modules (the native panel's report).
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
-    waiting:'Waiting for eye tracking. It starts once the headset is on; check Eye Tracking is on in Settings → General.',
+    waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
     tracking:'Eye tracking is working.',
-    unavailable:'Eye tracking is not available: SteamVR did not give FrameWork the gaze. Update SteamVR, then FrameWork.'};
+    unavailable:'Eye tracking is not available from SteamVR. Update SteamVR, then FrameWork.'};
   const VISOR_BUTTON_NAMES = {grip:'Grip', trigger:'Trigger', thumbstick:'Stick Click', bumper:'Bumper', a:'A', b:'B',
     x:'X', y:'Y', menu:'Menu', view:'View', dpad_up:'D-pad Up', dpad_down:'D-pad Down', dpad_left:'D-pad Left',
     dpad_right:'D-pad Right'};
@@ -132,17 +137,15 @@
     const off = !visor.enabled, chord = visor.chord || {buttons:[], hold_ms:2000};
     group('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
-        hint:'FrameWork in view wherever you look. Hold the button chord to point at it; it lets the controllers go again ' +
-          'with the same chord or when left unused.'});
+        hint:'FrameWork held in view. Hold the button chord below to use it.'});
       if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
         'fw-muted'));
       if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
-        hint:'Unlocked, every module shows in the headset and the laser moves it: point at it, hold the trigger, move it, let go. ' +
-          'It turns interaction on; switching this off, or interaction turning off, locks the Visor again.' +
-          (desktopControls ? ' Here, drag modules on the map beside this instead.' : '')});
+        hint:desktopControls ? 'Shows every module in the headset. Here, drag them on the map.' :
+          'Shows every module: point at one, hold the trigger and move it.'});
       setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
         ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
-        'Hard stays fixed in view. Soft waits until you turn past a few degrees, then catches up.');
+        'Soft catches up once you turn past a few degrees.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
     });
@@ -150,14 +153,12 @@
       const edges = visor.edges || {side:30, top:20, bottom:20};
       const degrees = value => value + '°';
       setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
-        side => setVisor({edges:{side}}), off), 'The Panel and the left and right places sit here.');
+        side => setVisor({edges:{side}}), off), 'Where the Panel and side places sit.');
       setting('Top', slideControl('Visor top edge', 5, 50, 1, edges.top ?? 20, degrees,
         top => setVisor({edges:{top}}), off));
       setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
         bottom => setVisor({edges:{bottom}}), off));
-      block(node('p', 'How far out the Visor reaches, in degrees from the middle of your view. Set each to the edge of what ' +
-        'you can see: a frame shows where the edges are for a few seconds after each change.', 'fw-muted'));
-    });
+    }, 'Degrees from the middle of view');
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
@@ -181,25 +182,23 @@
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
         fitted ? 'Calibrated' + (drift ? `, and checked (turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°).` : '.') :
         'Not calibrated: you may need to look past a module to show it.';
-      setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])),
-        status + (running ? '' : ' Calibrate: a target shows at 25 places in turn, out to the corners (about 45 seconds); ' +
-          'look at each until it moves. Quick Check: five targets (about 10 seconds) for how the headset sits now, kept on ' +
-          'top of the calibration: run it after putting the headset on, or when the ring seems off. The gaze ring then shows ' +
-          'where the Visor sees you look for 10 seconds.'));
+      const calibration = setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])), status,
+        {stack:true});
+      if (!running) calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s. Quick Check: 5 ' +
+        'targets, after putting the headset on.', 'fw-set-hint'));
       // The gaze ring: where the Visor sees you look, and how much a look forgives.
       setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
         ring => setVisor({look:{ring}}), off),
-        'A module on Look shows once any part of the ring is in its zone: a larger ring is more forgiving. Once shown, ' +
-        'looking at it keeps it.');
+        'A larger ring shows Look modules more easily.');
       setting('Show Ring', segmented('Show the gaze ring', [['moving','Moving','While Move Modules is on'],['always','Always'],
         ['never','Never']], look.ring_show || 'moving', ring_show => setVisor({look:{ring_show}}), off),
-        'Always shows it in the headset wherever you look, to check the eye tracking.');
+        'Always: shows where you look, to check the tracking.');
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
-        'How long a look into a zone takes to show its module.');
+        'How long a look takes to show a module.');
       setting('Stays For', slideControl('Stay time after looking away', 0, 10, 0.5, (look.linger_ms ?? 1500) / 1000,
         value => value.toFixed(1) + ' s', value => setVisor({look:{linger_ms:Math.round(value * 10) * 100}}), off),
-        'After you look away.');
+        'How long it stays after you look away.');
     });
     group('Button Chord', () => {
       const chosen = new Set(chord.buttons || []);
@@ -222,62 +221,75 @@
       }
       setting('Hold For', slideControl('Chord hold time', 0, 5, 0.1, (chord.hold_ms ?? 2000) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({chord:{hold_ms:Math.round(value * 10) * 100}}), off),
-        'Instant turns interaction on as soon as every button is down.');
+        'Instant: on as soon as every button is down.');
       setting('Turn Off After', slideControl('Turn interaction off after', 0, 120, 5, visor.idle_seconds ?? 20,
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
-        'Unused for this long, the Visor lets the controllers go.');
-      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons. The game still sees ' +
-        'these presses, so pick buttons it does not need while you hold them.', 'fw-muted'));
+        'Unused this long, the controllers go back to the game.');
+      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons; the game still ' +
+        'sees them.', 'fw-muted'));
+    }, 'Turns interaction on and off');
+    // Every module as one row (its switch, and what it shows when on); its options open under it.
+    group('Modules', () => {
+      for (const [item, label, hint, slots] of VISOR_ITEMS) {
+        // (An older FrameWork on the Frame has no such card.)
+        if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
+        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && visorOpen.has(item);
+        const toggle = switchInput(on, 'Show ' + label + ' on the Visor');
+        toggle.disabled = off;
+        toggle.addEventListener('change', () => { toggle.disabled = true; setVisor({items:{[item]:{on:toggle.checked}}}); });
+        let more = null;
+        if (on) {
+          more = action('Options', () => { if (!visorOpen.delete(item)) visorOpen.add(item); render(); },
+            'fw-disclose' + (open ? ' fw-open' : ''));
+          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
+        }
+        const row = setting(label, [more, toggle], on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
+        row.dataset.fwVisorModule = item;
+        if (open) {
+          const sub = node('div', null, 'fw-subsettings'), outer = content;
+          content.appendChild(sub); content = sub;
+          try { visorModuleOptions(item, label, current, slots, off); } finally { content = outer; }
+        }
+      }
     });
-    for (const [item, label, hint, slots] of VISOR_ITEMS) {
-      // (An older FrameWork on the Frame has no such card.)
-      if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
-      const current = visor.items?.[item] || {};
-      group(label, () => {
-        switchSetting('Show ' + label, current.on !== false, on => setVisor({items:{[item]:{on}}}),
-          {hint, aria:'Show ' + label + ' on the Visor', disabled:off});
-        if (current.on === false) return;
-        const freeHint = current.place === 'free' ? `Free, at ${visorDegrees(current.at?.x)}° across and ${visorDegrees(current.at?.y)}° up. ` +
-          (desktopControls ? 'Drag it on the map to move it.' : 'Turn on Move Modules to drag it.') : '';
-        if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
-          place => setVisorPlace(item, place), off), freeHint);
-        else setting('Place', visorPlaces(item, current, off), freeHint || 'Where in view; the middle is Free.');
-        setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
-          ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
-          'Interacting: only while the chord has interaction on. Look: when you look into its zone (eye tracking), ' +
-          'and while interacting.');
-        if (current.show === 'look') {
-          const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-          const same = sides.every(v => v === sides[0]);
-          setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
-            value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-            'How far round it a look counts, within the edges' + (same ? '.' : ' (its sides differ; this sets all four).') +
-            (desktopControls ? ' Drag a side of its zone on the map to set that side alone.' :
-              ' Turn on Move Modules to see the zones in the headset.'));
-        }
-        if (item === 'panel') {
-          // Where the open Panel stands: beside its button, or where it was moved on its own.
-          const openAt = current.open_at;
-          const beside = action('Beside the Button', () => setVisor({items:{panel:{open_at:null}}}), '', off || !openAt);
-          beside.setAttribute('aria-label', 'Open the Visor\'s Panel beside its button again');
-          setting('Panel Place', beside, openAt ?
-            `Moved on its own: its corner by the rail at ${visorDegrees(openAt.x)}° across and ${visorDegrees(openAt.y)}° up. ` +
-              'It opens there; its button stays where it is.' :
-            'Beside its button. Hold the open Panel\'s grip to move it on its own (or point and drag with Move Modules on).');
-          // Which way the Visor's Panel opens from its button (or from where it was moved): across and up or down.
-          const expand = {x:'auto', y:'auto', ...(current.expand || {})};
-          setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
-            ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
-            'Auto opens toward the middle of the view.');
-          setting('Opens Up or Down', segmented('Panel opens up or down', [['auto','Auto','Up below the middle of the view, else down'],
-            ['down','Down'],['up','Up']], expand.y, y => setVisor({items:{panel:{expand:{y}}}}), off),
-            'Down: its top level with the button. Up: its bottom level with the button, for a button low in view. ' +
-            'Auto opens up when the button is below the middle of the view.');
-        }
-        setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
-          opacity => setVisor({items:{[item]:{opacity}}}), off));
-      });
+  }
+  // A module's options: where it is, when it shows, its look zone (on Look), the Panel's own, opacity.
+  function visorModuleOptions(item, label, current, slots, off) {
+    if (item !== 'bar' && item !== 'panel') block(node('p', VISOR_ITEMS.find(i => i[0] === item)[2], 'fw-muted'));
+    const freeHint = current.place === 'free' ? `Free, at ${visorDegrees(current.at?.x)}°, ${visorDegrees(current.at?.y)}°. ` +
+      (desktopControls ? 'Drag it on the map.' : 'Move it with Move Modules.') : '';
+    if (slots) setting('Slot', segmented(label + ' slot', [...slots, ['free', 'Free', label + ' where you put it']], current.place,
+      place => setVisorPlace(item, place), off), freeHint);
+    else setting('Place', visorPlaces(item, current, off), freeHint || 'The middle is Free.');
+    setting('Visible', segmented(label + ' visible', [['always','Always'],['armed','Interacting'],
+      ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
+      'Look: when you look toward it, and while interacting.');
+    if (current.show === 'look') {
+      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
+      const same = sides.every(v => v === sides[0]);
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+        value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
+        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
+        (desktopControls ? ' Drag its sides on the map.' : ''));
     }
+    if (item === 'panel') {
+      // Where the open Panel stands: beside its button, or where it was moved on its own.
+      const openAt = current.open_at;
+      const beside = action('Beside the Button', () => setVisor({items:{panel:{open_at:null}}}), '', off || !openAt);
+      beside.setAttribute('aria-label', 'Open the Visor\'s Panel beside its button again');
+      setting('Panel Place', beside, openAt ? `Moved: opens at ${visorDegrees(openAt.x)}°, ${visorDegrees(openAt.y)}°.` :
+        'Beside its button. Drag the open Panel’s grip to move it.');
+      // Which way the Visor's Panel opens from its button (or from where it was moved): across and up or down.
+      const expand = {x:'auto', y:'auto', ...(current.expand || {})};
+      setting('Opens Across', segmented('Panel opens across', [['auto','Auto','Toward the middle of the view'],
+        ['left','Left'],['right','Right']], expand.x, x => setVisor({items:{panel:{expand:{x}}}}), off),
+        'Auto: toward the middle of the view.');
+      setting('Opens Up or Down', segmented('Panel opens up or down', [['auto','Auto','Up below the middle of the view, else down'],
+        ['down','Down'],['up','Up']], expand.y, y => setVisor({items:{panel:{expand:{y}}}}), off),
+        'Auto: up when the button is low in view.');
+    }
+    setting('Opacity', slideControl(label + ' opacity', 20, 100, 5, current.opacity ?? 100, value => value + '%',
+      opacity => setVisor({items:{[item]:{opacity}}}), off));
   }
   // Frame Controls → Visor, its VR Preview: a map of the wearer's view as the headset draws it,
   // on the Visor's plane a metre out (flat, so the edges' frame is the rectangle the headset shows,
@@ -598,9 +610,8 @@
       svg.appendChild(text(x, y, row.map(box => names[box.item]).join(' · '), {'font-size':5.5, 'text-anchor':anchor}));
     }
     block(svg);
-    block(node('p', 'As the headset shows it. Drag a module to place it freely; drag the side of a shaded look zone to ' +
-      'change how far it reaches. Outlines: solid, always shown; dashed, while interacting; dotted, on a look. ' +
-      'The dashed frame is the edges.', 'fw-muted'));
+    block(node('p', 'Drag a module to place it; drag a shaded zone’s side to resize it. Outlines: solid always, ' +
+      'dashed while interacting, dotted on a look.', 'fw-muted'));
     group('In View', () => {
       for (const [item, label] of VISOR_ITEMS) {
         const current = items[item] || {};
@@ -686,7 +697,8 @@
           action('Cancel', () => { frameUpdatesConfirm = false; render(); }));
       }
       if (check.available && check.notes) {
-        const toggle = action((frameNotesOpen ? 'Hide' : 'Show') + ' ▾', () => { frameNotesOpen = !frameNotesOpen; render(); }, 'fw-swatch-button');
+        const toggle = action(frameNotesOpen ? 'Hide' : 'Show', () => { frameNotesOpen = !frameNotesOpen; render(); }, 'fw-swatch-button');
+        toggle.appendChild(chevron(frameNotesOpen));
         toggle.setAttribute('aria-label', "What's New"); toggle.setAttribute('aria-expanded', String(frameNotesOpen));
         setting("What's New", toggle, 'What changed since ' + u.version + '.');
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
@@ -714,8 +726,8 @@
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','Settings for the Panel, Command Bar, Bracers and Visor are in Systems, beside their VR preview. Folders, '+
-      'backups and the PC capture service are in Settings → PC Companion, and updates in the Updates tab.','fw-muted'));
+    if(pcSettings)block(node('p','The Panel, Command Bar, Bracers and Visor are set up in Systems; folders, backups and '+
+      'PC capture in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -740,8 +752,7 @@
         }
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
-            hint:'While streaming, the Panel and Command Bar step aside on the PC’s Desktop, Library and Settings ' +
-              'tabs, where docking can’t attach. The FrameWork button brings them back.'});
+            hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
         block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
           'fw-muted'));
       });
@@ -760,7 +771,7 @@
         const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
         toggle.setAttribute('aria-label', 'Ignored Apps');
         toggle.setAttribute('aria-expanded', String(ignoredOpen));
-        toggle.appendChild(node('span', (ignoredOpen ? 'Hide' : 'Show') + ' ▾'));
+        append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
         setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
         if (ignoredOpen) {
           const body = block();
@@ -794,8 +805,7 @@
       group('Monitors', () => {
         switchSetting('Frame Integration', screensEnabled(), enabled =>
           request('set_module_enabled', {module_id:'screens', enabled}),
-          {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame. Turn this and '+
-            'the PC Capture Service off to disable Monitors completely.'});
+          {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
         if (pcSettings) return;  // the PC's own switch is in Settings → PC Companion → Monitors
         if (typeof monitorService?.enabled === 'boolean') {
           switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
@@ -804,7 +814,7 @@
           setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
             monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
         }
-        block(node('p', 'With PC capture disabled, monitors stop rendering and capturing. Quit SteamVR normally to release all monitor resources; they stay off next session. Other FrameWork modules keep running.', 'fw-muted'));
+        block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
       });
       if(!pcSettings){
       group('Storage', () => {

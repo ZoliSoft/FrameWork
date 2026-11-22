@@ -39,6 +39,23 @@ def debugger_exposures():
     return exposed
 
 
+# SteamOS's own forwards of Steam's and SteamVR's debugger ports to the network: Steam's Developer
+# Mode turns them on (steamos-devkit-mode), again after a SteamOS update clears its record of it.
+PORT_FORWARDS = {'8081': 'steam-web-debug-portforward.service', '8088': 'steamvr-web-debug-portforward.service'}
+
+
+def exposure_message(exposed):
+    """Why the install stops for `exposed` listeners, and, for SteamOS's forwards, how to end them."""
+    message = ('Debugger listener exposed beyond loopback: ' + ', '.join(exposed) + '. Anyone on the network '
+               'could control Steam through it, so FrameWork will not install.')
+    units = sorted({unit for local in exposed for port, unit in PORT_FORWARDS.items() if local.endswith(':' + port)})
+    if units:
+        message += (' These are SteamOS\'s debugger port forwards, which Steam\'s Developer Mode turns on (again after '
+                    'a SteamOS update). Turn them off on the Frame (SSH and Developer Mode stay on): '
+                    'sudo systemctl disable --now ' + ' '.join(units))
+    return message
+
+
 def target_pages(tabs):
     found = {}
     for name, overlay in TARGETS.items():
@@ -76,7 +93,7 @@ async def preflight():
     except (OSError, subprocess.SubprocessError) as error:
         raise RuntimeError('Could not audit debugger listeners with ss -ltnH') from error
     if exposed:
-        raise RuntimeError('Debugger listener exposed beyond loopback: ' + ', '.join(exposed))
+        raise RuntimeError(exposure_message(exposed))
     print('Debugger listeners: no non-loopback exposure detected')
     found = target_pages(await pages(8080))
     for name, tab in found.items():

@@ -26,6 +26,11 @@ class PreflightTests(unittest.TestCase):
         with patch('frameworkctl.subprocess.run', return_value=subprocess.CompletedProcess(
                 ['ss', '-ltnH'], 0, stdout=output)):
             self.assertEqual(frameworkctl.debugger_exposures(), ['0.0.0.0:8088'])
+        # SteamOS's own forwards (Steam's Developer Mode): the message says how to turn them off.
+        message = frameworkctl.exposure_message(['0.0.0.0:8081', '0.0.0.0:8088'])
+        self.assertIn('sudo systemctl disable --now steam-web-debug-portforward.service '
+                      'steamvr-web-debug-portforward.service', message)
+        self.assertNotIn('systemctl', frameworkctl.exposure_message(['0.0.0.0:8080']))
 
     def test_duplicate_target_is_rejected(self):
         main = self.page('valve.steam.gamepadui.main', 'main')

@@ -6,6 +6,12 @@
   }
   function append(parent, ...children) { for (const child of children) parent.appendChild(child); return parent; }
   function line(...children) { return append(node('div', null, 'fw-row'), ...children); }
+  // A dropdown's or disclosure's chevron: down while closed, turned up while open.
+  function chevron(open, cls = '') {
+    const mark = node('span', null, 'fw-chevron' + (open ? ' fw-open' : '') + (cls ? ' ' + cls : ''));
+    mark.setAttribute('aria-hidden', 'true');
+    return mark;
+  }
   // The headset draws this page in software: anything rebuilt is laid out and repainted again
   // even when it looks the same, and a window-wide Command Bar is wide. A fresh build of the
   // bar or the rail is compared with what is showing; elements that match stay in place and

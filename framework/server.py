@@ -1124,10 +1124,16 @@ class FrameWork(*MIXINS):
                             customization=self.store.state['modules'].get('customization',{})
                             palette=theme_colors(customization if customization.get('enabled',True) else {})
                             pending=asyncio.create_task(asyncio.to_thread(sample_monitors,{'inactive':palette.get('text','#f4f8ff'),'accent':palette.get('accent','#a675ff'),'blue':palette.get('blue','#30b9ff')},outgoing))
+                        # Waited for without cancelling it (a request in a thread cannot be stopped), and
+                        # without asyncio.shield: Python logs a shielded request's later failure (the PC
+                        # unreachable) as an unhandled traceback. Its result is read once it is done.
+                        done,_=await asyncio.wait({pending},timeout=0.5)
+                        if not done:
+                            raise TimeoutError('The PC did not answer in time.')
                         try:
-                            reply=await asyncio.wait_for(asyncio.shield(pending),0.5)
+                            reply=pending.result()
                         finally:
-                            if pending.done():pending=None
+                            pending=None
                         idle=reply.get('snapshot') is None  # the PC's monitor helper is not running
                         local=self.overlay.monitor_tracking
                         if time.monotonic()-self.overlay.monitor_tracking_at>0.3 or time.monotonic()-started>0.25:
