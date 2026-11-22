@@ -1,8 +1,8 @@
-# FrameWork — Modular Steam Frame Customization Platform
+# FrameWork: Modular Steam Frame Customization Platform
 
 > Historical plan. [Roadmap v0.5](FrameWork_Master_Roadmap_v0.5.md) records the current application state and November 9 dossier decisions. The release targets and pre-install status below are superseded.
 
-**Consolidated master roadmap v0.4 — 2026-11-07 (Pacific)**  
+**Consolidated master roadmap v0.4, 2026-11-07 (Pacific)**  
 **Target:** Steam Frame / ARM64 SteamOS / SteamVR  
 **Maturity:** Research and architecture. No FrameWork installation or live-device proof has been performed.  
 **Supersedes:** v0.3 master roadmap; retains the modular platform, Dock/Folders, Fan Control, Startup Studio, Theme Studio and navigation plans. Adds three **confirmed active** modules: unified Connection Health, Quick Controls and System Dashboard. Moves other optional feature ideas out of the active roadmap.
@@ -65,7 +65,7 @@
 
 **Recommendation:** Target native-looking bottom dock folders first; retain an independent side drawer as a safe fallback. Treat Steam's left navigation as a distinct adapter. Avoid building the entire product around one DOM selector or one unofficial plugin loader.
 
-## 4. Core platform architecture — `framework.core`
+## 4. Core platform architecture: `framework.core`
 
 ```text
 Steam / SteamVR shell (Valve-owned; modified only in memory)
@@ -97,13 +97,13 @@ FrameWork Core (user service, per-user state)
 
 **Local state:**
 
-- `~/.config/framework-steamframe/` — global settings, module manifests, user-selected profiles.
-- `~/.local/share/framework-steamframe/modules/<module-id>/` — application-owned code/assets (never copy into Valve's installed bundles).
-- `~/.local/state/framework-steamframe/` — logs, acceptance receipts, compatibility signatures, backups, safe-mode status.
-- `~/.config/systemd/user/framework-steamframe.service` — main user-level runtime.
+- `~/.config/framework-steamframe/`: global settings, module manifests, user-selected profiles.
+- `~/.local/share/framework-steamframe/modules/<module-id>/`: application-owned code/assets (never copy into Valve's installed bundles).
+- `~/.local/state/framework-steamframe/`: logs, acceptance receipts, compatibility signatures, backups, safe-mode status.
+- `~/.config/systemd/user/framework-steamframe.service`: main user-level runtime.
 - Optional protected fan controller is a *separate*, minimal, explicitly installed service with a distinct rollback/restore contract; never a magic root shell inside plugins.
 
-**Module manifest — proposed contract (illustrative only):**
+**Module manifest, proposed contract (illustrative only):**
 
 ```json
 {
@@ -134,7 +134,7 @@ FrameWork Core (user service, per-user state)
 
 ## 5. First-class modules and contracts
 
-### 5.1 `framework.dock` — folders and taskbar consolidation (P0)
+### 5.1 `framework.dock`: folders and taskbar consolidation (P0)
 
 - Create, rename, reorder, pin and delete multiple folders; different presentation locations (dock, sidebar, quick access).
 - Differentiate saved launch shortcuts, currently running windows/panels and OpenVR overlays by stable identity where possible; do not store session-only IDs as persistent identifiers.
@@ -145,7 +145,7 @@ FrameWork Core (user service, per-user state)
 
 **Primary acceptance test:** Auxiliary Button Configuration, Knockthrough and another utility each run; all native entries can be grouped into one folder, all remain reachable/closable, and disabling the module immediately restores stock icons.
 
-### 5.2 `framework.fan` — reliable thermal management (P0, staged)
+### 5.2 `framework.fan`: reliable thermal management (P0, staged)
 
 **Primary requirement:** More predictable behavior than the user's current Framey fan integration, without compromising Valve's protective cooling controls.
 
@@ -159,7 +159,7 @@ FrameWork Core (user service, per-user state)
 
 **Gate before any fan writes:** complete baseline receipt; known-good stock restore; proof of exclusive authority; privileged-service security review; manual opt-in; thermal fail-safe tests.
 
-### 5.3 `framework.startup` — Startup Studio (P1)
+### 5.3 `framework.startup`: Startup Studio (P1)
 
 **Confirmed reference:** `Blackskydk/steam-frame-intro` demonstrates a headset-relative OpenVR overlay after the compositor starts. Published tests were performed on a particular Frame software build, but its packaged installer was *not* fully clean-boot tested; treat it as an experiment, not a turnkey dependency.
 
@@ -173,7 +173,7 @@ FrameWork Core (user service, per-user state)
 
 **Gate:** full cold-boot test with an *installed official movie*, custom clip, mute/shuffle, startup failure injection, restore/uninstall and Steam service restart. Entitlement-related asset discovery remains a separate research ticket.
 
-### 5.4 `framework.theme` — Theme Studio (P1)
+### 5.4 `framework.theme`: Theme Studio (P1)
 
 **Technology:** compiled, scoped CSS injected through verified Steam/SteamVR UI contexts, plus a shared FrameWork color-token system. Refer to CSSLoader/Millennium conceptually; neither is verified as directly portable to the Frame runtime.
 
@@ -186,13 +186,13 @@ FrameWork Core (user service, per-user state)
 
 **Gate:** all module panels use the same semantic palette; color previews and rollback work; no broken focus or unreadable text in Steam/SteamVR after reload; Framey still works when FrameWork Theme Studio is disabled.
 
-### 5.5 `framework.navigation` — left rail, quick launch and contextual layouts (P1)
+### 5.5 `framework.navigation`: left rail, quick launch and contextual layouts (P1)
 
 - Native left menu injection only after verified routing/focus integration, with independent FrameWork drawer as the guaranteed fallback.
 - One module registry supplies all UI surfaces; no separate folder/launcher databases for dock and sidebar.
 - Support gaming, productivity, desktop streaming and troubleshooting profiles, explicitly invoked by the user first; automation later with permissions and careful context detection.
 
-### 5.6 `framework.connection` — Connection Health (P1, target v0.7)
+### 5.6 `framework.connection`: Connection Health (P1, target v0.7)
 
 **Scope decision:** Wi-Fi / network Connection Health and PCVR Streaming Monitor are **one module**, not two packages, services or settings pages. They can have internal feature adapters and tabs, but share an event timeline, session identifier, settings, diagnostics and export format.
 
@@ -207,7 +207,7 @@ FrameWork Core (user service, per-user state)
 
 **Gate:** Reproduce a controlled local network degradation or replay known-quality test logs and demonstrate a coherent incident timeline that accurately distinguishes measured RTT/loss, Wi-Fi events and stream metrics; no fabricated fields, privacy leaks or measurable PCVR performance regression. Verify each exposed metric against its source on the actual device.
 
-### 5.7 `framework.quick` — Quick Controls (P1, target v0.8)
+### 5.7 `framework.quick`: Quick Controls (P1, target v0.8)
 
 - **Shared action registry:** use Core's typed action descriptors (`id`, title, target, capability, current state, availability, reversible/unsafe classification). This is a user interface for existing module and approved system actions, **not** a second fan/network/system control implementation.
 - **User experience:** headset-first quick panel launched from dock, left rail or FrameWork drawer; customizable action order, pinned favorites, toggle/button/slider state, controller/laser focus and clear confirmation/error feedback.
@@ -217,7 +217,7 @@ FrameWork Core (user service, per-user state)
 
 **Gate:** A selection of independently provided actions from at least three modules can be pinned, invoked, verified and cleanly deregistered; disconnected/unavailable controls are disabled with an explanation. Unsupported hardware settings are not shown as functional.
 
-### 5.8 `framework.status` — System Dashboard (P1, target v0.8)
+### 5.8 `framework.status`: System Dashboard (P1, target v0.8)
 
 - **Unified overview:** battery charge and available charging state, CPU/GPU load and temperature if exposed, memory, storage, fan RPM/PWM/controller health and stream/network state, with clear units, labels, timestamps and source descriptions.
 - **Shared data plane:** consume typed readings from FrameWork's common telemetry registry and existing Fan/Connection modules. Only create a new sensor collector for metrics not already available; polling and permission ownership remain with the originating component.
@@ -267,17 +267,17 @@ The optional PC-side *diagnostic collector* for Connection Health is a scoped fu
 
 | Phase / release target | Main deliverable | Parallel work and acceptance gate |
 |---|---|---|
-| **FW-P0 — Research** | Hardware inventory, Steam/SteamVR UI ownership, Framey/Frame Fan and startup-hook inventory; identify network and streaming telemetry sources | Read-only receipts; no fan writes or persistent UI patches; compatibility and rollback plan |
-| **FW-P1 — Core alpha (`0.1.x`)** | User daemon, module manifest loader, UI slots, isolation, settings, diagnostics, shared telemetry/action registries and patch teardown | Run two synthetic modules; crash/hang one and verify the other/core survive; one publishes a metric and another subscribes |
-| **FW-P2 — Dock (`0.2.x`)** | Multiple folders, persistent shortcuts, switch/close, stable identities | Three folders survive two restarts; UI disable restores originals |
-| **FW-P3 — Consolidation (`0.3.x`)** | Actual running-icon grouping and optional left panel prototype | Three apps → one icon, all functionality preserved; suspend/reload regression tests |
-| **FW-P4 — Fan (`0.4.x`)** | Fan monitoring first, safe exclusive control second, verified profiles third | Known-good stock restore and fault-injection acceptance required before writer enablement; research starts in P0 |
-| **FW-P5 — Startup (`0.5.x`)** | Steam installed-movie catalog, local media, headset preview, per-boot playback | Full cold-boot test, no double intro, safe uninstall, stock selection restored |
-| **FW-P6 — Themes (`0.6.x`)** | Palette editor, themes, CSS patch slots and high-contrast preset | All FrameWork modules inherit shared tokens; live cancel/restore works |
-| **FW-P7 — Connection Health (`0.7.x`)** | One integrated network + PCVR streaming module, correlated incident timeline, privacy-reviewed export; navigation/drawer integration | Reproduce network/stream trouble, see accurately sourced timeline with no fabricated metrics; preserve controller/laser UI behavior |
-| **FW-P8 — Quick Controls + Dashboard (`0.8.x`)** | Module-driven quick action registry and read-only dashboard subscribing to shared Fan/Connection data | Three-module action test, stale-data handling, no duplicate polling, no unsupported toggles, acceptable performance |
-| **FW-P9 — Beta (`0.9.x`)** | SDK, permissions review, installer, update compatibility matrix and community pilot | Community module cannot bypass permissions in tested threat model; rollback verified |
-| **FW-P10 — v1.0** | Public stable modular platform with seven accepted modules and dependable navigation | Reproducible install, uninstall, update, safety, diagnostics and battery/frame-time test receipts |
+| **FW-P0: Research** | Hardware inventory, Steam/SteamVR UI ownership, Framey/Frame Fan and startup-hook inventory; identify network and streaming telemetry sources | Read-only receipts; no fan writes or persistent UI patches; compatibility and rollback plan |
+| **FW-P1: Core alpha (`0.1.x`)** | User daemon, module manifest loader, UI slots, isolation, settings, diagnostics, shared telemetry/action registries and patch teardown | Run two synthetic modules; crash/hang one and verify the other/core survive; one publishes a metric and another subscribes |
+| **FW-P2: Dock (`0.2.x`)** | Multiple folders, persistent shortcuts, switch/close, stable identities | Three folders survive two restarts; UI disable restores originals |
+| **FW-P3: Consolidation (`0.3.x`)** | Actual running-icon grouping and optional left panel prototype | Three apps → one icon, all functionality preserved; suspend/reload regression tests |
+| **FW-P4: Fan (`0.4.x`)** | Fan monitoring first, safe exclusive control second, verified profiles third | Known-good stock restore and fault-injection acceptance required before writer enablement; research starts in P0 |
+| **FW-P5: Startup (`0.5.x`)** | Steam installed-movie catalog, local media, headset preview, per-boot playback | Full cold-boot test, no double intro, safe uninstall, stock selection restored |
+| **FW-P6: Themes (`0.6.x`)** | Palette editor, themes, CSS patch slots and high-contrast preset | All FrameWork modules inherit shared tokens; live cancel/restore works |
+| **FW-P7: Connection Health (`0.7.x`)** | One integrated network + PCVR streaming module, correlated incident timeline, privacy-reviewed export; navigation/drawer integration | Reproduce network/stream trouble, see accurately sourced timeline with no fabricated metrics; preserve controller/laser UI behavior |
+| **FW-P8: Quick Controls + Dashboard (`0.8.x`)** | Module-driven quick action registry and read-only dashboard subscribing to shared Fan/Connection data | Three-module action test, stale-data handling, no duplicate polling, no unsupported toggles, acceptable performance |
+| **FW-P9: Beta (`0.9.x`)** | SDK, permissions review, installer, update compatibility matrix and community pilot | Community module cannot bypass permissions in tested threat model; rollback verified |
+| **FW-P10: v1.0** | Public stable modular platform with seven accepted modules and dependable navigation | Reproducible install, uninstall, update, safety, diagnostics and battery/frame-time test receipts |
 
 **Delivery policy:** Modules can run in parallel once Core contracts stabilize. The release labels are sequencing targets, not hard promises: a safely read-only Fan Monitor can ship early while privileged fan control remains gated. Connection Health passive read-only collectors and the shared Dashboard metrics registry can be prototyped during Core work without moving their public release forward. Startup Studio research can proceed in parallel. Deferred features are explicitly out of scope.
 

@@ -1,4 +1,4 @@
-# Companion interface and startup reliability — November 19, 2026
+# Companion interface and startup reliability: November 19, 2026
 
 ## Changes
 

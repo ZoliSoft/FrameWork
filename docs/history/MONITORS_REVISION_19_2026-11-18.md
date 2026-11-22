@@ -1,4 +1,4 @@
-# Monitors revision 19 — read Grip independently of Trigger
+# Monitors revision 19: read Grip independently of Trigger
 
 The user confirmed the side Grip is the intended rotation modifier. The live
 revision 17 helper still recorded zero Grip frames after many additional move

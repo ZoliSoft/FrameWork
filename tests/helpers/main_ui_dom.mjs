@@ -30,6 +30,7 @@ export class Element {
   remove() { this.detach(); this.isConnected = false; }
   replaceWith(other) { const index = this.parent.children.indexOf(this); this.parent.children[index] = other; other.parent = this.parent; }
   get parentNode() { return this.parent || null; }
+  contains(other) { for (let at = other; at; at = at.parent) if (at === this) return true; return false; }
   // No layout here: every element reports this box unless a test gives it its own.
   getBoundingClientRect() { return {top:90, bottom:82, left:0, right:400}; }
   click() { if (!this.disabled) this.fire('click'); }

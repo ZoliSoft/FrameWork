@@ -23,6 +23,8 @@ class VulkanUploader {
     vr::Texture_t textures[2]{};
   };
  public:
+  static constexpr int kVisorSlots = 7;
+  int slotCount() const { return int(std::size(surfaces)); }
   ~VulkanUploader() { release(); }
   bool init(int maxWidth, int maxHeight) {
     maxW = maxWidth; maxH = maxHeight;
@@ -112,7 +114,8 @@ class VulkanUploader {
     return true;
   }
   // `slot` 0 is the panel, 1 the detached Command Bar, 2 the wrist's module panel: each surface
-  // needs images of its own (slot 3 is the docking preview),
+  // needs images of its own (slot 3 is the docking preview, 4 the second Bracer's panel, 5 the
+  // Visor's Command Bar, 6 its Panel, from kVisorSlots the Visor's buttons and cards),
   // because SteamVR does not draw one Vulkan image on two surfaces.
   bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph, int slot = 0) {
     if(slot<0 || size_t(slot)>=std::size(surfaces))return false;
@@ -258,7 +261,9 @@ class VulkanUploader {
   }
   struct Retired { VkImage image; VkDeviceMemory memory; qint64 since; };
   std::vector<Retired> retired;
-  Surface surfaces[6];  // panel, bar, Bracer, preview, second Bracer, the Visor's bar
+  // The panel, bar, Bracer, preview, second Bracer, the Visor's bar and Panel (0-6), then the
+  // Visor's own pictures (kVisorSlots); a slot's images are made on its first upload.
+  Surface surfaces[16];
   int maxW = 0, maxH = 0;
   VkInstance instance = VK_NULL_HANDLE;
   VkPhysicalDevice physical = VK_NULL_HANDLE;

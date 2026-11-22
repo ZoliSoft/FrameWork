@@ -1,4 +1,4 @@
-# Monitors interaction update — November 17, 2026
+# Monitors interaction update: November 17, 2026
 
 Revision 13 adds reliable controller-trigger padlocks and unified monitor/Steam drag docking with a preview outline; see [revision 13](MONITORS_REVISION_13_2026-11-18.md). Revision 12 restores interaction during Dashboard/passthrough visibility, adds independent drag docking and breakaway height matching, and simplifies Monitors. See [revision 12](MONITORS_REVISION_12_2026-11-17.md). Revision 10 adds bend grips, direct ray-hit desktop input, faster depth/rotation controls, shared Vulkan resources and simpler menus. See the [revision 10 crash diagnosis and receipt](MONITORS_REVISION_10_2026-11-17.md). Revision 9 introduced dynamic virtual displays and cross-runtime docking. **Monitors** is its own module in the Framework Panel
 and Bracer, with its own rail button. The internal `screens` identifier remains

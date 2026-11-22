@@ -1,4 +1,4 @@
-# Frame Controls interface comparison — 2026-11-12
+# Frame Controls interface comparison: 2026-11-12
 
 The **Frame interface is the design and behavior reference**. PC Frame Controls already uses the same shared panel script, but its wrapper and transport omit native controls, change the presentation and leave some state/assets unsynchronized. Matching version numbers do not establish interface parity.
 

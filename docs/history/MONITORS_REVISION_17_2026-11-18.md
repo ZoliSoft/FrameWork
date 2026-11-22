@@ -1,4 +1,4 @@
-# Monitors revision 17 — controller actions and Dashboard return
+# Monitors revision 17: controller actions and Dashboard return
 
 The loaded revision 16 helper recorded thousands of monitor drag events but zero
 Grip frames on both monitors. Reading more legacy analog components had not

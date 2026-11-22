@@ -1,4 +1,4 @@
-# Bracer fit, two arms and monitor rate budgets — November 19, 2026
+# Bracer fit, two arms and monitor rate budgets: November 19, 2026
 
 ## Bracers
 

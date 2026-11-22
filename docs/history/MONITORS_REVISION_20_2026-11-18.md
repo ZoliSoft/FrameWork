@@ -1,4 +1,4 @@
-# Monitors revision 20 — headset-side Grip relay
+# Monitors revision 20: headset-side Grip relay
 
 ## Confirmed failure boundary
 

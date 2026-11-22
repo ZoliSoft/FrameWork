@@ -337,7 +337,8 @@ class PanelPose {
       const bool sized=!attachedNow || std::abs(width-w)>0.0005f || std::abs(height-h)>0.0005f;
       if(sized && attachedNow && mode==None)sinceWindowSized.restart();
       hold(pose,w,h,curve);last=r;targetDirty=false;setAttached(true);
-      if(sized)applySize();return true;
+      if(sized)applySize();
+      return true;
     }
     return layoutSide(r);
   }

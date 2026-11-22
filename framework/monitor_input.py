@@ -25,6 +25,11 @@ class MonitorGripInput:
         self.connected = False
         self.socket = None
         self.wake = asyncio.Event()
+        # Set by every controller update (the Visor's chord waits on it rather than polling).
+        self.changed = asyncio.Event()
+        # Connections in a row that heard nothing at all (the controllers asleep): each waits
+        # twice as long before trying again, up to 16 s, instead of reconnecting every 3 s.
+        self.quiet = 0
         self.sequence = 0
         self.last_message = float('-inf')
         self.error = ''
@@ -57,6 +62,7 @@ class MonitorGripInput:
         if role is None or not isinstance(components, dict) or not components:
             return
         self.last_message = self.clock()
+        self.changed.set()
         hand = self.hands.setdefault(role, {'known': False, 'click': False, 'value': 0.0, 'grip': False})
         for path, kind in (('/input/grip/click', 'click'), ('/input/grip/value', 'value')):
             if path not in components:
@@ -154,6 +160,7 @@ class MonitorGripInput:
                     continue
                 socket = None
                 receive = None
+                heard = False
                 try:
                     socket = await self.connect()
                     self.socket = socket
@@ -173,6 +180,8 @@ class MonitorGripInput:
                             if message is None:
                                 raise ConnectionError('SteamVR input subscription closed')
                             self.ingest(message)
+                            if self.last_message >= subscribed_at:
+                                heard, self.quiet = True, 0
                             receive = asyncio.create_task(socket.recv())
                         # The input_server mailbox can restart before the websocket
                         # does. Reopen a silent subscription, or request a full
@@ -181,11 +190,14 @@ class MonitorGripInput:
                         # can split a websocket frame and corrupt the connection.
                         now = self.clock()
                         missing = any(not self.hands.get(role, {}).get('known') for role in self.required_roles)
-                        if now - subscribed_at >= SUBSCRIPTION_STALE_SECONDS and (
+                        stale = SUBSCRIPTION_STALE_SECONDS * 2 ** self.quiet
+                        if now - subscribed_at >= stale and (
                                 now - self.last_message >= SUBSCRIPTION_STALE_SECONDS or missing):
                             raise ConnectionError('SteamVR controller subscription stalled; reconnecting')
                 except (OSError, ValueError, ConnectionError, TimeoutError, asyncio.IncompleteReadError) as exc:
                     self.error = str(exc)[:200] or type(exc).__name__
+                    if not heard:
+                        self.quiet = min(self.quiet + 1, 3)
                 finally:
                     if receive:
                         receive.cancel()

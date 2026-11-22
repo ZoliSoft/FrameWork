@@ -1,4 +1,4 @@
-# Monitors revision 11 — locking, independent movement and reclining
+# Monitors revision 11: locking, independent movement and reclining
 
 ## Changes
 

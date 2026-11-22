@@ -131,7 +131,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.0.30-beta.11'
+VERSION='v1.0.30-beta.12'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -228,7 +228,7 @@ mv -- "$STAGE" "$RELEASE"
 ln -s "$RELEASE" "$TMP_LINK"
 mv -Tf -- "$TMP_LINK" "$ROOT/current"
 cat > "$TMP_UNIT" <<SYSTEMD
-# FrameWork user service — managed by FrameWork installer
+# FrameWork user service, managed by the FrameWork installer
 [Unit]
 Description=FrameWork user service (Steam Frame dashboard customization)
 

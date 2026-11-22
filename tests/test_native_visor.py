@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from native_source import overlay_source  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from framework.visor import change_visor  # noqa: E402
 
 HEADERS = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', '/tmp/framework-openvr-sdk'))
 LIB = Path(os.environ.get('FRAMEWORK_OPENVR_LIB',
@@ -107,8 +109,7 @@ int main(int argc, char **argv) {
   look(0);
 
   Visor visor(overlay, "ICON");
-  int opened = 0, closed = 0; QStringList cues;
-  visor.showPanel = [&](bool on) { (on ? opened : closed)++; return true; };
+  QStringList cues;
   visor.cue = [&](const QString &kind) { cues << kind; };
   std::vector<LaserGate::Surface> surfaces;
 
@@ -144,9 +145,8 @@ int main(int argc, char **argv) {
   visor.chord(); assert(visor.armed && cues.back() == "tab");
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 1);
   // Off again with the Panel open: it folds back into its button.
-  visor.panelOpen = true;
-  visor.chord(); assert(!visor.armed && closed == 1 && cues.back() == "close");
-  visor.panelOpen = false;
+  assert(visor.openPanel(true) && visor.panelOpen);
+  visor.chord(); assert(!visor.armed && !visor.panelOpen && cues.back() == "close");
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
 
   // "Interacting" items show only while interaction is on.
@@ -200,13 +200,41 @@ int main(int argc, char **argv) {
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
   visor.chord(); surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 2);
   visor.chord();
-  // The Panel: at the right it opens leftward from its slot, at the left rightward.
-  vr::HmdMatrix34_t panelAt{};
-  assert(visor.panelPose(true, 0.6f, panelAt));
-  const float right = at(panelAt).x;
-  assert(right > 0 && near(outer(right, 0.6f), 30));                         // its right edge on the right edge
+  // The Visor's own Panel: its button opens it beside the button, toward the middle, its top
+  // level with the button's and its rail toward it; the button stays to close it again.
+  assert(visor.openPanel(true) && visor.panelOpen);
+  visor.update(system); visor.update(system);
+  assert(!visible["com.framework.visor.panelview"]);                          // no picture yet
+  visor.setPanelSize(0.5f, 0.3f); visor.update(system); visor.update(system);
+  assert(visible["com.framework.visor.panelview"] && visible["com.framework.visor.panel"]);
+  {
+    const V3 button = at(relative["com.framework.visor.panel"]), view = at(relative["com.framework.visor.panelview"]);
+    const float w = widths["com.framework.visor.panelview"];
+    assert(visor.panelSide() == "right" && near(w, 0.5f, 0.001f));
+    assert(std::abs(view.x + w / 2 - (button.x - 0.035f - 0.012f)) < 0.005f);   // its rail edge by the button
+    assert(std::abs(view.y + 0.15f - (button.y + 0.035f)) < 0.005f);          // tops level
+    surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());  // the laser only while interaction is on
+    visor.chord(); surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 3);
+    visor.chord(); assert(!visor.panelOpen);                                  // interaction off closes it
+    visor.update(system); assert(!visible["com.framework.visor.panelview"]);
+  }
+  // At the left it opens rightward, its rail on the left.
   visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
-  assert(visor.panelPose(true, 0.6f, panelAt) && std::abs(at(panelAt).x + right) < 1e-4f);
+  visor.openPanel(true); visor.setPanelSize(0.5f, 0.3f); visor.update(system); visor.update(system);
+  {
+    const V3 button = at(relative["com.framework.visor.panel"]), view = at(relative["com.framework.visor.panelview"]);
+    assert(visor.panelSide() == "left" && view.x > button.x && visible["com.framework.visor.panelview"]);
+    // Too wide for the room beside the button: made smaller, still inside the edges.
+    visor.setPanelSize(3.0f, 0.3f); visor.update(system); visor.update(system);
+    const V3 big = at(relative["com.framework.visor.panelview"]);
+    const float w = widths["com.framework.visor.panelview"];
+    assert(w < 1.2f && seen(big, w, 0.3f * w / 3.0f).right <= 30.01f);
+    // The Panel module off: it closes.
+    visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"on", false}}}}}});
+    assert(!visor.panelOpen && !visor.openPanel(true));
+    visor.update(system); assert(!visible["com.framework.visor.panelview"]);
+  }
+  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
   visor.setBarSize(0, 0); visor.update(system);
   assert(!visible["com.framework.visor.bar"] && visible["com.framework.visor.clock"]);   // no bar picture: cards
 
@@ -222,7 +250,6 @@ int main(int argc, char **argv) {
   const V3 wideBattery = at(relative["com.framework.visor.battery"]);
   assert(seen(wideBattery, 0.10f, 0.048f).left > seen(card, 0.12f, 0.048f).right + 0.5f);
   assert(near(seen(wideBattery, 0.10f, 0.048f).right, 50, 0.01f));
-  assert(visor.panelPose(true, 0.6f, panelAt) && near(outer(at(panelAt).x, 0.6f), 50));
   assert(visible["com.framework.visor.edges"]);
   const V3 frame = at(relative["com.framework.visor.edges"]);
   const float tan50 = std::tan(50 * 3.14159265f / 180), tan35 = std::tan(35 * 3.14159265f / 180),
@@ -321,8 +348,20 @@ int main(int argc, char **argv) {
   visor.update(system);
   const V3 freeButton = at(relative["com.framework.visor.panel"]);
   assert(near(degrees(freeButton.x), -15, 0.01f) && near(degrees(freeButton.y), 4, 0.01f));
-  assert(visor.panelPose(true, 0.6f, panelAt));
-  assert(std::abs(at(panelAt).x - (freeButton.x - 0.035f + 0.3f)) < 1e-4f && std::abs(at(panelAt).y - freeButton.y) < 1e-4f);
+  visor.openPanel(true); visor.setPanelSize(0.5f, 0.3f); visor.update(system); visor.update(system);
+  assert(visor.panelSide() == "left" && at(relative["com.framework.visor.panelview"]).x > freeButton.x);
+  // Its own grip moves it with its button, locked or not: the button goes where the laser does.
+  aim(-15, 4); trigger = true;
+  visor.beginDrag(visor.panel, 1, true); assert(visor.draggingNow());
+  aim(-5, 0); visor.update(system);
+  trigger = false; visor.update(system);
+  assert(!visor.draggingNow() && near(visor.panel.atX, -5, 2.5f) && visor.panelOpen);
+  visor.openPanel(false);
+  // The service saves the drop and sends it back; then the button goes back to its slot.
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "free"},
+    {"at", QJsonObject{{"x", double(visor.panel.atX)}, {"y", double(visor.panel.atY)}}}}}}}});
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "right"}}}}}});
+  assert(!visor.panel.free);
   // The Command Bar placed freely is held by its top edge above the middle (it grows down).
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"bar", QJsonObject{{"place", "free"},
     {"at", QJsonObject{{"x", 5}, {"y", 10}}}}}}}});
@@ -347,12 +386,16 @@ int main(int argc, char **argv) {
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 3);   // button, clock, battery
   // A press that does not move is a click: the button opens the Panel and stays in its slot.
   {
-    const int before = opened;
+    assert(!visor.panelOpen);
     aim(28, 0); trigger = true;
     visor.beginDrag(visor.panel, 1); assert(visor.draggingNow());
     aim(28.5f, 0.3f); visor.update(system);
     trigger = false; visor.update(system);
-    assert(!visor.draggingNow() && !visor.panel.free && visor.panel.place == "right" && opened == before + 1);
+    assert(!visor.draggingNow() && !visor.panel.free && visor.panel.place == "right" && visor.panelOpen);
+    // Clicked again, it closes.
+    aim(28, 0); trigger = true;
+    visor.beginDrag(visor.panel, 1); trigger = false; visor.update(system);
+    assert(!visor.panelOpen);
     // Pressed on a card, nothing moves either.
     aim(0, 0); trigger = true;
     visor.beginDrag(visor.clock, 1); trigger = false; visor.update(system);
@@ -393,8 +436,8 @@ int main(int argc, char **argv) {
   visor.chord(); assert(!visor.armed && !visor.unlocked);
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
 
-  // Calibration: a target at nine places in turn; an eye tracker that reads 80% of the way, 4
-  // degrees to the left, is corrected.
+  // Calibration: a target at thirteen places in turn; an eye tracker that reads 80% of the way, 4
+  // degrees to the left, is corrected (straight: a curve would gain nothing).
   {
     visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"edges", QJsonObject{{"side", 34}, {"top", 25}, {"bottom", 30}}},
                            {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}}}});
@@ -413,9 +456,14 @@ int main(int argc, char **argv) {
       visor.setGaze(true, 0.8f * yaw - 4, 0.8f * pitch);
       QThread::msleep(2);
     }
-    assert(!visor.calibrating() && seenTargets.size() == 9);
-    // The middle first, then round the edges (inside them).
-    assert(std::abs(seenTargets[0].first) < 0.01f && seenTargets[3].first > 20 && seenTargets[3].second > 14);
+    assert(!visor.calibrating() && seenTargets.size() == 13);
+    // The middle first, then round the edges (most of the way out), then four between.
+    assert(std::abs(seenTargets[0].first) < 0.01f && seenTargets[3].first > 26 && seenTargets[3].second > 17);
+    assert(seenTargets[10].first > 10 && seenTargets[10].first < 18 && seenTargets[10].second > 8);
+    // Then the dot shows where the Visor sees the wearer look, for a while (not unlocked).
+    assert(!visor.unlocked);
+    visor.setGaze(true, -4, 0); visor.update(system); visor.update(system);
+    assert(visible["com.framework.visor.gaze"]);
     // Corrected: a look read short at the clock's place shows it.
     float x0, x1, y0, y1;
     assert(visor.lookZone(visor.clock, x0, x1, y0, y1));
@@ -425,6 +473,38 @@ int main(int argc, char **argv) {
     visor.setGaze(true, 0.8f * cx - 4, 0.8f * cy); visor.update(system); visor.update(system);
     assert(visible["com.framework.visor.clock"]);
     assert(!visible["com.framework.visor.target"]);
+    // A tracker whose error curves (up reads higher in the middle than at the sides, as worn
+    // headsets do): a curved fit, and a look at the top right corner lands there.
+    visor.calibrate(true);
+    for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
+      visor.update(system);
+      float yaw = 0, pitch = 0;
+      if (!visor.calibrationTarget(yaw, pitch)) break;
+      visor.setGaze(true, 0.8f * yaw - 4, 0.8f * pitch - 0.004f * yaw * yaw + 1);
+      QThread::msleep(2);
+    }
+    assert(!visor.calibrating());
+    {
+      // The clock, alone at the top right: looking away hides it, a look into its corner shows it.
+      visor.setGaze(true, -4, -20); visor.update(system); visor.update(system); visor.update(system);
+      assert(!visible["com.framework.visor.clock"]);
+      float x0, x1, y0, y1;
+      assert(visor.lookZone(visor.clock, x0, x1, y0, y1));
+      const float bx = degrees((x0 + x1) / 2), by = std::atan((y0 + y1) / 2 / std::sqrt(1 + (x0 + x1) * (x0 + x1) / 4)) * 180 / 3.14159265f;
+      assert(bx > 20 && by > 15);
+      visor.setGaze(true, 0.8f * bx - 4, 0.8f * by - 0.004f * bx * bx + 1); visor.update(system); visor.update(system);
+      assert(visible["com.framework.visor.clock"]);
+    }
+    // Eyes that wander over every target: none is kept, and it says why.
+    visor.calibrate(true);
+    for (int frame = 0; frame < 4000 && visor.calibrating(); ++frame) {
+      visor.update(system);
+      float yaw = 0, pitch = 0;
+      if (!visor.calibrationTarget(yaw, pitch)) break;
+      visor.setGaze(true, yaw + (frame % 2 ? 9.0f : -9.0f), pitch);
+      QThread::msleep(2);
+    }
+    assert(!visor.calibrating());
     visor.setGaze(false);
     // Too few readings (the eyes not tracked): it fails and the correction stays as it was.
     visor.calibrate(true);
@@ -485,28 +565,40 @@ class NativeVisorTest(unittest.TestCase):
             lines = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
             # The press without a move saved nothing; the drag saved the clock.
             saved = [m['request']['arg']['changes'] for m in lines if m.get('type') == 'rpc']
-            self.assertFalse(any('panel' in c.get('items', {}) for c in saved), 'a click is not a move')
+            # The button moved once, by its Panel's grip; its clicks were not moves.
+            moves = [c['items']['panel'] for c in saved if 'panel' in c.get('items', {})]
+            self.assertEqual(len(moves), 1, 'a click is not a move')
+            self.assertEqual(moves[0]['place'], 'free')
             places = [item['at'] for c in saved for item in c.get('items', {}).values()]
             self.assertTrue(places)
             for at in places:
                 self.assertEqual((round(at['x'], 1), round(at['y'], 1)), (at['x'], at['y']), 'saved in tenths')
             # The calibration's fit, saved through set_visor, undoes the tracker's error.
             fits = [c['look']['calibration'] for c in saved if 'look' in c]
-            self.assertEqual(len(fits), 1, 'one calibration saved (the failed one is not)')
+            self.assertEqual(len(fits), 2, 'two calibrations saved (the failed ones are not)')
             yaw, pitch = fits[0]['yaw'], fits[0]['pitch']
+            self.assertEqual((len(yaw), len(pitch)), (3, 3), 'a straight error: a straight fit')
             self.assertAlmostEqual(yaw[0], 1.25, delta=0.02)
             self.assertAlmostEqual(yaw[2], 5.0, delta=0.2)
             self.assertAlmostEqual(abs(yaw[1]) + abs(pitch[0]), 0, delta=0.02)
             self.assertAlmostEqual(pitch[1], 1.25, delta=0.02)
+            yaw, pitch = fits[1]['yaw'], fits[1]['pitch']
+            self.assertEqual((len(yaw), len(pitch)), (6, 6), 'a curved error: a curved fit')
+            change_visor({}, {'look': {'calibration': fits[1]}})  # the service takes it
+            self.assertGreater(pitch[3], 0.004, 'pitch corrected by yaw squared')
             reports = [m['calibration'] for m in lines if m.get('type') == 'visor' and 'calibration' in m]
             states = [r['state'] for r in reports]
-            self.assertEqual(states.count('done'), 1)
-            done = next(r for r in reports if r['state'] == 'done')
-            self.assertEqual(done['points'], 9)
-            self.assertGreater(done['before'], 3)
-            self.assertLess(done['after'], 0.3)
+            self.assertEqual(states.count('done'), 2)
+            straight, curved = [r for r in reports if r['state'] == 'done']
+            self.assertEqual((straight['points'], straight['of'], straight['curved']), (13, 13, False))
+            self.assertGreater(straight['before'], 3)
+            self.assertLess(straight['after'], 0.3)
+            self.assertTrue(curved['curved'])
+            self.assertLess(curved['after'], 0.3)
+            failures = [r['reason'] for r in reports if r['state'] == 'failed']
+            self.assertTrue(any('wandering' in reason and '0 of the 13' in reason for reason in failures), failures)
+            self.assertTrue(any('0 of the 13' in reason and 'wandering' not in reason for reason in failures), failures)
             self.assertEqual(states[-2:], ['running', 'cancelled'])
-            self.assertIn('failed', states)
 
 
 if __name__ == '__main__':

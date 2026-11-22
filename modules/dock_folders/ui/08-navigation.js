@@ -76,11 +76,14 @@
     }
   }
   // On the PC, a state pushed from the headset must not rebuild the form under a field being
-  // typed in: it is applied when the field loses focus.
+  // typed in: it is applied when the field loses focus. Only a field typed in: a slider or switch
+  // keeps the focus after it is used, and its own change must show at once.
   let typingDeferred = false;
+  const TYPED = new Set(['text', 'search', 'number', 'password', 'email', 'url', 'tel']);
   function deferForTyping() {
     const active = document.activeElement;
     if (!window.FrameWorkDesktop || !active || active.tagName !== 'INPUT' || !panel.contains?.(active)) return false;
+    if (!TYPED.has(String(active.type || 'text').toLowerCase())) return false;
     if (!typingDeferred) {
       typingDeferred = true;
       active.addEventListener('blur', () => { typingDeferred = false; if (visible && !stopped) setTimeout(render, 0); }, {once:true});

@@ -322,8 +322,8 @@ CALIBRATION_STATES = ('running', 'done', 'failed', 'cancelled')
 
 def calibration_report(report):
     """The headset's eye tracking calibration report, checked: its state, the target it is on (of
-    how many), and when done the targets used and the average error before and after (degrees);
-    when failed, why."""
+    how many), and when done the targets used, the average error before and after (degrees) and
+    whether the fit is curved; when failed, why."""
     state = report.get('state')
     if state not in CALIBRATION_STATES:
         return None
@@ -334,6 +334,8 @@ def calibration_report(report):
     for key in ('before', 'after'):
         if type(report.get(key)) in (int, float) and 0 <= report[key] < 90:
             out[key] = round(float(report[key]), 1)
+    if isinstance(report.get('curved'), bool):
+        out['curved'] = report['curved']
     if isinstance(report.get('reason'), str):
         out['reason'] = report['reason'][:200]
     return out
@@ -363,6 +365,15 @@ class OverlayWorker:
         self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
         self.monitor_tracking = None
         self.monitor_tracking_at = 0.0
+        # The headset resting (in SteamVR's standby: taken off a few seconds ago). The service's
+        # watchers slow down while it is; `rested` is set (and replaced) whenever that changes.
+        self.resting = False
+        self.rested = asyncio.Event()
+
+    def set_resting(self, resting):
+        self.resting = resting
+        self.rested.set()
+        self.rested = asyncio.Event()
 
     async def keep_warm(self, stop):
         """Keeps the helper running, closed, so every press of the FrameWork button opens the
@@ -555,6 +566,11 @@ class OverlayWorker:
                     if isinstance(message.get('calibration'), dict):
                         self.visor_calibration = calibration_report(message['calibration'])
                     asyncio.create_task(self.app.publish())
+                elif kind == 'activity':
+                    resting = message.get('resting') is True
+                    if resting != self.resting:
+                        self.set_resting(resting)
+                        LOG.info('Headset %s', 'resting: FrameWork slows down' if resting else 'in use again')
                 elif kind == 'log':
                     LOG.info('Native panel: %s', str(message.get('text', ''))[:900])
                 elif kind == 'shown':
@@ -566,6 +582,8 @@ class OverlayWorker:
         finally:
             if self.process is process:
                 self.monitor_tracking = None
+                if self.resting:
+                    self.set_resting(False)
                 self.open = False
                 self.visor_armed = False
                 self.visor_gaze = 'off'

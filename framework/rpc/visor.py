@@ -1,7 +1,7 @@
 """The Visor's settings (framework/visor.py)."""
 import json
 
-from ..visor import change_visor, visor_settings
+from ..visor import CALIBRATION_TARGETS, change_visor, visor_settings
 from .common import rpc_action
 
 
@@ -30,7 +30,7 @@ class VisorActions:
         if not await self.overlay.send({'type': 'visor_calibrate', 'on': on}):
             raise ValueError('The headset overlay is not running')
         if on:
-            self.overlay.visor_calibration = {'state': 'running', 'step': 0, 'of': 9}
+            self.overlay.visor_calibration = {'state': 'running', 'step': 0, 'of': CALIBRATION_TARGETS}
         await self.publish()
         return self.state()
 

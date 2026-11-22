@@ -168,6 +168,8 @@ class CustomizationTest(unittest.TestCase):
             entries = movie_catalog(home)
             self.assertEqual(len(entries), 1)
             self.assertTrue(entries[0]['managed'])
+            self.assertEqual(filename, f'framework_My_Intro_{filename.rsplit("_", 1)[1]}')
+            self.assertEqual(entries[0]['name'], 'My Intro', 'its capitals kept')
             self.assertEqual(entries[0]['source'], 'Custom')
             self.assertEqual(entries[0]['steam_url'], '/uioverrides/movies/' + filename)
             self.assertTrue(entries[0]['selectable'])
@@ -177,10 +179,36 @@ class CustomizationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     import_movie(str(path), home)
 
+    def test_older_lower_case_imports_keep_one_copy_and_their_original_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            folder = home / 'Documents/FrameWork/Boot_Videos'
+            folder.mkdir(parents=True)
+            source = folder / 'Half-Life VR.webm'
+            source.write_bytes(b'small validated sample')
+            with patch('framework.customization._probe'):
+                filename = import_movie(str(source), home)
+            # As an import before this release named it.
+            target = home / '.local/share/Steam/config/uioverrides/movies'
+            older = 'framework_half_life_vr_' + filename.rsplit('_', 1)[1]
+            (target / filename).rename(target / older)
+            with patch('framework.customization._probe'):
+                self.assertEqual(import_movie(str(source), home), older, 'the same video: no second copy')
+            self.assertEqual([p.name for p in target.iterdir()], [older])
+            self.assertEqual(movie_catalog(home)[0]['name'], 'Half life vr', 'without its folder: as stored')
+            self.assertEqual(movie_catalog(home, '~/Documents/FrameWork/Boot_Videos')[0]['name'], 'Half Life VR')
+
     def test_movie_names_hide_import_prefix_and_hash(self):
         self.assertEqual(movie_name('framework_steam_os_startup_8e89e1bced0df58f.webm'), 'Steam os startup')
         self.assertEqual(movie_name('oled_startup.webm'), 'Oled startup')
         self.assertEqual(movie_name('my-intro clip.webm'), 'My intro clip')
+        # A name's own capitals are kept (only a name with none gets one at its start).
+        self.assertEqual(movie_name('MyBoot_HD-Intro.webm'), 'MyBoot HD Intro')
+        self.assertEqual(movie_name('framework_Half_Life_VR_8e89e1bced0df58f.webm'), 'Half Life VR')
+        self.assertEqual(movie_name('iPhone_clip.webm'), 'iPhone clip')
+        # An older import (named in lower case) takes its original's name when that is known.
+        self.assertEqual(movie_name('framework_half_life_vr_8e89e1bced0df58f.webm', {'half_life_vr': 'Half_Life_VR'}),
+                         'Half Life VR')
 
     def test_importable_movies_lists_configured_folder_only(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -83,7 +83,7 @@
   const VISOR_ITEMS = [
     ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button and opens from it toward the middle: leftward from the right, rightward from the left. It folds back into the button when interaction turns off.',
+    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it toward the middle, its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves it with the button.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
     ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
     ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
@@ -161,13 +161,15 @@
       calibrate.setAttribute('aria-label', running ? 'Cancel the eye tracking calibration' : 'Calibrate eye tracking');
       const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
       if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
-      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, progress.of ?? 9)} of ${progress.of ?? 9}.` :
+      const of = progress?.of ?? 13;
+      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
         progress?.state === 'failed' ? 'Calibration failed: ' + (progress.reason || 'try again') + '.' :
-        progress?.state === 'done' && fitted ? `Calibrated: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
+        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', with a curve' : ''}: looks were off by ` +
+          `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
         fitted ? 'Calibrated.' : 'Not calibrated: you may need to look past a module to show it.';
       setting('Calibration', line(calibrate, ...(reset ? [reset] : [])),
-        status + (running ? '' : ' In the headset, a target shows at nine places in turn; look at each until it moves. ' +
-          'Turn on Move Modules afterwards to see a dot where the Visor sees you look.'));
+        status + (running ? '' : ' In the headset, a target shows at thirteen places in turn; look at each until it moves. ' +
+          'A dot then shows where the Visor sees you look for 10 seconds (and while Move Modules is on).'));
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
         'How long a look into a zone takes to show its module.');

@@ -68,13 +68,15 @@ struct WristSettings {
     auto keys=rail;if(frameworkButton)keys.prepend("framework");
     std::vector<bracer::Button> buttons;for(const auto &key:keys)buttons.push_back({spot(key),key=="framework"?size:railSize});
     const auto fitted=bracer::pack(buttons,shape());if(!fitted)return false;
-    for(int i=0;i<keys.size();++i)placements[keys[i]]=(*fitted)[i];return true;
+    for(int i=0;i<keys.size();++i)placements[keys[i]]=(*fitted)[i];
+    return true;
   }
   bool layoutFree() const {
     std::vector<bracer::Button> previous;
     auto keys=rail;if(frameworkButton)keys.prepend("framework");
     for(const auto &key:keys){const double width=key=="framework"?size:railSize;
-      if(!bracer::free(spot(key),width,shape(),previous))return false;previous.push_back({spot(key),width});}
+      if(!bracer::free(spot(key),width,shape(),previous))return false;
+      previous.push_back({spot(key),width});}
     return true;
   }
   // The button: size (m) and viewing angle (degrees); its place on the controller (m: `side`

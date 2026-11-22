@@ -1,4 +1,4 @@
-// Built by tools/build_main_ui.py from modules/dock_folders/ui/ — edit those files, not this one.
+// Built by tools/build_main_ui.py from modules/dock_folders/ui/. Edit those files, not this one.
   // ── ui/00-start.js ──
 /* FrameWork panel in Steam's main overlay. All nodes are owned by this module. */
 (() => {
@@ -420,6 +420,7 @@
   #framework-main .fw-kb-active{flex-basis:52px;background:var(--kb-active);font-weight:700}
   #framework-main .fw-kb-space{flex:0 1 220px}
   #framework-main .fw-kb-focus{background:var(--kb-hi);color:var(--kb-on-hi);box-shadow:var(--kb-shadow-hi)}
+  #framework-main .fw-kb-pressed{background:var(--kb-pressed);color:var(--kb-on-pressed);box-shadow:var(--kb-shadow-pressed)}
   #framework-main .fw-kb-color-name{display:flex;flex-direction:column;min-width:0}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
@@ -681,6 +682,10 @@
   const wristView = !!window.frameworkPanel?.wristView;
   // The Visor's Command Bar (the helper's copy of this page at `?view=visorbar`): the bar alone.
   const visorBarView = !!window.frameworkPanel?.visorBarView;
+  // The Visor's own Panel (`?view=visorpanel`): rail first, the rail on the side of the Visor's
+  // button (visorPanelSide, set by the helper) rather than where Settings puts it.
+  const visorPanelView = !!window.frameworkPanel?.visorPanelView;
+  let visorPanelSide = 'right';
   const railFirst = !wristView && !visorBarView && window.FrameWorkDesktopRole !== 'controls';
   function setModuleClosed(closed) {
     // Opened again while it was sliding shut: it stays open.
@@ -1261,12 +1266,14 @@
     return append(node('span', null, 'fw-step'), down, node('span', shown, 'fw-step-value'), up);
   }
   // A slider with its value beside it; the setting is written when the slider is let go.
-  function slideControl(label, min, max, step, value, format, commit, disabled = false) {
+  // A slider: `commit` saves its value when it is let go; `live` (optional) shows each value while
+  // it moves (a preview), before it is saved.
+  function slideControl(label, min, max, step, value, format, commit, disabled = false, live = null) {
     const range = node('input'); range.type = 'range'; range.min = min; range.max = max; range.step = step;
     range.value = value; range.disabled = !!disabled; range.setAttribute('aria-label', label);
     const shown = node('span', format(Number(value)), 'fw-slide-value');
     range.addEventListener('pointerdown', holdRender);
-    range.addEventListener('input', () => { shown.textContent = format(Number(range.value)); });
+    range.addEventListener('input', () => { shown.textContent = format(Number(range.value)); live?.(Number(range.value)); });
     range.addEventListener('change', () => { releaseRender(); commit(Number(range.value)); });
     return append(node('span', null, 'fw-slide'), range, shown);
   }
@@ -2163,11 +2170,14 @@
     }
   }
   // On the PC, a state pushed from the headset must not rebuild the form under a field being
-  // typed in: it is applied when the field loses focus.
+  // typed in: it is applied when the field loses focus. Only a field typed in: a slider or switch
+  // keeps the focus after it is used, and its own change must show at once.
   let typingDeferred = false;
+  const TYPED = new Set(['text', 'search', 'number', 'password', 'email', 'url', 'tel']);
   function deferForTyping() {
     const active = document.activeElement;
     if (!window.FrameWorkDesktop || !active || active.tagName !== 'INPUT' || !panel.contains?.(active)) return false;
+    if (!TYPED.has(String(active.type || 'text').toLowerCase())) return false;
     if (!typingDeferred) {
       typingDeferred = true;
       active.addEventListener('blur', () => { typingDeferred = false; if (visible && !stopped) setTimeout(render, 0); }, {once:true});
@@ -4290,9 +4300,12 @@
       node('p', 'Steam plays the saved video on its next start. 16:9 (1920 × 1080) fills the screen.', 'fw-muted'));
   }
   // Steam's headset keyboard in FrameWork's style and colours (framework/keyboard_theme.py). Each
-  // colour follows the theme colour beside it until one is chosen.
+  // colour follows the theme colour beside it until one is chosen; the key pointed at and the key
+  // being pressed follow the keyboard's Highlight (KEYBOARD_FOLLOWS).
   const KEYBOARD_COLORS = {background:['Background','surface'], key:['Keys','surface-raised'], label:['Labels','text'],
-    special:['Special keys','control'], highlight:['Highlight','accent'], active:['Toggled keys','selected']};
+    special:['Special keys','control'], highlight:['Highlight','accent'], active:['Toggled keys','selected'],
+    hover:['Pointed-at key','accent'], pressed:['Pressed key','accent']};
+  const KEYBOARD_FOLLOWS = {hover:'highlight', pressed:'highlight'};
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
@@ -4300,6 +4313,7 @@
       colors:{...(saved.colors || {})}};
   }
   function keyboardColor(keyboard, role) {
+    if (KEYBOARD_FOLLOWS[role]) return keyboard.colors[role] || keyboardColor(keyboard, KEYBOARD_FOLLOWS[role]);
     const theme = snapshot.themes?.find(item => item.id === currentTheme())?.colors || {};
     return keyboard.colors[role] || theme[KEYBOARD_COLORS[role][1]] || THEME_DEFAULTS[KEYBOARD_COLORS[role][1]];
   }
@@ -4308,16 +4322,17 @@
     const color = role => keyboardColor(keyboard, role);
     const rgba = (hex, alpha) => `rgba(${[1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
     const lum = hex => { const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
-    const hi = color('highlight'), label = color('label');
+    const hi = color('highlight'), label = color('label'), hover = color('hover'), pressed = color('pressed');
     const alpha = keyboard.key_opacity / 100 * (keyboard.style === 'outline' ? .3 : 1);
-    const shadows = {glow:[`0 0 0 1px ${rgba(hi,.35)}, inset 0 0 6px ${rgba(hi,.18)}`, `0 0 10px ${rgba(hi,.85)}, inset 0 0 8px ${rgba(hi,.5)}`],
-      flat:['none', `inset 0 0 0 2px ${hi}`],
-      outline:[`inset 0 0 0 1.5px ${rgba(label,.45)}`, `inset 0 0 0 2px ${hi}, 0 0 8px ${rgba(hi,.5)}`],
-      raised:['inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 rgba(0,0,0,.5)', `inset 0 0 0 2px ${hi}, 0 2px 0 rgba(0,0,0,.5)`]}[keyboard.style];
+    const rest = {glow:`0 0 0 1px ${rgba(hi,.35)}, inset 0 0 6px ${rgba(hi,.18)}`, flat:'none',
+      outline:`inset 0 0 0 1.5px ${rgba(label,.45)}`, raised:'inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 rgba(0,0,0,.5)'}[keyboard.style];
+    const lit = c => ({glow:`0 0 10px ${rgba(c,.85)}, inset 0 0 8px ${rgba(c,.5)}`, flat:`inset 0 0 0 2px ${c}`,
+      outline:`inset 0 0 0 2px ${c}, 0 0 8px ${rgba(c,.5)}`, raised:`inset 0 0 0 2px ${c}, 0 2px 0 rgba(0,0,0,.5)`}[keyboard.style]);
+    const on = c => lum(c) > .55 ? '#000' : '#fff';
     return {'--kb-bg':rgba(color('background'), keyboard.background_opacity / 100), '--kb-key':rgba(color('key'), alpha),
       '--kb-special':rgba(color('special'), alpha), '--kb-active':rgba(color('active'), Math.max(alpha, .85)),
-      '--kb-label':label, '--kb-hi':hi, '--kb-on-hi':lum(hi) > .55 ? '#000' : '#fff',
-      '--kb-radius':keyboard.roundness + 'px', '--kb-shadow':shadows[0], '--kb-shadow-hi':shadows[1]};
+      '--kb-label':label, '--kb-hi':hover, '--kb-on-hi':on(hover), '--kb-pressed':pressed, '--kb-on-pressed':on(pressed),
+      '--kb-radius':keyboard.roundness + 'px', '--kb-shadow':rest, '--kb-shadow-hi':lit(hover), '--kb-shadow-pressed':lit(pressed)};
   }
   function keyboardPreview(keyboard) {
     const preview = node('div', null, 'fw-kb-preview');
@@ -4327,7 +4342,8 @@
     for (const row of rows) {
       const line = node('div', null, 'fw-kb-row');
       for (const key of row) {
-        const [text, kind] = Array.isArray(key) ? key : [key, key === 'F' ? 'focus' : ''];
+        // F is pointed at, J pressed.
+        const [text, kind] = Array.isArray(key) ? key : [key, key === 'F' ? 'focus' : key === 'J' ? 'pressed' : ''];
         line.appendChild(node('span', text, 'fw-kb-key' + (kind ? ' fw-kb-' + kind : '')));
       }
       preview.appendChild(line);
@@ -4346,14 +4362,18 @@
       block(preview, node('p', off ? 'A preview: switch on to use it on the keyboard.' :
         'Shown on Steam\'s keyboard the next time it opens, and at once if it is open.', 'fw-muted'));
     });
+    // The preview follows a slider as it moves; the keyboard itself once it is let go.
+    const showOnPreview = name => value => {
+      for (const [prop, css] of Object.entries(keyboardLook({...keyboard, [name]:value}))) preview?.style.setProperty(prop, css);
+    };
     group('Style', () => {
       setting('Key Style', segmented('Key style', KEYBOARD_STYLES, keyboard.style, style => setKeyboard({style})));
       setting('Roundness', slideControl('Key roundness', 0, 16, 1, keyboard.roundness, value => value + ' px',
-        roundness => setKeyboard({roundness})));
+        roundness => setKeyboard({roundness}), false, showOnPreview('roundness')));
       setting('Key Opacity', slideControl('Key opacity', 20, 100, 5, keyboard.key_opacity, value => value + '%',
-        key_opacity => setKeyboard({key_opacity})));
+        key_opacity => setKeyboard({key_opacity}), false, showOnPreview('key_opacity')));
       setting('Background Opacity', slideControl('Background opacity', 0, 100, 5, keyboard.background_opacity,
-        value => value + '%', background_opacity => setKeyboard({background_opacity})));
+        value => value + '%', background_opacity => setKeyboard({background_opacity}), false, showOnPreview('background_opacity')));
     });
     group('Colors', () => {
       const grid = node('div', null, 'fw-theme-colors'), swatches = {};
@@ -4363,8 +4383,9 @@
         pick.setAttribute('aria-pressed', String(keyboardColorKey === role));
         const swatch = swatches[role] = node('span', null, 'fw-theme-swatch');
         swatch.style.backgroundColor = keyboardColor(keyboard, role);
-        append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label),
-          node('span', keyboard.colors[role] ? 'Your color' : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase(), 'fw-muted')));
+        const followed = keyboard.colors[role] ? 'Your color' : KEYBOARD_FOLLOWS[role] ?
+          'As ' + KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0].toLowerCase() : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase();
+        append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label), node('span', followed, 'fw-muted')));
         grid.appendChild(pick);
       }
       block(grid);
@@ -4376,7 +4397,8 @@
       sample.style.backgroundColor = current;
       picker.appendChild(append(node('div', null, 'fw-picker-head'),
         append(node('strong', KEYBOARD_COLORS[role][0] + ' color'), sample),
-        ...[keyboard.colors[role] ? action('Use Theme Color', () => setKeyboard({colors:{[role]:null}})) : null,
+        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] ? 'Use Highlight' : 'Use Theme Color',
+          () => setKeyboard({colors:{[role]:null}})) : null,
           action('Done', () => { keyboardColorKey = ''; render(); })].filter(Boolean)));
       const presets = node('div', null, 'fw-color-presets');
       for (const preset of ['#ffffff','#d4dbe2','#8a99a8','#303946','#000000','#151515',
@@ -4519,7 +4541,7 @@
   const VISOR_ITEMS = [
     ['bar','Command Bar','Grows away from its slot as its cards open: down from the top, up from the bottom. It carries the clock and battery.',
       [['top','Top','Command Bar at the top of the view'],['bottom','Bottom','Command Bar at the bottom of the view']]],
-    ['panel','Panel','Waits as the FrameWork button and opens from it toward the middle: leftward from the right, rightward from the left. It folds back into the button when interaction turns off.',
+    ['panel','Panel','Waits as the FrameWork button, which opens the Visor\'s own Panel beside it toward the middle, its rail next to the button. Click the button again to close it; it also closes when interaction turns off. Its grip moves it with the button.',
       [['left','Left','Panel at the left of the view'],['right','Right','Panel at the right of the view']]],
     ['clock','Clock','A card with the time, while the Command Bar is not on the Visor.'],
     ['battery','Battery','A card with the headset’s charge, while the Command Bar is not on the Visor.']];
@@ -4597,13 +4619,15 @@
       calibrate.setAttribute('aria-label', running ? 'Cancel the eye tracking calibration' : 'Calibrate eye tracking');
       const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
       if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
-      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, progress.of ?? 9)} of ${progress.of ?? 9}.` :
+      const of = progress?.of ?? 13;
+      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
         progress?.state === 'failed' ? 'Calibration failed: ' + (progress.reason || 'try again') + '.' :
-        progress?.state === 'done' && fitted ? `Calibrated: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
+        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', with a curve' : ''}: looks were off by ` +
+          `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
         fitted ? 'Calibrated.' : 'Not calibrated: you may need to look past a module to show it.';
       setting('Calibration', line(calibrate, ...(reset ? [reset] : [])),
-        status + (running ? '' : ' In the headset, a target shows at nine places in turn; look at each until it moves. ' +
-          'Turn on Move Modules afterwards to see a dot where the Visor sees you look.'));
+        status + (running ? '' : ' In the headset, a target shows at thirteen places in turn; look at each until it moves. ' +
+          'A dot then shows where the Visor sees you look for 10 seconds (and while Move Modules is on).'));
       setting('Look For', slideControl('Look time', 0, 2, 0.1, (look.dwell_ms ?? 300) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({look:{dwell_ms:Math.round(value * 10) * 100}}), off),
         'How long a look into a zone takes to show its module.');
@@ -6135,7 +6159,7 @@
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
-      (snapshot?.config?.modules?.dock_folders?.nav_side === 'left' ? ' fw-nav-left' : '') +
+      ((visorPanelView ? visorPanelSide : snapshot?.config?.modules?.dock_folders?.nav_side) === 'left' ? ' fw-nav-left' : '') +
       (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : '');
     if (panel.className !== panelClass) panel.className = panelClass;
     // The bar and the body stay in place across renders (only what changed in them is redrawn);
@@ -6372,7 +6396,8 @@
       body: Math.round(body.getBoundingClientRect().top * ratio)} : {strip:0, body:0};
     // A closed module leaves only the navigation rail: the panel's move grip goes to its top.
     const box = moduleClosed && railElement?.isConnected ? railElement.getBoundingClientRect() : null;
-    const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left)} : null;
+    const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left),
+      height:Math.max(0, Math.round(box.bottom - box.top))} : null;
     const next = JSON.stringify({sparse:moduleClosed || !!panelSlide, ...split, rail});
     if (next === reportedLayout && !force) return;
     reportedLayout = next; native.layout(moduleClosed || !!panelSlide, split.strip, split.body, rail);
@@ -6473,11 +6498,18 @@
     customization:'palette', tweaks:'wrench', manage:'gear',bracer_lock:'lock',bracer_home:'reset',panel_toggle:'apps'};
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
+  // The helper asks every few seconds; the icons are only drawn again when something they show
+  // (the pages, their colours, which modules are on) has changed.
+  let wristRailKey = '', wristRailJson = '';
   function wristRail(pages) {
     const style = getComputedStyle(panel);
     const value = name => style.getPropertyValue(name).trim();
     const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff'};
-    return JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
+    const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
+      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
+    if (key === wristRailKey) return wristRailJson;
+    wristRailKey = key;
+    return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
       let svg = new XMLSerializer().serializeToString(glyph(WRIST_GLYPHS[target]));
       svg = svg.replace(/var\(--fw-surface\)/g, 'FWSURFACE')
         .replace(/var\((--fw-accent-blue|--fw-accent)\)/g, (_, name) => colours[name]);
@@ -6501,6 +6533,16 @@
       if (!visorBarView) return false;
       document.body?.classList?.toggle?.('fw-visor-bottom', place === 'bottom');
       visible = true; render(); refreshStrip(true);
+      return true;
+    },
+    // The Visor's Panel page opens (its rail on `side`, 'left' or 'right') or closes (null). Opening
+    // and closing it is the Visor's own: the helper keeps it from the dashboard menu's state.
+    visorPanel:side => {
+      if (!visorPanelView) return false;
+      if (side !== 'left' && side !== 'right') { if (visible) hide(); return true; }
+      const moved = side !== visorPanelSide;
+      visorPanelSide = side;
+      if (!visible) toggleMenu(); else if (moved) render();
       return true;
     },
     heartbeat:() => { lease = Date.now(); }};

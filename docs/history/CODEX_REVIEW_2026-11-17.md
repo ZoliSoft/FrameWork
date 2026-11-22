@@ -1,4 +1,4 @@
-# Screens review and continuation — November 17
+# Screens review and continuation: November 17
 
 **Latest:** revision 8 and a reversible exact-build compositor pool workaround
 are installed after two further Dashboard-transition cores confirmed the same

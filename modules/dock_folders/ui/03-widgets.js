@@ -397,12 +397,14 @@
     return append(node('span', null, 'fw-step'), down, node('span', shown, 'fw-step-value'), up);
   }
   // A slider with its value beside it; the setting is written when the slider is let go.
-  function slideControl(label, min, max, step, value, format, commit, disabled = false) {
+  // A slider: `commit` saves its value when it is let go; `live` (optional) shows each value while
+  // it moves (a preview), before it is saved.
+  function slideControl(label, min, max, step, value, format, commit, disabled = false, live = null) {
     const range = node('input'); range.type = 'range'; range.min = min; range.max = max; range.step = step;
     range.value = value; range.disabled = !!disabled; range.setAttribute('aria-label', label);
     const shown = node('span', format(Number(value)), 'fw-slide-value');
     range.addEventListener('pointerdown', holdRender);
-    range.addEventListener('input', () => { shown.textContent = format(Number(range.value)); });
+    range.addEventListener('input', () => { shown.textContent = format(Number(range.value)); live?.(Number(range.value)); });
     range.addEventListener('change', () => { releaseRender(); commit(Number(range.value)); });
     return append(node('span', null, 'fw-slide'), range, shown);
   }

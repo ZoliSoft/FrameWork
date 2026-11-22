@@ -15,6 +15,10 @@
   const wristView = !!window.frameworkPanel?.wristView;
   // The Visor's Command Bar (the helper's copy of this page at `?view=visorbar`): the bar alone.
   const visorBarView = !!window.frameworkPanel?.visorBarView;
+  // The Visor's own Panel (`?view=visorpanel`): rail first, the rail on the side of the Visor's
+  // button (visorPanelSide, set by the helper) rather than where Settings puts it.
+  const visorPanelView = !!window.frameworkPanel?.visorPanelView;
+  let visorPanelSide = 'right';
   const railFirst = !wristView && !visorBarView && window.FrameWorkDesktopRole !== 'controls';
   function setModuleClosed(closed) {
     // Opened again while it was sliding shut: it stays open.

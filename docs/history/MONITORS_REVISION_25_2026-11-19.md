@@ -1,4 +1,4 @@
-# Monitors revision 25 — virtual input, scrolling and floating displays
+# Monitors revision 25: virtual input, scrolling and floating displays
 
 ## Findings
 

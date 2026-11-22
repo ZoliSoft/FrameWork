@@ -181,7 +181,7 @@ def collect(run=run_command, environ=None):
 
 
 def render(report):
-    lines = [f"FrameWork Screens — M0: {report['gate']}",
+    lines = [f"FrameWork Screens M0: {report['gate']}",
              'Read-only check; no OpenVR connection or capture session.', '',
              f"Session: {report['session']['type'] or 'unknown'} / "
              f"{report['session']['desktop'] or 'unknown'}", 'Installed packages:']

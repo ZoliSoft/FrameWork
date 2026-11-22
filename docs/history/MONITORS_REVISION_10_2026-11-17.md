@@ -1,4 +1,4 @@
-# Monitors revision 10 — placement crash and interaction update
+# Monitors revision 10: placement crash and interaction update
 
 ## Crash evidence
 

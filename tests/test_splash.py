@@ -27,6 +27,10 @@ class SplashTest(unittest.TestCase):
             chosen.write_bytes(png_header())
             (images / 'wrong.png').write_bytes(png_header(1024, 1024))
             self.assertEqual([item['name'] for item in splash.image_list(home=home)], ['Moon'])
+            # A name's own capitals are kept.
+            (images / 'FrameWork_HEV-Logo.png').write_bytes(png_header())
+            self.assertEqual([item['name'] for item in splash.image_list(home=home)], ['FrameWork HEV Logo', 'Moon'])
+            (images / 'FrameWork_HEV-Logo.png').unlink()
             with self.assertRaises(ValueError):
                 splash.set_image('logo', str(images / 'wrong.png'), home=home)
             with self.assertRaises(ValueError):

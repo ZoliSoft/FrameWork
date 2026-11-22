@@ -1,4 +1,4 @@
-# Monitors revision 16 — curved and grouped controls
+# Monitors revision 16: curved and grouped controls
 
 ## Findings and changes
 

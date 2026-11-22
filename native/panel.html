@@ -91,6 +91,9 @@
     body.fw-visor-bar #fw-resize,body.fw-visor-bar #fw-strip-resize{display:none!important}
     body.fw-visor-bar #framework-main.fw-with-strip .fw-strip{padding-top:7px!important;margin-right:0!important}
     body.fw-visor-bar.fw-visor-bottom #framework-main .fw-strip{flex-wrap:wrap-reverse}
+    /* The Visor's own Panel: sized by the Visor, so no resize marks. */
+    body.fw-visor-panel-view #fw-resize,body.fw-visor-panel-view #fw-strip-resize,
+    body.fw-visor-panel-view #fw-grip-panel{display:none!important}
     /* The Panel open on the Visor while the Command Bar is mounted there too: one bar in view. */
     body.fw-visor-panel #framework-main .fw-strip{display:none!important}
     #fw-grip.fw-on-rail:hover::before,#fw-grip.fw-on-rail.fw-active::before,
@@ -128,6 +131,9 @@
       // This copy is the Visor's Command Bar (helper: `?view=visorbar`): the bar alone, and the
       // helper is told its height whenever it changes (cards opening make it taller).
       visorBarView: /(^|[?&])view=visorbar(&|$)/.test(window.location?.search || ''),
+      // This copy is the Visor's own Panel (helper: `?view=visorpanel`): the helper sizes and
+      // places it; its grip moves it with the Visor's button.
+      visorPanelView: /(^|[?&])view=visorpanel(&|$)/.test(window.location?.search || ''),
       visorBarHeight: -1,
       wristLayout(epoch) {
         this.wristEpoch=epoch;
@@ -172,7 +178,7 @@
           root.setProperty('--fw-rail-width', rail.width + 'px');
         }
         if (strip > 0) document.documentElement.style.setProperty('--fw-strip-bottom', (strip / (window.devicePixelRatio || 1)) + 'px');
-        console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body}));
+        console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body, rail:collapsed ? rail : null}));
       },
       attached: false,
       stripDetached: false,
@@ -324,6 +330,7 @@
       document.addEventListener('DOMContentLoaded', () => {
         document.body.classList.toggle('fw-wrist-view', window.frameworkPanel.wristView);
         document.body.classList.toggle('fw-visor-bar', window.frameworkPanel.visorBarView);
+        document.body.classList.toggle('fw-visor-panel-view', window.frameworkPanel.visorPanelView);
         // Held marks light up until the trigger is released anywhere.
         const handle = (id, title, mode) => {
           const mark = document.createElement('div'); mark.id = id; mark.title = title;

@@ -1,4 +1,4 @@
-# Monitors revision 24 — responsive lateral and vertical placement
+# Monitors revision 24: responsive lateral and vertical placement
 
 The user reported that pushing and pulling monitors felt responsive, while moving them up, down, left or right required excessive hand travel. The existing drag multiplied only movement along the initial grab ray by 4–10. Motion perpendicular to that ray remained 1:1.
 

@@ -22,7 +22,8 @@
       body: Math.round(body.getBoundingClientRect().top * ratio)} : {strip:0, body:0};
     // A closed module leaves only the navigation rail: the panel's move grip goes to its top.
     const box = moduleClosed && railElement?.isConnected ? railElement.getBoundingClientRect() : null;
-    const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left)} : null;
+    const rail = box ? {left:Math.round(box.left), top:Math.round(box.top), width:Math.round(box.right - box.left),
+      height:Math.max(0, Math.round(box.bottom - box.top))} : null;
     const next = JSON.stringify({sparse:moduleClosed || !!panelSlide, ...split, rail});
     if (next === reportedLayout && !force) return;
     reportedLayout = next; native.layout(moduleClosed || !!panelSlide, split.strip, split.body, rail);
@@ -123,11 +124,18 @@
     customization:'palette', tweaks:'wrench', manage:'gear',bracer_lock:'lock',bracer_home:'reset',panel_toggle:'apps'};
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
+  // The helper asks every few seconds; the icons are only drawn again when something they show
+  // (the pages, their colours, which modules are on) has changed.
+  let wristRailKey = '', wristRailJson = '';
   function wristRail(pages) {
     const style = getComputedStyle(panel);
     const value = name => style.getPropertyValue(name).trim();
     const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff'};
-    return JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
+    const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
+      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
+    if (key === wristRailKey) return wristRailJson;
+    wristRailKey = key;
+    return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
       let svg = new XMLSerializer().serializeToString(glyph(WRIST_GLYPHS[target]));
       svg = svg.replace(/var\(--fw-surface\)/g, 'FWSURFACE')
         .replace(/var\((--fw-accent-blue|--fw-accent)\)/g, (_, name) => colours[name]);
@@ -151,6 +159,16 @@
       if (!visorBarView) return false;
       document.body?.classList?.toggle?.('fw-visor-bottom', place === 'bottom');
       visible = true; render(); refreshStrip(true);
+      return true;
+    },
+    // The Visor's Panel page opens (its rail on `side`, 'left' or 'right') or closes (null). Opening
+    // and closing it is the Visor's own: the helper keeps it from the dashboard menu's state.
+    visorPanel:side => {
+      if (!visorPanelView) return false;
+      if (side !== 'left' && side !== 'right') { if (visible) hide(); return true; }
+      const moved = side !== visorPanelSide;
+      visorPanelSide = side;
+      if (!visible) toggleMenu(); else if (moved) render();
       return true;
     },
     heartbeat:() => { lease = Date.now(); }};

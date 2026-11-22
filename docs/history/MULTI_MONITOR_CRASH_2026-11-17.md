@@ -1,4 +1,4 @@
-# Screens crashes — November 17
+# Screens crashes: November 17
 
 **Investigation update:** both NVIDIA compositor cores now confirm a full
 200-slot descriptor pool followed by ten writes to a null descriptor set. See

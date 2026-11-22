@@ -286,7 +286,7 @@ class WristMenu {
       const bool visible = railShow && facing;
       if (visible) {
         // Out from under the button, all together, the farthest moving fastest.
-        const V3 c = f.origin + f.face * (.002f*settings.bracerScale);
+        const V3 c = f.origin + f.face * (kLift*settings.bracerScale);
         const vr::HmdMatrix34_t m = fromAxes(f.across, f.up, f.face, c);
         const float width = settings.railSize * settings.bracerScale * (0.4f + 0.6f * railE);
         if (!item.placed || std::memcmp(&m, &item.pose, sizeof m) != 0 || width != item.width) {
@@ -561,7 +561,12 @@ class WristMenu {
     turnAxes(f.across,f.up,settings.handleRotation);return f;
   }
   V3 viewer{},viewerUp{0,1,0};bool haveViewer=false;
-  vr::HmdMatrix34_t buttonPose(const QString &name) const {const auto f=buttonFrame(name);return fromAxes(f.across,f.up,f.face,f.origin);}
+  // Just off the cuff's face (as the arm's buttons are): in the face's own plane, the two fight
+  // over which is in front and the button shows the cuff through it in dark bars.
+  vr::HmdMatrix34_t buttonPose(const QString &name) const {
+    const auto f=buttonFrame(name);return fromAxes(f.across,f.up,f.face,f.origin+f.face*(kLift*settings.bracerScale));
+  }
+  static constexpr float kLift=.002f;
   static bool faceViewed(const Frame &f,const vr::HmdMatrix34_t &wrist,const vr::HmdMatrix34_t &head,float angle){
     const auto at=::apply(wrist,f.origin),normal=unit(::apply(wrist,f.origin+f.face)-at);
     return dot(normal,unit(column(head,3)-at))>=std::cos(angle*kPi/180.f);
@@ -849,7 +854,9 @@ class WristMenu {
     log(QString("Arm button %1 pressed (%2)").arg(item.page, how));
     railClosest = 1.0f; railPressed = true;
     if(item.page=="accessibility"){
-      if(showKeyboard)showKeyboard();if(cue)cue("tap");return;
+      if(showKeyboard)showKeyboard();
+      if(cue)cue("tap");
+      return;
     }
     if(kQuickActions.contains(item.page)){
       if(item.page=="bracer_lock")settings.locked=!settings.locked;
@@ -860,7 +867,8 @@ class WristMenu {
         settings.load(position);apply();
       }else if(item.page=="panel_toggle" && togglePanel){togglePanel();return;}
       if(cue)cue(item.page=="bracer_lock" && settings.locked?"close":"tab");
-      if(changed)changed();return;
+      if(changed)changed();
+      return;
     }
     wanted = wanted == item.page ? QString() : item.page;
     if (cue) cue(wanted.isEmpty() ? "close" : "tab");

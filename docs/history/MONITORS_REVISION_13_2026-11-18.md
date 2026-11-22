@@ -1,4 +1,4 @@
-# Monitors revision 13 — padlocks and docking between systems
+# Monitors revision 13: padlocks and docking between systems
 
 ## Changes and diagnosis
 

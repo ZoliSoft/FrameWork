@@ -364,12 +364,12 @@ class PcGuiTests(unittest.TestCase):
         Window._refresh_update_offer(fake)
         self.assertIn('v1.0.30-beta.2 beta is available', fake.update_rows['both'][1].text)
         # What's New covers everything since the older of the two installs.
-        notes = '\n\n'.join(f'# FrameWork v1.0.{n} — release {n}\n\nChanged {n}.' for n in (31, 30, 29, 28))
+        notes = '\n\n'.join(f'# FrameWork v1.0.{n}' + (' (stable)' if n % 2 else '') + f': release {n}\n\nChanged {n}.' for n in (31, 30, 29, 28))
         fake = SimpleNamespace(latest_release='v1.0.31', latest_release_notes=notes, update_targets=frozenset({'frame', 'pc'}),
                                frame_version='1.0.29', pc_version='1.0.28')
         text = Window.update_notes(fake)
         self.assertEqual([line for line in text.splitlines() if line.startswith('# ')],
-                         ['# FrameWork v1.0.31 — release 31', '# FrameWork v1.0.30 — release 30', '# FrameWork v1.0.29 — release 29'])
+                         ['# FrameWork v1.0.31 (stable): release 31', '# FrameWork v1.0.30: release 30', '# FrameWork v1.0.29 (stable): release 29'])
 
     def test_pc_update_installs_then_restarts_and_reopens_on_its_own(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

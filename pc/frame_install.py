@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.0.30-beta.11'
+SOURCE_VERSION = '1.0.30-beta.12'
 # Releases: vX.Y.Z is a stable release (from `main`); vX.Y.Z-beta.N is a beta release (from
 # `dev`), offered only on the Beta channel. `-test.N` is the same kind of release under its first
 # name (v1.0.29 knew only that one). Apps from before update channels read plain tags only, so
@@ -68,7 +68,9 @@ def fetch_release_manifest(tag):
     return fetch_release(tag)[0]
 
 
-NOTE_HEADING = re.compile(r'^# FrameWork v(\S+)', re.MULTILINE)
+# A section's heading: `# FrameWork v1.0.30-beta.1 (beta): title`. A colon straight after the version
+# is not part of it.
+NOTE_HEADING = re.compile(r'^# FrameWork v([^\s:]+)', re.MULTILINE)
 
 
 def release_notes(markdown, newest, installed=None, limit=6, size=16000):

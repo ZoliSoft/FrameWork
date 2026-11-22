@@ -9,6 +9,8 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from .customization import readable_name
+
 DEFAULT_SPLASH_FOLDER = '~/Documents/FrameWork/Splash_Images'
 MAX_SPLASH_BYTES = 20 * 1024 * 1024
 SLOTS = {'background': 'bg.png', 'logo': 'logo.png'}
@@ -123,7 +125,7 @@ def image_list(folder=DEFAULT_SPLASH_FOLDER, home=None):
             modified = int(path.stat().st_mtime)  # lets a copy elsewhere tell a replaced file
         except OSError:
             continue
-        found.append({'path': str(path), 'name': path.stem.replace('_', ' ').replace('-', ' ').title(),
+        found.append({'path': str(path), 'name': readable_name(path.stem, 'Splash'),
                       'file_url': path.as_uri(), 'modified': modified, **info})
     return sorted(found, key=lambda item: item['name'].casefold())[:40]
 

@@ -1,4 +1,4 @@
-# SteamVR descriptor-pool exhaustion — November 17
+# SteamVR descriptor-pool exhaustion: November 17
 
 **Follow-up:** the user reproduced the same failure on Dashboard transitions.
 Two additional cores confirm a full pool. Screens revision 8 and a reversible

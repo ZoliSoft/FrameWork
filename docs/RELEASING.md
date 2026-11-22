@@ -20,7 +20,7 @@ newer than the installed version, so every release needs its section there.
 ## A beta release
 
 1. On `dev`: `python3 tools/bump_version.py 1.0.30-beta.1` (the next number for that version).
-2. Add `# FrameWork v1.0.30-beta.1 (beta) — title` at the top of `docs/RELEASE_NOTES.md`.
+2. Add `# FrameWork v1.0.30-beta.1 (beta): title` at the top of `docs/RELEASE_NOTES.md`.
 3. `python3 tools/run_tests.py`, commit, push `dev`.
 4. Wait for CI to pass for that commit (`gh run watch`), then tag and push the tag:
    `git tag -a v1.0.30-beta.1 -m "FrameWork v1.0.30-beta.1" && git push origin v1.0.30-beta.1`.

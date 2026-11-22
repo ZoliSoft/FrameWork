@@ -322,6 +322,30 @@ test('current Steam audio presents independent headset, mirror and microphone co
   window.FrameWorkUI.dispose();
 });
 
+test('the Visor\'s own Panel page opens to its rail, on the side of the Visor\'s button',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  // Settings put the dashboard panel's rail on the right; the Visor's Panel follows its button.
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[],nav_side:'right'},control_strip:{enabled:false}}},themes:[],candidates:[]};
+  const layouts=[];
+  const calls=[],window={frameworkPanel:{visorPanelView:true,dirty(){},layout(...args){layouts.push(args);}},
+    frameworkCall(raw){const req=JSON.parse(raw);calls.push(req);queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value:state}));}};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  assert.notEqual(panel.style.display,'flex','closed until the Visor opens it');
+  assert.equal(window.FrameWorkUI.visorPanel('left'),true);await flush();await flush();
+  assert.equal(panel.style.display,'flex');
+  assert.ok(panel.className.includes('fw-nav-left'),'its rail on the left, toward a button at the left');
+  assert.ok(find(panel,e=>e.className==='fw-body fw-module-closed'),'rail first');
+  window.FrameWorkUI.visorPanel('right');await flush();
+  assert.ok(!panel.className.includes('fw-nav-left'));
+  window.FrameWorkUI.visorPanel(null);await flush();
+  assert.equal(panel.style.display,'none');
+  assert.equal(window.FrameWorkUI.visorBar('top'),false,'not the bar\'s page');
+  await flush();await flush();window.FrameWorkUI.dispose();
+});
+
 test('the Visor\'s Command Bar page shows the bar alone, its cards above it at the bottom slot',async()=>{
   const head=new Element('head'),body=new Element('body');
   const document={head,body,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};

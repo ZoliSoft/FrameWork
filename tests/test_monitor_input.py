@@ -159,6 +159,36 @@ class GripBridgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(second.closed)
             self.assertEqual(second.cancelled,1)
 
+    async def test_reader_backs_off_while_the_controllers_say_nothing(self):
+        # Controllers asleep: a connection that hears nothing waits twice as long before the next
+        # (2 s, 4 s, 8 s...), not a new connection every few seconds all day; one that hears
+        # something brings back the quick check.
+        class Socket:
+            writer=type('Writer',(),{'close':lambda self:None})()
+            def __init__(self):self.queue=asyncio.Queue()
+            async def _frame(self,*_):pass
+            async def recv(self):return await self.queue.get()
+            async def close(self):pass
+        now=[0.0];source=MonitorGripInput(clock=lambda:now[0]);source.set_enabled(True)
+        sockets=[Socket() for _ in range(4)]
+        async def settle():await asyncio.sleep(.03)
+        with patch.object(source,'connect',new=AsyncMock(side_effect=sockets)) as connect, \
+                patch('framework.monitor_input.READ_CHECK_SECONDS',.005), \
+                patch('framework.monitor_input.RETRY_SECONDS',.001):
+            task=asyncio.create_task(source.run())
+            try:
+                await settle();self.assertEqual(connect.await_count,1)
+                now[0]=2.1;await settle()
+                self.assertEqual((connect.await_count,source.quiet),(2,1),'heard nothing: tries again, then waits longer')
+                now[0]=5.0;await settle()
+                self.assertEqual(connect.await_count,2,'still inside the longer wait')
+                now[0]=6.2;await settle()
+                self.assertEqual((connect.await_count,source.quiet),(3,2))
+                sockets[2].queue.put_nowait(event(**{'/input/grip/click':False}))
+                await settle()
+                self.assertEqual(source.quiet,0,'a controller spoke: back to the quick check')
+            finally:task.cancel();await asyncio.gather(task,return_exceptions=True)
+
     async def test_reader_keeps_a_single_pending_read_and_healthy_held_state(self):
         class Socket:
             writer=type('Writer',(),{'close':lambda self:None})()

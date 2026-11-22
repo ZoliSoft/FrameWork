@@ -410,6 +410,7 @@
   #framework-main .fw-kb-active{flex-basis:52px;background:var(--kb-active);font-weight:700}
   #framework-main .fw-kb-space{flex:0 1 220px}
   #framework-main .fw-kb-focus{background:var(--kb-hi);color:var(--kb-on-hi);box-shadow:var(--kb-shadow-hi)}
+  #framework-main .fw-kb-pressed{background:var(--kb-pressed);color:var(--kb-on-pressed);box-shadow:var(--kb-shadow-pressed)}
   #framework-main .fw-kb-color-name{display:flex;flex-direction:column;min-width:0}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}

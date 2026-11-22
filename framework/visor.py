@@ -11,7 +11,8 @@ while interaction is on. Each module shows always, only while interaction is on,
 wearer looks into its zone (eye tracking, read by native/framework_gaze.cpp): the module's own
 area grown by `zone` degrees on each side, within the edges. `look.calibration` is the wearer's
 gaze correction, found by the headset's calibration (visor_calibrate): yaw and pitch, as read, go
-to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`. `look` sets how long a look takes
+to `yaw[0] * yaw + yaw[1] * pitch + yaw[2]` and the same with `pitch`, plus, for a curved fit (six
+terms), `yaw[3] * yaw² + yaw[4] * yaw * pitch + yaw[5] * pitch²`. `look` sets how long a look takes
 and how long the module stays after looking away. The same chord turns it off again, as does a spell without using the
 Visor; the Panel then folds back into its button.
 
@@ -163,20 +164,31 @@ def validate_visor(visor):
         raise ValueError('Hold the chord for 0 to 5 seconds, in tenths of a second')
 
 
+# A curved calibration's square terms (per degree): at most 0.02, about 18 degrees at 30 out.
+CALIBRATION_CURVE = 0.02
+# The targets a calibration shows (native/overlay/visor.hpp calibrate).
+CALIBRATION_TARGETS = 13
+
+
 def validate_calibration(fix):
-    """None (the gaze as read), or {'yaw': [a, b, c], 'pitch': [d, e, f]}: a sane correction, as
-    the headset makes one (native/overlay/visor.hpp finishCalibration): each axis scaled 0.5 to 2,
-    a little of the other in it, offset at most 15 degrees."""
+    """None (the gaze as read), or {'yaw': [...], 'pitch': [...]}, each three terms (a straight
+    fit) or six (curved): a sane correction, as the headset makes one (native/overlay/visor.hpp
+    finishCalibration): each axis scaled 0.5 to 2, a little of the other in it, offset at most 15
+    degrees, and a gentle curve."""
     if fix is None:
         return
     if not isinstance(fix, dict) or set(fix) != {'yaw', 'pitch'}:
         raise ValueError('Invalid eye tracking calibration')
+    rows = (fix['yaw'], fix['pitch'])
+    if not all(isinstance(row, list) for row in rows) or len(rows[0]) != len(rows[1]):
+        raise ValueError('Invalid eye tracking calibration')
     for axis, own in (('yaw', 0), ('pitch', 1)):
         row = fix[axis]
-        if (not isinstance(row, list) or len(row) != 3 or
+        if (len(row) not in (3, 6) or
                 any(type(v) not in (int, float) or not math.isfinite(v) for v in row)):
             raise ValueError('Invalid eye tracking calibration')
-        if not 0.5 <= row[own] <= 2 or abs(row[1 - own]) > 0.5 or abs(row[2]) > 15:
+        if (not 0.5 <= row[own] <= 2 or abs(row[1 - own]) > 0.5 or abs(row[2]) > 15 or
+                any(abs(v) > CALIBRATION_CURVE for v in row[3:])):
             raise ValueError('That eye tracking calibration is out of range')
 
 

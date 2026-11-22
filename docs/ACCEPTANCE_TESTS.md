@@ -158,7 +158,7 @@ A check is accepted when its latest result is a pass. A later change to its area
   Bracer on the other arm as the mirror image of the primary: where it sits, its body and handle;
   its buttons stay.
 - **B-12** The FrameWork button's puzzle piece shows no black bars, folded and open, on both arms
-  (if it does, note the angle and whether Edit Bracer is on).
+  (it now stands 2 mm off the cuff; if bars remain, note the angle and whether Edit Bracer is on).
 
 ## K · Controls
 
@@ -214,11 +214,16 @@ are the ones the headset decides.
 - **T-07** Customization → Keyboard: Theme the Keyboard on, then each style, roundness and
   opacity, and a chosen highlight colour, show on Steam's headset keyboard (open it from a text
   field); Use Theme Color follows the theme again; off brings back Steam's keyboard exactly.
+  Pointed-at key and Pressed key: each colour shows on the key the laser is on and on a key while
+  it is pressed; Use Highlight follows the highlight again. In the PC app, the roundness and
+  opacity sliders, the switches and the theme change the preview as they move.
+- **T-08** A boot video or splash image named with capitals inside (for example
+  `FrameWork_HEV_Logo.webm`) is listed as "FrameWork HEV Logo", not "Framework hev logo".
 
 ## V · The Visor
 
-- **V-01** Settings → Visor on: hold both grips and L3 + R3 for 2 s; a ring fills below the middle
-  of the view, then interaction turns on (sound, accent edges) and the laser reaches the Visor
+- **V-01** Settings → Visor on: hold both grips and L3 + R3 for 2 s; a ring fills smoothly (no
+  flashing) below the middle of the view, then interaction turns on (sound, accent edges) and the laser reaches the Visor
   only. The same chord turns it off; left unused for 20 s it turns off by itself. With interaction
   off, pointing at the Visor in a game shows no laser. Holding the chord perfectly still completes
   it too (the log says "Visor chord completed").
@@ -227,9 +232,12 @@ are the ones the headset decides.
 - **V-03** Command Bar at Top: its top edge stays put and the volume card opens downward; at
   Bottom, its bottom edge stays put and the card opens upward. Its buttons work by laser while
   interaction is on; the clock and battery cards do not show while it does.
-- **V-04** Panel at Right: the FrameWork button waits at the right; clicking it opens the Panel
-  leftward from there; interaction off folds it back into the button. At Left it opens rightward.
-  Its own place outside the Visor is unchanged afterwards.
+- **V-04** Panel at Right: the FrameWork button waits at the right; clicking it opens the Visor's
+  own Panel beside it, rail first, the rail next to the button and the tops level; a module opens
+  toward the middle. The button stays; clicking it again, or interaction turning off, closes it.
+  At Left it opens rightward with the rail on its left. The Panel module's Opacity applies to it.
+  Its grip moves it (with the button), locked or not. The Panel in the SteamVR dashboard is not
+  touched: open there at the same time, it stays where it was.
 - **V-05** Hard follow (the default) keeps everything fixed in view; Soft leaves it still for a
   small head turn and catches up after a larger one. Turn the Command Bar off: the clock and
   battery cards appear at their places.
@@ -255,11 +263,14 @@ are the ones the headset decides.
   interaction turning off, locks it.
 - **V-11** Look Zone: the slider grows a Look module's zone on every side (the headset shows the
   zones for about four seconds); dragging one side of a zone on the PC map changes that side only.
-- **V-12** Eye tracking calibration (Visor → Look → Calibrate): a target shows at nine places in
-  turn (middle, corners, sides) inside the edges' frame; looking at each until it moves ends with
-  "Calibrated: looks were off by X° on average, now Y°". Afterwards a Look module shows when you look
-  at it (no overshoot), and Move Modules' gaze dot sits where you look. Reset returns to the
-  uncorrected gaze; Cancel stops part way, changing nothing.
+- **V-12** Eye tracking calibration (Visor → Look → Calibrate): a target shows at thirteen places
+  in turn (middle, corners and sides near the edges' frame, four between) inside the frame;
+  looking at each until it moves ends with "Calibrated: looks were off by X° on average, now Y°"
+  (", with a curve" when a curved fit was clearly better). A dot then shows where the Visor sees
+  you look for 10 seconds: it should sit where you look at the top corners and the top middle as
+  well as the bottom ones. Afterwards a Look module shows when you look at it, and Move Modules'
+  gaze dot sits where you look. Reset returns to the uncorrected gaze; Cancel stops part way,
+  changing nothing.
 
 ## D · The PC companion
 

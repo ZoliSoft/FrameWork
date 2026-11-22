@@ -1,4 +1,4 @@
-# Monitors revision 18 — return/release lifecycle and Frame Grip
+# Monitors revision 18: return/release lifecycle and Frame Grip
 
 ## Command Bar
 

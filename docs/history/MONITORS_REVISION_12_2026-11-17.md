@@ -1,4 +1,4 @@
-# Monitors revision 12 — direct interaction, docking and startup
+# Monitors revision 12: direct interaction, docking and startup
 
 ## Diagnosis and changes
 

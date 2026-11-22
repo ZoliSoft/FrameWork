@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = ROOT / 'modules/dock_folders/ui'
 OUTPUT = ROOT / 'modules/dock_folders/main_ui.js'
-BANNER = '// Built by tools/build_main_ui.py from modules/dock_folders/ui/ — edit those files, not this one.\n'
+BANNER = '// Built by tools/build_main_ui.py from modules/dock_folders/ui/. Edit those files, not this one.\n'
 
 
 def build(parts=PARTS):

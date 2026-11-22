@@ -1,4 +1,4 @@
-# Monitor Grip recovery — November 19, 2026
+# Monitor Grip recovery: November 19, 2026
 
 The user reported that holding the controller's side Grip while carrying an unlocked monitor no longer rotated it. The live PC helper was revision 23 with the new rate-budget code. Monitor 0 was unlocked, arrangement was enabled, and both hands reported valid action bindings. Physical headset Grip was unavailable in the PC relay. No bindings, monitor layouts, capture caps or native rotation math were changed in this fix.
 

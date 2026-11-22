@@ -1,4 +1,40 @@
-# FrameWork v1.0.30-beta.11 (beta) — eye tracking calibration; the Visor's chord and button work
+# FrameWork v1.0.30-beta.12 (beta): the Visor's own Panel, steadier calibration, and FrameWork rests when the headset does
+
+A beta, tagged on `dev`. Hardware acceptance remains open (updated B-12, T-07, V-01, V-04, V-12;
+new T-08). The headset and the PC app both change.
+
+- **FrameWork rests when you take the headset off:** a few seconds after the Frame goes into
+  SteamVR's standby, FrameWork lets go of the controller feed, stops the eye tracking helper,
+  stops asking the PC about its monitors and asks Steam's interface for less, and the headset
+  helper checks in four times a second instead of every frame. Put the headset back on and it all
+  comes back at once. While in use, the helper's timers now run only while what they serve is
+  showing (it used to wake about 180 times a second doing nothing), the Visor's chord waits for
+  the controllers instead of checking 30 times a second, and the controller feed stops
+  reconnecting every 3 seconds when the controllers are asleep.
+- **The Visor's own Panel:** the FrameWork button on the Visor opens a Panel of its own beside it,
+  rail first, with the rail next to the button and the tops level. It takes the Panel module's
+  opacity, its grip moves it (with the button), and the button stays to close it again. The Panel
+  in the SteamVR dashboard is left alone.
+- **Steadier eye tracking calibration:** thirteen targets instead of nine (four between the middle
+  and the corners), a gently curved fit when it is clearly better than a straight one (an eye
+  tracker can read high in the middle and short at the corners), and targets where the eyes
+  wandered are left out. The "after" figure is now measured on targets left out of the fit, so it
+  is honest. A dot shows where the Visor sees you look for 10 seconds afterwards, to check it.
+- **The chord ring fills smoothly:** the Visor's pictures go up through the Vulkan path, so the
+  ring no longer flashes while it fills.
+- **No black bars on the Bracer's puzzle piece:** the button now stands 2 mm off the cuff, so the
+  two no longer fight over which is in front.
+- **Keyboard theme:** a colour for the key you are pointing at and one for a pressed key (each
+  follows the highlight until you choose one).
+- **PC app:** the keyboard's roundness and opacity sliders, its switches and the theme change the
+  preview as you move them (a pushed state from the headset now only waits while you are typing in
+  a text field).
+- **Names keep their capitals:** a boot video or splash image called `FrameWork_HEV_Logo` is listed
+  as "FrameWork HEV Logo", not "Framework hev logo".
+- Code health: the native helpers build without warnings, leftover code is gone, and the notes
+  and docs read without em-dashes.
+
+# FrameWork v1.0.30-beta.11 (beta): eye tracking calibration; the Visor's chord and button work
 
 A beta, tagged on `dev`. Hardware acceptance remains open (updated V-01 and V-10; new V-12). The
 headset and the PC app both change.
@@ -16,7 +52,7 @@ headset and the PC app both change.
 - **Where you look:** while Move Modules is on, a dot shows where the Visor sees you look.
 - Free positions are saved and shown to a tenth of a degree (no more 27.100000381469727°).
 
-# FrameWork v1.0.30-beta.10 (beta) — Visor eye tracking, Free Place and look zones; the Panel opens to its rail
+# FrameWork v1.0.30-beta.10 (beta): Visor eye tracking, Free Place and look zones; the Panel opens to its rail
 
 A beta, tagged on `dev`. Hardware acceptance remains open (updated P-01, V-07, V-08; new V-09 to
 V-11). The headset and the PC app both change.
@@ -38,7 +74,7 @@ V-11). The headset and the PC app both change.
 - **The Panel opens to its rail:** the puzzle piece opens the navigation rail alone; the Panel
   slides out once you choose a module. The PC app's VR Preview does the same.
 
-# FrameWork v1.0.30-beta.9 (beta) — the Visor in Frame Controls
+# FrameWork v1.0.30-beta.9 (beta): the Visor in Frame Controls
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new check V-08). A PC app change: the
 headset looks and works as in beta.8.
@@ -53,14 +89,14 @@ headset looks and works as in beta.8.
 - The Visor's settings moved from Settings → FrameWork to that tab, as the Panel's, Command
   Bar's and Bracers' did; the headset's Settings still has its Visor tab.
 
-# FrameWork v1.0.30-beta.8 (beta) — Visor edges; show on a look
+# FrameWork v1.0.30-beta.8 (beta): Visor edges; show on a look
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-06 and V-07).
 The overlay changes load with the next normal SteamVR restart on the Frame.
 
 - **Hard follow is the Visor's default.** Soft is still a choice under Follow.
 - **Visor Edges (Settings → Visor):** how far out the Visor reaches, in degrees from the middle
-  of your view — Sides (10–60°), Top and Bottom (5–50°); 30°, 20° and 20° to start, wider than
+  of your view: Sides (10–60°), Top and Bottom (5–50°); 30°, 20° and 20° to start, wider than
   beta.7. The Panel button, Command Bar, Panel and cards sit with their outer edges on those
   lines, at any distance. A frame shows where the edges are for 4 seconds after each change, so
   you can push them out to the limit of what you see.
@@ -71,7 +107,7 @@ The overlay changes load with the next normal SteamVR restart on the Frame.
   that takes no controller input, started only while a module is set to Look. Needs Eye
   Tracking on in the Frame's Settings → General.
 
-# FrameWork v1.0.30-beta.7 (beta) — the Visor; a themed keyboard
+# FrameWork v1.0.30-beta.7 (beta): the Visor; a themed keyboard
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks V-01 to V-05 and T-07).
 The overlay changes load with the next normal SteamVR restart on the Frame.
@@ -92,7 +128,7 @@ The overlay changes load with the next normal SteamVR restart on the Frame.
   theme unless chosen. Off gives Steam's keyboard back exactly.
 - Settings with six or more tabs use slightly smaller tab names so they fit.
 
-# FrameWork v1.0.30-beta.6 (beta) — the VR Preview stays drawn; themed tab focus
+# FrameWork v1.0.30-beta.6 (beta): the VR Preview stays drawn; themed tab focus
 
 A beta, tagged on `dev`. Hardware acceptance remains open.
 
@@ -106,7 +142,7 @@ A beta, tagged on `dev`. Hardware acceptance remains open.
   a line in the desktop's accent colour, which the FrameWork theme did not cover. The PC app now
   gives Qt the theme's accent, so focus marks, text selection and links follow the theme.
 
-# FrameWork v1.0.30-beta.5 (beta) — Frame Controls draws again by itself
+# FrameWork v1.0.30-beta.5 (beta): Frame Controls draws again by itself
 
 A beta, tagged on `dev`. Hardware acceptance remains open.
 
@@ -116,7 +152,7 @@ A beta, tagged on `dev`. Hardware acceptance remains open.
   within a second, and records the reason in the journal ("render process ended"). If they keep
   ending, the window says so and Refresh starts them again.
 
-# FrameWork v1.0.30-beta.4 (beta) — Bracers and Panel settings, set up from the PC any time
+# FrameWork v1.0.30-beta.4 (beta): Bracers and Panel settings, set up from the PC any time
 
 A beta, tagged on `dev`. Hardware acceptance remains open (new checks B-10 to B-12 and D-11).
 The overlay changes load with the next normal SteamVR restart on the Frame.
@@ -139,7 +175,7 @@ The overlay changes load with the next normal SteamVR restart on the Frame.
   Bracers'. NavBar Side is gone from Settings; a side chosen before stays as it is.
 - The Bracer settings are called **Bracers** throughout, including the PC's Frame Controls tab.
 
-# FrameWork v1.0.30-beta.3 (beta) — the Monitors helper updates with FrameWork
+# FrameWork v1.0.30-beta.3 (beta): the Monitors helper updates with FrameWork
 
 A beta, tagged on `dev`. Hardware acceptance remains open.
 
@@ -153,7 +189,7 @@ A beta, tagged on `dev`. Hardware acceptance remains open.
 - The helper is built against Valve's OpenVR SDK header (v2.15.6, BSD-licensed), now included with
   FrameWork, so the PC needs no OpenVR SDK installed.
 
-# FrameWork v1.0.30-beta.2 (beta) — monitors stay put, bend from the middle
+# FrameWork v1.0.30-beta.2 (beta): monitors stay put, bend from the middle
 
 A beta, tagged on `dev`. Hardware acceptance remains open (Monitors checks M-05 to M-07). The new
 monitor helper starts with the next normal SteamVR start on the PC.
@@ -170,7 +206,7 @@ monitor helper starts with the next normal SteamVR start on the PC.
 - **The buttons sit below the monitor.** Move, add, hide, lock, remove, link and FrameWork are in a
   row below each monitor or linked group, clear of a Panel or Command Bar docked on top.
 
-# FrameWork v1.0.30-beta.1 (beta) — the window opens where you left it
+# FrameWork v1.0.30-beta.1 (beta): the window opens where you left it
 
 A beta, tagged on `dev`; the first under the Beta name. Hardware acceptance remains open.
 
@@ -183,7 +219,7 @@ A beta, tagged on `dev`; the first under the Beta name. Hardware acceptance rema
   (and its position on X11).
 - The keep-alive tests no longer write KDE settings on the PC that runs them.
 
-# FrameWork v1.0.30-test.1 (beta) — Beta channel, a lighter tray, kept connections
+# FrameWork v1.0.30-test.1 (beta): Beta channel, a lighter tray, kept connections
 
 A beta, tagged on `dev`. It is the bridge release: v1.0.29 still calls the channel **Test** and
 sees only `-test` tags, so this one carries that name. Choose Test in Settings → PC Companion →
@@ -207,7 +243,7 @@ Update Channel on v1.0.29 to get it; afterwards the setting reads **Beta** and l
   Restart Steam + SteamVR and Quit remain. The tray icon follows the Frame's theme as the window
   last saw it.
 
-# FrameWork v1.0.29 (stable) — Update channels, Update Both, What's New
+# FrameWork v1.0.29 (stable): Update channels, Update Both, What's New
 
 The first stable release, cut from `main` (see [RELEASING.md](RELEASING.md)); hardware acceptance
 remains open. It also carries everything from v1.0.22 to v1.0.28 below.
@@ -228,7 +264,7 @@ remains open. It also carries everything from v1.0.22 to v1.0.28 below.
   everywhere, static checks run with the tests, and the PC app names its tabs instead of numbering
   them. [Roadmap v0.6](FrameWork_Master_Roadmap_v0.6.md) has the improvement plan.
 
-# FrameWork v1.0.28 (development) — The PC Bracer preview keeps facing the Bracer
+# FrameWork v1.0.28 (development): The PC Bracer preview keeps facing the Bracer
 
 Tagged on `dev` (November 20); hardware acceptance remains open.
 
@@ -239,7 +275,7 @@ Tagged on `dev` (November 20); hardware acceptance remains open.
   or the rail arrows aimed it again. It is now aimed again whenever any of those change, keeping
   the turns made with the mouse.
 
-# FrameWork v1.0.27 (development) — Closing to the tray works from a menu launch
+# FrameWork v1.0.27 (development): Closing to the tray works from a menu launch
 
 Tagged on `dev` (November 20); hardware acceptance remains open.
 
@@ -251,11 +287,11 @@ Tagged on `dev` (November 20); hardware acceptance remains open.
   always one copy and it is the tray one.
 - The tray menu's "Quit tray" is now "Quit FrameWork PC".
 
-# FrameWork v1.0.26 (development) — Update test
+# FrameWork v1.0.26 (development): Update test
 
 Tagged on `dev` (November 20) only to exercise v1.0.25's new updaters: no behaviour change.
 
-# FrameWork v1.0.25 (development) — One-press updates that show their progress, tray option
+# FrameWork v1.0.25 (development): One-press updates that show their progress, tray option
 
 Tagged on `dev` (November 20); hardware acceptance remains open. Its own update runs through the
 previous version's updater: the new one is used from the next update on.
@@ -276,7 +312,7 @@ previous version's updater: the new one is used from the next update on.
   the window quits FrameWork PC; the companion service keeps running. The restart that frees the
   web views' memory after closing to the tray is no longer logged by systemd as a failure.
 
-# FrameWork v1.0.24 (development) — A tidier PC Dashboard, visible size choices
+# FrameWork v1.0.24 (development): A tidier PC Dashboard, visible size choices
 
 Tagged on `dev` (November 20), the second update installed from the PC app; hardware acceptance
 remains open.
@@ -288,7 +324,7 @@ remains open.
 - **Size choices:** the chosen size (S, M or L) fills its octagon. The highlight was drawn behind
   it, where L's octagon covered it.
 
-# FrameWork v1.0.23 (development) — Command Bar settings of its own, upright layout icons
+# FrameWork v1.0.23 (development): Command Bar settings of its own, upright layout icons
 
 Tagged on `dev` (November 20) to test updating the Frame and the PC from the PC app (both updated
 from the app); hardware acceptance remains open.
@@ -309,7 +345,7 @@ from the app); hardware acceptance remains open.
 - Also since 1.0.22's first notes: the Bracer settings overhaul (named rails, the layout grid, Add
   Buttons), Dashboard switches, and the PC app's idle CPU (about 19.5% → 0.1–0.3% of a core).
 
-# FrameWork v1.0.22 (development) — Quiet networking, backups, passthrough and Chaperone
+# FrameWork v1.0.22 (development): Quiet networking, backups, passthrough and Chaperone
 
 November 12 review: deployed development source; hardware acceptance remains open.
 See the [roadmap of the time](history/FrameWork_Master_Roadmap_v0.5.md) and [state receipt](history/STATE_REVIEW_2026-11-12.md).
@@ -700,7 +736,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Updates remain separate for the Frame and the PC Companion (since v1.0.19): each has its own
   banner, button and dialog.
 
-## v1.0.21 — Dock fix, detachable Control Bar, PC Dashboard rebuild
+## v1.0.21: Dock fix, detachable Control Bar, PC Dashboard rebuild
 
 - **Dock:** the docked panel no longer flickers onto the Steam window. The per-frame follow
   path inverted Steam's scaled transform as if it were unscaled, pulling the measured edge
@@ -728,13 +764,13 @@ A Control Bar docked above the window can be made at most as wide as the
   meters, and direct actions (Cooling profiles, Bluetooth, Capture Protection, clipboard).
 - **PC Settings:** Content Folders is now Directories; the Frame address caption is removed.
 
-## v1.0.20 — Private release metadata fix
+## v1.0.20: Private release metadata fix
 
 - Release manifest checks use authenticated Git, matching the installer. This
   works for a private GitHub repository, where anonymous raw-file requests may
   return 404. If a manifest cannot be verified, the app withholds the offer.
 
-## v1.0.19 — Separate update flows
+## v1.0.19: Separate update flows
 
 - Frame and PC companion updates have separate banners, dismiss actions,
   Settings buttons, and guided dialogs. Each dialog shows its own step progress.
@@ -747,7 +783,7 @@ A Control Bar docked above the window can be made at most as wide as the
   the other. If that manifest cannot be verified, the app withholds an update
   offer rather than guessing which application needs it.
 
-## v1.0.18 — Dashboard layout and stable Frame fallback
+## v1.0.18: Dashboard layout and stable Frame fallback
 
 - Dashboard widgets now show live summaries for the selected PC and Frame modules.
   Dashboard, Utilities, and Settings cards can be resized and placed above,
@@ -767,7 +803,7 @@ A Control Bar docked above the window can be made at most as wide as the
   renderer can be built with `FRAMEWORK_NATIVE_OVERLAY=build` for controlled
   testing after the headset is ready.
 
-## v1.0.17 — Dashboard and themed controls
+## v1.0.17: Dashboard and themed controls
 
 - Desktop Overview is now Dashboard. Add Widget offers Frame controls and useful
   PC tools; cards can be added, removed, collapsed, resized, and reordered.
@@ -782,12 +818,12 @@ A Control Bar docked above the window can be made at most as wide as the
   buttons are hidden, Clipboard actions are compact, and Frame Controls Refresh
   stays visible at the minimum window width.
 
-## v1.0.16 — Centered card header grip
+## v1.0.16: Centered card header grip
 
 - Card move bars stay centered on cards with and without header actions while
   titles and actions remain on the same compact row.
 
-## v1.0.15 — Content folders and first install
+## v1.0.15: Content folders and first install
 
 - Card titles, move bars, and header actions now share one row, reducing unused
   vertical space. Utilities Diagnostics can open the local Logs folder directly.
@@ -992,7 +1028,7 @@ A Control Bar docked above the window can be made at most as wide as the
   is kept for 24 hours (up to 300 events) and can be cleared. Access point
   addresses are never stored.
 
-# FrameWork v1.0.13 — curved attachment and resize handle clearance
+# FrameWork v1.0.13 (stable): curved attachment and resize handle clearance
 
 - Attached panels now continue the selected window's rendered curve. FrameWork
   measures the cylinder SteamVR draws the window on and sits on the same arc
@@ -1021,7 +1057,7 @@ A Control Bar docked above the window can be made at most as wide as the
   autostart versus a terminal or service); the companion keeps the choice Steam
   saved valid for both, and the repair relaunches Steam the way KDE does.
 
-# FrameWork v1.0.12 — rendered-edge attachment
+# FrameWork v1.0.12 (stable): rendered-edge attachment
 
 - Attached panels now locate the visible right edge of the selected SteamVR
   window by intersecting its rendered surface. The reported flat transform
@@ -1029,7 +1065,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - The panel follows that edge as the Dashboard changes size. Its rotation follows
   the curve gently, so the right side stays visible without turning sideways.
 
-# FrameWork v1.0.11 — active-window fit and live streaming diagnostics
+# FrameWork v1.0.11 (stable): active-window fit and live streaming diagnostics
 
 - Attached FrameWork follows the selected SteamVR frame, including Desktop and
   other app tabs with their own OpenVR surfaces. It uses the target's right edge,
@@ -1042,13 +1078,13 @@ A Control Bar docked above the window can be made at most as wide as the
   Ping. Removed the redundant Link row.
 - System disk and user disk free space now appear on separate rows.
 
-# FrameWork v1.0.10 — retain recent Steam streaming readings
+# FrameWork v1.0.10 (stable): retain recent Steam streaming readings
 
 - FrameWork samples Steam's expanded PC streaming indicator while it is visible,
   even before Diagnostics opens. If Steam closes the details popup when the panel
   opens, Diagnostics shows the last observation with its age for up to 30 seconds.
 
-# FrameWork v1.0.9 — Steam streaming diagnostics and panel fit
+# FrameWork v1.0.9 (stable): Steam streaming diagnostics and panel fit
 
 - Diagnostics reads the Quality, Packet Loss, and Ping values displayed in Steam's
   expanded PC streaming indicator. Multi-Link connections remain separate: the
@@ -1062,7 +1098,7 @@ A Control Bar docked above the window can be made at most as wide as the
   bottom bar, including the corresponding width and right edge. The panel uses
   transparent rounded corners to match the Steam Dashboard style.
 
-# FrameWork v1.0.8 — optional Apps and Diagnostics
+# FrameWork v1.0.8 (stable): optional Apps and Diagnostics
 
 - Folder bars now show their total item count at the right edge.
 - Settings now includes an Apps module switch. Disabling it hides the Apps page
@@ -1075,7 +1111,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Diagnostics polls only while its page is open. The page and scroll position
   remain in place as values refresh.
 
-# FrameWork v1.0.7 — Settings, Apps picker, Cooling, and attached-panel refinements
+# FrameWork v1.0.7 (stable): Settings, Apps picker, Cooling, and attached-panel refinements
 
 - Moved Ignored Apps to a collapsible card at the bottom of Settings, with
   Restore buttons sized to fit their labels.
@@ -1086,7 +1122,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - The attached panel follows changes to the Steam Dashboard's height and
   orientation, while its vertical frame remains upright.
 
-# FrameWork v1.0.6 — Full Cooling, Apps discovery, and panel spacing
+# FrameWork v1.0.6 (stable): Full Cooling, Apps discovery, and panel spacing
 
 - Added a Full Cooling preset that commands the Frame fan's maximum PWM value,
   98, at every temperature. Custom curve output now displays as a percentage
@@ -1102,7 +1138,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - The root installer now waits through an initial stale controller status
   without printing a Python traceback before its successful health check.
 
-# FrameWork v1.0.5 — grip clearance and Cooling profiles
+# FrameWork v1.0.5 (stable): grip clearance and Cooling profiles
 
 - Fixed the native panel stylesheet cascade that let the later UI stylesheet
   erase the move grip and resize corner clearances. Header controls now start
@@ -1122,7 +1158,7 @@ A Control Bar docked above the window can be made at most as wide as the
   changed from 6632 to 7816 raw. Both tests reported no fan alarm and returned
   to Stock. Actual reboot behavior still needs a headset test.
 
-# FrameWork v1.0.4 — optional Cooling readout
+# FrameWork v1.0.4 (stable): optional Cooling readout
 
 - Added a fan icon and **Cooling** tab to the right rail. Its **Fan Control**
   page shows live fan speed, PWM output, fan alarm, sampled temperature, and
@@ -1137,14 +1173,14 @@ A Control Bar docked above the window can be made at most as wide as the
   tachometer reading; PWM 45 read back as 46 and did not change tachometer
   during the observed four seconds. Stock cooling was active after the test.
 
-# FrameWork v1.0.3 — grip clearance and read-only fan probe
+# FrameWork v1.0.3 (stable): grip clearance and read-only fan probe
 
 - Increased native panel clearance below the move grip and above the resize corner.
 - Added `frameworkctl.py fan-probe` to report controller ownership, fan RPM/PWM,
   and named CPU/GPU temperatures. It reads sensors only and fails its baseline
   check if stock cooling is inactive or a Frame Fan override remains.
 
-# FrameWork v1.0.2 — drag previews and interface sounds
+# FrameWork v1.0.2 (stable): drag previews and interface sounds
 
 - Removed the puzzle mark from the panel header. The native header now clears the
   top move grip, and the Settings rail tab clears the bottom resize corner.
@@ -1154,7 +1190,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Subtle click, tab, and open/close cues use the browser audio engine. The new
   **Interface Sounds** setting persists and is on by default for existing layouts.
 
-# FrameWork v1.0.1 — Apps rail and drag removal fixes
+# FrameWork v1.0.1 (stable): Apps rail and drag removal fixes
 
 - The Apps grid tab starts the right rail. Settings sits at its bottom, and the
   puzzle mark in the header remains the application logo.
@@ -1165,7 +1201,7 @@ A Control Bar docked above the window can be made at most as wide as the
   light the trash on hover; removing assignments restores original icons.
 - The native resize corner keeps its diagonal mark and uses the theme accent on hover.
 
-# FrameWork v1.0 — folder layout and removal controls
+# FrameWork v1.0: folder layout and removal controls
 
 - Unlocked folders show a rename gear and a left drag handle. Folder order is saved.
 - App tiles can be dropped on a trash control at the bottom of the panel to remove
@@ -1175,7 +1211,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Settings no longer shows the long move/resize instructions. The text control reads
   **Text Size**. This source release awaits headset acceptance for the new interactions.
 
-# FrameWork v0.1.0-dev15 — panel polish
+# FrameWork v0.1.0-dev15: panel polish
 
 - The bar puzzle piece is grey while closed and glows purple while open. The header uses
   a bracket to mark the active page; the dock and layout lock light up only when active.
@@ -1186,7 +1222,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Attached resize now recalculates the docked pose as width changes, keeping the panel
   anchored to Steam's edge throughout the drag.
 
-# FrameWork v0.1.0-dev14 — fourteenth hardware attempt
+# FrameWork v0.1.0-dev14: fourteenth hardware attempt
 
 ### Changes after the thirteenth Frame test
 
@@ -1204,7 +1240,7 @@ A Control Bar docked above the window can be made at most as wide as the
   octagon) in the top-left corner. Sub-pages keep a short title (Settings, Add app,
   Customize app).
 
-# FrameWork v0.1.0-dev13 — thirteenth hardware attempt
+# FrameWork v0.1.0-dev13: thirteenth hardware attempt
 
 ### Changes after the twelfth Frame test
 
@@ -1222,7 +1258,7 @@ A Control Bar docked above the window can be made at most as wide as the
   instead of on the first press, so the first press after an update or reboot no longer
   waits for Qt WebEngine. The service log records how long each press took.
 
-# FrameWork v0.1.0-dev12 — twelfth hardware attempt
+# FrameWork v0.1.0-dev12: twelfth hardware attempt
 
 ### Changes after the eleventh Frame test
 
@@ -1241,7 +1277,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - The texture is allocated once at 1200×1200 and the panel uses its top-left region
   (`SetOverlayTextureBounds`), so resizing never reallocates images SteamVR may be reading.
 
-# FrameWork v0.1.0-dev11 — eleventh hardware attempt
+# FrameWork v0.1.0-dev11: eleventh hardware attempt
 
 ### Changes after the tenth Frame test
 
@@ -1259,7 +1295,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - **Close from FrameWork.** Open programs show a × and a window count. Close runs the
   same "Close" action as Steam's taskbar item for each of the program's windows.
 
-# FrameWork v0.1.0-dev10 — tenth hardware attempt
+# FrameWork v0.1.0-dev10: tenth hardware attempt
 
 ### Changes after the ninth Frame test
 
@@ -1272,7 +1308,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Program icons are sent to the bar for every grouped program, so a window shown while
   consolidation is off gets its icon on first scan.
 
-# FrameWork v0.1.0-dev9 — ninth hardware attempt
+# FrameWork v0.1.0-dev9: ninth hardware attempt
 
 ### Changes after the eighth Frame test
 
@@ -1291,7 +1327,7 @@ A Control Bar docked above the window can be made at most as wide as the
 - Program icons share the native panel's icon budget, so the panel state stays under the
   pipe limit.
 
-# FrameWork v0.1.0-dev8 — eighth hardware attempt
+# FrameWork v0.1.0-dev8: eighth hardware attempt
 
 ### Changes after the seventh Frame test
 
@@ -1308,7 +1344,7 @@ A Control Bar docked above the window can be made at most as wide as the
   `Runtime.evaluate`/`addBinding` and never resizes Steam windows; the trigger has not been
   identified. Restarting Steam/SteamVR restores the size. Report if it recurs.
 
-# FrameWork v0.1.0-dev7 — seventh hardware attempt
+# FrameWork v0.1.0-dev7: seventh hardware attempt
 
 ### Changes after the sixth Frame test
 
@@ -1333,7 +1369,7 @@ three problems, addressed here:
   emitted placements, drag and hold still work, the helper exits cleanly.
   Controller-following move/resize needs real controllers and was not exercised.
 
-# FrameWork v0.1.0-dev6 — sixth hardware attempt
+# FrameWork v0.1.0-dev6: sixth hardware attempt
 
 ### Changes after the fifth Frame test
 

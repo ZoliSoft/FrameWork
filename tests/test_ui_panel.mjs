@@ -482,6 +482,26 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.match(panel.textContent, /Your color/);
   find(panel, el => el.tag === 'button' && el.textContent === 'Use Theme Color').fire('click'); await flush(); await flush();
   assert.deepEqual(state.config.modules.customization.keyboard.colors, {}, 'back to the theme');
+  // The key pointed at and the key pressed: the highlight until chosen, each on its own.
+  let kbPreview = find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview');
+  assert.equal(kbPreview.style['--kb-pressed'], '#ffae70', 'pressed follows the highlight');
+  assert.match(panel.textContent, /Pressed key.*As highlight/);
+  assert.ok(find(kbPreview, el => el.classList?.contains?.('fw-kb-pressed') && el.textContent === 'J'), 'a pressed key shows');
+  find(panel, el => el.attributes.get('aria-label') === 'Pick keyboard pressed key color').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Choose color #000000').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.customization.keyboard.colors, {pressed:'#000000'});
+  kbPreview = find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview');
+  assert.equal(kbPreview.style['--kb-pressed'], '#000000');
+  assert.equal(kbPreview.style['--kb-on-pressed'], '#fff', 'light text on black');
+  assert.equal(kbPreview.style['--kb-hi'], '#ffae70', 'the pointed-at key keeps the highlight');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Use Highlight').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.customization.keyboard.colors, {}, 'pressed follows the highlight again');
+  find(panel, el => el.attributes.get('aria-label') === 'Pick keyboard pointed-at key color').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Choose color #ffffff').fire('click'); await flush(); await flush();
+  assert.deepEqual(state.config.modules.customization.keyboard.colors, {hover:'#ffffff'});
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview').style['--kb-hi'], '#ffffff');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Use Highlight').fire('click'); await flush(); await flush();
+  find(panel, el => el.tag === 'button' && el.textContent === 'Done').fire('click'); await flush();
   openTab(panel, 'customization:theme'); await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Edit Themes'));
@@ -1253,7 +1273,7 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
   assert.deepEqual(saved, [{frame_root:'~/Media/New', pc_transfer_folder:'/home/pc/FW/Transfer'}]);
   assert.deepEqual(layouts.at(-1), [false, 0, 0, null]);
   byLabel('Close Settings module').fire('click'); await flush();
-  assert.equal(JSON.stringify(layouts.at(-1)), JSON.stringify([true, 0, 0, {left:0, top:90, width:400}]),
+  assert.equal(JSON.stringify(layouts.at(-1)), JSON.stringify([true, 0, 0, {left:0, top:90, width:400, height:0}]),
     'the native panel learns the page is mostly empty, and where the rail is for the move grip');
   assert.ok(find(panel, el => el.classList.contains('fw-module-closed')));
   assert.ok(byLabel('FrameWork settings'), 'the rail stays');

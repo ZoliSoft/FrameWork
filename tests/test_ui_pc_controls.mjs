@@ -160,14 +160,17 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.match(pane.textContent, /Not calibrated/);
   find(pane, e => e.attributes?.get('aria-label') === 'Calibrate eye tracking').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:true}]);
-  controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:9}}}); await flush();
-  assert.match(pane.textContent, /Look at each target until it moves: 4 of 9/);
+  controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:13}}}); await flush();
+  assert.match(pane.textContent, /Look at each target until it moves: 4 of 13/);
   find(pane, e => e.attributes?.get('aria-label') === 'Cancel the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:false}]);
   const fit = {yaw:[1.23, 0, 5.7], pitch:[0, 1.26, 0.3]};
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
-    calibration:{state:'done', step:9, of:9, points:9, before:6.4, after:1.1}}}); await flush();
-  assert.match(pane.textContent, /looks were off by 6\.4° on average, now 1\.1°/);
+    calibration:{state:'done', step:13, of:13, points:13, before:6.4, after:1.1}}}); await flush();
+  assert.match(pane.textContent, /Calibrated: looks were off by 6\.4° on average, now 1\.1° \(on targets left out of the fit\)/);
+  controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
+    calibration:{state:'done', step:13, of:13, points:13, before:6.4, after:0.8, curved:true}}}); await flush();
+  assert.match(pane.textContent, /Calibrated, with a curve: looks were off by 6\.4° on average, now 0\.8°/);
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
@@ -293,4 +296,57 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   find(view, e => e.attributes?.get('aria-label') === 'Cooling').fire('click'); await flush();
   assert.equal(find(view, e => e.className === 'fw-head-title')?.textContent, 'Cooling');
   preview.FrameWorkUI.dispose();
+});
+
+test('PC window: a slider or switch just used shows its change; a field being typed in waits', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, activeElement:null, createElement: tag => new Element(tag),
+    createElementNS: (_, tag) => new Element(tag), addEventListener() {}, removeEventListener() {},
+    documentElement:new Element('html')};
+  const state = {config:{modules:{customization:{enabled:true, theme:'classic'},
+    dock_folders:{enabled:true, hide_grouped_icons:false, ignored_apps:[], root_members:[], folders:[]}}},
+    themes:[], candidates:[]};
+  const window = {FrameWorkDesktop:true, frameworkCall(payload) {
+    const req = JSON.parse(payload);
+    if (req.action === 'set_keyboard_theme') {
+      const keyboard = state.config.modules.customization.keyboard ||= {};
+      Object.assign(keyboard, req.arg.changes);
+    }
+    const value = req.action === 'customization_status' ? {movies:[], importable:[], keyboard_theme:{}} : state;
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value:JSON.parse(JSON.stringify(value))}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval() {}, setTimeout:() => 1,
+    clearTimeout() {}, Date, Math, Promise});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  window.FrameWorkUI.toggleMenu(); await flush(); await flush();
+  window.FrameWorkUI.openPage('customization'); await flush(); await flush();
+  openTab(panel, 'customization:keyboard'); await flush();
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const preview = () => byLabel('Keyboard preview');
+  // While a slider moves, the preview follows it (nothing is saved yet).
+  let roundness = byLabel('Key roundness');
+  roundness.fire('pointerdown'); roundness.value = 12; roundness.fire('input');
+  assert.equal(preview().style['--kb-radius'], '12px', 'the preview follows the slider');
+  assert.equal(state.config.modules.customization.keyboard, undefined, 'not saved while it moves');
+  // Let go: saved, and drawn although the slider keeps the focus (the PC window's case).
+  document.activeElement = roundness;
+  roundness.fire('change'); await flush(); await flush();
+  assert.equal(state.config.modules.customization.keyboard.roundness, 12);
+  assert.equal(byLabel('Key roundness').value, 12);
+  assert.match(panel.textContent, /12 px/);
+  // The switch, focused after a click, likewise.
+  const toggle = byLabel('Theme the Keyboard');
+  document.activeElement = toggle;
+  toggle.checked = true; toggle.fire('change'); await flush(); await flush();
+  assert.equal(byLabel('Theme the Keyboard').checked, true, 'the switch shows on at once');
+  assert.match(panel.textContent, /Shown on Steam's keyboard/);
+  // A field being typed in is not rebuilt under the typing: the change waits for it to lose focus.
+  const typing = new Element('input'); typing.type = 'text';
+  panel.appendChild(typing); document.activeElement = typing;
+  const before = byLabel('Key roundness');
+  state.config.modules.customization.keyboard.roundness = 3;
+  window.FrameWorkUI.receiveState(JSON.parse(JSON.stringify(state))); await flush();
+  assert.equal(byLabel('Key roundness'), before, 'not redrawn while typing');
+  window.FrameWorkUI.dispose();
 });

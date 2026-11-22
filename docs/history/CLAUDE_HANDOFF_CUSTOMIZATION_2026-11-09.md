@@ -1,4 +1,4 @@
-# FrameWork customization handoff — 2026-11-09
+# FrameWork customization handoff: 2026-11-09
 
 ## User request
 
@@ -55,7 +55,7 @@ An earlier path probe placed and removed a temporary clip in both candidate fold
 
 The global SteamVR theme and global controller laser pointer requests from earlier turns remain infeasible through a supported public SteamVR API on this build. Current work only themes FrameWork surfaces. The startup selection uses an internal Steam client setting and should be checked after Steam updates; the code fails closed if the expected `SharedJSContext` or movie discovery is missing.
 
-## Follow-up by Claude — 2026-11-09 (evening)
+## Follow-up by Claude: 2026-11-09 (evening)
 
 Done and deployed to the Frame (backup `~/.local/share/framework/customization3-backup-20261109164409`;
 deploy script `/tmp/framework_deploy_customization3.sh`, archive `/tmp/framework-customization3.tar`).

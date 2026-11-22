@@ -1,4 +1,4 @@
-# Monitors revision 14 — linked screens and direct controls
+# Monitors revision 14: linked screens and direct controls
 
 ## Interaction changes
 

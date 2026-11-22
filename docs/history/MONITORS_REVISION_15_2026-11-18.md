@@ -1,4 +1,4 @@
-# Monitors revision 15 — direct buttons, placement and outside controls
+# Monitors revision 15: direct buttons, placement and outside controls
 
 ## Changes
 

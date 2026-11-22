@@ -58,7 +58,13 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertEqual(modules['visor']['look']['calibration'], fit)
         change_visor(modules, {'look': {'calibration': None}})
         self.assertIsNone(visor_settings(modules['visor'])['look']['calibration'])
+        # A curved fit: six terms on each axis, the square terms gentle.
+        curved = {'yaw': [0.98, 0.04, 0.5, 0.0012, -0.0003, 0.0021], 'pitch': [0.01, 1.05, -1.7, -0.0008, 0.0015, 0.004]}
+        change_visor(modules, {'look': {'calibration': curved}})
+        self.assertEqual(modules['visor']['look']['calibration'], curved)
         for bad in ({'yaw': [1, 0, 0]}, {'yaw': [1, 0], 'pitch': [0, 1, 0]}, {'yaw': [3, 0, 0], 'pitch': [0, 1, 0]},
+                    {'yaw': [1, 0, 0, 0, 0, 0], 'pitch': [0, 1, 0]}, {'yaw': [1, 0, 0, 0.03, 0, 0], 'pitch': [0, 1, 0, 0, 0, 0]},
+                    {'yaw': [1, 0, 0, 0, 0], 'pitch': [0, 1, 0, 0, 0]}, {'yaw': 'curved', 'pitch': [0, 1, 0]},
                     {'yaw': [1, 0.9, 0], 'pitch': [0, 1, 0]}, {'yaw': [1, 0, 0], 'pitch': [0, 1, 20]},
                     {'yaw': [1, 0, float('nan')], 'pitch': [0, 1, 0]}, {'yaw': ['1', 0, 0], 'pitch': [0, 1, 0]}, [1]):
             with self.assertRaises(ValueError, msg=bad):
@@ -177,6 +183,24 @@ class FeedButtonsTest(unittest.TestCase):
         self.assertFalse(feed.enabled)
 
 
+class RestingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_pause_is_longer_while_resting_and_ends_when_put_on(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = FrameWork(Store(Path(directory) / 'layout.json'))
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            await app.pause(0.05, 5)
+            self.assertLess(loop.time() - started, 1, 'in use: the short wait')
+            app.overlay.set_resting(True)
+            self.assertTrue(app.resting())
+            waiting = asyncio.create_task(app.pause(0.05, 5))
+            await asyncio.sleep(0.2)
+            self.assertFalse(waiting.done(), 'resting: the long wait')
+            app.overlay.set_resting(False)
+            await asyncio.wait_for(waiting, 1)
+            self.assertFalse(app.resting())
+
+
 class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_rpc_and_chord(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -238,6 +262,13 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
                          'components': {'/input/a/click': True}})
             await asyncio.sleep(0.4)
             self.assertEqual([m for m in sent if m['type'] == 'visor_chord'], [{'type': 'visor_chord'}])
+            # The headset resting (taken off): the feed is let go; put on again, it is back at once.
+            app.overlay.set_resting(True)
+            await asyncio.sleep(0.1)
+            self.assertNotIn('visor', grip.owners, 'resting: no controllers to read')
+            app.overlay.set_resting(False)
+            await asyncio.sleep(0.1)
+            self.assertIn('visor', grip.owners, 'in use again: straight back')
             await rpc('set_visor', changes={'enabled': False})
             await asyncio.sleep(0.1)
             self.assertNotIn('visor', grip.owners, 'off: the feed is let go')
@@ -260,12 +291,14 @@ class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(state['visor']['calibration'])
             state = await rpc('visor_calibrate', on=True)
             self.assertIn({'type': 'visor_calibrate', 'on': True}, sent)
-            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 9})
-            report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 9, 'of': 9, 'points': 9,
-                                                         'before': 6.42, 'after': 1.07, 'junk': 'x'}}
+            self.assertEqual(state['visor']['calibration'], {'state': 'running', 'step': 0, 'of': 13})
+            report = {'type': 'visor', 'calibration': {'state': 'done', 'step': 13, 'of': 13, 'points': 12,
+                                                         'before': 6.42, 'after': 1.07, 'curved': True, 'junk': 'x'}}
             app.overlay.visor_calibration = calibration_report(report['calibration'])
             self.assertEqual(app.state()['visor']['calibration'],
-                             {'state': 'done', 'step': 9, 'of': 9, 'points': 9, 'before': 6.4, 'after': 1.1})
+                             {'state': 'done', 'step': 13, 'of': 13, 'points': 12, 'before': 6.4, 'after': 1.1,
+                              'curved': True})
+            self.assertNotIn('curved', calibration_report({'state': 'done', 'curved': 'yes'}))
             self.assertIsNone(calibration_report({'state': 'exploded'}))
             with self.assertRaises(ValueError):
                 await rpc('visor_calibrate', on=1)

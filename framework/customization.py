@@ -1,6 +1,7 @@
 """Scoped FrameWork themes and locally installed Steam startup movies."""
 import colorsys
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -194,7 +195,7 @@ def movie_override_dir(home=None):
     return Path(home or Path.home()) / '.local/share/Steam/config/uioverrides/movies'
 
 
-MANAGED_MOVIE = re.compile(r'^framework_([a-z0-9_]+)_([0-9a-f]{16})\.webm$')
+MANAGED_MOVIE = re.compile(r'^framework_([A-Za-z0-9_]+)_([0-9a-f]{16})\.webm$')
 DEFAULT_MOVIE_FOLDER = '~/Documents/FrameWork/Boot_Videos'
 MAX_IMPORTABLE = 40
 
@@ -217,16 +218,48 @@ def save_movie_folder(folder, home=None):
     return '~/' + path.relative_to(Path(home or Path.home()).resolve()).as_posix()
 
 
-def movie_name(filename):
-    """A readable label: FrameWork's own imports drop their prefix and content hash."""
+def readable_name(stem, fallback):
+    """A file's name as a label, in its own capitals: underscores and dashes become spaces, and only
+    a name with no capitals at all gets one at its start ("oled_startup" is "Oled startup";
+    "MyBoot_HD" stays "MyBoot HD")."""
+    words = re.sub(r'[_\s-]+', ' ', stem).strip()
+    if not words:
+        return fallback
+    return words if words != words.lower() else words[:1].upper() + words[1:]
+
+
+def movie_name(filename, originals=None):
+    """A readable label: FrameWork's own imports drop their prefix and content hash. A copy
+    imported before names kept their capitals is named after its original (`originals`: the
+    import folder's stems by their lower-case import name), when that is still there."""
     managed = MANAGED_MOVIE.fullmatch(filename)
     stem = managed.group(1) if managed else Path(filename).stem
-    words = re.sub(r'[_\s-]+', ' ', stem).strip()
-    return (words[:1].upper() + words[1:]) if words else 'Movie'
+    if managed and originals and stem == stem.lower():
+        stem = originals.get(stem, stem)
+    return readable_name(stem, 'Movie')
 
 
-def movie_catalog(home=None):
+def import_stem(stem):
+    """The part of an imported copy's file name that comes from its original's (capitals kept)."""
+    return re.sub(r'[^A-Za-z0-9]+', '_', stem).strip('_')[:40] or 'movie'
+
+
+def movie_originals(folder=DEFAULT_MOVIE_FOLDER, home=None):
+    """The import folder's WebM stems by the lower-case name an older import gave its copy."""
+    try:
+        base = movie_source_dir(folder, home)
+        paths = list(itertools.islice(base.iterdir(), 500)) if base.is_dir() else []
+    except (OSError, ValueError):
+        return {}
+    return {import_stem(path.stem).lower(): import_stem(path.stem) for path in paths
+            if path.suffix.lower() == '.webm'}
+
+
+def movie_catalog(home=None, folder=None):
+    """Steam's startup movies and the installed custom ones. `folder`: the import folder, whose
+    files name copies imported before names kept their capitals."""
     steamui = steamui_dir(home)
+    originals = movie_originals(folder, home) if folder else {}
     entries = []
     for source, directory in [('Steam', steamui / 'movies'),
                               ('Custom', movie_override_dir(home))]:
@@ -243,7 +276,7 @@ def movie_catalog(home=None):
                 continue
             url = ('/movies/' if source == 'Steam' else '/uioverrides/movies/') + quote(path.name)
             entries.append({'id': source.lower() + ':' + path.name,
-                            'name': movie_name(path.name),
+                            'name': movie_name(path.name, originals),
                             'filename': path.name, 'source': source, 'steam_url': url,
                             'file_url': path.resolve().as_uri(), 'selectable': source == 'Custom',
                             'managed': source == 'Custom' and bool(MANAGED_MOVIE.fullmatch(path.name)),
@@ -322,11 +355,14 @@ def import_movie(source, home=None):
         for block in iter(lambda: input_file.read(1024 * 1024), b''):
             digest_state.update(block)
     digest = digest_state.hexdigest()[:16]
-    safe_name = re.sub(r'[^a-z0-9]+', '_', path.stem.lower()).strip('_')[:40] or 'movie'
-    filename = f'framework_{safe_name}_{digest}.webm'
+    filename = f'framework_{import_stem(path.stem)}_{digest}.webm'
     target = target_dir / filename
     if target.exists():
         return filename
+    # The same video imported before (its name then in lower case, or since renamed): that copy.
+    for existing in target_dir.glob(f'framework_*_{digest}.webm'):
+        if MANAGED_MOVIE.fullmatch(existing.name) and existing.is_file() and not existing.is_symlink():
+            return existing.name
     fd, temp = tempfile.mkstemp(prefix='.framework-movie-', suffix='.webm', dir=target_dir)
     try:
         with os.fdopen(fd, 'wb') as output, path.open('rb') as input_file:

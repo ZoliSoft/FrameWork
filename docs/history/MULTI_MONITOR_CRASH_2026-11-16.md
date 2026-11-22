@@ -1,4 +1,4 @@
-# Passthrough transition crash — November 16
+# Passthrough transition crash: November 16
 
 The user reported a PC SteamVR crash when enabling passthrough after viewing
 Framework monitors. Logs were preserved before another launch could overwrite

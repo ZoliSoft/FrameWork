@@ -7,7 +7,8 @@ the keys, in a stylesheet of its own; removing it brings back Steam's keyboard e
 disk is changed, and a Steam restart always shows the stock keyboard.
 
 Settings live in modules.customization.keyboard: on/off, a style, key roundness, key and
-background opacity, and colours. Each colour follows the FrameWork theme unless one is chosen.
+background opacity, and colours. Each colour follows the FrameWork theme unless one is chosen;
+the key pointed at (hover) and the key being pressed follow the Highlight colour.
 """
 import hashlib
 import json
@@ -24,7 +25,11 @@ KEYBOARD_PAGE = 'valve.steam.gamepadui.keyboard'
 STYLES = ('glow', 'flat', 'outline', 'raised')
 # Each keyboard colour and the theme colour it follows until one is chosen.
 COLOR_ROLES = {'background': 'surface', 'key': 'surface-raised', 'label': 'text',
-               'special': 'control', 'highlight': 'accent', 'active': 'selected'}
+               'special': 'control', 'highlight': 'accent', 'active': 'selected',
+               'hover': 'accent', 'pressed': 'accent'}
+# These follow another keyboard colour instead (the key pointed at, and the key being pressed,
+# are the Highlight until chosen: as they were before they could be chosen).
+FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
 DEFAULTS = {'enabled': False, 'style': 'glow', 'roundness': 6, 'key_opacity': 100,
             'background_opacity': 92, 'colors': {}}
 LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100)}
@@ -83,9 +88,13 @@ def change_keyboard(customization, changes):
 
 
 def resolved_colors(keyboard, theme):
-    """Every keyboard colour: the chosen one, or the theme colour it follows."""
+    """Every keyboard colour: the chosen one, or the theme (or keyboard) colour it follows."""
     palette = {**CLASSIC_COLORS, **{key: value for key, value in (theme or {}).items() if HEX_COLOR.fullmatch(str(value))}}
-    return {role: keyboard['colors'].get(role) or palette[source] for role, source in COLOR_ROLES.items()}
+    colors = {role: keyboard['colors'].get(role) or palette[source] for role, source in COLOR_ROLES.items()
+              if role not in FOLLOWS_ROLE}
+    for role, follows in FOLLOWS_ROLE.items():
+        colors[role] = keyboard['colors'].get(role) or colors[follows]
+    return colors
 
 
 def keyboard_config(customization, theme, enabled=True):

@@ -27,7 +27,8 @@ class KeyboardSettingsTest(unittest.TestCase):
         colors = THEMES['ember']['colors']
         self.assertEqual(config['colors'], {'background': colors['surface'], 'key': colors['surface-raised'],
                                             'label': CLASSIC_COLORS['text'], 'special': colors['control'],
-                                            'highlight': colors['accent'], 'active': colors['selected']})
+                                            'highlight': colors['accent'], 'active': colors['selected'],
+                                            'hover': colors['accent'], 'pressed': colors['accent']})
         self.assertEqual((config['style'], config['roundness'], config['key_opacity'], config['background_opacity']),
                          ('glow', 6, 100, 92))
         self.assertIsNone(keyboard_config(ember, theme_colors(ember), enabled=False), 'Customization off')
@@ -47,7 +48,8 @@ class KeyboardSettingsTest(unittest.TestCase):
         change_keyboard(conf, {'colors': {'highlight': None}})
         self.assertEqual(conf['keyboard']['colors'], {'key': '#101010'})
         self.assertNotEqual(keyboard_config(conf, theme_colors(conf))['hash'], first)
-        self.assertEqual(set(COLOR_ROLES), {'background', 'key', 'label', 'special', 'highlight', 'active'})
+        self.assertEqual(set(COLOR_ROLES), {'background', 'key', 'label', 'special', 'highlight', 'active',
+                                            'hover', 'pressed'})
 
     def test_invalid_changes_are_refused_and_change_nothing(self):
         conf = {'keyboard': {'enabled': True, 'roundness': 4}}
@@ -165,13 +167,39 @@ console.log(JSON.stringify(results));
         self.assertEqual(applied['result'], {'applied': True, 'found': True, 'states': 3})
         css = applied['css']
         self.assertIn('._root{--background-color:rgba(37, 26, 27, 0.920)!important', css)
-        self.assertIn('--key-focused-background-color:#ff0000!important', css)
+        self.assertIn('--key-focused-background-color:#ff0000!important', css, 'hover follows the highlight')
+        self.assertIn('--key-touched-background-color:#ff0000!important', css, 'and so does pressed')
         self.assertIn('--key-touched-color:#ffffff!important', css, 'white text on a dark highlight')
         self.assertIn('._root [class*="KeyTheme_"]{border-radius:9px!important', css)
-        self.assertIn('._root ._key._focused,._root ._key._touched,._root ._key:hover,', css, 'state selectors found')
+        # A key pointed at (Steam's focused state, and :hover) and one pressed (touched, :active).
+        self.assertIn('._root ._key._focused,._root ._key:hover,._root [class*="KeyTheme_"]:hover,'
+                      '._root [class*="KeyTheme_"]:focus{', css, 'pointed-at selectors found')
+        self.assertIn('._root ._key._touched,._root [class*="KeyTheme_"]:active{background:#ff0000!important;'
+                      'color:#ffffff!important;', css, 'pressed selectors found')
+        self.assertLess(css.index('._key._focused,'), css.index('._key._touched,'), 'pressed wins over pointed at')
         self.assertNotIn('_emoji', css, 'only the keys\' own state selectors')
         self.assertEqual(again['result'], {'applied': True, 'unchanged': True})
         self.assertEqual(removed, {'result': {'applied': False, 'restored': True}, 'css': None})
+
+    def test_hover_and_pressed_colours(self):
+        conf = {'theme': 'ember', 'keyboard': {'enabled': True, 'style': 'flat',
+                                               'colors': {'hover': '#00ff00', 'pressed': '#0000ff'}}}
+        config = keyboard_config(conf, theme_colors(conf))
+        self.assertEqual((config['colors']['hover'], config['colors']['pressed']), ('#00ff00', '#0000ff'))
+        css = self.run_script([config])[0]['css']
+        self.assertIn('--key-focused-background-color:#00ff00!important', css)
+        self.assertIn('--key-focused-color:#000000!important', css, 'dark text on a light hover colour')
+        self.assertIn('--key-touched-background-color:#0000ff!important', css)
+        self.assertIn('--key-touched-color:#ffffff!important', css)
+        self.assertIn(':focus{box-shadow:inset 0 0 0 2px #00ff00!important', css)
+        self.assertIn(':active{background:#0000ff!important;color:#ffffff!important;box-shadow:inset 0 0 0 2px #0000ff', css)
+        self.assertIn('::after{border-radius:6px!important;background-color:rgba(0, 0, 255, 0.350)', css,
+                      'the press flash in the pressed colour')
+        # A config without them (an older service's) still applies, in the highlight.
+        old = {**config, 'colors': {k: v for k, v in config['colors'].items() if k not in ('hover', 'pressed')}}
+        result = self.run_script([old])[0]
+        self.assertTrue(result['result']['applied'])
+        self.assertIn(f"--key-focused-background-color:{config['colors']['highlight']}!important", result['css'])
 
 
 if __name__ == '__main__':

@@ -587,9 +587,12 @@
       node('p', 'Steam plays the saved video on its next start. 16:9 (1920 × 1080) fills the screen.', 'fw-muted'));
   }
   // Steam's headset keyboard in FrameWork's style and colours (framework/keyboard_theme.py). Each
-  // colour follows the theme colour beside it until one is chosen.
+  // colour follows the theme colour beside it until one is chosen; the key pointed at and the key
+  // being pressed follow the keyboard's Highlight (KEYBOARD_FOLLOWS).
   const KEYBOARD_COLORS = {background:['Background','surface'], key:['Keys','surface-raised'], label:['Labels','text'],
-    special:['Special keys','control'], highlight:['Highlight','accent'], active:['Toggled keys','selected']};
+    special:['Special keys','control'], highlight:['Highlight','accent'], active:['Toggled keys','selected'],
+    hover:['Pointed-at key','accent'], pressed:['Pressed key','accent']};
+  const KEYBOARD_FOLLOWS = {hover:'highlight', pressed:'highlight'};
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
@@ -597,6 +600,7 @@
       colors:{...(saved.colors || {})}};
   }
   function keyboardColor(keyboard, role) {
+    if (KEYBOARD_FOLLOWS[role]) return keyboard.colors[role] || keyboardColor(keyboard, KEYBOARD_FOLLOWS[role]);
     const theme = snapshot.themes?.find(item => item.id === currentTheme())?.colors || {};
     return keyboard.colors[role] || theme[KEYBOARD_COLORS[role][1]] || THEME_DEFAULTS[KEYBOARD_COLORS[role][1]];
   }
@@ -605,16 +609,17 @@
     const color = role => keyboardColor(keyboard, role);
     const rgba = (hex, alpha) => `rgba(${[1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
     const lum = hex => { const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
-    const hi = color('highlight'), label = color('label');
+    const hi = color('highlight'), label = color('label'), hover = color('hover'), pressed = color('pressed');
     const alpha = keyboard.key_opacity / 100 * (keyboard.style === 'outline' ? .3 : 1);
-    const shadows = {glow:[`0 0 0 1px ${rgba(hi,.35)}, inset 0 0 6px ${rgba(hi,.18)}`, `0 0 10px ${rgba(hi,.85)}, inset 0 0 8px ${rgba(hi,.5)}`],
-      flat:['none', `inset 0 0 0 2px ${hi}`],
-      outline:[`inset 0 0 0 1.5px ${rgba(label,.45)}`, `inset 0 0 0 2px ${hi}, 0 0 8px ${rgba(hi,.5)}`],
-      raised:['inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 rgba(0,0,0,.5)', `inset 0 0 0 2px ${hi}, 0 2px 0 rgba(0,0,0,.5)`]}[keyboard.style];
+    const rest = {glow:`0 0 0 1px ${rgba(hi,.35)}, inset 0 0 6px ${rgba(hi,.18)}`, flat:'none',
+      outline:`inset 0 0 0 1.5px ${rgba(label,.45)}`, raised:'inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 rgba(0,0,0,.5)'}[keyboard.style];
+    const lit = c => ({glow:`0 0 10px ${rgba(c,.85)}, inset 0 0 8px ${rgba(c,.5)}`, flat:`inset 0 0 0 2px ${c}`,
+      outline:`inset 0 0 0 2px ${c}, 0 0 8px ${rgba(c,.5)}`, raised:`inset 0 0 0 2px ${c}, 0 2px 0 rgba(0,0,0,.5)`}[keyboard.style]);
+    const on = c => lum(c) > .55 ? '#000' : '#fff';
     return {'--kb-bg':rgba(color('background'), keyboard.background_opacity / 100), '--kb-key':rgba(color('key'), alpha),
       '--kb-special':rgba(color('special'), alpha), '--kb-active':rgba(color('active'), Math.max(alpha, .85)),
-      '--kb-label':label, '--kb-hi':hi, '--kb-on-hi':lum(hi) > .55 ? '#000' : '#fff',
-      '--kb-radius':keyboard.roundness + 'px', '--kb-shadow':shadows[0], '--kb-shadow-hi':shadows[1]};
+      '--kb-label':label, '--kb-hi':hover, '--kb-on-hi':on(hover), '--kb-pressed':pressed, '--kb-on-pressed':on(pressed),
+      '--kb-radius':keyboard.roundness + 'px', '--kb-shadow':rest, '--kb-shadow-hi':lit(hover), '--kb-shadow-pressed':lit(pressed)};
   }
   function keyboardPreview(keyboard) {
     const preview = node('div', null, 'fw-kb-preview');
@@ -624,7 +629,8 @@
     for (const row of rows) {
       const line = node('div', null, 'fw-kb-row');
       for (const key of row) {
-        const [text, kind] = Array.isArray(key) ? key : [key, key === 'F' ? 'focus' : ''];
+        // F is pointed at, J pressed.
+        const [text, kind] = Array.isArray(key) ? key : [key, key === 'F' ? 'focus' : key === 'J' ? 'pressed' : ''];
         line.appendChild(node('span', text, 'fw-kb-key' + (kind ? ' fw-kb-' + kind : '')));
       }
       preview.appendChild(line);
@@ -643,14 +649,18 @@
       block(preview, node('p', off ? 'A preview: switch on to use it on the keyboard.' :
         'Shown on Steam\'s keyboard the next time it opens, and at once if it is open.', 'fw-muted'));
     });
+    // The preview follows a slider as it moves; the keyboard itself once it is let go.
+    const showOnPreview = name => value => {
+      for (const [prop, css] of Object.entries(keyboardLook({...keyboard, [name]:value}))) preview?.style.setProperty(prop, css);
+    };
     group('Style', () => {
       setting('Key Style', segmented('Key style', KEYBOARD_STYLES, keyboard.style, style => setKeyboard({style})));
       setting('Roundness', slideControl('Key roundness', 0, 16, 1, keyboard.roundness, value => value + ' px',
-        roundness => setKeyboard({roundness})));
+        roundness => setKeyboard({roundness}), false, showOnPreview('roundness')));
       setting('Key Opacity', slideControl('Key opacity', 20, 100, 5, keyboard.key_opacity, value => value + '%',
-        key_opacity => setKeyboard({key_opacity})));
+        key_opacity => setKeyboard({key_opacity}), false, showOnPreview('key_opacity')));
       setting('Background Opacity', slideControl('Background opacity', 0, 100, 5, keyboard.background_opacity,
-        value => value + '%', background_opacity => setKeyboard({background_opacity})));
+        value => value + '%', background_opacity => setKeyboard({background_opacity}), false, showOnPreview('background_opacity')));
     });
     group('Colors', () => {
       const grid = node('div', null, 'fw-theme-colors'), swatches = {};
@@ -660,8 +670,9 @@
         pick.setAttribute('aria-pressed', String(keyboardColorKey === role));
         const swatch = swatches[role] = node('span', null, 'fw-theme-swatch');
         swatch.style.backgroundColor = keyboardColor(keyboard, role);
-        append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label),
-          node('span', keyboard.colors[role] ? 'Your color' : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase(), 'fw-muted')));
+        const followed = keyboard.colors[role] ? 'Your color' : KEYBOARD_FOLLOWS[role] ?
+          'As ' + KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0].toLowerCase() : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase();
+        append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label), node('span', followed, 'fw-muted')));
         grid.appendChild(pick);
       }
       block(grid);
@@ -673,7 +684,8 @@
       sample.style.backgroundColor = current;
       picker.appendChild(append(node('div', null, 'fw-picker-head'),
         append(node('strong', KEYBOARD_COLORS[role][0] + ' color'), sample),
-        ...[keyboard.colors[role] ? action('Use Theme Color', () => setKeyboard({colors:{[role]:null}})) : null,
+        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] ? 'Use Highlight' : 'Use Theme Color',
+          () => setKeyboard({colors:{[role]:null}})) : null,
           action('Done', () => { keyboardColorKey = ''; render(); })].filter(Boolean)));
       const presets = node('div', null, 'fw-color-presets');
       for (const preset of ['#ffffff','#d4dbe2','#8a99a8','#303946','#000000','#151515',

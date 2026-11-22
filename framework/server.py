@@ -224,16 +224,21 @@ class FrameWork(*MIXINS):
         kept, kept_at = set(), float('-inf')
         while not self.stop.is_set():
             grip = getattr(self, 'monitor_grip', None)
-            if not self.visor_on or grip is None:
+            if not self.visor_on or grip is None or self.resting():
+                # Off, or the headset resting: no controllers to read.
                 if grip is not None:
                     grip.want('visor', False)
                 self.visor_wake.clear()
+                if self.resting():
+                    await self.pause(2, 30)
+                    continue
                 try:
                     await asyncio.wait_for(self.visor_wake.wait(), 2)
                 except TimeoutError:
                     pass
                 continue
             grip.want('visor', True)
+            grip.changed.clear()
             if time.monotonic() - status_at >= 30:
                 status_at = time.monotonic()
                 try:
@@ -259,6 +264,13 @@ class FrameWork(*MIXINS):
             if progress != sent_progress:
                 sent_progress = progress
                 await self.overlay.send({'type': 'visor_progress', 'value': progress})
+            # 30 times a second while buttons are held (the ring fills); otherwise when the
+            # controllers say something changed (at most 30 times a second), or each second.
+            if not pressed and not progress:
+                try:
+                    await asyncio.wait_for(grip.changed.wait(), 1)
+                except TimeoutError:
+                    pass
             await asyncio.sleep(1 / 30)
 
     def update_system_theme(self):
@@ -298,7 +310,7 @@ class FrameWork(*MIXINS):
 
     async def customization_status(self):
         folder = self.store.state['modules']['customization'].get('movie_folder', DEFAULT_MOVIE_FOLDER)
-        movies = movie_catalog()
+        movies = movie_catalog(folder=folder)
         try:
             importable, folder_error = importable_movies(folder=folder), ''
         except (OSError, ValueError):
@@ -425,6 +437,27 @@ class FrameWork(*MIXINS):
         # Any assigned or running program: the bar may meet a new window before the service.
         wanted = set(self.aliases.values()) | self.assigned_keys()
         return {p['key']: p['icon'] for p in self.programs.items if p['key'] in wanted and p['icon']}
+
+    def resting(self):
+        """The headset is resting (taken off: SteamVR's standby). Nobody sees FrameWork then."""
+        return getattr(self.overlay, 'resting', False) is True
+
+    async def pause(self, seconds, resting_seconds=None):
+        """Waits `seconds`, or `resting_seconds` while the headset rests (cut short when it is
+        put on again), or until the service stops."""
+        rested = getattr(self.overlay, 'rested', None)
+        if resting_seconds is None or rested is None or not self.resting():
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=seconds)
+            except TimeoutError:
+                pass
+            return
+        waiters = [asyncio.ensure_future(self.stop.wait()), asyncio.ensure_future(rested.wait())]
+        try:
+            await asyncio.wait(waiters, timeout=resting_seconds, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiters:
+                waiter.cancel()
 
     def module_enabled(self, module_id):
         return self.store.state['modules'].get(module_id, {}).get('enabled', True)
@@ -667,10 +700,7 @@ class FrameWork(*MIXINS):
         while not self.stop.is_set():
             if self.tweaks_enabled() and self.pc.paired():
                 await self.pc_status()
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=5)
-            except TimeoutError:
-                pass
+            await self.pause(5, 30)
 
     def assigned_members(self):
         dock = self.store.state['modules']['dock_folders']
@@ -915,19 +945,13 @@ class FrameWork(*MIXINS):
             if time.monotonic() - saved > 30:
                 await asyncio.to_thread(self.health.save)
                 saved = time.monotonic()
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=5)
-            except TimeoutError:
-                pass
+            await self.pause(5, 15)
 
     async def watch_stream_indicator(self):
         while not self.stop.is_set():
             if self.store.state['modules'].get('diagnostics', {}).get('enabled', True):
                 await self.sample_stream_indicator()
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=3)
-            except TimeoutError:
-                pass
+            await self.pause(3, 15)
 
     async def refresh_active_frame(self):
         try:
@@ -968,10 +992,12 @@ class FrameWork(*MIXINS):
         async def relay_frame():
             while True:
                 local=self.overlay.monitor_tracking or {}
-                if grip.enabled and local.get('physical_pointer') is True and time.monotonic()-self.overlay.monitor_tracking_at<=0.3:
+                fresh=grip.enabled and local.get('physical_pointer') is True and time.monotonic()-self.overlay.monitor_tracking_at<=0.3
+                if fresh:
                     await self.overlay.send({'type':'controller_input','frame_session':local['session'],
                         'frame_clock_ms':local.get('clock_ms'),**grip.snapshot(local,pointer=True)})
-                await asyncio.sleep(1/60 if grip.enabled and not idle else 0.5)
+                # Every frame only while there is fresh tracking to send with it.
+                await asyncio.sleep(1/60 if fresh and not idle else 0.5)
         frame_input_task=asyncio.create_task(relay_frame())
         was_active=False
         # Keep at most one blocking PC request in flight. A timed-out thread
@@ -996,6 +1022,15 @@ class FrameWork(*MIXINS):
                 module=self.store.state['modules'].get('screens',{})
                 dock=validate_dock(module.get('dock',{}))
                 active=module.get('enabled',True) and (bool(dock['screen'] or dock['bar_screen']) or self.pc.paired())
+                if active and self.resting():
+                    # Nobody sees the monitors: no tracking, no controllers, no requests to the PC.
+                    # The dock stays as it is, for when the headset is put on again.
+                    grip.want('monitors', False)
+                    if was_active:
+                        await self.overlay.send({'type':'monitor_watch','on':False})
+                    was_active=False
+                    await self.pause(1,30)
+                    continue
                 grip.want('monitors', active)
                 if active:
                     message={'type':'monitor_dock','requested':bool(dock['screen']),'target':None,'bar_target':None,
@@ -1123,12 +1158,9 @@ class FrameWork(*MIXINS):
     async def watch_active_frame(self):
         while not self.stop.is_set():
             # Startup selection also runs when the Framework Panel is closed.
-            if self.overlay.open or self.pc.paired():
+            if (self.overlay.open or self.pc.paired()) and not (self.resting() and not self.overlay.open):
                 await self.refresh_active_frame()
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=0.7 if self.overlay.open else 1.5)
-            except TimeoutError:
-                pass
+            await self.pause(0.7 if self.overlay.open else 1.5, None if self.overlay.open else 30)
 
     async def run(self):
         if self.store.recovered:

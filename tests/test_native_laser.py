@@ -30,19 +30,20 @@ class NativeLaserGateTest(unittest.TestCase):
 
     def test_every_laser_surface_feeds_the_gate(self):
         # The main panel, the Command Bar and the wrist's surfaces are offered to the gate each frame.
-        self.assertIn('surfaces.push_back({handle, visorPanel ? "the Visor\'s Panel" : "the panel"})', SOURCE)
+        self.assertIn('surfaces.push_back({handle, "the panel"})', SOURCE)
         self.assertIn('surfaces.push_back({stripHandle, "the Command Bar"})', SOURCE)
         self.assertIn('wrist.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('visor.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('laserGate.update(surfaces,', SOURCE)
         # SteamVR's own laser events keep it on while it is in use.
-        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 5)
+        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 6)
 
     def test_the_visor_takes_the_laser_only_while_interaction_is_on(self):
         start = SOURCE.index('void laserSurfaces(std::vector<LaserGate::Surface> &out) const {\n    if (armed')
         body = SOURCE[start:start + 300]
         self.assertIn('if (armed && buttonShown)', body)
         self.assertIn('if (armed && barShown)', body)
+        self.assertIn('if (armed && panelShown)', body)
 
     def test_gate_aims_from_the_controller_tip(self):
         body = gate_body()
