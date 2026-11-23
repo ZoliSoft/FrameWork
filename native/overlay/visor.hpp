@@ -388,7 +388,70 @@ class Visor {
   // positive), as the eye tracker reads it; `tracked` false when the eyes are not tracked now.
   void setGaze(bool tracked, float yaw = 0, float pitch = 0) {
     gazeTracked = tracked; gazeYaw = yaw; gazePitch = pitch;
+    const qint64 now = lookClock.elapsed();
+    if (tracked) recentGaze.push_back({now, yaw, pitch});
+    else recentGaze.clear();
+    while (!recentGaze.empty() && now - recentGaze.front().at > kClickWindowMs) recentGaze.pop_front();
   }
+  // A laser click on one of FrameWork's surfaces, at `point` (in the room): the wearer is almost
+  // always looking at what they click, so the gaze read just before it and where the click was
+  // make a calibration point. The tracker's reading wanders while worn, and not by the same amount
+  // everywhere (the top and the bottom of the view apart), so the last kClickPoints of them refit
+  // a straight correction on top of the calibration's (refitClicks()). Clicks are at all distances
+  // (the Panel a metre or more out, the Visor's cards at its own distance), and the tracker sees
+  // from a little way off the headset's centre (on the Frame, a few cm below it: Panel and Visor
+  // clicks read ~2 degrees apart in height), so the fit has a term for the distance too, and the
+  // Visor takes the correction as it is at its own distance. A click far from the gaze
+  // (the eyes were elsewhere) or with the eyes moving teaches nothing. A calibration or quick check
+  // starts it again from none.
+  void clicked(V3 point) {
+    if (!enabled || !haveFrame || cal.active || !gazeTracked || !learnFromClicks) return;
+    const qint64 now = lookClock.elapsed();
+    std::vector<float> yaws{gazeYaw}, pitches{gazePitch};
+    for (const GazeSample &g : recentGaze)
+      if (now - g.at <= kClickWindowMs) { yaws.push_back(g.yaw); pitches.push_back(g.pitch); }
+    const auto median = [](std::vector<float> v) {
+      std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end());
+      return v[v.size() / 2];
+    };
+    const float yaw = median(yaws), pitch = median(pitches);
+    for (size_t i = 0; i < yaws.size(); ++i)
+      if (std::hypot(yaws[i] - yaw, pitches[i] - pitch) > kClickSteady) { ++clickStats.skipped; return; }
+    // Where the click was, from the headset (degrees, right and up positive).
+    const V3 d = point - viewAt;
+    const float lx = dot(d, headX), ly = dot(d, headY), lz = dot(d, headZ);
+    if (lz > -0.05f) return;
+    const double trueYaw = std::atan2(lx, -lz) / kDegree, truePitch = std::atan2(ly, std::hypot(lx, lz)) / kDegree;
+    double cy = 0, cp = 0;
+    corrected(yaw, pitch, cy, cp);
+    const double away = 1.0 / std::max(0.2f, length(d)) - 1.0 / distance;
+    cy += clickFit[0][3] * away; cp += clickFit[1][3] * away;
+    const double ey = trueYaw - cy, ep = truePitch - cp;
+    if (std::hypot(ey, ep) > kClickTrust) { ++clickStats.skipped; return; }
+    clickPoints.push_back({yaw, pitch, float(trueYaw), float(truePitch), length(d)});
+    if (int(clickPoints.size()) > kClickPoints) clickPoints.pop_front();
+    refitClicks();
+    log(QString("Visor eye tracking click: read %1, %2; at %3, %4 (%5 m away); off by %6, %7 before it")
+          .arg(yaw, 0, 'f', 1).arg(pitch, 0, 'f', 1).arg(trueYaw, 0, 'f', 1).arg(truePitch, 0, 'f', 1)
+          .arg(length(d), 0, 'f', 2).arg(ey, 0, 'f', 1).arg(ep, 0, 'f', 1));
+    clickStats.yaw.push_back(float(ey)); clickStats.pitch.push_back(float(ep));
+    if (!clickStats.since.isValid()) clickStats.since.start();
+    // A summary in the log, at most once a minute.
+    if (clickStats.since.elapsed() >= 60000) {
+      const int n = int(clickStats.yaw.size());
+      const float my = median(clickStats.yaw), mp = median(clickStats.pitch);
+      log(QString("Visor eye tracking learned from %1 clicks (%2 left out: eyes elsewhere or moving): the gaze read "
+                  "%3 degrees %4 and %5 %6 of them (before each); correcting by %7, %8 in the middle; "
+                  "the tracker sees from about %9 cm %10 of the headset's centre")
+            .arg(n).arg(clickStats.skipped).arg(std::abs(my), 0, 'f', 1).arg(my > 0 ? "left" : "right")
+            .arg(std::abs(mp), 0, 'f', 1).arg(mp > 0 ? "below" : "above")
+            .arg(clickFit[0][0], 0, 'f', 1).arg(clickFit[1][0], 0, 'f', 1)
+            .arg(std::abs(clickFit[1][3]) * kDegree * 100, 0, 'f', 1).arg(clickFit[1][3] < 0 ? "below" : "above"));
+      clickStats = ClickStats{};
+    }
+  }
+  // For tests: the correction learned from clicks, in the middle of the view.
+  std::array<double, 2> clickCorrection() const { return {clickFit[0][0], clickFit[1][0]}; }
   // The gaze helper's state, for the service (framework/visor.py GAZE_STATES).
   void setGazeState(const QString &state) {
     if (state == gazeState) return;
@@ -566,6 +629,74 @@ class Visor {
   // degrees about straight ahead and moved `x`, `y` degrees, to what it would have read when the
   // calibration was made, before the calibration's fit corrects it.
   struct Drift { double x = 0, y = 0, roll = 0; } drift;
+  // Learning from clicks (clicked()): the correction added after the calibration's, per axis
+  // (yaw, pitch): offset + slope by yaw + slope by pitch, of the calibration-corrected gaze, at the
+  // Visor's distance; elsewhere also + kParallax x (1/distance - 1/the Visor's distance). Fitted
+  // from the last kClickPoints clicks (read yaw, pitch; true yaw, pitch), each older one counting
+  // kClickFade as much as the next; the slopes held toward none (kClickSlopeHold, in the units of
+  // a click's weight times degrees squared) so a few clicks, or clicks in one place, make little
+  // more than an offset. The most a click may be off (degrees) and the gaze spread over the
+  // readings just before it (kClickWindowMs) to count.
+  double clickFit[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
+  std::deque<std::array<float, 5>> clickPoints;  // read yaw, pitch; true yaw, pitch; metres away
+  static constexpr int kClickPoints = 40;
+  static constexpr double kClickFade = 0.95, kClickSlopeHold = 80, kClickOffsetHold = 0.5, kClickSlopeMax = 0.35;
+  // The distance term (degrees x metres): held toward none, and at most this (~7 cm off centre).
+  static constexpr double kClickParallaxHold = 0.5, kClickParallaxMax = 4;
+  static constexpr double kClickTrust = 9;
+  static constexpr float kClickSteady = 2.5f;
+  static constexpr qint64 kClickWindowMs = 150;
+  bool learnFromClicks = true;
+  struct GazeSample { qint64 at; float yaw, pitch; };
+  std::deque<GazeSample> recentGaze;
+  struct ClickStats { std::vector<float> yaw, pitch; int skipped = 0; QElapsedTimer since; } clickStats;
+  V3 headX{1, 0, 0}, headY{0, 1, 0}, headZ{0, 0, 1};
+  // The gaze as read, corrected: the quick check's turn and shift, the calibration's fit, then what
+  // the clicks taught.
+  void corrected(double yaw, double pitch, double &outYaw, double &outPitch) const {
+    double ry = 0, rp = 0;
+    applyDrift(drift, yaw, pitch, ry, rp);
+    correct(gazeFit, ry, rp, outYaw, outPitch);
+    const double y = outYaw, q = outPitch;
+    outYaw += clickFit[0][0] + clickFit[0][1] * y + clickFit[0][2] * q;
+    outPitch += clickFit[1][0] + clickFit[1][1] * y + clickFit[1][2] * q;
+  }
+  // The clicks' correction, fitted again: for each axis, the weighted least squares of what is left
+  // after the calibration (true - calibrated) on (1, yaw, pitch, 1/distance - 1/the Visor's),
+  // held toward none.
+  void refitClicks() {
+    const int n = int(clickPoints.size());
+    for (int axis = 0; axis < 2; ++axis) {
+      double m[4][5] = {{kClickOffsetHold, 0, 0, 0, 0}, {0, kClickSlopeHold, 0, 0, 0}, {0, 0, kClickSlopeHold, 0, 0},
+                        {0, 0, 0, kClickParallaxHold, 0}};
+      for (int i = 0; i < n; ++i) {
+        const auto &p = clickPoints[size_t(i)];
+        double ry = 0, rp = 0, cy = 0, cp = 0;
+        applyDrift(drift, p[0], p[1], ry, rp);
+        correct(gazeFit, ry, rp, cy, cp);
+        const double w = std::pow(kClickFade, n - 1 - i), r = axis == 0 ? p[2] - cy : p[3] - cp;
+        const double t[4] = {1, cy, cp, 1.0 / std::max(0.2f, p[4]) - 1.0 / distance};
+        for (int a = 0; a < 4; ++a) {
+          m[a][4] += w * t[a] * r;
+          for (int b = 0; b < 4; ++b) m[a][b] += w * t[a] * t[b];
+        }
+      }
+      // Gaussian elimination (4 x 4, held: never singular).
+      for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r) {
+          if (r == c) continue;
+          const double f = m[r][c] / m[c][c];
+          for (int k = c; k < 5; ++k) m[r][k] -= f * m[c][k];
+        }
+      clickFit[axis][0] = std::clamp(m[0][4] / m[0][0], -kDriftMax, kDriftMax);
+      for (int k = 1; k < 3; ++k) clickFit[axis][k] = std::clamp(m[k][4] / m[k][k], -kClickSlopeMax, kClickSlopeMax);
+      clickFit[axis][3] = std::clamp(m[3][4] / m[3][3], -kClickParallaxMax, kClickParallaxMax);
+    }
+  }
+  void forgetClicks() {
+    clickPoints.clear();
+    for (auto &row : clickFit) for (double &v : row) v = 0;
+  }
   static void applyDrift(const Drift &d, double yaw, double pitch, double &outYaw, double &outPitch) {
     const double r = d.roll * kDegree, c = std::cos(r), s = std::sin(r);
     outYaw = c * yaw - s * pitch + d.x; outPitch = s * yaw + c * pitch + d.y;
@@ -788,9 +919,17 @@ class Visor {
   }
   // Looking into a module's zone: some of a ring of `radius` degrees round the gaze is in it. `gx`,
   // `gy`: where the gaze meets the Visor's plane.
+  // A zone that reaches an edge of the Visor goes on past it: nothing is looked at out there, and
+  // the tracker reads furthest off toward the edges, so a look at a module on the edge that reads
+  // beyond it is still a look at that module.
   bool lookingAt(const Item &item, float gx, float gy, float radius = 0) const {
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
     if (!zoneRect(item, x0, x1, y0, y1)) return false;
+    constexpr float kEdge = 1e-3f, kBeyond = 1e4f;
+    if (x0 <= -sideTan + kEdge) x0 = -kBeyond;
+    if (x1 >= sideTan - kEdge) x1 = kBeyond;
+    if (y0 <= -bottomTan + kEdge) y0 = -kBeyond;
+    if (y1 >= topTan - kEdge) y1 = kBeyond;
     const float nx = std::clamp(gx, x0, x1), ny = std::clamp(gy, y0, y1);
     if (nx == gx && ny == gy) return true;
     // The angle from the gaze to the zone's nearest point, as the eye sees it.
@@ -801,6 +940,7 @@ class Visor {
   // under soft), and which Look modules it reveals or lets go. `x`, `y`, `z`: the head's axes.
   void look(V3 x, V3 y, V3 z, qint64 dt) {
     const qint64 now = lookClock.elapsed();
+    headX = x; headY = y; headZ = z;
     // Where the gaze meets the Visor's plane (none when it points away from it).
     const V3 vz = viewForward * -1.0f, vx = unit(cross(viewUp, vz)), vy = cross(vz, vx);
     if (cal.active) stepCalibration(x, y, z, vx, vy, vz);
@@ -815,9 +955,8 @@ class Visor {
     }
     if (gazeTracked) {
       // As the wearer's calibration corrects it.
-      double ry = 0, rp = 0, cy = 0, cp = 0;
-      applyDrift(drift, smoothYaw, smoothPitch, ry, rp);
-      correct(gazeFit, ry, rp, cy, cp);
+      double cy = 0, cp = 0;
+      corrected(smoothYaw, smoothPitch, cy, cp);
       const float a = float(cy) / 57.29578f, b = float(cp) / 57.29578f;
       const V3 g = x * (std::sin(a) * std::cos(b)) + y * std::sin(b) + z * (-std::cos(a) * std::cos(b));
       const float lx = dot(g, vx), ly = dot(g, vy), lz = dot(g, vz);
@@ -975,6 +1114,7 @@ class Visor {
     }
     gazeFit = spline ? best : straight;
     drift = Drift{};  // a new calibration starts with no quick-check correction
+    forgetClicks();
     double before = 0;
     for (const auto &p : cal.points) before += std::hypot(p[0] - p[2], p[1] - p[3]);
     before /= n;
@@ -1070,6 +1210,7 @@ class Visor {
     before /= n; after /= n;
     d.x = std::round(d.x * 100) / 100; d.y = std::round(d.y * 100) / 100; d.roll = std::round(d.roll * 100) / 100;
     drift = d;
+    forgetClicks();
     QJsonObject saved = lastLoaded.value("look").toObject().value("calibration").toObject();
     saved["drift"] = QJsonObject{{"x", d.x}, {"y", d.y}, {"roll", d.roll}};
     const QJsonObject change{{"look", QJsonObject{{"calibration", saved}}}};

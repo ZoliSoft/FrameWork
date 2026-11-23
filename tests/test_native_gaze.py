@@ -60,6 +60,28 @@ class GazeHelperSourceTest(unittest.TestCase):
         page = overlay[overlay.index('if(visor.draggingNow())visor.released(visor.panelBody);'):]
         self.assertIn('case vr::VREvent_ScrollSmooth: wheel+=', page[:600])
 
+    def test_gaze_is_turned_with_the_head_of_its_sample(self):
+        # SteamVR places a gaze sample with the head's pose predicted ~100 ms ahead (measured
+        # 2026-11-22: the origin is where the head is ~100 ms later). Turned with the head of now,
+        # the gaze was off by however far the head turned in that time.
+        helper = SOURCE.read_text()
+        loop = helper[helper.index('for (;;)'):]
+        self.assertIn('const vr::TrackedDevicePose_t head = lag > 0.001f ? headAt(lag) : current;', loop)
+        # The age comes from the origin, only while the head moves enough to tell, as a middle value.
+        self.assertIn('>= kLagSpeed', loop)
+        self.assertIn('aheadFromOrigin(data.vGazeOrigin)', loop)
+        self.assertIn('std::nth_element', loop)
+        self.assertIn('constexpr float kDefaultLag = 0.1f', helper)
+        # The pose the ray is turned with is that one, not one read again for now.
+        turn = loop[loop.index('const auto &m = head.mDeviceToAbsoluteTracking.m;'):]
+        self.assertNotIn('GetDeviceToAbsoluteTrackingPose', loop[loop.index('headAt(lag)'):])
+        self.assertIn('local[c] = (m[0][c] * d[0]', turn)
+        # No-vergence samples (fixation 25 m out) are left out while ordinary ones come.
+        self.assertIn('if (length < kFarTarget) nearTicks = 0;', loop)
+        # The panel logs what it found.
+        overlay = (ROOT / 'native/frame_overlay.cpp').read_text()
+        self.assertIn('parts[0] == "lag"', overlay)
+
     @unittest.skipUnless((HEADERS / 'openvr.h').is_file(), 'OpenVR headers not found')
     def test_interface_matches_openvr(self):
         header = (HEADERS / 'openvr.h').read_text()

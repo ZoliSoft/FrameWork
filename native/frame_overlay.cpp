@@ -421,6 +421,7 @@ int main(int argc, char **argv) {
   // The Visor: the Panel's button and the clock and battery cards, held in view.
   Visor visor(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
   visor.gate = &laserGate;
+  laserGate.clicked = [&](const vr::HmdVector3_t &p) { visor.clicked(V3{p.v[0], p.v[1], p.v[2]}); };
   // The Diagnostics card's frames: SteamVR's frame timings since the last reading (up to 64, about
   // half a second at 120 Hz: it reads five times a second), and the headset's refresh rate.
   visor.readTimings = [](std::vector<vr::Compositor_FrameTiming> &out, float &hz) {
@@ -1112,6 +1113,8 @@ int main(int argc, char **argv) {
         gazeLog("Visor gaze helper: " + line.mid(6));
       } else if (parts.value(0) == "flags") {
         gazeLog("Visor eye tracking (active, valid, tracked): " + line.mid(6));
+      } else if (parts.size() == 2 && parts[0] == "lag") {
+        gazeLog("Visor eye tracking: the gaze is placed with the head " + parts[1] + " ms ahead; turned with that head");
       }
     }
   });

@@ -1,3 +1,28 @@
+# FrameWork v1.1.1-beta.1 (beta): eye tracking that holds its aim
+
+A beta, tagged on `dev`. Hardware acceptance is open: the changes below were measured on the Frame,
+and their effect on Look modules needs checking in the headset.
+
+- **The gaze no longer slips while the head moves.** SteamVR places each gaze sample with the
+  head's pose predicted about 100 ms ahead (measured on the Frame: the gaze's origin is where the
+  head is 100 ms later, to 2 mm). The Visor turned it with the head of now, so the gaze read off
+  by however far the head turned in that time, 2 to 7 degrees during an ordinary glance. It now
+  uses the same predicted pose, and finds how far ahead from the gaze itself.
+- **No flicker from the tracker's fallback samples:** when the tracker cannot tell how far away
+  the eyes are focused it gives them as 25 m, and those read a couple of degrees to the side of
+  the rest. They are left out while ordinary samples come.
+- **The Visor learns from your clicks.** You look at what you click, so each laser click on the
+  Panel, Command Bar, Bracer or a Visor card is a calibration point: the last 40 refit a
+  correction on top of the calibration, an offset plus a stretch across the view (so the top and
+  bottom are corrected each in their own way), newer clicks counting more. Clicks made while
+  looking elsewhere, or with the eyes moving, are left out. The fit also allows for distance: the
+  tracker sees from a little below the headset's centre, so a click on the Panel (a metre or more
+  out) and one on the Visor read a couple of degrees apart, and the Visor takes the correction as
+  it is at its own distance. A calibration or quick check starts it again. The log says, once a
+  minute, how far off the clicks found the gaze.
+- **A look past the Visor's edge counts:** a module's look zone that reaches an edge goes on past
+  it, so a glance at a module on the edge that the tracker reads beyond it still shows it.
+
 # FrameWork v1.1.0 (stable): polish across the Panel, Visor and PC app, a Panel that stays drawn, and a quieter SteamVR
 
 The second stable release, cut from `main`. It carries everything in the v1.0.30 betas below (the

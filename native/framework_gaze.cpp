@@ -14,6 +14,8 @@
 //   none                     the eyes are not tracked now (headset off, eye tracking off...)
 //   flags <a> <v> <t>        SteamVR's active, valid and tracked flags (0 or 1), when they change:
 //                            for the log, to tell an unbound action from eyes not seen
+//   lag <ms>                 how far ahead the head pose that placed the gaze was (see below), when
+//                            first known and when it changes by 15 ms or more: for the log
 //   error <text>             and exits
 //
 // Its binding (native/gaze/bindings_*.json) is /user/head/eyetracking: the Frame's driver makes
@@ -23,15 +25,30 @@
 // `wake` (read again). Resting keeps the connection: a client leaving SteamVR wakes the headset
 // from standby, so stopping this helper whenever the headset rests woke it again a moment later.
 // It exits when stdin closes (the panel ended) or SteamVR quits.
+//
+// SteamVR places each gaze sample in the room with the head's pose as predicted about 100 ms
+// ahead, not the head of now (measured on the Frame, 2026-11-22: the ray's origin is where the
+// head is ~100 ms later, to 2 mm). Turned into the headset's axes with the head of now, the ray
+// was off by however far the head turned in that time, 2 to 7 degrees whenever the head moved. So
+// the ray is turned with the head as predicted that far ahead, and how far is found from the
+// origin itself: the predicted pose whose position it is, while the head moves enough to tell
+// (kept as the middle of the last few such readings).
+//
+// When the tracker finds no vergence it gives the fixation point at a fixed 25 m, and those
+// samples read a couple of degrees to the side of the others for the same target (measured
+// during a calibration). While it is also giving ordinary samples, these are left out (the last
+// ordinary sample holds); when it gives only these for a while, they are used.
 #include <openvr.h>
 
 #include <poll.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 // IVRInput_011: SteamVR 2.15's input interface, as the Frame's runtime serves it. The Frame's
 // SDK headers are older (IVRInput_010), so this declares 011 here: it is 010 with the two
@@ -77,6 +94,38 @@ namespace {
 
 void say(const char *line) { std::fputs(line, stdout); std::fputc('\n', stdout); std::fflush(stdout); }
 
+// How far ahead (seconds) the pose that placed the gaze was predicted: measured on the Frame, used
+// until it is read from the origin.
+constexpr float kDefaultLag = 0.1f, kMaxLag = 0.2f, kLagStep = 0.01f;
+// A fixation point this far out (m) is the tracker's no-vergence sample; ordinary ones within this
+// long (s) keep it out.
+constexpr float kFarTarget = 20.0f, kFarHold = 0.5f;
+// The head must move at least this fast (m/s) for its past positions to tell the age apart.
+constexpr float kLagSpeed = 0.04f;
+
+vr::TrackedDevicePose_t headAt(float secondsFromNow) {
+  vr::TrackedDevicePose_t pose{};
+  vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, secondsFromNow, &pose, 1);
+  return pose;
+}
+
+// How far ahead the pose that placed the sample with this origin was predicted: the predicted head
+// pose (0 to kMaxLag ahead) nearest it, or -1 when none is within a centimetre or the nearest is
+// not clearly nearer than now.
+float aheadFromOrigin(const vr::HmdVector3_t &origin) {
+  float best = -1, bestDistance = 1e9f, nowDistance = 0;
+  for (float age = 0; age <= kMaxLag + 1e-4f; age += kLagStep) {
+    const vr::TrackedDevicePose_t pose = headAt(age);
+    if (!pose.bPoseIsValid) return -1;
+    const auto &m = pose.mDeviceToAbsoluteTracking.m;
+    const float distance = std::sqrt(std::pow(origin.v[0] - m[0][3], 2.0f) + std::pow(origin.v[1] - m[1][3], 2.0f) +
+                                     std::pow(origin.v[2] - m[2][3], 2.0f));
+    if (age == 0) nowDistance = distance;
+    if (distance < bestDistance) { bestDistance = distance; best = age; }
+  }
+  return bestDistance < 0.01f && bestDistance < nowDistance * 0.5f ? best : -1;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -109,6 +158,10 @@ int main(int argc, char **argv) {
   bool tracked = false, said = false, resting = false;
   int lastFlags = -1;
   float lastYaw = 0, lastPitch = 0;
+  float lag = kDefaultLag, saidLag = -1;
+  std::vector<float> ages;  // the last few read from the origin
+  int tick = 0;
+  int nearTicks = 1 << 20;  // ticks since an ordinary (not 25 m) sample
   std::string pending;
   for (;;) {
     // ~30 a second (once a second resting); stdin closing (the panel ended) ends it.
@@ -134,14 +187,40 @@ int main(int argc, char **argv) {
       continue;
     }
     EyeTrackingData data{};
-    vr::TrackedDevicePose_t head{};
     const bool read = input->UpdateActionState(&active, sizeof active, 1) == vr::VRInputError_None &&
         input->GetEyeTrackingDataRelativeToNow(gaze, vr::TrackingUniverseStanding, 0, &data, sizeof data) == vr::VRInputError_None;
-    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, &head, 1);
+    // How far ahead its pose was, from its origin, a few times a second while the head moves.
+    const vr::TrackedDevicePose_t current = headAt(0);
+    const auto &v = current.vVelocity.v;
+    if (read && data.bValid && data.bTracked && current.bPoseIsValid && ++tick % 3 == 0 &&
+        std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) >= kLagSpeed) {
+      const float age = aheadFromOrigin(data.vGazeOrigin);
+      if (age >= 0) {
+        ages.push_back(age);
+        if (ages.size() > 15) ages.erase(ages.begin());
+        if (ages.size() >= 5) {
+          std::vector<float> sorted = ages;
+          std::nth_element(sorted.begin(), sorted.begin() + long(sorted.size() / 2), sorted.end());
+          lag = sorted[sorted.size() / 2];
+          if (saidLag < 0 || std::fabs(lag - saidLag) >= 0.015f) {
+            std::printf("lag %d\n", int(std::lround(lag * 1000)));
+            std::fflush(stdout);
+            saidLag = lag;
+          }
+        }
+      }
+    }
+    // The head as SteamVR predicted it when it placed the gaze.
+    const vr::TrackedDevicePose_t head = lag > 0.001f ? headAt(lag) : current;
     // The gaze ray in the room, turned into the headset's own axes (x right, y up, -z ahead).
     const float d[3] = {data.vGazeTarget.v[0] - data.vGazeOrigin.v[0], data.vGazeTarget.v[1] - data.vGazeOrigin.v[1],
                         data.vGazeTarget.v[2] - data.vGazeOrigin.v[2]};
     const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    // The tracker's no-vergence samples, while it is also giving ordinary ones: the last holds.
+    if (read && data.bValid && data.bTracked) {
+      if (length < kFarTarget) nearTicks = 0;
+      else if (++nearTicks * 0.033f < kFarHold && tracked) continue;
+    }
     const int flags = read ? (data.bActive ? 4 : 0) | (data.bValid ? 2 : 0) | (data.bTracked ? 1 : 0) : 8;
     if (flags != lastFlags) {
       if (read) std::printf("flags %d %d %d\n", int(data.bActive), int(data.bValid), int(data.bTracked));

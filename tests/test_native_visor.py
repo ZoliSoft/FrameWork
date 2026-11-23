@@ -649,6 +649,48 @@ int main(int argc, char **argv) {
       assert(checkTargets[1].first > 15 && checkTargets[2].first < -15 && checkTargets[3].second > 10 && checkTargets[4].second < -10);
       const float after = worst();
       if (after > 1.0f) { std::fprintf(stderr, "after the quick check, a corner is still %g degrees off\n", after); std::abort(); }
+      // Later in the same wear, the readings wander 3 degrees left and squash toward the middle
+      // (the top reads low, the bottom high: one shift cannot put both right). Laser clicks (the
+      // eyes on what they click) bring the gaze back everywhere; a click while looking elsewhere,
+      // or with the eyes moving, teaches nothing.
+      const auto wandered = [&](float yaw, float pitch, float &ry, float &rp) { worn(yaw - 3, pitch * 0.85f - 1, ry, rp); };
+      const auto off = [&](float yaw, float pitch) {
+        float ry = 0, rp = 0; wandered(yaw, pitch, ry, rp);
+        visor.setGaze(true, ry, rp); visor.update(system); visor.update(system);
+        const V3 g = at(relative["com.framework.visor.gaze"]);
+        return std::hypot(std::atan2(g.x, -g.z) * 180 / 3.14159265f - yaw, std::atan2(g.y, std::hypot(g.x, g.z)) * 180 / 3.14159265f - pitch);
+      };
+      // A point `yaw` right and `pitch` up of straight ahead, a metre from the eyes (the head at
+      // eye height, facing ahead).
+      const auto point = [](float yaw, float pitch, float metres = 1) {
+        const float a = yaw * 3.14159265f / 180, b = pitch * 3.14159265f / 180;
+        return V3{metres * std::sin(a) * std::cos(b), 1.6f + metres * std::sin(b), -metres * std::cos(a) * std::cos(b)};
+      };
+      assert(off(10, 5) > 2.5f);
+      // Looking 15 degrees away from where the click lands: left out.
+      { float ry = 0, rp = 0; wandered(-15, 0, ry, rp); visor.setGaze(true, ry, rp); visor.update(system);
+        QThread::msleep(200);
+        visor.clicked(point(10, 5)); assert(visor.clickCorrection()[0] == 0 && visor.clickCorrection()[1] == 0); }
+      // The eyes moving just before the click: left out.
+      { float ry = 0, rp = 0; wandered(-6, 0, ry, rp); visor.setGaze(true, ry, rp);
+        wandered(10, 5, ry, rp); visor.setGaze(true, ry, rp); visor.update(system);
+        visor.clicked(point(10, 5)); assert(visor.clickCorrection()[0] == 0); }
+      const std::pair<float, float> clicks[] = {{10, 5}, {-12, -4}, {0, 10}, {18, -8}, {-5, 2}, {6, -12}, {-20, 8}, {12, 12}};
+      // Every other click is on something 2.5 m out (as the Panel is, beyond the Visor's metre),
+      // and the tracker, seeing from a little below the headset's centre, reads those 1.4 degrees
+      // lower (2.4 x (1/2.5 - 1/1)): the Visor's own correction must not take that on.
+      int clickCount = 0;
+      for (int round = 0; round < 3; ++round)
+        for (const auto &[yaw, pitch] : clicks) {
+          const float metres = ++clickCount % 2 ? 2.5f : 1.0f;
+          float ry = 0, rp = 0; wandered(yaw, pitch + 2.4f * (1 / metres - 1), ry, rp);
+          visor.setGaze(true, ry, rp); visor.update(system);
+          QThread::msleep(200);  // the eyes settle on it, then the click
+          visor.clicked(point(yaw, pitch, metres));
+        }
+      if (visor.clickCorrection()[0] < 2) { std::fprintf(stderr, "learned %g\n", visor.clickCorrection()[0]); std::abort(); }
+      const float learned = std::max({off(10, 5), off(-14, -12), off(18, 10), off(0, 13), off(0, -14), off(-18, 10)});
+      if (learned > 0.6f) { std::fprintf(stderr, "after the clicks, the gaze is still %g degrees off\n", learned); std::abort(); }
     }
     // Eyes that wander over every target: none is kept, and it says why.
     visor.calibrate(true);

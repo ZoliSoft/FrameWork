@@ -84,6 +84,8 @@ class LaserGate {
     sinceAim.start(); sinceEvent.start(); sinceDevices.start(); sinceCheck.start(); sinceStats.start();
   }
   bool active() const { return on; }
+  // Called with the point (in the room) of each left click the laser makes on a surface.
+  std::function<void(const vr::HmdVector3_t &)> clicked;
   std::optional<bool> physicalTrigger(vr::TrackedDeviceIndex_t device)const{
     if(clockMs()>physicalExpires)return {};
     for(int i=0;i<2;++i)if(hands[i].device==device && physicalKnown[i])return physicalPressed[i];
@@ -96,7 +98,14 @@ class LaserGate {
         ++moves;
         if (surface == aimed) ++agreed;
         break;
-      case vr::VREvent_MouseButtonDown: down = true; break;
+      case vr::VREvent_MouseButtonDown:
+        down = true;
+        // Where the laser clicked, for whoever learns from it (the Visor's eye tracking).
+        if (clicked && event.data.mouse.button == vr::VRMouseButton_Left) {
+          const auto hits = hitPoints(surface, event.trackedDeviceIndex);
+          if (hits.size() == 1) clicked(hits.front());
+        }
+        break;
       case vr::VREvent_MouseButtonUp: down = false; break;
       case vr::VREvent_ScrollSmooth: case vr::VREvent_ScrollDiscrete: break;
       default: return;
