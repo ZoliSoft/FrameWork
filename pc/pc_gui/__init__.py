@@ -1,5 +1,5 @@
 """The PC app's parts. framework_gui.py is the entry point; Window is assembled there from the
-mixins here. The Frame's shared modules (customization, desktop_utilities) sit beside
+mixins here. The Frame's shared modules (customization, desktop_utilities, app_icon) sit beside
 framework_gui.py when installed and in ../framework in the source tree."""
 import sys
 from pathlib import Path

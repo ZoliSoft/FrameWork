@@ -56,13 +56,44 @@ test('FrameWork taskbar entry remains available when Apps is disabled', () => {
   assert.deepEqual(calls, ['remove','restore']);
 });
 
-test('toggled-on puzzle piece and rim use the blue/purple gradient', () => {
+test('the button draws FrameWork\'s icon: grey when off, the theme\'s blue/purple when on', () => {
   const css = source.slice(source.indexOf('const CSS = `'), source.indexOf('`;', source.indexOf('const CSS = `')));
-  assert.match(css, /\[aria-pressed="true"\] \.fw-bar-piece\{fill:url\(#fw-puzzle-blue-purple\)/);
-  assert.match(css, /\[aria-pressed="true"\] \.fw-bar-rim\{stroke:url\(#fw-puzzle-blue-purple\)/);
-  assert.match(source, /setAttribute\('id', 'fw-puzzle-blue-purple'\)/);
-  assert.match(source, /var\(--fw-theme-blue,#30b9ff\)/);
-  assert.match(source, /var\(--fw-theme-accent,#9d66ff\)/);
+  assert.match(css, /\.fw-bar-button\{--fw-icon-face:#17283b;--fw-icon-blue:var\(--fw-puzzle-off\);--fw-icon-accent:var\(--fw-puzzle-off\)/);
+  assert.match(css, /\[aria-pressed="true"\]\{--fw-icon-blue:var\(--fw-theme-blue,#30b9ff\);--fw-icon-accent:var\(--fw-theme-accent,#9d66ff\)/);
+  assert.match(css, /\[aria-pressed="true"\] \.fw-bar-logo\{filter:drop-shadow/);
+  assert.match(source, /call\('framework_icon'\)/, 'asked of the service, from native/framework.svg');
+});
+
+// drawIcon as written in bar.js (and, the same, in the panel's ui/03-widgets.js).
+const DRAWN = '    return svg;\n  }\n';
+const drawSource = text => text.slice(text.indexOf('  let iconCopies = 0;'), text.indexOf(DRAWN, text.indexOf('  function drawIcon(')) + DRAWN.length);
+
+test('drawIcon: one copy in bar.js and the panel; role colours as variables, ids its own', () => {
+  const panel = readFileSync(new URL('../modules/dock_folders/ui/03-widgets.js', import.meta.url), 'utf8');
+  assert.ok(drawSource(source).includes('function drawIcon(svg, tree)'));
+  assert.equal(drawSource(panel), drawSource(source), 'bar.js and ui/03-widgets.js draw the icon alike');
+  const make = tag => ({tag, attributes:new Map(), children:[],
+    setAttribute(name, value) { this.attributes.set(name, value); }, appendChild(child) { this.children.push(child); }});
+  const document = {createElementNS:(_ns, tag) => make(tag)};
+  const drawIcon = new Function('document', drawSource(source) + '\nreturn drawIcon;')(document);
+  const tree = ['svg', {viewBox:'0 0 64 64', fill:'none'}, [
+    ['defs', {}, [['linearGradient', {id:'fw'}, [['stop', {offset:'0', 'stop-color':'#30b9ff'}, []], ['stop', {offset:'1', 'stop-color':'#9d66ff'}, []]]]]],
+    ['path', {d:'M0 0H64', fill:'#17283b', stroke:'url(#fw)'}, []],
+    ['use', {href:'#fw'}, []],
+    ['path', {d:'M1 1', fill:'#ff8800', stroke:'#dfcaff'}, []]]];
+  const first = drawIcon(make('svg'), tree), second = drawIcon(make('svg'), tree);
+  assert.equal(first.attributes.get('fill'), 'none', 'what the root sets, its children inherit');
+  const [defs, ring, use, other] = first.children;
+  const gradient = defs.children[0];
+  assert.match(gradient.attributes.get('id'), /^fw-fwi\d+$/);
+  assert.notEqual(gradient.attributes.get('id'), second.children[0].children[0].attributes.get('id'), 'each copy its own ids');
+  assert.equal(ring.attributes.get('stroke'), `url(#${gradient.attributes.get('id')})`);
+  assert.equal(use.attributes.get('href'), '#' + gradient.attributes.get('id'));
+  assert.equal(gradient.children[0].attributes.get('stop-color'), 'var(--fw-icon-blue,#30b9ff)');
+  assert.equal(gradient.children[1].attributes.get('stop-color'), 'var(--fw-icon-accent,#9d66ff)');
+  assert.equal(ring.attributes.get('fill'), 'var(--fw-icon-face,#17283b)');
+  assert.equal(other.attributes.get('fill'), '#ff8800', 'other colours as drawn');
+  assert.equal(other.attributes.get('stroke'), 'var(--fw-icon-edge,#dfcaff)');
 });
 
 test('tray buttons are found by tooltip, hidden only with the menu mounted, and pressed in place', () => {

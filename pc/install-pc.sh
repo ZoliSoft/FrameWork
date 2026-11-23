@@ -82,7 +82,7 @@ screens_key() {
     cat "$here"/native/*.cpp "$here"/native/*.hpp "$here"/native/openvr/openvr.h "$here"/../native/monitor_*.hpp \
       "$here/build-screens.sh" "$here/install-screens-input.sh" "$here"/input/*.json
     g++ --version 2>/dev/null | head -n 1 || true
-    for library in Qt6Core Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan xcb libei-1.0; do
+    for library in Qt6Core Qt6Gui Qt6Svg Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan xcb libei-1.0; do
       printf '%s %s\n' "$library" "$(pkg-config --modversion "$library" 2>/dev/null || true)"
     done
   } | sha256sum | cut -d ' ' -f 1
@@ -120,9 +120,10 @@ install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
+install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
 install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

@@ -835,7 +835,8 @@ class WristMenu {
     if (icon.isEmpty()) return;
     QString svg = icon;
     const QColor face = look >= 3 ? colors[3] : look == 2 ? colors[0].lighter(160) : colors[0];
-    svg.replace("#17283b", face.name()).replace("#30b9ff", colors[2].name()).replace("#9d66ff", colors[1].name());
+    svg.replace("#17283b", face.name(), Qt::CaseInsensitive).replace("#30b9ff", colors[2].name(), Qt::CaseInsensitive)
+       .replace("#9d66ff", colors[1].name(), Qt::CaseInsensitive);   // the icon's role colours (framework/app_icon.py)
     picture(handle, svg, 192, settings.size*settings.bracerScale);
   }
   // Looks: 0 at rest, 1 the tip near, 2 its module open, 3 just pressed.

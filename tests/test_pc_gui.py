@@ -822,6 +822,20 @@ class PcGuiTests(unittest.TestCase):
         self.assertNotIn('#30b9ff', svg)
         with self.assertRaises(ValueError):
             themed_svg(template, {**colors, 'blue': 'red'})
+        # An icon using only some role colours (any case) takes those.
+        partial = themed_svg('<svg><path fill="#30B9FF" stroke="#123456"/></svg>', colors)
+        self.assertIn('fill="#ff8c32"', partial.lower())
+        self.assertIn('#123456', partial)
+
+    def test_pages_get_the_icon_from_this_pc(self):
+        from unittest.mock import Mock
+        import app_icon
+        delivered = []
+        window = SimpleNamespace(message=Mock())
+        bridge = SimpleNamespace(window=window, _deliver=lambda ident, reply: delivered.append((ident, reply)),
+                                 _run=Mock(side_effect=AssertionError('not sent to the Frame')))
+        FrameBridge.request(bridge, json.dumps({'id': 4, 'action': 'framework_icon', 'arg': {}}))
+        self.assertEqual(delivered, [(4, {'ok': True, 'value': app_icon.load(ICON_TEMPLATE)})])
 
 
 class BackupRestoreTests(unittest.TestCase):

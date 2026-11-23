@@ -62,6 +62,9 @@
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
+  /* FrameWork's icon (drawIcon): its role colours as the theme's surface and accent. */
+  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent);
+    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent)}
   #framework-main .fw-chip .fw-symbol{width:var(--fw-chip-icon,20px);height:var(--fw-chip-icon,20px);flex:0 0 var(--fw-chip-icon,20px)}
   #framework-main button.fw-chip[aria-pressed=true]{background:var(--fw-accent-soft);border-color:var(--fw-accent)}
   #framework-main button.fw-chip:disabled{opacity:.5}
@@ -994,6 +997,27 @@
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, String(value));
     return el;
+  }
+  // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
+  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
+  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
+  let iconCopies = 0;
+  function drawIcon(svg, tree) {
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const suffix = '-fwi' + (++iconCopies);
+    const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
+      roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
+      text.replace(/url\(\s*#([\w.-]+)\s*\)/g, (_, id) => 'url(#' + id + suffix + ')');
+    const add = (parent, [tag, attributes, children]) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, text] of Object.entries(attributes)) el.setAttribute(name, value(name, String(text)));
+      for (const child of children) add(el, child);
+      parent.appendChild(el);
+    };
+    for (const [name, text] of Object.entries(tree[1])) if (name !== 'viewBox') svg.setAttribute(name, value(name, String(text)));
+    for (const child of tree[2]) add(svg, child);
+    return svg;
   }
   // Small icons drawn without the octagon frame, for Control Strip chips.
   const PLAIN_GLYPHS = new Set(['plug', 'plug_bolt', 'plug_check', 'battery', 'chevron_up', 'chevron_down', 'alert']);
@@ -5557,7 +5581,7 @@
     return Math.abs(angle)<.5?0:Math.round(angle*10)/10;
   }
   function buttonArt(wrist,key){
-    const art=key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
+    const art=key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
     if(angle)art.style.transform=`rotate(${angle}deg)`;
     return art;
   }
@@ -5768,7 +5792,8 @@
       }
       const retracted=key!=='framework'&&!bracerOpen;
       button.className='fw-bracer-arm'+((key==='framework'?bracerOpen:bracerModule===key)?' fw-active':'')+(retracted?' fw-retracted':'');
-      if(button.dataset.fwArtwork!==key){button.replaceChildren(key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings'));button.dataset.fwArtwork=key;}
+      const artwork=key==='framework'&&frameworkIconTree?'framework:icon':key;   // drawn again once the icon arrives
+      if(button.dataset.fwArtwork!==artwork){button.replaceChildren(key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'));button.dataset.fwArtwork=artwork;}
       button.setAttribute('aria-label',key==='framework'?'FrameWork button: '+(bracerOpen?'retract the Bracer':'open the Bracer'):BRACER_NAMES[key]||key);
       button.setAttribute('aria-pressed',String(key==='framework'?bracerOpen:bracerModule===key));
       button.title=cuffLabel(key)+' · '+cuffWhere(wrist,cuffSpot(wrist,key),rails)+(retracted?' (retracted: press the FrameWork button)':'');
@@ -6299,12 +6324,19 @@
       '</style></head><body class="fw-wrist-view"></body></html>';
     return frame;
   }
-  // The FrameWork button's puzzle piece (as on Steam's bar and the Bracer).
-  function puzzleGlyph() {
-    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol', 'aria-hidden':'true'});
-    append(svg, svgNode('path', {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z', fill:'var(--fw-surface)', stroke:'var(--fw-accent)', 'stroke-width':'3'}),
-      svgNode('path', {d:'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 ' +
-        '32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z', fill:'var(--fw-accent)', 'stroke-linejoin':'round'}));
+  // The FrameWork button's mark: FrameWork's icon (native/framework.svg), asked of the service
+  // once (the PC app answers from its own copy) and drawn from then on; until it comes, the mark
+  // is empty and the pages draw again when it arrives.
+  let frameworkIconTree = null, frameworkIconAsked = 0;
+  function frameworkGlyph() {
+    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol fw-framework-icon', 'aria-hidden':'true'});
+    if (frameworkIconTree) return drawIcon(svg, frameworkIconTree);
+    if (Date.now() - frameworkIconAsked > 30000) {
+      frameworkIconAsked = Date.now();
+      call('framework_icon').then(reply => {
+        if (reply.ok && Array.isArray(reply.value)) { frameworkIconTree = reply.value; renderSoon(); }
+      });
+    }
     return svg;
   }
   // The PC app's Bracer view: how it is now, the live preview, and its settings (the same as

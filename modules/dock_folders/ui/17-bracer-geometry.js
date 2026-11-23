@@ -172,7 +172,7 @@
     return Math.abs(angle)<.5?0:Math.round(angle*10)/10;
   }
   function buttonArt(wrist,key){
-    const art=key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
+    const art=key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
     if(angle)art.style.transform=`rotate(${angle}deg)`;
     return art;
   }

@@ -1910,7 +1910,8 @@ class Visor {
     if (icon.isEmpty()) return;
     QString svg = icon;
     const QColor face = buttonHover ? colors[3] : colors[0];
-    svg.replace("#17283b", face.name()).replace("#30b9ff", colors[2].name()).replace("#9d66ff", colors[1].name());
+    svg.replace("#17283b", face.name(), Qt::CaseInsensitive).replace("#30b9ff", colors[2].name(), Qt::CaseInsensitive)
+       .replace("#9d66ff", colors[1].name(), Qt::CaseInsensitive);   // the icon's role colours (framework/app_icon.py)
     QSvgRenderer renderer(svg.toUtf8());
     const int px = 160;
     QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);

@@ -9,6 +9,7 @@
 #include "screens_attachments.hpp"
 #include "screens_source.hpp"
 #include "screens_chrome.hpp"
+#include "screens_icon.hpp"
 #include "screens_desktop.hpp"
 #include "screens_cursor.hpp"
 #include "screens_eis.hpp"
@@ -718,6 +719,9 @@ int main(int argc,char **argv) {
   Config config;
   try { config=readConfig(); } catch(const std::exception &e) { std::fprintf(stderr,"%s\n",e.what()); return 2; }
   if (!config.enabled) return 0;
+  // FrameWork's icon for the header: this PC's copy, beside the helper's folder. Its 64-unit
+  // viewBox at about 60 pixels: an octagon framed as in the icon is as wide as the marks beside it.
+  loadFrameworkIcon(QCoreApplication::applicationDirPath()+"/../framework-template.svg",64.f*27.f/29.f);
   if (!app.arguments().contains("--steamvr")) {
     std::fprintf(stderr,"Enable Screens while SteamVR is stopped, then let SteamVR launch it.\n"); return 2;
   }

@@ -7,7 +7,8 @@ from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Slot
 from PySide6.QtGui import QPixmap
 from pathlib import Path
 from urllib.parse import unquote, urlparse
-from .common import FRAME_RPC_COMMAND, SPLASH_NAME, SSH_SHARED
+import app_icon
+from .common import FRAME_RPC_COMMAND, ICON_TEMPLATE, SPLASH_NAME, SSH_SHARED
 from .files import FilesMixin
 from .offline import SSH_FAILED, frame_away, offline_frame, offline_sync, queueable
 
@@ -44,6 +45,14 @@ class FrameBridge(QObject):
                 raise ValueError('Invalid Frame request')
             if request.get('action') == 'menu_state':
                 self._deliver(ident, {'ok': True, 'value': {'open': True}})
+                return
+            if request.get('action') == 'framework_icon':
+                # FrameWork's icon from this PC's own copy (as the Frame's pages use the Frame's),
+                # so it shows while the Frame is away too.
+                try:
+                    self._deliver(ident, {'ok': True, 'value': app_icon.cached(ICON_TEMPLATE)})
+                except app_icon.IconError as exc:
+                    self._deliver(ident, {'ok': False, 'error': str(exc)})
                 return
             # Away (or with earlier changes still to send), Panel and Bracer changes wait on this PC.
             store = offline_frame(self.window)

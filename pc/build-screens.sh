@@ -23,8 +23,8 @@ if [[ ! -r "$headers/openvr.h" || ! -r "$library/libopenvr_api.so" ]]; then
   exit 2
 fi
 command -v g++ >/dev/null
-pkg-config --exists Qt6Core Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan
-read -r -a flags <<< "$(pkg-config --cflags --libs Qt6Core Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan)"
+pkg-config --exists Qt6Core Qt6Gui Qt6Svg Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan
+read -r -a flags <<< "$(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Svg Qt6Network gio-unix-2.0 libpipewire-0.3 vulkan)"
 if pkg-config --exists xcb; then
   read -r -a cursor_flags <<< "$(pkg-config --cflags --libs xcb)"
   flags+=( -DFRAMEWORK_XCB_CURSOR "${cursor_flags[@]}" )

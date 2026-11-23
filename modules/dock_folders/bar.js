@@ -54,11 +54,12 @@
     position:relative;z-index:99999;}
     .fw-bar-button:hover{background:rgba(79,137,174,.3)}
     .fw-bar-button:focus-visible{outline:2px solid var(--fw-puzzle-on)}
-    .fw-bar-button .fw-bar-piece{fill:var(--fw-puzzle-off);stroke:var(--fw-theme-inactive-edge,#aab3bf)}
-    .fw-bar-button[aria-pressed="true"] .fw-bar-piece{fill:url(#fw-puzzle-blue-purple);stroke:var(--fw-theme-accent-edge,#dfcaff);
-      filter:drop-shadow(0 0 7px var(--fw-puzzle-on))}
-    .fw-bar-button[aria-pressed="true"] .fw-bar-rim{stroke:url(#fw-puzzle-blue-purple);
-      filter:drop-shadow(0 0 4px var(--fw-puzzle-on))}
+    /* The icon's role colours (framework/app_icon.py): grey when off, the theme's when on. */
+    .fw-bar-button{--fw-icon-face:#17283b;--fw-icon-blue:var(--fw-puzzle-off);--fw-icon-accent:var(--fw-puzzle-off);
+      --fw-icon-edge:var(--fw-theme-inactive-edge,#aab3bf)}
+    .fw-bar-button[aria-pressed="true"]{--fw-icon-blue:var(--fw-theme-blue,#30b9ff);--fw-icon-accent:var(--fw-theme-accent,#9d66ff);
+      --fw-icon-edge:var(--fw-theme-accent-edge,#dfcaff)}
+    .fw-bar-button[aria-pressed="true"] .fw-bar-logo{filter:drop-shadow(0 0 5px var(--fw-puzzle-on))}
     .fw-bar-logo{width:36px;height:36px;display:block}
   `;
   function addOwn(node) { node.dataset.framework = '1'; owned.add(node); return node; }
@@ -409,39 +410,47 @@
     if (data !== lastReport) { lastReport = data; call('report', {candidates:report}); }
     render();
   }
+  // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
+  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
+  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
+  let iconCopies = 0;
+  function drawIcon(svg, tree) {
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const suffix = '-fwi' + (++iconCopies);
+    const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
+      roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
+      text.replace(/url\(\s*#([\w.-]+)\s*\)/g, (_, id) => 'url(#' + id + suffix + ')');
+    const add = (parent, [tag, attributes, children]) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, text] of Object.entries(attributes)) el.setAttribute(name, value(name, String(text)));
+      for (const child of children) add(el, child);
+      parent.appendChild(el);
+    };
+    for (const [name, text] of Object.entries(tree[1])) if (name !== 'viewBox') svg.setAttribute(name, value(name, String(text)));
+    for (const child of tree[2]) add(svg, child);
+    return svg;
+  }
+  // The button's mark: drawn when the service hands over the icon (asked for at the start, and
+  // again a while later if the service could not answer).
+  let iconTree = null, iconAsked = 0;
+  const blankLogos = new Set();
+  function askIcon() {
+    if (iconTree || stopped || Date.now() - iconAsked < 30000) return;
+    iconAsked = Date.now();
+    call('framework_icon').then(reply => {
+      if (!reply.ok || !Array.isArray(reply.value) || stopped) return;
+      iconTree = reply.value;
+      for (const svg of blankLogos) if (svg.isConnected) drawIcon(svg, iconTree);
+      blankLogos.clear();
+    });
+  }
   function logo() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 64 64');
     svg.setAttribute('class', 'fw-bar-logo');
     svg.setAttribute('aria-hidden', 'true');
-    const defs = document.createElementNS(ns, 'defs');
-    const gradient = document.createElementNS(ns, 'linearGradient');
-    gradient.setAttribute('id', 'fw-puzzle-blue-purple');
-    gradient.setAttribute('x1', '0%'); gradient.setAttribute('y1', '0%');
-    gradient.setAttribute('x2', '100%'); gradient.setAttribute('y2', '100%');
-    for (const [offset, color] of [['0%', 'var(--fw-theme-blue,#30b9ff)'],
-                                   ['100%', 'var(--fw-theme-accent,#9d66ff)']]) {
-      const stop = document.createElementNS(ns, 'stop');
-      stop.setAttribute('offset', offset); stop.setAttribute('stop-color', color);
-      gradient.appendChild(stop);
-    }
-    defs.appendChild(gradient); svg.appendChild(defs);
-    const rim = document.createElementNS(ns, 'path');
-    rim.setAttribute('class', 'fw-bar-rim');
-    rim.setAttribute('d', 'M20 3H44L61 20V44L44 61H20L3 44V20Z');
-    rim.setAttribute('fill', '#17283b');
-    rim.setAttribute('stroke', '#17283b');
-    rim.setAttribute('stroke-width', '3.5');
-    svg.appendChild(rim);
-    const piece = document.createElementNS(ns, 'path');
-    piece.setAttribute('class', 'fw-bar-piece');
-    piece.setAttribute('d', 'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z');
-    piece.setAttribute('fill', 'var(--fw-puzzle-off)');
-    piece.setAttribute('stroke', '#aab3bf');
-    piece.setAttribute('stroke-width', '1.2');
-    piece.setAttribute('stroke-linejoin', 'round');
-    svg.appendChild(piece);
+    if (iconTree) drawIcon(svg, iconTree); else { blankLogos.add(svg); askIcon(); }
     return svg;
   }
   function button(title, click) {

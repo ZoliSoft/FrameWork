@@ -14,6 +14,10 @@
 // desktop. Colour comes from SetOverlayColor (no texture upload per hover), as on the Frame panel:
 // grey at rest, the accent when aimed at or held.
 namespace screens_paint {
+// FrameWork's icon as coverage (0..1), square: loaded by screens_icon.hpp from this PC's copy of
+// native/framework.svg. Empty until loaded (and then no mark is drawn).
+struct IconMark { int size=0; std::vector<float> cover; };
+inline IconMark &frameworkIcon() { static IconMark mark; return mark; }
 struct Canvas {
   int w,h;std::vector<float> fill,rim; // coverage 0..1 of the mark and of its outline
   Canvas(int w,int h):w(w),h(h),fill(size_t(w*h)),rim(size_t(w*h)){}
@@ -24,6 +28,21 @@ struct Canvas {
       const size_t i=size_t(y*w+x);
       fill[i]=std::max(fill[i],std::clamp(0.5f-d,0.f,1.f));
       rim[i]=std::max(rim[i],std::clamp(outline+0.5f-d,0.f,1.f));
+    }
+  }
+  // A rendered mark at (ox, oy), with the same dark rim around it as the shapes have.
+  void stamp(const IconMark &mark,int ox,int oy,float outline=2.5f) {
+    const int r=int(std::ceil(outline));
+    auto cover=[&mark](int x,int y){return x<0||y<0||x>=mark.size||y>=mark.size?0.f:mark.cover[size_t(y*mark.size+x)];};
+    for(int y=-r;y<mark.size+r;++y)for(int x=-r;x<mark.size+r;++x) {
+      const int X=ox+x,Y=oy+y;
+      if(X<0||Y<0||X>=w||Y>=h)continue;
+      float near=0;
+      for(int dy=-r;dy<=r;++dy)for(int dx=-r;dx<=r;++dx)
+        if(float(dx*dx+dy*dy)<=outline*outline)near=std::max(near,cover(x+dx,y+dy));
+      const size_t i=size_t(Y*w+X);
+      fill[i]=std::max(fill[i],cover(x,y));
+      rim[i]=std::max(rim[i],near);
     }
   }
   // RGBA, premultiplied-looking: the rim is a dark translucent edge, the mark white.
@@ -58,16 +77,11 @@ inline Canvas grip(bool locked=false) {
   // New controls share this persistent header texture.
   auto px=[](float metres){return monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0));};
   if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
-  // FrameWork's puzzle mark, kept distinct from monitor actions by a gap.
-  const float x=px(0.63f);
-  c.shape([x](float u,float v){
-    const float a=u-x,b=v-64;
-    const float octagon=std::max({std::abs(a)-27.f,std::abs(b)-27.f,(std::abs(a)+std::abs(b)-38.f)*0.7071068f});
-    const float border=std::abs(octagon)-1.5f;
-    float puzzle=std::min({std::max(std::abs(a)-12.f,std::abs(b)-12.f),std::hypot(a,b+15)-5.f,std::hypot(a-15,b)-5.f});
-    puzzle=std::max({puzzle,5.f-std::hypot(a+12,b),5.f-std::hypot(a,b-12)});
-    return std::min(border,puzzle);
-  });
+  // FrameWork's icon (this PC's framework.svg, screens_icon.hpp), kept distinct from monitor
+  // actions by a gap: its octagon as wide as the marks beside it.
+  const IconMark &icon=frameworkIcon();
+  if(!icon.cover.empty()){const float x=px(0.63f);
+    c.stamp(icon,int(std::lround(x-icon.size/2.f)),int(std::lround(64-icon.size/2.f)));}
   return c;
 }
 // The Panel's resize mark: three diagonal strokes toward the bottom-right corner.

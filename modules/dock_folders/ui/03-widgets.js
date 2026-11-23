@@ -95,6 +95,27 @@
     for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, String(value));
     return el;
   }
+  // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
+  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
+  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
+  let iconCopies = 0;
+  function drawIcon(svg, tree) {
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const suffix = '-fwi' + (++iconCopies);
+    const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
+      roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
+      text.replace(/url\(\s*#([\w.-]+)\s*\)/g, (_, id) => 'url(#' + id + suffix + ')');
+    const add = (parent, [tag, attributes, children]) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, text] of Object.entries(attributes)) el.setAttribute(name, value(name, String(text)));
+      for (const child of children) add(el, child);
+      parent.appendChild(el);
+    };
+    for (const [name, text] of Object.entries(tree[1])) if (name !== 'viewBox') svg.setAttribute(name, value(name, String(text)));
+    for (const child of tree[2]) add(svg, child);
+    return svg;
+  }
   // Small icons drawn without the octagon frame, for Control Strip chips.
   const PLAIN_GLYPHS = new Set(['plug', 'plug_bolt', 'plug_check', 'battery', 'chevron_up', 'chevron_down', 'alert']);
   // `shapes` draws SteamVR's own 36x36 icon (filled paths) inside the octagon frame instead of

@@ -52,6 +52,9 @@
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
+  /* FrameWork's icon (drawIcon): its role colours as the theme's surface and accent. */
+  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent);
+    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent)}
   #framework-main .fw-chip .fw-symbol{width:var(--fw-chip-icon,20px);height:var(--fw-chip-icon,20px);flex:0 0 var(--fw-chip-icon,20px)}
   #framework-main button.fw-chip[aria-pressed=true]{background:var(--fw-accent-soft);border-color:var(--fw-accent)}
   #framework-main button.fw-chip:disabled{opacity:.5}

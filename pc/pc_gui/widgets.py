@@ -15,11 +15,12 @@ def themed_svg(template, colors):
             raise ValueError('Invalid icon palette')
     replacements = {'#30b9ff': colors['blue'], '#9d66ff': colors['accent'],
                     '#17283b': colors['surface-raised'], '#dfcaff': colors['text']}
+    # The icon's role colours (framework/app_icon.py): whichever of them the icon uses.
+    if '<svg' not in template:
+        raise ValueError('Unexpected icon template')
     svg = template
     for old, new in replacements.items():
-        if old not in svg:
-            raise ValueError('Unexpected icon template')
-        svg = svg.replace(old, new)
+        svg = re.sub(re.escape(old), new, svg, flags=re.IGNORECASE)
     return svg
 
 

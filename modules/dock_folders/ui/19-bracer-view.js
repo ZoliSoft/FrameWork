@@ -174,12 +174,19 @@
       '</style></head><body class="fw-wrist-view"></body></html>';
     return frame;
   }
-  // The FrameWork button's puzzle piece (as on Steam's bar and the Bracer).
-  function puzzleGlyph() {
-    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol', 'aria-hidden':'true'});
-    append(svg, svgNode('path', {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z', fill:'var(--fw-surface)', stroke:'var(--fw-accent)', 'stroke-width':'3'}),
-      svgNode('path', {d:'M19 20H27C25 17 27 13 32 13C37 13 39 17 37 20H45V28C48 26 52 28 52 32C52 36 48 38 45 36V45H37C39 42 37 39 ' +
-        '32 39C27 39 25 42 27 45H19V36C22 38 25 36 25 32C25 28 22 26 19 28Z', fill:'var(--fw-accent)', 'stroke-linejoin':'round'}));
+  // The FrameWork button's mark: FrameWork's icon (native/framework.svg), asked of the service
+  // once (the PC app answers from its own copy) and drawn from then on; until it comes, the mark
+  // is empty and the pages draw again when it arrives.
+  let frameworkIconTree = null, frameworkIconAsked = 0;
+  function frameworkGlyph() {
+    const svg = svgNode('svg', {viewBox:'0 0 64 64', class:'fw-symbol fw-framework-icon', 'aria-hidden':'true'});
+    if (frameworkIconTree) return drawIcon(svg, frameworkIconTree);
+    if (Date.now() - frameworkIconAsked > 30000) {
+      frameworkIconAsked = Date.now();
+      call('framework_icon').then(reply => {
+        if (reply.ok && Array.isArray(reply.value)) { frameworkIconTree = reply.value; renderSoon(); }
+      });
+    }
     return svg;
   }
   // The PC app's Bracer view: how it is now, the live preview, and its settings (the same as

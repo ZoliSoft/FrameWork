@@ -204,7 +204,8 @@
       }
       const retracted=key!=='framework'&&!bracerOpen;
       button.className='fw-bracer-arm'+((key==='framework'?bracerOpen:bracerModule===key)?' fw-active':'')+(retracted?' fw-retracted':'');
-      if(button.dataset.fwArtwork!==key){button.replaceChildren(key==='framework'?puzzleGlyph():glyph(WRIST_GLYPHS[key]||'settings'));button.dataset.fwArtwork=key;}
+      const artwork=key==='framework'&&frameworkIconTree?'framework:icon':key;   // drawn again once the icon arrives
+      if(button.dataset.fwArtwork!==artwork){button.replaceChildren(key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'));button.dataset.fwArtwork=artwork;}
       button.setAttribute('aria-label',key==='framework'?'FrameWork button: '+(bracerOpen?'retract the Bracer':'open the Bracer'):BRACER_NAMES[key]||key);
       button.setAttribute('aria-pressed',String(key==='framework'?bracerOpen:bracerModule===key));
       button.title=cuffLabel(key)+' · '+cuffWhere(wrist,cuffSpot(wrist,key),rails)+(retracted?' (retracted: press the FrameWork button)':'');

@@ -2,13 +2,24 @@
 import asyncio
 import json
 import time
+from pathlib import Path
+from .. import app_icon
 from .. import controls as controls_settings
 from ..config import validate_module_order
 from .common import LOG, PANEL_PAGES, rpc_action
 
 
+ICON = Path(__file__).resolve().parents[2] / 'native' / 'framework.svg'
+
+
 class PanelActions:
     """FrameWork.rpc actions; see framework/rpc/__init__.py."""
+    @rpc_action('framework_icon', which=('main', 'bar'))
+    async def _rpc_framework_icon(self, action, arg, which):
+        # FrameWork's icon for Steam's bar and the pages to draw: native/framework.svg, checked
+        # (framework/app_icon.py). An unusable file is an error; the pages then draw no mark.
+        return await asyncio.to_thread(app_icon.cached, ICON)
+
     @rpc_action('panel_action', which=('main',))
     async def _rpc_panel_action(self, action, arg, which):
         # The PC companion's equivalents of the headset panel's own Settings: text size,

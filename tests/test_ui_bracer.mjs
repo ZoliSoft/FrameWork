@@ -276,7 +276,9 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
     if(r.action==='panel_action'&&r.arg.action==='wrist'){
       const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
     }
-    queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+    // FrameWork's icon, as the service reads native/framework.svg (framework/app_icon.py).
+    const icon=['svg',{viewBox:'0 0 64 64'},[['path',{d:'M8 8H56V56H8Z',fill:'#30b9ff'},[]]]];
+    queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:r.action==='framework_icon'?icon:state}));
   }};
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
@@ -286,6 +288,13 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   // Rails are named for where they face; Apps starts beside the FrameWork button.
   assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Top-inner rail, slot 2 from the wrist');
   assert.equal(cell('FrameWork button: ').getAttribute('aria-label'),'FrameWork button: Top-inner rail, slot 1 from the wrist');
+  // Its mark is FrameWork's icon file, asked for once and drawn when it comes.
+  await flush();await flush();
+  assert.equal(calls.filter(r=>r.action==='framework_icon').length,1);
+  const mark=find(cell('FrameWork button: '),e=>e.tag==='svg');
+  assert.match(mark.getAttribute('class'),/fw-framework-icon/);
+  assert.equal(mark.children[0].getAttribute('d'),'M8 8H56V56H8Z');
+  assert.equal(mark.children[0].getAttribute('fill'),'var(--fw-icon-blue,#30b9ff)');
   // Choose Apps, then an empty slot: it moves there and every other button keeps its place.
   cell('Apps: ').fire('click');await flush();
   assert.equal(cell('Apps: ').getAttribute('aria-pressed'),'true');
