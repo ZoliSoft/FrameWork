@@ -6,7 +6,8 @@
     const reply = await call('appearance_status');
     appearanceLoading = false;
     appearance = reply.ok ? reply.value : {values:null, reason:reply.error || 'SteamVR settings are unavailable'};
-    if (visible && page === 'customization' && replyChanged('appearance', appearance)) renderSoon();
+    // (Customization shows these, and Monitors its passthrough switch.)
+    if (visible && (page === 'customization' || page === 'screens') && replyChanged('appearance', appearance)) renderSoon();
   }
   async function setAppearance(changes) {
     const reply = await call('set_appearance', {changes});

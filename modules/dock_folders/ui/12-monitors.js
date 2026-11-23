@@ -151,12 +151,20 @@
         switchSetting('Keep Visible in Games',saved.pinned??conf.pinned??true,
           pinned=>screenAction('set',{screen:saved.id,settings:{pinned}}),
           {disabled:screensBusy,hint:'Keep this monitor floating when the Steam Dashboard closes.'});
-        actions(action('Enable Monitors with Passthrough',async()=>{
-          const reply=await call('set_appearance',{changes:{passthrough_style:4}});
-          if(!reply.ok){setError(reply.error||'Could not prepare passthrough');return;}
-          await screenAction('set',{screen:saved.id,settings:{pinned:true}});
-        },'',screensBusy));
-        block(node('p','Passthrough uses Steam’s Video Opaque camera mode, which supports streamed content. Toggle passthrough normally after enabling it.','fw-muted'));
+        // Passthrough with monitors: Opaque Pass-Through (it shows streamed content), and SteamVR's
+        // camera at the room's edge off: it is drawn over anything past the play area's edge, so a
+        // monitor placed there vanished. Read from SteamVR, so the switch shows what is set.
+        const room=appearance?.values;
+        if(!appearance)refreshAppearance();
+        const inPassthrough=!!room && room.passthrough_style===4 && room.passthrough_room_edge===false;
+        switchSetting('Monitors in Passthrough',inPassthrough,async on=>{
+          const reply=await call('set_appearance',{changes:on?{passthrough_style:4,passthrough_room_edge:false}:{passthrough_room_edge:true}});
+          if(!reply.ok){setError(reply.error||'SteamVR refused the setting');refreshAppearance();return;}
+          appearance=reply.value;
+          if(on)await screenAction('set',{screen:saved.id,settings:{pinned:true}});
+          else render();
+        },{disabled:screensBusy||!room,hint:room?'Monitors stay in view past the play area’s edge. Turn passthrough on as usual.':
+          appearance?'SteamVR settings are unavailable.':'Reading SteamVR settings…'});
       }
       if(item.input_error)block(node('p',item.input_error,'fw-error'));
       if(features.resolution && item.resolution_modes?.length)dropdownSetting('Resolution','Screen resolution',
@@ -166,14 +174,15 @@
             button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===item.resolution_current));options.appendChild(button);}
         });
       if(features.per_monitor_fps) {
-        const options=[[0,'Default ('+(conf.fps||30)+' FPS)'],[15,'15'],[30,'30'],[45,'45'],[60,'60'],[72,'72'],[90,'90'],[120,'120'],[144,'144']];
+        // Stacked: nine choices across the card, and the live rates as one line under the label.
+        const options=[[0,'Auto','Default ('+(conf.fps||30)+' FPS)'],[15,'15'],[30,'30'],[45,'45'],[60,'60'],[72,'72'],[90,'90'],[120,'120'],[144,'144']];
         const selected=Number(saved.fps||0);
-        setting('Frame rate',segmented('Monitor frame rate',options,selected,
-          fps=>screenAction('set',{screen:saved.id,settings:{fps}}),screensBusy),
-          `Capture/upload cap: ${item.fps_cap||Math.min(selected||conf.fps||30,live.headset_refresh_cap||144)} FPS. `+
-          (item.source_fps?`Source negotiated ${item.source_fps} FPS. `:'')+
-          (typeof item.observed_upload_fps==='number'?`Observed uploads: ${item.observed_upload_fps.toFixed(1)} FPS. `:'')+
-          'The headset refresh rate and Steam streaming settings can limit the displayed rate.');
+        const rates=[`Cap ${item.fps_cap||Math.min(selected||conf.fps||30,live.headset_refresh_cap||144)} FPS`,
+          item.source_fps?`source ${item.source_fps}`:'',
+          typeof item.observed_upload_fps==='number'?`sending ${item.observed_upload_fps.toFixed(1)}`:''].filter(Boolean).join(' · ');
+        setting('Frame Rate',segmented('Monitor frame rate',options,selected,
+          fps=>screenAction('set',{screen:saved.id,settings:{fps}}),screensBusy,true),
+          rates+'. The headset and Steam streaming can lower it.',{stack:true});
       }
       // Settings acknowledge the user's choice before the helper's next poll.
       // An older live sample must not immediately flip the switch back.

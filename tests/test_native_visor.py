@@ -525,6 +525,21 @@ int main(int argc, char **argv) {
   visor.chord(); assert(!visor.armed && !visor.unlocked);
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
 
+  // Move Modules shows a Look module so it can be moved; locking again hides it: interaction,
+  // which unlocking turned on, goes off with it. Interaction that was already on stays on.
+  visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}, {"items", QJsonObject{{"bar", QJsonObject{{"on", false}}},
+    {"clock", QJsonObject{{"place", "top-left"}, {"show", "look"}}}}}});
+  visor.update(system); visor.update(system);
+  assert(!visor.armed && !visible["com.framework.visor.clock"]);
+  visor.setUnlocked(true); visor.update(system); visor.update(system);
+  assert(visor.armed && visible["com.framework.visor.clock"]);
+  visor.setUnlocked(false); visor.update(system); visor.update(system);
+  assert(!visor.armed && !visor.unlocked && !visible["com.framework.visor.clock"]);
+  visor.chord(); assert(visor.armed);
+  visor.setUnlocked(true); visor.setUnlocked(false); assert(visor.armed && !visor.unlocked);
+  // Interaction off while unlocked ends both, once.
+  visor.setUnlocked(true); visor.chord(); assert(!visor.armed && !visor.unlocked);
+
   // Calibration: a target at 25 places in turn; an eye tracker that reads 80% of the way, 4
   // degrees to the left, is corrected (straight: a spline would gain nothing).
   {

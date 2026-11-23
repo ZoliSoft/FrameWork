@@ -101,8 +101,10 @@ class CompanionMixin:
             self.monitor_secondary_limit.addItem(str(fps) + ' FPS', fps)
         self.monitor_secondary_limit.setEnabled(False)
         self.monitor_secondary_limit.activated.connect(self._set_secondary_limit)
-        group.add(setting_row('Secondary Limit',
-            'Maximum for each additional monitor after connection capacity is measured; the shared budget can lower it further.', self.monitor_secondary_limit))
+        # Its hint: the shared budget and the measured connection, kept up to date.
+        self.monitor_secondary_note = QLabel('Most for each monitor after the primary.', objectName='rowHint')
+        self.monitor_secondary_note.setWordWrap(True)
+        group.add(setting_row('Secondary Limit', self.monitor_secondary_note, self.monitor_secondary_limit))
         group.add(setting_row('Frame Integration',
                               'Turn off Frame Integration in Settings → FrameWork (Monitors) to stop monitor docking, input and tracking on the Frame.'))
         layout.addWidget(group)
@@ -197,24 +199,25 @@ class CompanionMixin:
         compatible = not live.get('connected') or live.get('features', {}).get('per_monitor_fps')
         self.monitor_rate_picker.setEnabled(bool(compatible))
         report = next((m for m in live.get('screens', []) if m['id'] == identity), {})
-        note = ('Restart SteamVR normally to load individual frame-rate controls.' if not compatible else
-                'Applies to this monitor; other monitors keep their own frame rates.' if identity else
-                'Used by monitors without an individual cap.')
-        if report:
-            note += f" Capture/upload cap: {report.get('fps_cap', '—')} FPS; source: {report.get('source_fps') or 'pending'} FPS."
+        # One short line: what this monitor is capped at and running at (the headset and Steam
+        # streaming can lower what is shown).
+        if not compatible:
+            note = 'Restart SteamVR to load per-monitor frame rates.'
+        elif report:
+            rates = [f"Cap {report.get('fps_cap', '—')} FPS", f"source {report.get('source_fps') or 'pending'}"]
             if isinstance(report.get('observed_upload_fps'), (int, float)):
-                note += f" Observed uploads: {report['observed_upload_fps']:.1f} FPS."
-        note += ' The headset refresh rate and Steam streaming settings can limit the displayed rate.'
+                rates.append(f"sending {report['observed_upload_fps']:.1f}")
+            note = ' · '.join(rates)
+        else:
+            note = 'This monitor only.' if identity else 'For monitors without their own cap.'
         primary = settings.get('primary_screen') or next((m['id'] for m in settings.get('screens', [])), None)
         self.monitor_primary_button.setEnabled(bool(identity) and identity != primary and bool(compatible))
         budget = live.get('rate_budget', {})
         transport = budget.get('transport') or self.monitor_rate_state.get('budget', {})
-        note += f" Secondary cap: {budget.get('secondary_fps_cap', 15)} FPS; shared capture budget: {budget.get('pixel_budget_mpps', 800)} MP/s."
-        if transport.get('measured'):
-            note += f" Measured connection: {transport['measured_mbps']} Mbit/s; stream ceiling: {budget.get('stream_limit_mbps') or transport['usable_mbps']} Mbit/s."
-        else:
-            note += ' No measured connection capacity yet.'
+        shared = [f"Now {budget.get('secondary_fps_cap', 15)} FPS", f"{budget.get('pixel_budget_mpps', 800)} MP/s shared"]
+        shared.append(f"{transport['measured_mbps']} Mbit/s measured" if transport.get('measured') else 'connection not measured yet')
         self.monitor_rate_note.setText(note)
+        self.monitor_secondary_note.setText(' · '.join(shared))
 
     def _set_primary_monitor(self):
         identity = self.monitor_rate_target.currentData()

@@ -86,7 +86,7 @@ class PcGuiTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         fake = SimpleNamespace(monitor_rate_target=QComboBox(), monitor_rate_picker=QComboBox(),
             monitor_secondary_limit=QComboBox(), monitor_primary_button=QPushButton(),
-            monitor_rate_note=QLabel(), _request=Mock())
+            monitor_rate_note=QLabel(), monitor_secondary_note=QLabel(), _request=Mock())
         for n in (0,15,30,60,90,120,144):fake.monitor_rate_picker.addItem(str(n),n)
         for n in (15,30,45,60):fake.monitor_secondary_limit.addItem(str(n),n)
         fake._monitor_rate_selected=lambda *args: Window._monitor_rate_selected(fake,*args)
@@ -101,7 +101,8 @@ class PcGuiTests(unittest.TestCase):
         Window._show_monitor_rates(fake,data)
         fake._request.assert_not_called()
         self.assertEqual(fake.monitor_rate_picker.currentData(),120)
-        self.assertIn('118.5',fake.monitor_rate_note.text())
+        self.assertEqual(fake.monitor_rate_note.text(),'Cap 120 FPS · source 120 · sending 118.5', 'one short line')
+        self.assertIn('MP/s shared',fake.monitor_secondary_note.text())
         self.assertFalse(fake.monitor_primary_button.isEnabled())
         fake.monitor_rate_target.setCurrentIndex(1)
         fake._request.assert_not_called()

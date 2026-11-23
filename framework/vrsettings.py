@@ -453,6 +453,9 @@ APPEARANCE_SETTINGS = {
     'passthrough_auto_tint': ('steamvr', 'contentAwareRoomviewMonochromeTint', 'bool', True, None, None),
     'passthrough_hue': ('camera', 'monochromeTintHue', 'float', 0.67, 0.0, 1.0),
     'passthrough_style': ('camera', 'roomViewStyle', 'int', 4, 0, 4),
+    # SteamVR's "Show Camera at Room Edge": the camera drawn at the play area's edge, over anything
+    # beyond it. In passthrough the room is already in view, and this hid monitors placed past it.
+    'passthrough_room_edge': ('camera', 'enableCameraForCollisionBounds', 'bool', True, None, None),
     'chaperone_style': ('collisionBounds', 'CollisionBoundsStyle', 'int', 0, 0, 4),
     'chaperone_red': ('collisionBounds', 'CollisionBoundsColorGammaR', 'int', 0, 0, 255),
     'chaperone_green': ('collisionBounds', 'CollisionBoundsColorGammaG', 'int', 255, 0, 255),

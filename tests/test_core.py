@@ -179,6 +179,15 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_style':value}}})
         self.assertEqual(stored[('camera','roomViewStyle')],4)
+        # Monitors in passthrough: the camera at the room's edge (drawn over monitors past it) off,
+        # and on again; it is SteamVR's own setting, read back as it is.
+        reply=await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_style':4,'passthrough_room_edge':False}}})
+        self.assertIs(stored[('camera','enableCameraForCollisionBounds')],False)
+        self.assertIs(reply['values']['passthrough_room_edge'],False)
+        await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_room_edge':True}}})
+        self.assertIs(stored[('camera','enableCameraForCollisionBounds')],True)
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main',{'action':'set_appearance','arg':{'changes':{'passthrough_room_edge':1}}})
 
     async def test_match_tint_to_theme_needs_steamvr(self):
         def closed(_requests):

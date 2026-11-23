@@ -66,6 +66,7 @@ class Visor {
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
   bool enabled = false, hard = true, armed = false, unlocked = false;
+  bool armedByUnlock = false;  // interaction was turned on by unlocking (and goes off with it)
   // The id of the Visor's own set_visor requests (a dropped module), below the Bracers' range.
   static constexpr int kRpcId = 599999999;
   float distance = 1.0f, progress = 0;
@@ -266,6 +267,8 @@ class Visor {
   void used() { sinceUsed.restart(); }
   // Unlocked (asked by the service): every module shows, the edges' frame stays up and the laser
   // moves modules. It turns interaction on; locking again, or interaction turning off, ends it.
+  // Locking turns interaction off again when unlocking was what turned it on: interaction shows
+  // Look modules, so they stayed up after Move Modules until the Visor was turned off and on.
   // The service is told what it is now either way.
   void setUnlocked(bool on) {
     if (on && !enabled) on = false;
@@ -276,7 +279,8 @@ class Visor {
         if (c.handle != vr::k_ulOverlayHandleInvalid)
           overlay->SetOverlayInputMethod(c.handle, on ? vr::VROverlayInputMethod_Mouse : vr::VROverlayInputMethod_None);
       log(on ? "Visor unlocked: modules can be moved with the laser" : "Visor locked");
-      if (on) { guideDirty = true; setArmed(true); }
+      if (on) { guideDirty = true; armedByUnlock = !armed; setArmed(true); }
+      else if (armedByUnlock) { armedByUnlock = false; setArmed(false); }
       redraw = true; layoutKey.clear();
     }
     sendLine(QJsonObject{{"type", "visor"}, {"unlocked", unlocked}});
@@ -872,7 +876,7 @@ class Visor {
   }
   void setArmed(bool on) {
     if (armed == on) return;
-    if (!on && unlocked) setUnlocked(false);
+    if (!on && unlocked) { armedByUnlock = false; setUnlocked(false); }
     armed = on; sinceUsed.restart(); redraw = true;
     log(on ? "Visor interaction on" : "Visor interaction off");
     sendLine(QJsonObject{{"type", "visor"}, {"armed", armed}});

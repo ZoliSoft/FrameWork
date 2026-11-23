@@ -130,10 +130,16 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
     const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[{id:'monitor-0',visible:true,locked:false,width:2,curvature:0}]},
       dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
-      status:{connected:true,streaming:true,input:{desktop_control:true},features:{center_view:true,curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
+      status:{connected:true,streaming:true,input:{desktop_control:true},features:{center_view:true,curvature:true,multiple_virtual:true,orientation:true,stream_pause:true,monitor_remove:true,monitor_linking:true,resolution:true,vertical_linking:true,workspace_visibility:true,per_monitor_fps:true},screens:[{id:'monitor-0',kind:'physical',visible:true,locked:false,phase:'capturing',fps_cap:60,source_fps:60,observed_upload_fps:59.6,link_candidate:'monitor-1',vertical_linked:true,vertical_bend:15,resolution_current:'1080',resolution_modes:[{id:'1080',label:'1920 × 1080'},{id:'1440',label:'2560 × 1440'}]}]}};
     const calls=[];
+    // SteamVR's passthrough settings as the service reads them.
+    const room={passthrough_style:2,passthrough_room_edge:true};
     const window={frameworkPanel:wristView?{wristView:true}:undefined,frameworkCall(payload){
       const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+      if(['appearance_status','set_appearance'].includes(req.action)){
+        if(req.action==='set_appearance')Object.assign(room,req.arg.changes);
+        queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:{values:{...room}}}));return;
+      }
       if(req.action==='screens_dock')receipt.dock=req.arg;
       if(req.action==='screens_action' && req.arg.action==='remove'){receipt.settings.screens=[];receipt.status.screens=[];}
       if(req.action==='screens_action' && ['pause','resume'].includes(req.arg.action))receipt.status.streaming=req.arg.action==='resume';
@@ -159,9 +165,25 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'lock',screen:'monitor-0',value:false}]);
     control('Keep Visible in Games').checked=false;control('Keep Visible in Games').fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:false}}]);
-    button('Enable Monitors with Passthrough').fire('click');await flush();await flush();
-    assert.deepEqual(calls.findLast(c=>c[0]==='set_appearance'),['set_appearance',{changes:{passthrough_style:4}}]);
+    // Frame Rate stacks: its nine choices across the card, the live rates in one line.
+    const rate=control('Monitor frame rate');
+    assert.ok(rate.className.includes('fw-seg-full'));
+    assert.equal(rate.children[0].textContent,'Auto');
+    let row=rate;while(row && !String(row.className).split(' ').includes('fw-set'))row=row.parentNode;
+    assert.ok(row.className.includes('fw-stack'),'stacked');
+    assert.ok(find(row,el=>el.className==='fw-set-hint').textContent.startsWith('Cap 60 FPS · source 60 · sending 59.6.'));
+    // A switch showing SteamVR's settings: off until passthrough is opaque and the room's edge
+    // shows no camera (it hid monitors placed past the play area's edge).
+    assert.equal(control('Monitors in Passthrough').checked,false);
+    control('Monitors in Passthrough').checked=true;control('Monitors in Passthrough').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='set_appearance'),['set_appearance',{changes:{passthrough_style:4,passthrough_room_edge:false}}]);
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pinned:true}}]);
+    await flush();await flush();
+    assert.equal(control('Monitors in Passthrough').checked,true,'the switch shows what SteamVR now has');
+    control('Monitors in Passthrough').checked=false;control('Monitors in Passthrough').fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(c=>c[0]==='set_appearance'),['set_appearance',{changes:{passthrough_room_edge:true}}]);
+    await flush();
+    assert.equal(control('Monitors in Passthrough').checked,false);
     control('Screen resolution').fire('click');await flush();
     button('2560 × 1440').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resolution',screen:'monitor-0',value:'1440'}]);
