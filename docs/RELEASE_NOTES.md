@@ -1,3 +1,22 @@
+# FrameWork v1.1.1-beta.4 (beta): settings from the PC app at any time, and a tidier Panel
+
+A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.
+
+- **The PC app's settings no longer wait for a stream.** Streaming, Eye Tracking, OSC and the SteamVR
+  compatibility switch can be changed at any time, and the app no longer says the PC companion is
+  unreachable: it asks this PC's companion service itself. A change to this PC's SteamVR made while
+  it is closed is kept and applied shortly after it next starts. The headset still changes streaming
+  settings only while streaming.
+- **More can be set while the Frame is away:** eye tracking, modules, sounds, Monitors, the Visor and
+  the Bar join the Panel and Bracers. Changes are kept on this PC and sent when the Frame answers. (The
+  app reads the Frame's eye tracking settings once, when it first connects to this version.)
+- **The Visor is always fixed in view.** The Follow setting is gone; a follow mode in a saved layout or
+  backup is ignored.
+- **The Panel's padlock is in the navigation rail,** above Dock and under a break. On a short Panel the
+  rail's buttons draw closer together, so Settings stays in reach.
+- **Diagnostics** shows the CPU and GPU temperatures separately.
+- **Shorter:** the Command Bar's settings tab is "Bar", and some Visor and Bracer helper text is gone.
+
 # FrameWork v1.1.1-beta.3 (beta): a spiral in the icon
 
 A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.

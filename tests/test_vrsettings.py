@@ -47,6 +47,78 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(set(vrsettings.PC_SETTING_NAMES) & set(vrsettings.FRAME_SETTINGS))
 
 
+class HeldTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'held.json'
+        self.written, self.up, self.reply, self.now = [], True, {}, 0.
+        def call(ops):
+            if isinstance(self.reply, Exception):
+                raise self.reply
+            self.written.append((ops[0][1], ops[0][3]))
+            return [self.reply or {'value': ops[0][3]}]
+        self.catalog = vrsettings.Catalog(vrsettings.FRAME_SETTINGS, call=call)
+        self.held = self.make()
+
+    def make(self):
+        return vrsettings.Held(self.catalog, self.path, up=lambda: self.up, clock=lambda: self.now)
+
+    def apply(self):
+        done = self.held.apply()
+        self.now += 21
+        return {**done, **self.held.apply()}
+
+    def test_written_at_once_while_steamvr_runs(self):
+        self.assertEqual(self.held.write('dominant_eye', 0), (0, False))
+        self.assertEqual((self.written, self.held.values, self.path.exists()), ([('dominantEye', 0)], {}, False))
+
+    def test_kept_until_steamvr_takes_it(self):
+        self.up = False
+        self.assertEqual(self.held.write('dominant_eye', 0), (0, True))
+        self.held.write('eye_tracking', False)
+        self.held.write('dominant_eye', 1)
+        with self.assertRaises(ValueError):
+            self.held.write('dominant_eye', 7)
+        self.assertEqual(self.make().values, {'dominant_eye': 1, 'eye_tracking': False})
+        self.assertEqual(self.apply(), {})
+        self.assertEqual(self.written, [])
+        self.up, self.reply = True, RuntimeError('SteamVR stopped answering')
+        self.assertEqual(self.apply(), {})
+        self.assertEqual(len(self.held.values), 2, 'it did not answer: still kept')
+        self.reply = {}
+        self.assertEqual(self.apply(), {'dominant_eye': 1, 'eye_tracking': False})
+        self.assertEqual((self.held.values, self.make().values), ({}, {}))
+
+    def test_a_setting_steamvr_refuses_is_not_kept(self):
+        self.reply = {'error': 'SteamVR did not accept the setting'}
+        with self.assertRaises(vrsettings.Refused):
+            self.held.write('dominant_eye', 0)
+        self.assertEqual(self.held.values, {})
+        self.up = False
+        self.held.write('dominant_eye', 0)
+        self.up = True
+        self.assertEqual(self.apply(), {})
+        self.assertEqual(self.held.values, {})
+
+    def test_a_newer_direct_change_replaces_a_kept_one(self):
+        self.up = False
+        self.held.write('dominant_eye', 0)
+        self.up = True
+        self.held.write('dominant_eye', 1)
+        self.assertEqual(self.held.values, {})
+        self.up = False
+        self.held.write('eye_tracking', False)
+        self.held.forget('eye_tracking')
+        self.assertEqual(self.make().values, {})
+
+    def test_an_unreadable_or_invalid_file_keeps_only_what_is_valid(self):
+        self.path.write_text('not json')
+        self.assertEqual(self.make().values, {})
+        self.path.write_text(json.dumps({'dominant_eye': 0, 'eye_tracking': 'yes', 'other': 1}))
+        self.assertEqual(self.make().values, {'dominant_eye': 0})
+
+
 # A stand-in for `vrsettings.py --session`: same pipe protocol, no SteamVR. Every start is
 # counted, because each start is one OpenVR connection and each end one disconnect.
 FAKE_HELPER = r"""
@@ -279,6 +351,37 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             status = await reloaded.rpc('main', {'action': 'tweaks_status', 'arg': {}})
             self.assertEqual(status['pc_vr_saved']['values'], {'multilink': True, 'foveated_angle': 4, 'osc': True})
             self.assertFalse(status['streaming']['active'])
+
+    async def test_the_pc_app_sets_the_frames_settings_at_any_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            app.publish = lambda: asyncio.sleep(0)
+            writes = []
+            app.frame_vr.call = lambda ops: (writes.append(ops[0][1:]), [{'value': op[3]} for op in ops])[1]
+            app.frame_vr.read = lambda: {'foveated_sharpening': True, 'eye_tracking': True}
+            async def streaming_active():
+                return {'active': False, 'links': 0}
+            app.streaming_active = streaming_active
+            up = [True]
+            app.frame_vr_held.up = lambda: up[0]
+            async def change(value, **more):
+                return await app.rpc('main', {'action': 'set_vr_setting', 'arg': {
+                    'name': 'foveated_sharpening', 'value': value, **more}})
+            await change(False, hold=True)
+            self.assertEqual(writes, [['sharpening', 'bool', False]], 'no stream needed')
+            with self.assertRaisesRegex(ValueError, 'Start streaming'):
+                await change(True)
+            with self.assertRaisesRegex(ValueError, 'Start streaming'):
+                await app.rpc('main', {'action': 'set_vr_setting', 'arg': {
+                    'name': 'multilink', 'value': True, 'hold': True}})
+            up[0] = False
+            self.assertFalse((await change(False, hold=True))['frame_vr']['values']['foveated_sharpening'],
+                             'shown as it will be')
+            self.assertEqual(len(writes), 1)
+            # One set on the headset since then wins.
+            await app.rpc('main', {'action': 'set_vr_setting', 'arg': {'name': 'eye_tracking', 'value': False, 'hold': True}})
+            await app.rpc('main', {'action': 'set_vr_setting', 'arg': {'name': 'eye_tracking', 'value': True}})
+            self.assertEqual(app.frame_vr_held.values, {'foveated_sharpening': False})
 
     async def test_frame_settings_remain_available_when_steamvr_stops(self):
         async def inline(function, *args, **kwargs):

@@ -6,6 +6,7 @@ from ..config import validate as validate_config
 from ..customization import save_movie_folder
 from ..desktop_utilities import CONTENT_SUBFOLDERS, content_folders, create_directory, delete_entries, list_files as list_transfer_files, transfer_folder, validate_pc_folder
 from ..diagnostics import collect as diagnostic_collect, _battery as frame_battery
+from ..fan_probe import hottest
 from ..overlay import valid_placement
 from pathlib import Path
 from .common import LOG, rpc_action
@@ -41,11 +42,8 @@ class DesktopActions:
             try:
                 cooling = result.get('cooling') or await self.cooling_status()
                 temps = cooling['temperatures_c']
-                def hottest(prefix):
-                    found = [value for name, value in temps.items() if name.startswith(prefix) and value is not None]
-                    return max(found) if found else None
                 result['diagnostics'].update(
-                    cpu_temp_c=hottest('cpu'), gpu_temp_c=hottest('gpu'),
+                    cpu_temp_c=hottest(temps, 'cpu'), gpu_temp_c=hottest(temps, 'gpu'),
                     fan_percent=round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None)
             except (OSError, ValueError, KeyError, TimeoutError) as exc:
                 LOG.debug('Dashboard temperatures unavailable: %s', exc)

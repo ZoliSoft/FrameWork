@@ -149,7 +149,7 @@ class ApiTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         (self.tmp / 'log.txt').write_text(HANG)
-        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
+        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules', self.tmp)
         self.service.follower.poll()
         # A fake SteamVR: OpenVR calls go to fake_call, and like vrserver it saves what is set to
         # config/steamvr.vrsettings, which is where status polls read from.
@@ -273,13 +273,39 @@ class ApiTests(unittest.TestCase):
                 self.client.call('POST', '/vr-setting', body)
         self.assertFalse([ops for ops in self.vr['calls'] if ops[0][3] is not None], 'nothing invalid was written')
 
-    def test_vr_settings_when_steamvr_is_down(self):
+    def test_vr_settings_set_while_steamvr_is_down_wait_for_it(self):
         self.vr['down'] = True
         self.service.vr_cache = (-1e9, None)
-        self.assertEqual(self.client.call('GET', '/status')['vr'],
-                         {'values': None, 'reason': 'SteamVR is not running'})
-        with self.assertRaisesRegex(ValueError, 'not running'):
-            self.client.call('POST', '/vr-setting', {'name': 'osc', 'value': True})
+        vr = self.client.call('GET', '/status')['vr']
+        self.assertTrue(vr['values']['multilink'], 'as SteamVR last saved them')
+        self.assertEqual(vr['held'], [])
+        vr = self.client.call('POST', '/vr-setting', {'name': 'osc', 'value': True})['vr']
+        self.assertEqual((vr['values']['osc'], vr['held']), (True, ['osc']))
+        with self.assertRaisesRegex(ValueError, 'out of range'):
+            self.client.call('POST', '/vr-setting', {'name': 'foveated_angle', 'value': 45})
+        self.assertEqual(self.vr['calls'], [], 'nothing connects to a SteamVR that is not running')
+        # Kept across a restart of the service.
+        again = pc.Service('x' * 32, self.tmp / 'log.txt', self.tmp / 'rules', self.tmp)
+        self.assertEqual(again.held.values, {'osc': True})
+        # Written once SteamVR has settled, through the running vrserver as always.
+        clock = [1000.]
+        self.service.held.clock = lambda: clock[0]
+        self.service.apply_held()
+        self.vr['down'] = False
+        self.service.apply_held()
+        self.assertEqual(self.vr['calls'], [], 'not while SteamVR is still starting')
+        clock[0] += 21
+        self.service.apply_held()
+        self.assertEqual(self.vr['calls'], [[['driver_vrlink', 'useOSC', 'bool', True]]])
+        vr = self.client.call('GET', '/status')['vr']
+        self.assertEqual((vr['values']['osc'], vr['held']), (True, []))
+        self.service.apply_held()
+        self.assertEqual(len(self.vr['calls']), 1)
+
+    def test_vr_settings_without_steamvr_installed(self):
+        (self.service.steam / 'config' / 'steamvr.vrsettings').unlink()
+        self.service.vr_cache = (-1e9, None)
+        self.assertEqual(self.client.call('GET', '/status')['vr'], {'values': None, 'reason': 'SteamVR is not installed'})
 
     def test_vr_devices_endpoint_is_cached_and_survives_steamvr_down(self):
         calls = []
@@ -316,7 +342,7 @@ class EncryptedTransportTests(unittest.TestCase):
         if context is None:
             self.skipTest('openssl is not available')
         (self.tmp / 'log.txt').write_text('')
-        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules')
+        self.service = pc.Service('secret-token-0123456789abcdef', self.tmp / 'log.txt', self.tmp / 'rules', self.tmp)
         self.seen = []
         handle = self.service.handle
         self.service.handle = lambda *args: (self.seen.append(args[1]), handle(*args))[1]

@@ -1,9 +1,9 @@
-"""Frame Controls without the Frame: its last known state, and Panel and Bracer changes kept on
-this PC until it answers again.
+"""Frame Controls without the Frame: its last known state, and settings changes kept on this PC until
+it answers again.
 
-While the Frame answers, every state it sends is remembered here (one file, this user only). When it
-does not, Frame Controls shows that state, and the changes the Panel and Bracer settings make are
-applied to it and queued. When the Frame answers again they are sent in order, each through the
+While the Frame answers, every state it sends is remembered here (one file, this user only), and its
+own SteamVR settings (eye tracking and sharpening). When it does not, Frame Controls shows them, and
+changes to the settings below are applied to them and queued. When the Frame answers again they are sent in order, each through the
 same RPC as before (the Frame validates them as usual), and its state is fetched afresh.
 """
 import copy
@@ -12,45 +12,90 @@ import os
 from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QTimer
 from customization import theme_catalog
+from vrsettings import FRAME_SETTINGS
 from .common import FRAME_RPC_COMMAND, SSH_SHARED, STATE_DIR
 
 OFFLINE_FILE = STATE_DIR / 'frame_offline.json'
 STATE_LIMIT = 8 * 1024 * 1024
 QUEUE_LIMIT = 200
-# The settings that can be changed without the Frame: the Panel pane and the Bracers.
-SIMPLE = {'set_icon_size': 'icon_size', 'set_hide_over_pc_tabs': 'hide_over_pc_tabs',
-          'set_consolidation': 'hide_grouped_icons'}
-PANEL_ACTIONS = ('wrist', 'zoomTo')
+# The settings that can be changed without the Frame. action: (module, its setting, the argument).
+SIMPLE = {'set_icon_size': ('dock_folders', 'icon_size', 'size'),
+          'set_hide_over_pc_tabs': ('dock_folders', 'hide_over_pc_tabs', 'enabled'),
+          'set_consolidation': ('dock_folders', 'hide_grouped_icons', 'enabled'),
+          'set_sounds': ('dock_folders', 'sound_enabled', 'enabled'),
+          'set_module_order': ('dock_folders', 'module_order', 'order'),
+          'set_strip_hide_tray': ('control_strip', 'hide_tray', 'enabled'),
+          'set_clock_size': ('control_strip', 'clock_size', 'size'),
+          'set_battery_size': ('control_strip', 'battery_size', 'size')}
+# Several settings in one change, and settings of which there are several (by this argument).
+MERGED = {'set_panel_gaps': ('dock_gap', 'bar_gap'), 'set_panel_sides': ('dock_side', 'nav_side')}
+NAMED = {'set_module_enabled': 'module_id', 'set_strip_item': 'item', 'set_vr_setting': 'name'}
+PANEL_ACTIONS = ('wrist', 'zoomTo', 'stripPlace')
 SSH_FAILED = 255
 
 
 def queueable(action, arg):
     if not isinstance(arg, dict):
         return False
-    if action in SIMPLE or action == 'set_panel_gaps':
+    if action in SIMPLE or action in MERGED:
         return True
+    if action in NAMED:
+        name = arg.get(NAMED[action])
+        # (The PC's own SteamVR settings are set on this PC, not sent to the Frame.)
+        return isinstance(name, str) and (action != 'set_vr_setting' or name in FRAME_SETTINGS)
+    if action == 'set_visor':
+        return isinstance(arg.get('changes'), dict) and bool(arg['changes'])
     return action == 'panel_action' and arg.get('action') in PANEL_ACTIONS
 
 
 def _key(action, arg):
-    """Changes with the same key replace (or, for Bracers and gaps, merge into) one another."""
+    """Changes with the same key replace (or merge into: _combined) one another."""
     if action == 'panel_action':
-        return 'wrist:' + (arg.get('bracer') or 'primary') if arg.get('action') == 'wrist' else 'zoomTo'
-    return action
+        return 'wrist:' + (arg.get('bracer') or 'primary') if arg.get('action') == 'wrist' else arg['action']
+    return f'{action}:{arg[NAMED[action]]}' if action in NAMED else action
+
+
+def _combined(action, before, arg):
+    if action in MERGED or (action == 'panel_action' and arg.get('action') == 'wrist'):
+        return {**before, **arg}
+    if action == 'set_visor':
+        return {'changes': _merged(before['changes'], arg['changes'])}
+    return dict(arg)
+
+
+def _merged(before, change):
+    """Visor settings with `change` made (framework/visor.py change_visor), one setting at a time
+    however deep; a gaze calibration and a place are whole."""
+    out = dict(before) if isinstance(before, dict) else {}
+    for key, value in change.items():
+        whole = not isinstance(value, dict) or key in ('calibration', 'at', 'open_at')
+        out[key] = value if whole else _merged(out.get(key), value)
+    return out
 
 
 def apply(state, action, arg):
     """`state` (a get_state value) as it will be once the Frame takes this change."""
-    dock = state.setdefault('config', {}).setdefault('modules', {}).setdefault('dock_folders', {})
+    modules = state.setdefault('config', {}).setdefault('modules', {})
     if action in SIMPLE:
-        value = arg.get('size') if action == 'set_icon_size' else arg.get('enabled')
-        dock[SIMPLE[action]] = value
-    elif action == 'set_panel_gaps':
-        dock.update({key: arg[key] for key in ('dock_gap', 'bar_gap') if key in arg})
+        module, key, name = SIMPLE[action]
+        modules.setdefault(module, {})[key] = arg.get(name)
+    elif action in MERGED:
+        modules.setdefault('dock_folders', {}).update({key: arg[key] for key in MERGED[action] if key in arg})
+    elif action == 'set_module_enabled':
+        module = modules.setdefault(arg['module_id'], {})
+        module['enabled'] = arg.get('enabled')
+        if arg['module_id'] == 'cooling' and arg.get('enabled') is False:
+            module.update(profile='stock', performance='stock')
+    elif action == 'set_strip_item':
+        modules.setdefault('control_strip', {}).setdefault('items', {})[arg['item']] = arg.get('enabled')
+    elif action == 'set_visor':
+        state['visor'] = _merged(state.get('visor'), arg['changes'])
     elif action == 'panel_action':
         panel = state.setdefault('panel_state', {})
         if arg.get('action') == 'zoomTo':
             panel['zoom'] = arg.get('value')
+        elif arg.get('action') == 'stripPlace':
+            panel.update(stripDock=arg.get('place'), stripSized=False)
         else:
             change = {key: value for key, value in arg.items() if key not in ('action', 'bracer')}
             name, other = (('wristSecondary', 'wrist') if arg.get('bracer') == 'secondary'
@@ -75,13 +120,14 @@ class OfflineFrame:
             saved = {}
         self.host = saved.get('host') if isinstance(saved.get('host'), str) else ''
         self.state = saved.get('state') if isinstance(saved.get('state'), dict) else None
+        self.frame_vr = saved.get('frame_vr') if isinstance(saved.get('frame_vr'), dict) else None
         self.sending = None  # the change on its way to the Frame: later ones do not merge into it
         self.pending = [item for item in saved.get('pending', []) if isinstance(item, dict) and
                         isinstance(item.get('action'), str) and queueable(item['action'], item.get('arg'))]
 
     def _save(self):
-        data = json.dumps({'schema_version': 1, 'host': self.host, 'state': self.state, 'pending': self.pending},
-                          ensure_ascii=True, separators=(',', ':'))
+        data = json.dumps({'schema_version': 1, 'host': self.host, 'state': self.state, 'frame_vr': self.frame_vr,
+                           'pending': self.pending}, ensure_ascii=True, separators=(',', ':'))
         if len(data) > STATE_LIMIT + 1024 * 1024:
             return
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -97,7 +143,7 @@ class OfflineFrame:
     def _for(self, host):
         """Forget what belongs to another Frame address."""
         if host != self.host:
-            self.host, self.state, self.pending, self.sending = host, None, [], None
+            self.host, self.state, self.frame_vr, self.pending, self.sending = host, None, None, [], None
 
     def has_pending(self, host):
         return host == self.host and bool(self.pending)
@@ -120,6 +166,21 @@ class OfflineFrame:
             # The pages take the colours from the theme list that comes with the state.
             self.state['themes'] = theme_catalog(config.get('modules', {}).get('customization', {}))
             self._save()
+
+    def remember_vr(self, host, values):
+        """The Frame's own SteamVR settings, as it just sent them."""
+        values = {name: values[name] for name in FRAME_SETTINGS if isinstance(values.get(name), (bool, int, float))}
+        if values and (host != self.host or values != self.frame_vr):
+            self._for(host)
+            self.frame_vr = values
+            self._save()
+
+    def shown_vr(self, host):
+        """The Frame's SteamVR settings with the queued changes on them, or None when not known."""
+        if host != self.host or not self.frame_vr:
+            return None
+        return {**self.frame_vr, **{item['arg']['name']: item['arg'].get('value') for item in self.pending
+                                    if item['action'] == 'set_vr_setting'}}
 
     def shown(self, host, state=None, offline=False):
         """What Frame Controls shows: `state` (or the remembered one) with the queued changes on it.
@@ -145,10 +206,7 @@ class OfflineFrame:
         key = _key(action, arg)
         for item in self.pending:
             if item is not self.sending and _key(item['action'], item['arg']) == key:
-                if action == 'set_panel_gaps' or (action == 'panel_action' and arg.get('action') == 'wrist'):
-                    item['arg'] = {**item['arg'], **arg}
-                else:
-                    item['arg'] = dict(arg)
+                item['arg'] = _combined(action, item['arg'], arg)
                 break
         else:
             if len(self.pending) >= QUEUE_LIMIT:
@@ -247,8 +305,7 @@ class OfflineSync(QObject):
                 message.setText(f'The Frame did not take {len(refused)} of {sent} changes made while it was away: ' +
                                 refused[0])
             else:
-                message.setText(f'Sent {sent} Panel and Bracer change{"s" if sent != 1 else ""} made while the Frame '
-                                'was away.')
+                message.setText(f'Sent {sent} change{"s" if sent != 1 else ""} made while the Frame was away.')
         for bridge in (getattr(self.window, 'frame_bridge', None), getattr(self.window, 'preview_bridge', None)):
             if bridge is not None:
                 bridge.refresh()

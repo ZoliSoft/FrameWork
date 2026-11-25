@@ -22,7 +22,7 @@
     if (!status.status) {
       group('PC Companion', () => {
         setting('Connection', node('span', 'Unreachable', 'fw-set-value'), String(status.error||'The PC companion has not reported its status yet.').replace(/^PC companion unreachable:\s*/, ''));
-        block(node('p', 'Make sure the PC is streaming to the Frame and its firewall allows TCP 47621.', 'fw-muted'));
+        if (!status.desktop) block(node('p', 'Make sure the PC is streaming to the Frame and its firewall allows TCP 47621.', 'fw-muted'));
       });
       return;
     }

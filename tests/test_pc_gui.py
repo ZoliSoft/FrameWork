@@ -31,7 +31,7 @@ class PcGuiTests(unittest.TestCase):
         page=Mock();view=Mock();view.page.return_value=page
         window=SimpleNamespace(frame_view=view,preview_view=None,_set_frame_status=Mock(),_battery=None,_theme_from_state=Mock(),
                                frame_host='steamos@frame',_offline_frame=self.offline())
-        bridge=SimpleNamespace(window=window,view=view,_state_loaded=False)
+        bridge=SimpleNamespace(window=window,view=view,_state_loaded=False,_run=Mock())
         reply={'ok':True,'value':{'config':{'modules':{}}}}
         FrameBridge._deliver(bridge,2147483647,reply)
         callback=page.runJavaScript.call_args.args[1]

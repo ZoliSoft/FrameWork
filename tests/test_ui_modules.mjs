@@ -254,7 +254,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Command Bar','Bracers','Visor','Updates']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bar','Bracers','Visor','Updates']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
@@ -281,7 +281,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its
   // hold time (Instant at 0), each module's place in view, the edges and showing on a look.
-  state.visor={enabled:true,follow:'soft',distance:1,idle_seconds:20,armed:false,gaze:'off',
+  state.visor={enabled:true,distance:1,idle_seconds:20,armed:false,gaze:'off',
     edges:{side:30,top:20,bottom:20},look:{dwell_ms:300,linger_ms:1500},
     items:{bar:{on:true,place:'top',show:'always',opacity:100},panel:{on:true,place:'right',show:'always',opacity:100},clock:{on:true,place:'top-right',show:'always',opacity:90},
       battery:{on:true,place:'top-right',show:'always',opacity:90}},
@@ -311,8 +311,8 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   byLabel('Panel at the left of the view').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{place:'left'}}}});
   assert.ok(!byLabel('Visor place for panel')&&!byLabel('Visor place for bar'),'slots, not the place grid');
-  find(byLabel('Visor follow'),e=>e.textContent==='Hard').fire('click');await flush();
-  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{follow:'hard'}});
+  assert.ok(!byLabel('Visor follow'),'always fixed in view');
+  assert.doesNotMatch(panel.textContent,/controllers are with the game|side places sit/);
   // The edges, in degrees, out to where the wearer sees.
   assert.equal(byLabel('Visor side edges').value,30);
   const side=byLabel('Visor side edges');side.value='48';side.fire('input');

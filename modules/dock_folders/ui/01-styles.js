@@ -149,10 +149,13 @@
   #framework-main button.fw-strip-toggle .fw-symbol{width:24px;height:24px}
   #framework-main .fw-content{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 18px 44px}
   #framework-main .fw-rail{width:56px;flex:0 0 56px;align-self:stretch;display:flex;flex-direction:column;
-    align-items:center;gap:8px;padding:14px 5px 10px;border-left:1px solid var(--fw-border);background:var(--fw-surface-raised)}
+    align-items:center;gap:clamp(3px,1.1vh,8px);padding:14px 5px 10px;border-left:1px solid var(--fw-border);background:var(--fw-surface-raised)}
   #framework-main .fw-rail-bottom{margin-top:auto}
+  #framework-main .fw-rail-break{flex:none;align-self:stretch;height:1px;margin-left:6px;margin-right:6px;background:var(--fw-border)}
   #framework-main button.fw-rail-tab{position:relative;width:44px;min-width:44px;height:48px;min-height:48px;
     padding:3px;border:0;background:transparent;display:grid;place-items:center}
+  /* On a short panel the buttons draw closer, so Settings stays in reach. */
+  #framework-main .fw-rail button.fw-rail-tab{flex:0 1 44px;min-height:34px}
   #framework-main button.fw-rail-tab:hover{background:var(--fw-control-hover)}
   #framework-main button.fw-rail-tab.fw-active{background:var(--fw-selected)}
   #framework-main button.fw-rail-tab.fw-rail-dock{margin-bottom:4px}

@@ -241,24 +241,29 @@
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
     const streaming=status.streaming?status.streaming.active===true:true;
+    // In the PC app these are set at any time (streaming or not, the Frame there or not): this PC's and
+    // the Frame's each keep what SteamVR cannot take yet. The headset changes them while streaming.
+    const desktop=status.desktop===true;
     const saved=!pcVr?.values&&status.pc_vr_saved?.values?status.pc_vr_saved:null;
     const frameSaved=!status.frame_vr?.values&&status.frame_vr_saved?.values?status.frame_vr_saved:null;
     const pc=pcVr?.values||saved?.values||null,frame=status.frame_vr?.values||frameSaved?.values||null;
     const sentence=text=>/[.!?]$/.test(text)?text:text+'.';  // the services' reasons may lack one
-    const pcOffline=status.paired===false?'Pair the PC companion to use this setting.':!status.status?'The PC companion is unreachable.':
+    const pcOffline=status.paired===false?'Pair the PC companion to use this setting.':!status.status?(desktop&&status.error?sentence(status.error):'The PC companion is unreachable.'):
       !pcVr?'Update the PC companion.':sentence(pcVr.reason||'SteamVR is not running on the PC.');
     const frameReason=sentence(status.frame_vr?.reason||'SteamVR is not running on the Frame.');
     const notStreaming='Start streaming from the PC to change this.';
     // The reasons are shown only on rows that are unavailable (see vrToggle).
-    return {status,streaming,saved,frameSaved,pc,frame,frameReason,pcLocked:!streaming||!!saved,
-      streamLocked:!streaming||!!frameSaved,
-      pcReason:saved?pcOffline+' Showing its last values.':!pc?pcOffline:!streaming?notStreaming:'',
-      streamReason:frameSaved||!frame?frameReason:!streaming?notStreaming:''};
+    return {status,streaming,saved,frameSaved,pc,frame,frameReason,desktop,away:status.frame_away===true,
+      pcLocked:!desktop&&(!streaming||!!saved),streamLocked:!desktop&&(!streaming||!!frameSaved),
+      frameLocked:!desktop&&!!frameSaved,
+      pcReason:saved?pcOffline+' Showing its last values.':!pc?pcOffline:!streaming&&!desktop?notStreaming:'',
+      streamReason:frameSaved||!frame?frameReason:!streaming&&!desktop?notStreaming:''};
   }
   // Settings → General's streaming and eye tracking rows.
   function renderVrSettings() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Reading SteamVR settings…');return;}
-    const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked}=vrContext();
+    const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked,frameLocked,
+      desktop,away}=vrContext();
     group('Streaming',()=>{
       // Why rows are locked, once at the top rather than under every row.
       const reasons=[...new Set([pcLocked||!pc?pcReason:'',streamLocked||!frame?streamReason:''].filter(Boolean))];
@@ -271,19 +276,18 @@
       if(pc?.encode_sharpening)vrStepper('Sharpening strength','encode_sharpening_strength',pc,
         {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},'','',pcLocked);
       vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],'','Show the areas while tuning.',streamLocked);
-    },saved?'Last known PC settings':streaming?'Applies to the active stream':'Not streaming');
+    },saved?'Last known PC settings':streaming?'Applies to the active stream':desktop?'Applies to the next stream':'Not streaming');
     group('Eye Tracking',()=>{
-      const frameLocked=!frame||!!frameSaved;
-      const reasons=[...new Set([frameLocked?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
+      const reasons=[...new Set([frameLocked||!frame?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
       if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
-      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',!!frameSaved);
+      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',frameLocked);
       if(frame?.eye_tracking!==false){
-        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',!!frameSaved);
-        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',!!frameSaved);
+        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',frameLocked);
+        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
         'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
-    },frameSaved?'Last known settings':'');
+    },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
     // (Called for screenshots, then the integrations: one notice while their settings load.)

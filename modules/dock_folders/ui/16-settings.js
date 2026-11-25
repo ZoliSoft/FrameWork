@@ -138,14 +138,10 @@
     group('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
         hint:'FrameWork held in view. Hold the button chord below to use it.'});
-      if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
-        'fw-muted'));
+      if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
       if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
         hint:desktopControls ? 'Shows every module in the headset. Here, drag them on the map.' :
           'Shows every module: point at one, hold the trigger and move it.'});
-      setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
-        ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
-        'Soft catches up once you turn past a few degrees.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
     });
@@ -153,7 +149,7 @@
       const edges = visor.edges || {side:30, top:20, bottom:20};
       const degrees = value => value + '°';
       setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
-        side => setVisor({edges:{side}}), off), 'Where the Panel and side places sit.');
+        side => setVisor({edges:{side}}), off));
       setting('Top', slideControl('Visor top edge', 5, 50, 1, edges.top ?? 20, degrees,
         top => setVisor({edges:{top}}), off));
       setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
@@ -627,7 +623,7 @@
     group('How It Behaves', () => {
       const chord = visor.chord || {buttons:[], hold_ms:2000}, hold = (chord.hold_ms ?? 2000) / 1000;
       setting('Visor', node('span', visor.enabled ? (visor.unlocked ? 'On · unlocked' : 'On') : 'Off', 'fw-muted'));
-      setting('Follow', node('span', (visor.follow === 'soft' ? 'Soft' : 'Hard') + ' · ' + Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
+      setting('Distance', node('span', Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
       setting('Interaction', node('span', visor.armed ? 'On now' : 'Off now', 'fw-muted'),
         (chord.buttons || []).map(visorButtonName).join(' + ') + (hold ? ', held ' + hold.toFixed(1) + ' s' : ', instant') +
         (visor.idle_seconds ? '; off after ' + visor.idle_seconds + ' s unused' : ''));
@@ -725,8 +721,8 @@
     // General is one pane: the interface, streaming and eye tracking, the modules, monitors, storage, backups
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
-      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','The Panel, Command Bar, Bracers and Visor are set up in Systems; folders, backups and '+
+      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
+    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems; folders, backups and '+
       'PC capture in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{

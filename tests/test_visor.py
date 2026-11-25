@@ -19,7 +19,7 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertFalse(settings['enabled'], 'off until switched on')
         self.assertEqual(settings['chord'], {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'],
                                              'hold_ms': 2000}, 'both grips and L3 + R3, held two seconds')
-        self.assertEqual(settings['follow'], 'hard', 'fixed in view unless soft is chosen')
+        self.assertNotIn('follow', settings, 'always fixed in view')
         self.assertEqual(settings['edges'], {'side': 30, 'top': 20, 'bottom': 20})
         self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
         self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery', 'diagnostics', 'system',
@@ -33,7 +33,7 @@ class VisorSettingsTest(unittest.TestCase):
 
     def test_changes_merge_and_validate(self):
         modules = {}
-        change_visor(modules, {'enabled': True, 'follow': 'hard'})
+        change_visor(modules, {'enabled': True})
         change_visor(modules, {'items': {'clock': {'place': 'bottom-left'}}})
         change_visor(modules, {'items': {'clock': {'show': 'armed'}}})
         change_visor(modules, {'chord': {'buttons': ['right.a', 'right.b']}})
@@ -41,7 +41,7 @@ class VisorSettingsTest(unittest.TestCase):
         change_visor(modules, {'edges': {'side': 52}})
         change_visor(modules, {'edges': {'bottom': 41}})
         change_visor(modules, {'items': {'battery': {'show': 'look'}}, 'look': {'dwell_ms': 0}})
-        self.assertEqual(modules['visor'], {'enabled': True, 'follow': 'hard',
+        self.assertEqual(modules['visor'], {'enabled': True,
                                             'items': {'clock': {'place': 'bottom-left', 'show': 'armed'},
                                                       'battery': {'show': 'look'}},
                                             'chord': {'buttons': ['right.a', 'right.b'], 'hold_ms': 0},
@@ -52,6 +52,13 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertEqual(settings['items']['panel']['place'], 'right', 'others keep their defaults')
         self.assertEqual(settings['edges'], {'side': 52, 'top': 20, 'bottom': 41})
         self.assertEqual(settings['look'], {'dwell_ms': 0, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
+
+    def test_a_follow_mode_from_an_older_layout_is_dropped(self):
+        modules = {'visor': {'enabled': True, 'follow': 'soft'}}
+        validate_visor(modules['visor'])
+        self.assertNotIn('follow', visor_settings(modules['visor']))
+        change_visor(modules, {'follow': 'hard', 'distance': 1.2})
+        self.assertEqual(modules['visor'], {'enabled': True, 'distance': 1.2})
 
     def test_gaze_calibration(self):
         modules = {}
@@ -142,7 +149,7 @@ class VisorSettingsTest(unittest.TestCase):
 
     def test_invalid_changes_change_nothing(self):
         modules = {'visor': {'enabled': True}}
-        for bad in ({'follow': 'loose'}, {'distance': 3}, {'distance': '1'}, {'idle_seconds': -1},
+        for bad in ({'distance': 3}, {'distance': '1'}, {'idle_seconds': -1},
                     {'items': {'dock': {'on': True}}}, {'items': {'clock': {'place': 'middle'}}},
                     {'items': {'bar': {'place': 'left'}}}, {'items': {'panel': {'place': 'top'}}},
                     {'items': {'panel': {'place': 'bottom-right'}}},

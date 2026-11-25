@@ -1,5 +1,5 @@
 """The native Visor (native/overlay/visor.hpp) against a stand-in for SteamVR: where its surfaces
-stand under hard and soft follow, that it takes the laser only while interaction is on, and that
+stand, that it takes the laser only while interaction is on, and that
 the Panel folds back into its button when interaction turns off, that every surface's outer
 edge is on the wearer's edges, which a frame shows for a few seconds after they change, and that
 modules placed freely stand where they were put and can be dragged there with the laser."""
@@ -119,9 +119,8 @@ int main(int argc, char **argv) {
   assert(!visible["com.framework.visor.clock"] && !visible["com.framework.visor.panel"]);
   visor.chord(); assert(!visor.armed);
 
-  // Hard follow, the default: placed once, relative to the headset. (No Command Bar picture yet: cards.)
+  // Placed once, relative to the headset. (No Command Bar picture yet: cards.)
   visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}});
-  assert(visor.hard);
   visor.setStatus(QJsonObject{{"battery", 57}, {"charging", false}, {"hour24", true}});
   visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.clock"] && visible["com.framework.visor.battery"] && visible["com.framework.visor.panel"]);
@@ -151,25 +150,17 @@ int main(int argc, char **argv) {
   surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.empty());
 
   // "Interacting" items show only while interaction is on.
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"idle_seconds", 0},
+  visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0},
                          {"items", QJsonObject{{"clock", QJsonObject{{"show", "armed"}}}}}});
   visor.update(system); assert(!visible["com.framework.visor.clock"]);
   visor.chord(); visor.update(system); assert(visible["com.framework.visor.clock"]);
   visor.chord(); visor.update(system); assert(!visible["com.framework.visor.clock"]);
 
-  // Soft follow: still within the dead zone, then catches up.
-  look(0);
+  // A follow mode from an older layout changes nothing: the Visor stays fixed to the headset.
+  look(0); absolute.clear();
   visor.load(QJsonObject{{"enabled", true}, {"follow", "soft"}, {"idle_seconds", 0}});
-  visor.update(system); visor.update(system);
-  const V3 still = at(absolute["com.framework.visor.panel"]);
-  look(6); visor.update(system);
-  assert(length(at(absolute["com.framework.visor.panel"]) - still) < 1e-4f);  // a small turn: it stays put
-  look(40);
-  for (int i = 0; i < 200; ++i) { QThread::msleep(5); visor.update(system); }
-  // Caught up: where hard follow would put it, give or take the settle margin.
-  const V3 now = at(absolute["com.framework.visor.panel"]);
-  const V3 expected = apply(head, button);  // (the bar has no picture: the button stands alone)
-  assert(length(now - expected) < 0.06f);
+  visor.update(system); look(40); visor.update(system);
+  assert(absolute.empty() && length(at(relative["com.framework.visor.panel"]) - button) < 1e-4f);
 
   // The hold's ring shows while the chord is held, and goes when it is let go.
   visor.setProgress(0.4f); visor.update(system); assert(visible["com.framework.visor.hold"]);
@@ -178,7 +169,7 @@ int main(int argc, char **argv) {
   // The Command Bar at the top slot: held by its top edge, so it grows downward as cards open,
   // and the clock and battery cards give way to its own.
   look(0);
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"idle_seconds", 0}});
+  visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0}});
   assert(visor.barMounted());
   visor.setBarSize(0.6f, 0.05f); visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.bar"] && !visible["com.framework.visor.clock"] && !visible["com.framework.visor.battery"]);
@@ -189,7 +180,7 @@ int main(int argc, char **argv) {
   assert(near(seen(tall, 0.6f, 0.20f).top, 20, 0.01f) && tall.y < barShort.y - 0.06f);    // the same top edge: it grew down
   assert(std::abs(tall.x) < 1e-4f);
   // At the bottom slot: held by its bottom edge, so it grows upward.
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"idle_seconds", 0},
+  visor.load(QJsonObject{{"enabled", true}, {"idle_seconds", 0},
                          {"items", QJsonObject{{"bar", QJsonObject{{"place", "bottom"}}}}}});
   visor.setBarSize(0.6f, 0.05f); visor.update(system);
   const V3 lowShort = at(relative["com.framework.visor.bar"]);
@@ -220,7 +211,7 @@ int main(int argc, char **argv) {
     visor.update(system); assert(!visible["com.framework.visor.panelview"]);
   }
   // At the left it opens rightward, its rail on the left.
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
   visor.openPanel(true); visor.setPanelSize(0.5f, 0.3f); visor.update(system); visor.update(system);
   {
     const V3 button = at(relative["com.framework.visor.panel"]), view = at(relative["com.framework.visor.panelview"]);
@@ -231,11 +222,11 @@ int main(int argc, char **argv) {
     const float w = widths["com.framework.visor.panelview"];
     assert(w < 1.2f && seen(big, w, 0.3f * w / 3.0f).right <= 30.01f);
     // The Panel module off: it closes.
-    visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"on", false}}}}}});
+    visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"on", false}}}}}});
     assert(!visor.panelOpen && !visor.openPanel(true));
     visor.update(system); assert(!visible["com.framework.visor.panelview"]);
   }
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "hard"}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
+  visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{{"panel", QJsonObject{{"place", "left"}}}}}});
   visor.setBarSize(0, 0); visor.update(system);
   assert(!visible["com.framework.visor.bar"] && visible["com.framework.visor.clock"]);   // no bar picture: cards
 
@@ -295,15 +286,6 @@ int main(int argc, char **argv) {
   visor.setGaze(false); visor.update(system);
   visor.chord(); visor.update(system); assert(visible["com.framework.visor.clock"]);
   visor.chord(); visor.update(system); assert(!visible["com.framework.visor.clock"]);
-  // Soft follow: the gaze counts from the eased view, not the head. Turned 6 degrees left (inside
-  // the dead zone), 22 degrees right of the head is only 16 right of the view: short of 18.
-  visor.load(QJsonObject{{"enabled", true}, {"follow", "soft"}, {"items", lookItems},
-                         {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
-  visor.update(system); look(6); visor.update(system);
-  visor.setGaze(true, 22, 15); visor.update(system); visor.update(system);
-  assert(!visible["com.framework.visor.clock"]);
-  visor.setGaze(true, 26, 15); visor.update(system); visor.update(system);
-  assert(visible["com.framework.visor.clock"]);
   look(0);
 
   // A zone is the module grown by its degrees, within the edges: the clock alone at the top right

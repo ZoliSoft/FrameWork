@@ -35,7 +35,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = '1.1.1-beta.3'
+VERSION = '1.1.1-beta.4'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
@@ -729,7 +729,7 @@ class AutoRepair:
 
 
 class Service:
-    def __init__(self, token, log=LOG, rules=RULES):
+    def __init__(self, token, log=LOG, rules=RULES, state=STATE_DIR):
         self.token = token
         self.monitor = CaptureMonitor()
         self.follower = LogFollower(log, self.monitor)
@@ -740,6 +740,7 @@ class Service:
         self.share_stamps, self.share_remembered = None, False
         self.vr = vrsettings.Catalog(PC_SETTINGS, saved=self.saved_vr_settings)
         self.vr_up = steamvr_up
+        self.held = vrsettings.Held(self.vr, Path(state) / 'vr_held.json', up=lambda: self.vr_up())
         self.vr_cache = (-VR_CACHE, None)
         self.vr_pending = {}  # name: (value, monotonic time written)
         self.monitor_budget_saved = None
@@ -787,14 +788,15 @@ class Service:
                 'games': running_games()}
 
     def saved_vr_settings(self, ops):
-        """VR Link settings as SteamVR has saved them; no OpenVR client connects for this."""
-        if not self.vr_up():
-            raise RuntimeError('SteamVR is not running')
-        return vrsettings.read_saved(ops, str(self.steam / 'config' / 'steamvr.vrsettings'),
-                                     str(self.steam / 'steamapps' / 'common' / 'SteamVR'))
+        """VR Link settings as SteamVR has saved them, running or not; no OpenVR client connects for this."""
+        user, runtime = self.steam / 'config' / 'steamvr.vrsettings', self.steam / 'steamapps' / 'common' / 'SteamVR'
+        if not user.is_file() and not runtime.is_dir():
+            raise RuntimeError('SteamVR is not installed')
+        return vrsettings.read_saved(ops, str(user), str(runtime))
 
     def vr_settings(self):
-        """{'values': {name: value}} or {'values': None, 'reason': ...}; cached between Frame polls."""
+        """{'values': {name: value}} or {'values': None, 'reason': ...}; cached between Frame polls.
+        Settings held until SteamVR runs read as they will be, and are named in `held`."""
         at, value = self.vr_cache
         if value is None or time.monotonic() - at > VR_CACHE:
             try:
@@ -808,7 +810,8 @@ class Service:
                         self.vr_pending.pop(name, None)
                     else:
                         values[name] = wrote
-                value = {'values': values}
+                held = self.held.values
+                value = {'values': {**values, **held}, 'held': sorted(held)}
             self.vr_cache = (time.monotonic(), value)
         return value
 
@@ -824,11 +827,12 @@ class Service:
         return {'devices': devices}
 
     def set_vr_setting(self, name, value):
+        """Takes effect now, or once SteamVR runs (it is kept until then)."""
         try:
-            written = self.vr.write(name, value)
+            written, held = self.held.write(name, value)
         except RuntimeError as exc:
             raise ValueError(str(exc))
-        if written is not None:
+        if written is not None and not held:
             self.vr_pending[name] = (written, time.monotonic())
         self.vr_cache = (-VR_CACHE, None)
         return self.status()
@@ -934,6 +938,18 @@ class Service:
         if stamps != self.share_stamps:
             self.share_stamps = stamps
             self.share_remembered = keep_share_grants(self.steam, self.run)
+
+    def apply_held(self):
+        """Settings chosen while SteamVR was closed, once it runs."""
+        for name, value in self.held.apply().items():
+            if value is not None:
+                self.vr_pending[name] = (value, time.monotonic())
+            self.vr_cache = (-VR_CACHE, None)
+
+    def held_loop(self, stop):
+        # Its own thread: the first write of a SteamVR session waits for the helper to connect.
+        while not stop.wait(5):
+            self.apply_held()
 
     def loop(self, stop):
         while not stop.is_set():
@@ -1067,6 +1083,7 @@ def main():
     service = Service(token)
     stop = threading.Event()
     threading.Thread(target=service.loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=service.held_loop, args=(stop,), daemon=True).start()
     server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(service, tls))
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     try:

@@ -73,16 +73,16 @@ EXPAND = {'x': ('auto', 'left', 'right'), 'y': ('auto', 'down', 'up')}
 ZONE_SIDES = ('left', 'right', 'up', 'down')
 ZONE_LIMIT = 30
 ZONE_DEFAULT = 6
-FOLLOW = ('soft', 'hard')
 # The Visor's edges, in degrees from the middle of the view: (smallest, largest) for each.
 EDGE_LIMITS = {'side': (10, 60), 'top': (5, 50), 'bottom': (5, 50)}
+# Once Soft or Hard. The Visor is fixed to the headset (Hard): a saved one is accepted and dropped.
+RETIRED = 'follow'
 MAX_CHORD = 4
 HOLD_LIMIT_MS = 5000
 IDLE_LIMIT_S = 300
 
 DEFAULTS = {
     'enabled': False,
-    'follow': 'hard',
     'distance': 1.0,
     'edges': {'side': 30, 'top': 20, 'bottom': 20},
     'items': {
@@ -116,7 +116,7 @@ def visor_settings(visor):
     """The saved Visor settings with every default filled in."""
     saved = visor if isinstance(visor, dict) else {}
     out = copy.deepcopy(DEFAULTS)
-    for key in ('enabled', 'follow', 'distance', 'idle_seconds'):
+    for key in ('enabled', 'distance', 'idle_seconds'):
         if key in saved:
             out[key] = saved[key]
     for item, values in (saved.get('items') or {}).items():
@@ -133,12 +133,10 @@ def visor_settings(visor):
 
 def validate_visor(visor):
     """Raises ValueError unless `visor` is a valid modules.visor value (defaults may be left out)."""
-    if not isinstance(visor, dict) or set(visor) - set(DEFAULTS):
+    if not isinstance(visor, dict) or set(visor) - set(DEFAULTS) - {RETIRED}:
         raise ValueError('Invalid Visor settings')
     if not isinstance(visor.get('enabled', False), bool):
         raise ValueError('Invalid Visor switch')
-    if visor.get('follow', 'hard') not in FOLLOW:
-        raise ValueError('Choose Soft or Hard follow')
     distance = visor.get('distance', 1.0)
     if type(distance) not in (int, float) or not 0.5 <= distance <= 2.0:
         raise ValueError('Visor distance must be 0.5 to 2 m')
@@ -273,7 +271,7 @@ def validate_calibration(fix):
 def change_visor(modules, changes):
     """`modules` with `changes` merged into modules.visor (items, chord, edges and look merge one level down).
     Raises ValueError, changing nothing, when the result is invalid."""
-    if not isinstance(changes, dict) or not changes or set(changes) - set(DEFAULTS):
+    if not isinstance(changes, dict) or not changes or set(changes) - set(DEFAULTS) - {RETIRED}:
         raise ValueError('Choose a Visor setting to change')
     current = copy.deepcopy(modules.get('visor')) if isinstance(modules.get('visor'), dict) else {}
     for key, value in changes.items():
@@ -295,6 +293,7 @@ def change_visor(modules, changes):
             current[key] = {**(current.get(key) or {}), **value}
         else:
             current[key] = value
+    current.pop(RETIRED, None)
     validate_visor(current)
     modules['visor'] = current
     return modules

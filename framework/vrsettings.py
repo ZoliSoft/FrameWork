@@ -475,6 +475,10 @@ STREAMING_SETTINGS = frozenset(('multilink', 'foveated_angle', 'foveated_sharpen
                                 'osc', 'osc_face', 'floor_reflections'))
 
 
+class Refused(RuntimeError):
+    """SteamVR answered, and would not take the setting."""
+
+
 class Catalog:
     """An allowlist {name: (section, key, kind, default, low, high)} of settings one side owns.
 
@@ -515,8 +519,95 @@ class Catalog:
         value = self.validate(name, value)
         reply = self.call([[*self.entries[name][:3], value]])[0]
         if 'error' in reply:
-            raise RuntimeError(reply['error'])
+            raise Refused(reply['error'])
         return reply.get('value')
+
+
+class Held:
+    """A catalog's settings chosen while SteamVR was not there to take them, kept in `path` until it is.
+
+    SteamVR's files are never written: a held setting goes through the catalog like any other. `up`
+    says whether SteamVR is running, so nothing here starts a helper for a SteamVR that is not there."""
+
+    def __init__(self, catalog, path, up=vrserver_pid, settle=20.0, clock=time.monotonic):
+        self.catalog, self.path, self.up, self.settle, self.clock = catalog, str(path), up, settle, clock
+        self.lock = threading.Lock()  # one write at a time, so an older value never follows a newer one
+        self.up_since = None
+        self.values = {}              # replaced whole, so it is read without the lock
+        saved = {}
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                saved = json.load(handle)
+        except (OSError, ValueError):
+            pass
+        for name, value in saved.items() if isinstance(saved, dict) else ():
+            try:
+                self.values[name] = catalog.validate(name, value)
+            except ValueError:
+                pass
+
+    def _keep(self, values):
+        self.values = values
+        part = self.path + '.part'
+        try:
+            os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+            with open(part, 'w', encoding='utf-8') as handle:
+                json.dump(values, handle)
+            os.replace(part, self.path)
+        except OSError:
+            pass  # still held until this process ends
+
+    def forget(self, name):
+        """`name` was just set directly: an earlier value waiting for it is out of date."""
+        with self.lock:
+            self._without(name)
+
+    def _without(self, name):
+        if name in self.values:
+            self._keep({key: value for key, value in self.values.items() if key != name})
+
+    def write(self, name, value):
+        """(value, held): written now, or kept for when SteamVR is there. Raises Refused when it
+        would not take it, ValueError for a value outside the allowlist."""
+        value = self.catalog.validate(name, value)
+        with self.lock:
+            if self.up():
+                try:
+                    written = self.catalog.write(name, value)
+                    self._without(name)
+                    return written, False
+                except Refused:
+                    raise
+                except RuntimeError:
+                    pass  # it did not answer: kept, like one set while it is closed
+            self._keep({**self.values, name: value})
+            return value, True
+
+    def apply(self):
+        """Writes what is held once SteamVR has been up for `settle` seconds: {name: value} written."""
+        if not self.values:
+            self.up_since = None
+            return {}
+        if not self.up():
+            self.up_since = None
+            return {}
+        if self.up_since is None:
+            self.up_since = self.clock()
+        if self.clock() - self.up_since < self.settle:
+            return {}
+        done = {}
+        for name in list(self.values):
+            with self.lock:
+                if name not in self.values:
+                    continue
+                try:
+                    done[name] = self.catalog.write(name, self.values[name])
+                except Refused:
+                    pass
+                except RuntimeError:
+                    break
+                self._without(name)
+        return done
 
 
 if __name__ == '__main__':

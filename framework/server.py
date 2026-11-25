@@ -121,6 +121,7 @@ class FrameWork(*MIXINS):
             ('frame', self.frame_tracked),
             ('pc', self.pc_tracked)])
         self.frame_vr = vrsettings.Catalog(vrsettings.FRAME_SETTINGS)
+        self.frame_vr_held = vrsettings.Held(self.frame_vr, self.store.path.parent / 'frame_vr_held.json')
         self.appearance = vrsettings.Catalog(vrsettings.APPEARANCE_SETTINGS)
         self.health = Health(self.store.path.parent / 'connection_log.json')
         # Optional incident capture (Diagnostics): fed by Connection Health's own readings.
@@ -742,9 +743,16 @@ class FrameWork(*MIXINS):
         try:
             values = await asyncio.to_thread(self.frame_vr.read)
             self.remember_frame_vr(values)
-            return {'values': values}
+            return {'values': {**values, **self.frame_vr_held.values}}
         except RuntimeError as exc:
             return {'values': None, 'reason': str(exc)}
+
+    async def apply_held_vr(self):
+        """SteamVR settings chosen in the PC app while SteamVR was not there to take them."""
+        while not self.stop.is_set():
+            if self.frame_vr_held.values:
+                await asyncio.to_thread(self.frame_vr_held.apply)
+            await self.pause(10, 60)
 
     def tweaks_enabled(self):
         return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
@@ -1259,6 +1267,7 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.overlay.keep_warm(self.stop)))
         tasks.append(asyncio.create_task(self.controls.keep_running(self.stop)))
         tasks.append(asyncio.create_task(self.watch_pc()))
+        tasks.append(asyncio.create_task(self.apply_held_vr()))
         tasks.append(asyncio.create_task(self.watch_connection()))
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))

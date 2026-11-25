@@ -371,7 +371,7 @@
       setting(label, sizeControl(noun, names[index], size => fitCuff(native,wrist,key,values[names.indexOf(size)]), 'fwWristSize'),
         `${cm(current??values[1])} across${index<0?' (a custom size)':''}.`, {group:label});
     };
-    group('This Bracer', () => {
+    group('', () => {
       if(!desktopPreview)bracerChooser();
       switchSetting('Show This Bracer', wrist.on !== false, on => native.wrist({on}),
         {hint:'Off hides this Bracer and all of its buttons.'});

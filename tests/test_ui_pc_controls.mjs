@@ -119,8 +119,52 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.doesNotMatch(panel.textContent, /The Frame is not answering/);
 });
 
+test('PC app: streaming and eye tracking settings are set at any time', async () => {
+  const head = new Element('head'); const body = new Element('body');
+  const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
+    addEventListener() {}, removeEventListener() {}, documentElement:new Element('html')};
+  const state = {config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]}}}, themes:[], candidates:[]};
+  const pc = {multilink:true, foveated_angle:0, encode_sharpening:true, encode_sharpening_strength:.45,
+    share_eye_tracking:false, osc:false, osc_face:false, floor_reflections:true};
+  // As the PC app's bridge puts it together, not streaming.
+  const tweaks = {paired:true, status:{vr:{values:pc, held:[]}}, desktop:true, frame_away:false,
+    streaming:{active:false, links:0}, frame_vr:{values:{foveated_sharpening:true, highlight_foveated:0, eye_tracking:true,
+      dominant_eye:1, dominant_eye_only:false}}};
+  const calls = [];
+  const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:'controls', frameworkCall(payload) {
+    const req = JSON.parse(payload); calls.push([req.action, req.arg]);
+    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value:
+      ['settings_status','tweaks_status','set_vr_setting'].includes(req.action) ? {...tweaks} : state}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval() {}, setTimeout:() => 1, clearTimeout() {}, Date, Math, JSON, Promise});
+  await flush();
+  const panel = body.children.find(child => child.id === 'framework-main');
+  const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
+  const show = async () => { window.FrameWorkUI.openPage('diagnostics'); await flush();
+    window.FrameWorkUI.openPage('manage'); await flush(); await flush(); };
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.receiveState(state); await flush();
+  await show();
+  const SWITCHES = ['Multi-Link streaming', 'Foveated sharpening', 'Sharpen before encoding', 'Eye tracking',
+    'Track dominant eye only', 'Share with PC apps'];
+  for (const label of SWITCHES) assert.equal(byLabel(label).disabled, false, label);
+  assert.equal(byLabel('Foveated area: More area').disabled, false);
+  assert.match(panel.textContent, /Applies to the next stream/);
+  assert.doesNotMatch(panel.textContent, /Start streaming|unreachable/);
+  const multi = byLabel('Multi-Link streaming'); multi.checked = false; multi.fire('change'); await flush();
+  assert.deepEqual(calls.findLast(c => c[0] === 'set_vr_setting')[1], {name:'multilink', value:false});
+  // The Frame away: still set here.
+  tweaks.frame_away = true; window.FrameWorkUI.connection(false); await show();
+  for (const label of SWITCHES) assert.equal(byLabel(label).disabled, false, label + ' while the Frame is away');
+  assert.match(panel.textContent, /Sent when the Frame answers/);
+  // This PC's service stopped: said so, and only its own settings wait for it.
+  delete tweaks.status; tweaks.error = 'The PC companion service is not running on this PC'; await show();
+  assert.match(panel.textContent, /The PC companion service is not running on this PC\./);
+  assert.ok(byLabel('Multi-Link streaming').disabled && !byLabel('Eye tracking').disabled);
+  window.FrameWorkUI.dispose();
+});
+
 test('PC Frame Controls → Visor: its settings beside a map of the view', async () => {
-  const visor = {enabled:true, follow:'hard', distance:1, armed:false, gaze:'waiting', unlocked:false, bar_size:null,
+  const visor = {enabled:true, distance:1, armed:false, gaze:'waiting', unlocked:false, bar_size:null,
     edges:{side:45, top:25, bottom:15}, look:{dwell_ms:300, linger_ms:1500},
     items:{bar:{on:false, place:'top', show:'always', opacity:100}, panel:{on:true, place:'right', show:'armed', opacity:100},
       clock:{on:true, place:'top-left', show:'look', opacity:90, zone:{left:6, right:6, up:6, down:6}},

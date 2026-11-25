@@ -159,10 +159,13 @@
   #framework-main button.fw-strip-toggle .fw-symbol{width:24px;height:24px}
   #framework-main .fw-content{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 18px 44px}
   #framework-main .fw-rail{width:56px;flex:0 0 56px;align-self:stretch;display:flex;flex-direction:column;
-    align-items:center;gap:8px;padding:14px 5px 10px;border-left:1px solid var(--fw-border);background:var(--fw-surface-raised)}
+    align-items:center;gap:clamp(3px,1.1vh,8px);padding:14px 5px 10px;border-left:1px solid var(--fw-border);background:var(--fw-surface-raised)}
   #framework-main .fw-rail-bottom{margin-top:auto}
+  #framework-main .fw-rail-break{flex:none;align-self:stretch;height:1px;margin-left:6px;margin-right:6px;background:var(--fw-border)}
   #framework-main button.fw-rail-tab{position:relative;width:44px;min-width:44px;height:48px;min-height:48px;
     padding:3px;border:0;background:transparent;display:grid;place-items:center}
+  /* On a short panel the buttons draw closer, so Settings stays in reach. */
+  #framework-main .fw-rail button.fw-rail-tab{flex:0 1 44px;min-height:34px}
   #framework-main button.fw-rail-tab:hover{background:var(--fw-control-hover)}
   #framework-main button.fw-rail-tab.fw-active{background:var(--fw-selected)}
   #framework-main button.fw-rail-tab.fw-rail-dock{margin-bottom:4px}
@@ -2940,7 +2943,8 @@
       ['Memory used', memory.used_mib == null ? 'Unavailable' : `${memory.used_mib} / ${memory.total_mib} MiB`],
       ['System disk free', systemStorage.free_gib == null ? 'Unavailable' : `${systemStorage.free_gib} / ${systemStorage.total_gib} GiB`],
       ['User disk free', storage.free_gib == null ? 'Unavailable' : `${storage.free_gib} / ${storage.total_gib} GiB`],
-      ['Hottest CPU/GPU', value(sys.temperature_c, ' °C')],
+      ['CPU temperature', value(sys.cpu_temp_c, ' °C')],
+      ['GPU temperature', value(sys.gpu_temp_c, ' °C')],
       ['Fan speed', value(fan.rpm, ' RPM')],
       ['Fan output', value(fan.output_percent, '%')],
       ['Fan alarm', fan.alarm == null ? 'Unavailable' : fan.alarm ? 'Alarm' : 'Clear'],
@@ -3139,7 +3143,7 @@
     if (!status.status) {
       group('PC Companion', () => {
         setting('Connection', node('span', 'Unreachable', 'fw-set-value'), String(status.error||'The PC companion has not reported its status yet.').replace(/^PC companion unreachable:\s*/, ''));
-        block(node('p', 'Make sure the PC is streaming to the Frame and its firewall allows TCP 47621.', 'fw-muted'));
+        if (!status.desktop) block(node('p', 'Make sure the PC is streaming to the Frame and its firewall allows TCP 47621.', 'fw-muted'));
       });
       return;
     }
@@ -3599,24 +3603,29 @@
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
     const streaming=status.streaming?status.streaming.active===true:true;
+    // In the PC app these are set at any time (streaming or not, the Frame there or not): this PC's and
+    // the Frame's each keep what SteamVR cannot take yet. The headset changes them while streaming.
+    const desktop=status.desktop===true;
     const saved=!pcVr?.values&&status.pc_vr_saved?.values?status.pc_vr_saved:null;
     const frameSaved=!status.frame_vr?.values&&status.frame_vr_saved?.values?status.frame_vr_saved:null;
     const pc=pcVr?.values||saved?.values||null,frame=status.frame_vr?.values||frameSaved?.values||null;
     const sentence=text=>/[.!?]$/.test(text)?text:text+'.';  // the services' reasons may lack one
-    const pcOffline=status.paired===false?'Pair the PC companion to use this setting.':!status.status?'The PC companion is unreachable.':
+    const pcOffline=status.paired===false?'Pair the PC companion to use this setting.':!status.status?(desktop&&status.error?sentence(status.error):'The PC companion is unreachable.'):
       !pcVr?'Update the PC companion.':sentence(pcVr.reason||'SteamVR is not running on the PC.');
     const frameReason=sentence(status.frame_vr?.reason||'SteamVR is not running on the Frame.');
     const notStreaming='Start streaming from the PC to change this.';
     // The reasons are shown only on rows that are unavailable (see vrToggle).
-    return {status,streaming,saved,frameSaved,pc,frame,frameReason,pcLocked:!streaming||!!saved,
-      streamLocked:!streaming||!!frameSaved,
-      pcReason:saved?pcOffline+' Showing its last values.':!pc?pcOffline:!streaming?notStreaming:'',
-      streamReason:frameSaved||!frame?frameReason:!streaming?notStreaming:''};
+    return {status,streaming,saved,frameSaved,pc,frame,frameReason,desktop,away:status.frame_away===true,
+      pcLocked:!desktop&&(!streaming||!!saved),streamLocked:!desktop&&(!streaming||!!frameSaved),
+      frameLocked:!desktop&&!!frameSaved,
+      pcReason:saved?pcOffline+' Showing its last values.':!pc?pcOffline:!streaming&&!desktop?notStreaming:'',
+      streamReason:frameSaved||!frame?frameReason:!streaming&&!desktop?notStreaming:''};
   }
   // Settings → General's streaming and eye tracking rows.
   function renderVrSettings() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Reading SteamVR settings…');return;}
-    const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked}=vrContext();
+    const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked,frameLocked,
+      desktop,away}=vrContext();
     group('Streaming',()=>{
       // Why rows are locked, once at the top rather than under every row.
       const reasons=[...new Set([pcLocked||!pc?pcReason:'',streamLocked||!frame?streamReason:''].filter(Boolean))];
@@ -3629,19 +3638,18 @@
       if(pc?.encode_sharpening)vrStepper('Sharpening strength','encode_sharpening_strength',pc,
         {min:0,max:1,step:.05,less:'Softer',more:'Sharper',format:v=>v.toFixed(2)},'','',pcLocked);
       vrChoice('Highlight foveated areas','highlight_foveated',frame,[[0,'Off'],[1,'On'],[2,'Solid']],'','Show the areas while tuning.',streamLocked);
-    },saved?'Last known PC settings':streaming?'Applies to the active stream':'Not streaming');
+    },saved?'Last known PC settings':streaming?'Applies to the active stream':desktop?'Applies to the next stream':'Not streaming');
     group('Eye Tracking',()=>{
-      const frameLocked=!frame||!!frameSaved;
-      const reasons=[...new Set([frameLocked?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
+      const reasons=[...new Set([frameLocked||!frame?frameReason:'',pcLocked||!pc?pcReason:''].filter(Boolean))];
       if(reasons.length)block(node('p',reasons.join(' '),'fw-muted'));
-      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',!!frameSaved);
+      vrToggle('Eye tracking','eye_tracking',frame,'','Use the headset’s eye tracking.',frameLocked);
       if(frame?.eye_tracking!==false){
-        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',!!frameSaved);
-        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',!!frameSaved);
+        vrChoice('Dominant eye','dominant_eye',frame,[[0,'Left'],[1,'Right']],'','Used for screenshots and the spectator view.',frameLocked);
+        vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
         'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
-    },frameSaved?'Last known settings':'');
+    },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
     // (Called for screenshots, then the integrations: one notice while their settings load.)
@@ -4682,14 +4690,10 @@
     group('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
         hint:'FrameWork held in view. Hold the button chord below to use it.'});
-      if (!off) block(node('p', visor.armed ? 'Interaction is on now.' : 'Interaction is off: the controllers are with the game.',
-        'fw-muted'));
+      if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
       if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
         hint:desktopControls ? 'Shows every module in the headset. Here, drag them on the map.' :
           'Shows every module: point at one, hold the trigger and move it.'});
-      setting('Follow', segmented('Visor follow', [['hard','Hard','Hard follow: fixed in view'],
-        ['soft','Soft','Soft follow: catches up once you turn your head']], visor.follow || 'hard', follow => setVisor({follow}), off),
-        'Soft catches up once you turn past a few degrees.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
     });
@@ -4697,7 +4701,7 @@
       const edges = visor.edges || {side:30, top:20, bottom:20};
       const degrees = value => value + '°';
       setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
-        side => setVisor({edges:{side}}), off), 'Where the Panel and side places sit.');
+        side => setVisor({edges:{side}}), off));
       setting('Top', slideControl('Visor top edge', 5, 50, 1, edges.top ?? 20, degrees,
         top => setVisor({edges:{top}}), off));
       setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
@@ -5171,7 +5175,7 @@
     group('How It Behaves', () => {
       const chord = visor.chord || {buttons:[], hold_ms:2000}, hold = (chord.hold_ms ?? 2000) / 1000;
       setting('Visor', node('span', visor.enabled ? (visor.unlocked ? 'On · unlocked' : 'On') : 'Off', 'fw-muted'));
-      setting('Follow', node('span', (visor.follow === 'soft' ? 'Soft' : 'Hard') + ' · ' + Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
+      setting('Distance', node('span', Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
       setting('Interaction', node('span', visor.armed ? 'On now' : 'Off now', 'fw-muted'),
         (chord.buttons || []).map(visorButtonName).join(' + ') + (hold ? ', held ' + hold.toFixed(1) + ' s' : ', instant') +
         (visor.idle_seconds ? '; off after ' + visor.idle_seconds + ' s unused' : ''));
@@ -5269,8 +5273,8 @@
     // General is one pane: the interface, streaming and eye tracking, the modules, monitors, storage, backups
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
-      ['general','General'],['panel','Panel'],['bar','Command Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','The Panel, Command Bar, Bracers and Visor are set up in Systems; folders, backups and '+
+      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
+    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems; folders, backups and '+
       'PC capture in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
@@ -5959,7 +5963,7 @@
       setting(label, sizeControl(noun, names[index], size => fitCuff(native,wrist,key,values[names.indexOf(size)]), 'fwWristSize'),
         `${cm(current??values[1])} across${index<0?' (a custom size)':''}.`, {group:label});
     };
-    group('This Bracer', () => {
+    group('', () => {
       if(!desktopPreview)bracerChooser();
       switchSetting('Show This Bracer', wrist.on !== false, on => native.wrist({on}),
         {hint:'Off hides this Bracer and all of its buttons.'});
@@ -6495,17 +6499,23 @@
       'Detach from the active window' : 'Dock beside the active window', async () => {
         if (native) native.attach(!attached);
         else await request('set_panel_attachment', {attached:!attached});
-      }, 'fw-rail-tab fw-rail-dock fw-rail-bottom' + (attached ? ' fw-on' : '')) : null;
+      }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
-    }, 'fw-rail-tab' + (dockTab ? '' : ' fw-rail-bottom') + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
-    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),...(dockTab?[dockTab]:[]),settingsTab);
+    // Under a break, the padlock: it locks and unlocks the Panel's layout.
+    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
+      layoutUnlocked = !layoutUnlocked; selected = null; render();
+    }, 'fw-rail-tab fw-rail-lock fw-state' + (layoutUnlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
+    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),
+      node('div',null,'fw-rail-break fw-rail-bottom'),lock,...(dockTab?[dockTab]:[]),settingsTab);
     // Collapsed, no module is open: no tab shows as the open one.
     if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
       tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
@@ -6533,25 +6543,18 @@
     if (diagnosticsTimeElement) header.classList.add('fw-diagnostics-head');
     const appPage = ['home','add','edit','folder_edit'].includes(page);
     const back = appPage && page !== 'home' ? iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab') : null;
-    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
-      layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
-        layoutUnlocked = !layoutUnlocked; selected = null; render();
-      });
-    lock.classList.add('fw-state');
-    if (!layoutUnlocked) lock.classList.add('fw-on');
-    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
     const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
       leavePage();
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(page!=='bracer'&&page!=='visor'&&!desktopControls?[lock]:[]),...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      ...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. Panel ' +
-      'and Bracer changes are kept on this PC and sent when it answers again; other changes wait for it.', 'fw-error fw-offline'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. ' +
+      'Changes to them are kept on this PC and sent when it answers again.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();

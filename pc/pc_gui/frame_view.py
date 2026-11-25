@@ -16,7 +16,7 @@ class FrameViewMixin:
 
     # Frame Controls' tabs: the shared page's view name (FrameWorkUI.setView), its tab and tooltip.
     FRAME_VIEWS = {'panel': ('Panel', 'The FrameWork Panel and its modules'),
-                   'bar': ('Command Bar', 'The Command Bar: its items, sizes and docking'),
+                   'bar': ('Bar', 'The Command Bar: its items, sizes and docking'),
                    'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset'),
                    'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view')}
 

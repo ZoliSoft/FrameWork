@@ -217,7 +217,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
         memory:{used_mib:2000,total_mib:4000},
         system_storage:{free_gib:6,total_gib:10,source:'filesystem (/)'},
         storage:{free_gib:891.3,total_gib:928.5,source:'filesystem (/home/steamos)'},
-        temperature_c:52.5,fan:{rpm:3200,output_percent:31,alarm:0}},
+        temperature_c:52.5,cpu_temp_c:52.5,gpu_temp_c:47.5,fan:{rpm:3200,output_percent:31,alarm:0}},
         connection:{interface:'wlan0',gateway:'10.100.10.1',link_state:'up',
           wifi:{connected:true,signal_dbm:-41,frequency_mhz:5500,rx_mbps:1200,tx_mbps:900},
           framework:{dashboard:true,taskbar:true},
@@ -317,7 +317,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
 
   const headBar = find(panel, el => el.className === 'fw-head');
   const headerIcons = descendants(headBar).filter(el => el.className?.includes('fw-symbol-button'));
-  assert.equal(headerIcons.length, 3);
+  assert.equal(headerIcons.length, 2);
   assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
   assert.ok(!find(headBar, el => el.className === 'fw-head-mark'), 'no puzzle mark in the header');
   assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'FrameWork settings'));
@@ -334,10 +334,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   for (const tab of rail.children.slice(0, 7))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
-  assert.equal(rail.children[7].attributes.get('aria-label'), 'FrameWork settings');
-  assert.equal(rail.children[7].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+  // A break, then the padlock and Settings (Dock between them when it can dock).
+  assert.equal(rail.children[7].className, 'fw-rail-break fw-rail-bottom');
+  assert.equal(rail.children[8].attributes.get('aria-label'), 'Unlock layout');
+  assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'Unlock layout'), 'not in the header');
+  assert.equal(rail.children[9].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[9].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
     'Settings has the same octagon frame');
-  assert.ok(rail.children[7].className.includes('fw-rail-bottom'));
 
   rail.children[5].fire('click'); await flush(); await flush();
   // Customization shows one tab at a time (Theme, Room, Startup); the tab survives a re-render.
@@ -944,7 +947,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
   }
-  assert.equal(find(panel, el => el.className === 'fw-rail').children.length, 1,
+  assert.equal(find(panel, el => el.className === 'fw-rail').children.map(el => el.attributes.get('aria-label')).filter(Boolean).join(), 'Lock layout,FrameWork settings',
     'Settings remains in the rail when every optional page is disabled');
   find(panel, el => el.attributes.get('aria-label') === 'Close Settings module').fire('click');
   assert.equal(panel.style.display, 'flex');
@@ -1044,8 +1047,8 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   // Docking is on the navigation rail, just above Settings, not on the Command Bar.
   const rail = find(panel, el => el.tag === 'nav');
   const railLabels = rail.children.map(el => el.attributes.get('aria-label'));
-  assert.deepEqual(railLabels.slice(-2), ['Detach from the active window', 'FrameWork settings']);
-  assert.ok(rail.children.at(-2).className.includes('fw-rail-bottom') && !rail.children.at(-1).className.includes('fw-rail-bottom'));
+  assert.deepEqual(railLabels.slice(-3), ['Unlock layout', 'Detach from the active window', 'FrameWork settings']);
+  assert.equal(rail.children.at(-4).className, 'fw-rail-break fw-rail-bottom', 'a break above the padlock');
   byLabel('Cooling').fire('click'); await flush();
   assert.match(panel.textContent, /Cooling/);
   assert.match(panel.textContent, /Stock cooling is active/);

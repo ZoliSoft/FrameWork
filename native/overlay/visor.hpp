@@ -14,8 +14,7 @@
 // shows it), the System card (the Frame's load, temperatures and memory), the Controllers card
 // (readControllers), the Network card and the Notifications card (the service's readings, setInfo). The edges are the wearer's (`edges`, degrees from the middle of
 // the view): each surface's outer edge is placed on them, and a frame shows where they are for a
-// few seconds after they change. Hard follow fixes the Visor to the headset; soft follow lets the
-// head turn a little before it catches up.
+// few seconds after they change. The Visor is fixed to the headset.
 // They take SteamVR's laser only while interaction is on (the button chord, worked out by the
 // service, turns it on and off), so a game keeps its controllers the rest of the time.
 // Each shows always, only while interaction is on, or on a look: once the wearer has looked into
@@ -65,7 +64,7 @@ class Visor {
     // On a look: shown now, and since when it has been looked toward / when it last was (ms).
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
-  bool enabled = false, hard = true, armed = false, unlocked = false;
+  bool enabled = false, armed = false, unlocked = false;
   bool armedByUnlock = false;  // interaction was turned on by unlocking (and goes off with it)
   // The id of the Visor's own set_visor requests (a dropped module), below the Bracers' range.
   static constexpr int kRpcId = 599999999;
@@ -141,9 +140,6 @@ class Visor {
     loaded = true; lastLoaded = v;
     const bool wasEnabled = enabled;
     enabled = v.value("enabled").toBool(false);
-    const bool wasHard = hard;
-    hard = v.value("follow").toString("hard") == "hard";
-    if (hard != wasHard) haveFrame = false;  // soft follow starts from where the head is now
     const float wasDistance = distance, wasSide = sideTan, wasTop = topTan, wasBottom = bottomTan;
     distance = std::clamp(float(v.value("distance").toDouble(1.0)), 0.5f, 2.0f);
     const QJsonObject edges = v.value("edges").toObject();
@@ -518,19 +514,7 @@ class Visor {
     if (!poses[0].bPoseIsValid) return;
     const vr::HmdMatrix34_t &head = poses[0].mDeviceToAbsoluteTracking;
     const V3 forward = unit(column(head, 2) * -1.0f), up = unit(column(head, 1)), at = column(head, 3);
-    if (!haveFrame || hard) { viewForward = forward; viewUp = up; catching = false; }
-    else {
-      // Soft: still until the head has turned past the dead zone, then eased back to centre.
-      const float off = std::acos(std::clamp(dot(viewForward, forward), -1.0f, 1.0f));
-      if (off > kDeadZone) catching = true;
-      if (catching) {
-        const float k = 1.0f - std::exp(-float(dt) / 1000.0f * kCatchRate);
-        viewForward = unit(viewForward + (forward - viewForward) * k);
-        viewUp = unit(viewUp + (up - viewUp) * k);
-        if (off < kSettled) catching = false;
-      }
-    }
-    viewAt = at; haveFrame = true;
+    viewForward = forward; viewUp = up; viewAt = at; haveFrame = true;
     look(column(head, 0), up, column(head, 2), dt);
     poll();
     stepDrag();
@@ -562,9 +546,6 @@ class Visor {
   vr::VROverlayHandle_t buttonHandle() const { return button; }
 
  private:
-  static constexpr float kDeadZone = 0.21f;   // 12 degrees
-  static constexpr float kSettled = 0.03f;    // under 2 degrees
-  static constexpr float kCatchRate = 5.0f;   // per second
   static constexpr float kDegree = 0.0174533f;
   static constexpr qint64 kGuideMs = 4000;    // the edges' frame shows this long after a change
   static constexpr float kGuidePx = 400;      // its picture's pixels per metre at a metre away
@@ -860,7 +841,7 @@ class Visor {
   QElapsedTimer dragSince, heldClock;
   QString gazeState = "off";
   QElapsedTimer lookClock;
-  bool redraw = true, ringDirty = false, haveFrame = false, catching = false, buttonHover = false;
+  bool redraw = true, ringDirty = false, haveFrame = false, buttonHover = false;
   V3 viewForward{0, 0, -1}, viewUp{0, 1, 0}, viewAt{};
   QElapsedTimer sinceUsed, sinceStep;
   QJsonObject lastLoaded;
@@ -940,8 +921,7 @@ class Visor {
     const float c = (gx * nx + gy * ny + 1) / (std::sqrt(gx * gx + gy * gy + 1) * std::sqrt(nx * nx + ny * ny + 1));
     return std::acos(std::clamp(c, -1.0f, 1.0f)) <= radius * kDegree;
   }
-  // Each frame: the gaze in the Visor's frame (the headset's under hard follow; the eased view's
-  // under soft), and which Look modules it reveals or lets go. `x`, `y`, `z`: the head's axes.
+  // Each frame: the gaze in the Visor's frame (the headset's), and which Look modules it reveals or lets go. `x`, `y`, `z`: the head's axes.
   void look(V3 x, V3 y, V3 z, qint64 dt) {
     const qint64 now = lookClock.elapsed();
     headX = x; headY = y; headZ = z;
@@ -1240,8 +1220,7 @@ class Visor {
     if (h == vr::k_ulOverlayHandleInvalid) return;
     const vr::HmdMatrix34_t pose = faceEye(V3{x * distance, y * distance, -distance});
     overlay->SetOverlayWidthInMeters(h, width * distance);
-    if (hard) overlay->SetOverlayTransformTrackedDeviceRelative(h, vr::k_unTrackedDeviceIndex_Hmd, &pose);
-    else { const vr::HmdMatrix34_t at = world(pose); overlay->SetOverlayTransformAbsolute(h, vr::TrackingUniverseStanding, &at); }
+    overlay->SetOverlayTransformTrackedDeviceRelative(h, vr::k_unTrackedDeviceIndex_Hmd, &pose);
   }
   void drawTarget() {
     const int px = 128;
@@ -1481,18 +1460,6 @@ class Visor {
     }
     return local;
   }
-  // A headset-relative pose in the room, by the (soft) view frame.
-  vr::HmdMatrix34_t world(const vr::HmdMatrix34_t &local) const {
-    const V3 z = viewForward * -1.0f, x = unit(cross(viewUp, z)), y = cross(z, x);
-    const vr::HmdMatrix34_t frame = fromAxes(x, y, z, viewAt);
-    vr::HmdMatrix34_t out{};
-    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) {
-      float sum = c == 3 ? frame.m[r][3] : 0.0f;
-      for (int k = 0; k < 3; ++k) sum += frame.m[r][k] * local.m[k][c];
-      out.m[r][c] = sum;
-    }
-    return out;
-  }
   // The surfaces at one place stand in a row, centred on it; rows at the right end grow
   // leftward, at the left rightward. Poses are relative to the headset.
   // Sizes (width, height) are metres at a metre away.
@@ -1568,11 +1535,10 @@ class Visor {
     }
     return out;
   }
-  // Hard follow: set once, relative to the headset (SteamVR keeps them there without lag).
-  // Soft: placed in the room every frame by the eased view.
+  // Set once, relative to the headset: SteamVR keeps them there without lag.
   void place() {
     const std::vector<Slot> parts = layout();
-    QString key = QString("%1 %2 %3 %4 %5").arg(hard).arg(distance).arg(sideTan).arg(topTan).arg(bottomTan);
+    QString key = QString("%1 %2 %3 %4").arg(distance).arg(sideTan).arg(topTan).arg(bottomTan);
     for (const Slot &s : parts)
       key += QString(" %1:%2:%3:%4").arg(quintptr(s.handle)).arg(s.item->place).arg(s.pose.m[0][3], 0, 'f', 4).arg(s.pose.m[1][3], 0, 'f', 4);
     if (panelOpen)
@@ -1581,26 +1547,17 @@ class Visor {
     const bool changed = key != layoutKey;
     layoutKey = key;
     for (const Slot &s : parts) {
-      if (changed) overlay->SetOverlayWidthInMeters(s.handle, s.handle == barSurface ? s.width : s.width * distance);
-      if (hard) {
-        if (changed) overlay->SetOverlayTransformTrackedDeviceRelative(s.handle, vr::k_unTrackedDeviceIndex_Hmd, &s.pose);
-      } else {
-        const vr::HmdMatrix34_t at = world(s.pose);
-        overlay->SetOverlayTransformAbsolute(s.handle, vr::TrackingUniverseStanding, &at);
-      }
+      if (!changed) break;
+      overlay->SetOverlayWidthInMeters(s.handle, s.handle == barSurface ? s.width : s.width * distance);
+      overlay->SetOverlayTransformTrackedDeviceRelative(s.handle, vr::k_unTrackedDeviceIndex_Hmd, &s.pose);
     }
     placePanel(parts, changed);
     // The edges' frame: flat across the view, so its sides are where the edges are.
-    if (guideShown) {
+    if (guideShown && changed) {
       const vr::HmdMatrix34_t pose = fromAxes(V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1},
                                               V3{0, (topTan - bottomTan) / 2 * distance, -distance});
-      if (changed) overlay->SetOverlayWidthInMeters(guide, 2 * sideTan * distance);
-      if (hard) {
-        if (changed) overlay->SetOverlayTransformTrackedDeviceRelative(guide, vr::k_unTrackedDeviceIndex_Hmd, &pose);
-      } else {
-        const vr::HmdMatrix34_t at = world(pose);
-        overlay->SetOverlayTransformAbsolute(guide, vr::TrackingUniverseStanding, &at);
-      }
+      overlay->SetOverlayWidthInMeters(guide, 2 * sideTan * distance);
+      overlay->SetOverlayTransformTrackedDeviceRelative(guide, vr::k_unTrackedDeviceIndex_Hmd, &pose);
     }
     // The hold's ring, just below the middle of the view.
     if (ringShown && changed) {
@@ -1663,9 +1620,8 @@ class Visor {
       if (std::abs(panelAlpha - panel.opacity) > 0.001f) { panelAlpha = panel.opacity; overlay->SetOverlayAlpha(panelView, panelAlpha); }
       if (changed || !panelShown) {
         overlay->SetOverlayWidthInMeters(panelView, w);
-        if (hard) overlay->SetOverlayTransformTrackedDeviceRelative(panelView, vr::k_unTrackedDeviceIndex_Hmd, &pose);
+        overlay->SetOverlayTransformTrackedDeviceRelative(panelView, vr::k_unTrackedDeviceIndex_Hmd, &pose);
       }
-      if (!hard) { const vr::HmdMatrix34_t at = world(pose); overlay->SetOverlayTransformAbsolute(panelView, vr::TrackingUniverseStanding, &at); }
     }
     show(panelView, want, panelShown);
   }

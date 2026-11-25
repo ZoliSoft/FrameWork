@@ -70,6 +70,34 @@ class ServiceMixin:
                 callback(reply.get('value'))
         self._ssh(FRAME_RPC_COMMAND, done, (json.dumps(request) + '\n').encode(), on_error=on_error)
 
+    def companion(self, method, path, payload, done):
+        """One request to this PC's companion service: `done(data, error)`, one of them None."""
+        try:
+            token = common.TOKEN_FILE.read_text('utf-8').strip()
+            if len(token) < 20:
+                raise ValueError('Invalid pairing token')
+        except (OSError, ValueError):
+            done(None, 'The PC companion service is not installed on this PC')
+            return
+        request = QNetworkRequest(QUrl(f'http://127.0.0.1:{PORT}{path}'))
+        request.setRawHeader(b'Authorization', ('Bearer ' + token).encode())
+        request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, 'application/json')
+        request.setTransferTimeout(5000 if method == 'GET' else 19000)  # SteamVR may take a while to take a setting
+        reply = self.network.get(request) if method == 'GET' else self.network.post(request, json.dumps(payload).encode())
+        def finished():
+            try:
+                data = json.loads(bytes(reply.readAll()))
+            except ValueError:
+                data = None
+            reply.deleteLater()
+            error = data.get('error') if isinstance(data, dict) else None
+            if reply.error() == QNetworkReply.NetworkError.ConnectionRefusedError:
+                error = 'The PC companion service is not running on this PC'
+            elif not error and (reply.error() != QNetworkReply.NetworkError.NoError or not isinstance(data, dict)):
+                error = reply.errorString() or 'Invalid companion response'
+            done(*((None, str(error)[:200]) if error else (data, None)))
+        reply.finished.connect(finished)
+
     def _request(self, method, path, payload=None, callback=None):
         try:
             token = common.TOKEN_FILE.read_text('utf-8').strip()

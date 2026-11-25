@@ -238,8 +238,7 @@ are the ones the headset decides.
   At Left it opens rightward with the rail on its left. The Panel module's Opacity applies to it.
   Its grip moves it (with the button), locked or not. The Panel in the SteamVR dashboard is not
   touched: open there at the same time, it stays where it was.
-- **V-05** Hard follow (the default) keeps everything fixed in view; Soft leaves it still for a
-  small head turn and catches up after a larger one. Turn the Command Bar off: the clock and
+- **V-05** Everything stays fixed in view as the head turns, and there is no Follow setting. Turn the Command Bar off: the clock and
   battery cards appear at their places.
 - **V-06** Visor Edges: moving Sides, Top or Bottom shows a frame at the edges for about four
   seconds, and the Panel button, the Command Bar and the cards move out to them; at your own
@@ -294,13 +293,15 @@ are the ones the headset decides.
   after a PC companion restart it reconnects by itself.
 - **D-09** Automatic repair of a stuck Desktop capture (when turned on) restarts Steam and SteamVR
   only after 20 s stuck, never during a game, and records whether it helped.
-- **D-10** Streaming-only Tweaks: with no stream, Multi-Link, foveated area and sharpening,
-  sharpening, highlight, eye-tracking sharing and OSC are shown read-only with a Not streaming note
-  (eye tracking, dominant eye and dominant-eye-only stay editable); starting a stream makes them
-  editable within a refresh; with the companion offline the last-read values show with their time.
-- **D-11** With the Frame off or asleep, Frame Controls still opens the Panel and Bracers (preview
-  and settings) from what the Frame last sent; Panel and Bracer changes made then show at once,
-  are kept across closing the window, and reach the Frame by themselves once it answers (Settings
+- **D-10** Streaming-only settings: in the headset with no stream, Multi-Link, foveated area and
+  sharpening, sharpening, highlight, eye-tracking sharing and OSC are shown read-only with a Not
+  streaming note (eye tracking, dominant eye and dominant-eye-only stay editable); starting a stream
+  makes them editable within a refresh. In FrameWork PC all of them can be changed at any time
+  ("Applies to the next stream"), and neither section says the PC companion is unreachable. One
+  changed with SteamVR closed on the PC is there once SteamVR has been running for half a minute.
+- **D-11** With the Frame off or asleep, Frame Controls still opens the Panel, Bar, Bracers and Visor
+  (preview and settings) and Settings → General from what the Frame last sent; changes made then
+  (eye tracking, modules, sounds and Monitors included) show at once, are kept across closing the window, and reach the Frame by themselves once it answers (Settings
   in the headset shows them; a refused change is named in the window's message).
 - **D-12** With the Frame off or asleep, FrameWork PC opens in the Frame's last theme; the window,
   tray, taskbar and app launcher icons are the spiral octagon in that theme's colours, also right

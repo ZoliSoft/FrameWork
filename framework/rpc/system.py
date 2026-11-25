@@ -6,6 +6,7 @@ from .. import vrsettings
 from ..cooling import MAX_SAVED_PROFILES, PERFORMANCE_NAMES, PROFILE_NAMES, validate_curve
 from ..desktop_utilities import transfer_folder
 from ..diagnostics import collect as diagnostic_collect
+from ..fan_probe import hottest
 from ..stream_indicator import SOURCE as STREAM_SOURCE
 from .common import LOG, rpc_action
 
@@ -39,11 +40,15 @@ class SystemActions:
             await asyncio.to_thread(self.pc.call, 'POST', '/prevention', {'enabled': enabled})
         elif action == 'set_vr_setting':
             name, value = arg.get('name'), arg.get('value')
-            if name in vrsettings.STREAMING_SETTINGS and not (await self.streaming_active())['active']:
+            # The PC app sets these at any time (`hold`): one that SteamVR cannot take yet is kept for when it can.
+            hold = arg.get('hold') is True and name in vrsettings.FRAME_SETTINGS
+            if name in vrsettings.STREAMING_SETTINGS and not hold and not (await self.streaming_active())['active']:
                 raise ValueError('Start streaming from your PC to change this setting')
             if name in vrsettings.FRAME_SETTINGS:
                 try:
-                    await asyncio.to_thread(self.frame_vr.write, name, value)
+                    await asyncio.to_thread(self.frame_vr_held.write if hold else self.frame_vr.write, name, value)
+                    if not hold:
+                        self.frame_vr_held.forget(name)
                 except RuntimeError as exc:
                     raise ValueError(str(exc)) from exc
             elif name in vrsettings.PC_SETTING_NAMES:
@@ -62,7 +67,8 @@ class SystemActions:
         status = dict(await self.pc_status())
         status['frame_vr'] = await self.frame_vr_settings()
         if status['frame_vr']['values'] is None:
-            status['frame_vr_saved'] = self.frame_vr_saved
+            saved, held = self.frame_vr_saved, self.frame_vr_held.values
+            status['frame_vr_saved'] = {**saved, 'values': {**saved['values'], **held}} if saved else saved
         status['streaming'] = await self.streaming_active()
         values = ((status.get('status') or {}).get('vr') or {}).get('values')
         if isinstance(values, dict):
@@ -108,12 +114,15 @@ class SystemActions:
                 round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None,
                 'alarm': cooling['fan_alarm'], 'source': 'Frame fan hwmon'}
             snapshot['system']['temperature_c'] = cooling['hottest']['celsius'] if cooling['hottest'] else None
+            temps = cooling['temperatures_c']
+            snapshot['system']['cpu_temp_c'], snapshot['system']['gpu_temp_c'] = hottest(temps, 'cpu'), hottest(temps, 'gpu')
             snapshot['system']['temperature_source'] = cooling['hottest']['sensor'] if cooling['hottest'] else 'Frame thermal sensors'
         except (OSError, ValueError, KeyError, TimeoutError) as exc:
             LOG.debug('Diagnostics fan reading unavailable: %s', exc)
             snapshot['system']['fan'] = {'rpm': None, 'output_percent': None,
                                          'alarm': None, 'source': 'Frame fan hwmon'}
             snapshot['system']['temperature_c'] = None
+            snapshot['system']['cpu_temp_c'] = snapshot['system']['gpu_temp_c'] = None
             snapshot['system']['temperature_source'] = 'Frame thermal sensors'
         snapshot['connection']['framework'] = {
             'dashboard': 'main' in self.sessions,

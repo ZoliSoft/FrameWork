@@ -12,6 +12,11 @@ TEMPERATURE_HWMONS = (
 )
 
 
+def hottest(temperatures, prefix):
+    """The hottest of the sensors (`temperatures_c`) whose name starts with `prefix` ('cpu', 'gpu'), or None."""
+    return max((value for name, value in temperatures.items() if name.startswith(prefix) and value is not None), default=None)
+
+
 def _read_int(path):
     try:
         return int(path.read_text(encoding='ascii').strip())

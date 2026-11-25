@@ -107,17 +107,23 @@
       'Detach from the active window' : 'Dock beside the active window', async () => {
         if (native) native.attach(!attached);
         else await request('set_panel_attachment', {attached:!attached});
-      }, 'fw-rail-tab fw-rail-dock fw-rail-bottom' + (attached ? ' fw-on' : '')) : null;
+      }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
     const settingsTab = iconAction('gear', 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
-    }, 'fw-rail-tab' + (dockTab ? '' : ' fw-rail-bottom') + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
-    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),...(dockTab?[dockTab]:[]),settingsTab);
+    // Under a break, the padlock: it locks and unlocks the Panel's layout.
+    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
+      layoutUnlocked = !layoutUnlocked; selected = null; render();
+    }, 'fw-rail-tab fw-rail-lock fw-state' + (layoutUnlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
+    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),
+      node('div',null,'fw-rail-break fw-rail-bottom'),lock,...(dockTab?[dockTab]:[]),settingsTab);
     // Collapsed, no module is open: no tab shows as the open one.
     if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
       tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
@@ -145,25 +151,18 @@
     if (diagnosticsTimeElement) header.classList.add('fw-diagnostics-head');
     const appPage = ['home','add','edit','folder_edit'].includes(page);
     const back = appPage && page !== 'home' ? iconAction('back', 'Back to Apps', () => { page = 'home'; render(); }, '', 'tab') : null;
-    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock',
-      layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
-        layoutUnlocked = !layoutUnlocked; selected = null; render();
-      });
-    lock.classList.add('fw-state');
-    if (!layoutUnlocked) lock.classList.add('fw-on');
-    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
     const add = iconAction('plus', 'Add app or folder', () => { page = 'add'; addMode = 'app'; addChoice = ''; addName = ''; addIcon = null; resetIconPicker(); error = ''; appPickerOpen = false; locationOpen = false; render(); }, 'fw-tab' + (page === 'add' ? ' fw-active' : ''), 'tab');
     const close = iconAction('close', 'Close ' + title.textContent + ' module', () => {
       leavePage();
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(page!=='bracer'&&page!=='visor'&&!desktopControls?[lock]:[]),...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      ...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. Panel ' +
-      'and Bracer changes are kept on this PC and sent when it answers again; other changes wait for it.', 'fw-error fw-offline'));
+    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. ' +
+      'Changes to them are kept on this PC and sent when it answers again.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();

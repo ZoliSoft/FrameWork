@@ -220,13 +220,15 @@ class DiagnosticRpcTests(unittest.IsolatedAsyncioTestCase):
             sample = {'sampled_at': 100, 'system': {'battery': {}},
                       'connection': {'interface': 'wlan0'}}
             cooling = {'rpm_estimate': 4200, 'pwm': 40, 'pwm_max': 98, 'fan_alarm': 0,
-                       'hottest': {'sensor': 'cpu', 'celsius': 50.5}}
+                       'hottest': {'sensor': 'cpu', 'celsius': 50.5},
+                       'temperatures_c': {'cpu0_thermal': 48.5, 'cpu7_thermal': 50.5, 'gpuss0_thermal': 44.0}}
             with patch('framework.rpc.system.diagnostic_collect', return_value=(sample, (10, 5))), \
                     patch.object(FrameWork, 'cooling_status', return_value=cooling), \
                     patch('framework.server.read_indicator', return_value=[]):
                 result = await app.rpc('main', {'action': 'diagnostics_status'})
             self.assertEqual(result['system']['fan']['rpm'], 4200)
             self.assertEqual(result['system']['temperature_c'], 50.5)
+            self.assertEqual((result['system']['cpu_temp_c'], result['system']['gpu_temp_c']), (50.5, 44.0))
             self.assertEqual(result['connection']['framework']['dashboard'], False)
             self.assertEqual(result['connection']['stream_telemetry']['state'], 'unavailable')
             self.assertIn('diagnostics', app.store.state['modules'])
