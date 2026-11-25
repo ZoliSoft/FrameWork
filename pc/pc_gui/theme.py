@@ -2,15 +2,15 @@
 import json
 import os
 import time
-import uuid
 from pathlib import Path
 from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER
-from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, HERE, ICON, ICON_TEMPLATE, SSH_SHARED,
+from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, ICON_TEMPLATE, SSH_SHARED,
                      frame_state_serial, parse_frame_status, parse_frame_theme)
 from .offline import offline_frame, offline_sync
+from .saved_theme import install_icon, save_theme
 from .widgets import action_icon, render_icon, themed_svg
 
 
@@ -88,40 +88,36 @@ class ThemeMixin:
 
     def _apply_icon(self, colors, persist):
         palette = tuple(colors[key] for key in ('blue', 'accent', 'surface-raised', 'text'))
-        if palette == self._icon_palette and (not persist or self._persisted_palette == palette or ICON_TEMPLATE.parent != HERE):
-            return
-        svg = themed_svg(ICON_TEMPLATE.read_text('utf-8'), colors)
-        icon = render_icon(svg)
-        self.setWindowIcon(icon)
-        QApplication.instance().setWindowIcon(icon)
-        self.logo.setPixmap(icon.pixmap(48, 48))
-        self._icon_palette = palette
-        if persist and ICON_TEMPLATE.parent == HERE and ICON.parent == HERE:
-            try:
-                if ICON.read_text('utf-8') == svg:
-                    self._persisted_palette = palette
-                    return
-            except FileNotFoundError:
-                pass
-            temp = ICON.with_name(ICON.name + '.' + uuid.uuid4().hex + '.tmp')
-            try:
-                temp.write_text(svg, encoding='utf-8')
-                os.chmod(temp, 0o644)
-                os.replace(temp, ICON)
-                self._persisted_palette = palette
-            finally:
-                temp.unlink(missing_ok=True)
+        if palette != self._icon_palette:
+            icon = render_icon(themed_svg(ICON_TEMPLATE.read_text('utf-8'), colors))
+            self.setWindowIcon(icon)
+            QApplication.instance().setWindowIcon(icon)
+            self.logo.setPixmap(icon.pixmap(48, 48))
+            self._icon_palette = palette
+        if persist and palette != self._persisted_palette:
+            install_icon(colors)
+            self._persisted_palette = palette
 
-    def apply_theme(self, name, colors, persist_icon=False):
+    def _save_theme(self, name, colors):
+        """The theme and the icon in its colours, kept for when the Frame is away."""
+        try:
+            save_theme(name, colors)
+        except OSError as exc:
+            self.message.setText('Could not save the theme on this PC: ' + str(exc))
+        try:
+            self._apply_icon(colors, True)
+        except (OSError, ValueError) as exc:
+            self.message.setText('Could not update the FrameWork icon: ' + str(exc))
+
+    def apply_theme(self, name, colors, save=False):
         # Called on every Frame state reply (every few seconds; more on the Bracer view). Restyling
         # repolishes every widget, which cost up to 16% of a core with nothing changing.
         applied = (name, tuple(sorted(colors.items())))
         if applied == getattr(self, '_applied_theme', None):
-            if persist_icon:  # the first Frame reply saves the icon even if the palette matched
-                try:
-                    self._apply_icon(colors, True)
-                except (OSError, ValueError) as exc:
-                    self.message.setText('Could not update the FrameWork icon: ' + str(exc))
+            # The first Frame reply saves it even if the window already shows it.
+            if save and applied != getattr(self, '_saved_theme', None):
+                self._saved_theme = applied
+                self._save_theme(name, colors)
             return
         self._applied_theme = applied
         self.theme_name, self.colors = name, dict(colors)
@@ -269,17 +265,21 @@ class ThemeMixin:
         for button, kind in self._symbol_buttons:
             button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
-        try:
-            self._apply_icon(colors, persist_icon)
-        except (OSError, ValueError) as exc:
-            self.message.setText('Could not update the FrameWork icon: ' + str(exc))
+        if save:
+            self._saved_theme = applied
+            self._save_theme(name, colors)
+        else:
+            try:
+                self._apply_icon(colors, False)
+            except (OSError, ValueError) as exc:
+                self.message.setText('Could not update the FrameWork icon: ' + str(exc))
         self._set_frame_status(self.connection_label.text() == 'Connected', self._battery)
         self._update_dashboard_widgets()
 
     def _theme_from_state(self, state):
         try:
             name, colors = parse_frame_theme(json.dumps(state['config']).encode())
-            self.apply_theme(name, colors, persist_icon=True)
+            self.apply_theme(name, colors, save=True)
             custom = state['config']['modules']['customization']
             folders_changed = False
             for kind, field in (('transfer', 'transfer_folder'), ('logs', 'logs_folder'),
@@ -343,9 +343,10 @@ class ThemeMixin:
             self._frame_state_changed(frame_state_serial(raw))
             first = self.frame_config is None
             self.frame_config = config
+            offline_frame(self).remember_config(host, config)
             self.frame_version = version
             self._refresh_update_offer()
-            self.apply_theme(name, colors, persist_icon=True)
+            self.apply_theme(name, colors, save=True)
             self._set_frame_status(True, battery)
             if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
                 self.frame_folder_edit.setText(self._frame_transfer_folder())

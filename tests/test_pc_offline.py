@@ -9,7 +9,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -28,6 +28,23 @@ def frame_state():
 
 
 class OfflineStoreTests(unittest.TestCase):
+    def test_the_status_checks_settings_reach_the_remembered_state(self):
+        store = OfflineFrame(self.path)
+        config = {'modules': {'dock_folders': {'icon_size': 'large'}, 'customization': {'theme': 'hev'}}}
+        store.remember_config(HOST, config)
+        self.assertIsNone(store.state, 'no state to show the pages with')
+        store.remember(HOST, frame_state())
+        store.remember_config('steamos@other', config)
+        self.assertEqual(store.state, frame_state())
+        store.remember_config(HOST, config)
+        again = OfflineFrame(self.path)
+        self.assertEqual(again.state['config'], config)
+        self.assertIn('hev', [theme['id'] for theme in again.state['themes']])
+        self.assertEqual(again.state['panel_state'], frame_state()['panel_state'])
+        with patch.object(again, '_save') as save:
+            again.remember_config(HOST, config)
+        save.assert_not_called()
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

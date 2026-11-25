@@ -44,6 +44,7 @@ from pc_gui.widgets import (ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COL
                             set_pill, setting_row, settle_grid, themed_svg)  # noqa: F401
 from pc_gui.bridge import FrameBridge  # noqa: F401
 from pc_gui.install_dialog import FrameInstallDialog  # noqa: F401
+from pc_gui.saved_theme import saved_theme
 from pc_gui.placement import ensure_window_rule
 from pc_gui.dashboard import DashboardMixin
 from pc_gui.files import FilesMixin
@@ -63,8 +64,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.setWindowIcon(QIcon(str(ICON)))
         self.resize(1080, 780)
         self.setMinimumSize(780, 580)
-        self.colors = dict(CLASSIC_COLORS)
-        self.theme_name = 'Classic'
+        # The Frame's theme as this PC last saw it, until the Frame answers.
+        saved = saved_theme()
+        self.theme_name, self.colors = saved or ('Classic', dict(CLASSIC_COLORS))
         settings = read_settings()
         self.frame_host = settings['frame_host']
         self.pc_folder = settings['pc_folder']
@@ -120,7 +122,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_listing = None
         self._build()
         self._refresh_pc_files()
-        self.apply_theme('Classic', self.colors)
+        self.apply_theme(self.theme_name, self.colors, save=saved is not None)
         self.status_timer = QTimer(self)
         self.status_timer.timeout.connect(self.refresh_status)
         self.status_timer.start(5000)

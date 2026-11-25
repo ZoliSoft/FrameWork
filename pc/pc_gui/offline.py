@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QTimer
+from customization import theme_catalog
 from .common import FRAME_RPC_COMMAND, SSH_SHARED, STATE_DIR
 
 OFFLINE_FILE = STATE_DIR / 'frame_offline.json'
@@ -110,6 +111,15 @@ class OfflineFrame:
         self._for(host)
         self.state = copy.deepcopy(state)
         self._save()
+
+    def remember_config(self, host, config):
+        """The settings the Frame just sent on their own (the status check): the remembered state
+        takes them, so its pages show the same theme as the window while the Frame is away."""
+        if host == self.host and self.state is not None and self.state.get('config') != config:
+            self.state['config'] = copy.deepcopy(config)
+            # The pages take the colours from the theme list that comes with the state.
+            self.state['themes'] = theme_catalog(config.get('modules', {}).get('customization', {}))
+            self._save()
 
     def shown(self, host, state=None, offline=False):
         """What Frame Controls shows: `state` (or the remembered one) with the queued changes on it.

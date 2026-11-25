@@ -1,4 +1,4 @@
-# FrameWork v1.1.1-beta.1
+# FrameWork v1.1.1-beta.2
 
 Current development priorities and implementation status: [master roadmap v0.6](docs/FrameWork_Master_Roadmap_v0.6.md).
 
@@ -6,7 +6,7 @@ FrameWork is an independent Steam Frame customization platform. This release pro
 an **installable user-space service, built-in module registry, and Panel and Folders
 prototype**. It is not affiliated with Valve or Framey.
 
-**Status: v1.1.1-beta.1 beta source (tagged on `dev`; updates from the PC app); hardware acceptance remains open.**
+**Status: v1.1.1-beta.2 beta source (tagged on `dev`; updates from the PC app); hardware acceptance remains open.**
 The newest local release tag is v1.0.21. See the [November 12 state review](docs/history/STATE_REVIEW_2026-11-12.md)
 for live configuration, deployment gaps and validation results.
 
@@ -216,7 +216,7 @@ Its optional native OpenVR panel uses Qt WebEngine and a private child-process p
 not open a network port. The installer builds the native panel whenever the Frame has the
 build dependencies. Set `FRAMEWORK_NATIVE_OVERLAY=skip` to keep the dashboard fallback.
 It does not enable developer debugging,
-forward ports, or install packages. If the puzzle-piece button doesn't show,
+forward ports, or install packages. If the FrameWork button doesn't show,
 use `doctor` before changing anything.
 No SteamVR restart is performed by the installer. If preflight or health checks fail,
 restart SteamVR using its own interface and rerun the installer after reviewing the
@@ -224,7 +224,7 @@ diagnostic output.
 
 ### Using the FrameWork panel
 
-1. Select the **puzzle piece inside an octagon** in Steam's bottom bar to
+1. Select the **two nested octagons** in Steam's bottom bar to
    open the panel. Select it again to close it. Hovering shows **FrameWork**. The
    control is grey while closed and glows purple while open. The native renderer is
    preferred when installed; the Steam dashboard panel is its fallback. Visibility and
@@ -300,7 +300,7 @@ systemctl --user stop framework.service
 ```
 
 Expected: original icons are restored, the native panel closes, and FrameWork's
-puzzle-piece control disappears.
+bar button disappears.
 In case of a service crash, browser-side watchdogs expire after about 18 seconds
 without a heartbeat, remove FrameWork controls, and restore original display styles.
 If Steam has removed or replaced its DOM, restoring the page resets injected state.
@@ -353,7 +353,7 @@ system-wide for this prototype.
 
 FrameWork does **not** guarantee that Valve's unsupported internal DOM structure will
 remain unchanged. A future major SteamOS update could need a selector repair. This is
-why headset acceptance remains required for this v1.1.1-beta.1 development build.
+why headset acceptance remains required for this v1.1.1-beta.2 development build.
 
 ## Local test commands (development computer)
 

@@ -132,6 +132,21 @@ python3 "$dest/framework_pc.py" --pairing
 systemctl --user daemon-reload
 systemctl --user enable framework-pc.service
 systemctl --user enable framework-pc-gui.service
+# Before the tray starts: it gives this entry the icon in the saved theme's colours.
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+install -d "$apps"
+cat > "$apps/org.framework.PCCompanion.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=FrameWork PC
+GenericName=Steam Frame companion
+Comment=Open the FrameWork workstation controls
+Exec=/usr/bin/python3 $dest/framework_gui.py
+Icon=$dest/framework.svg
+Terminal=false
+Categories=Utility;Settings;
+StartupWMClass=org.framework.PCCompanion
+DESKTOP
 if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" != 1 ]]; then
   restarted=true
   systemctl --user restart framework-pc.service
@@ -157,20 +172,6 @@ if s.waitForConnected(250):
     exit 1
   fi
 fi
-apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-install -d "$apps"
-cat > "$apps/org.framework.PCCompanion.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=FrameWork PC
-GenericName=Steam Frame companion
-Comment=Open the FrameWork workstation controls
-Exec=/usr/bin/python3 $dest/framework_gui.py
-Icon=$dest/framework.svg
-Terminal=false
-Categories=Utility;Settings;
-StartupWMClass=org.framework.PCCompanion
-DESKTOP
 committed=true
 if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" == 1 ]]; then
   echo 'PC companion files installed. Application Restart is required to apply the update.'

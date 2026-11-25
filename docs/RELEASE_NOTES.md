@@ -1,3 +1,24 @@
+# FrameWork v1.1.1-beta.2 (beta): your theme with the Frame away, and a new icon
+
+A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.
+
+- **The PC app keeps your theme while the Frame is away.** It opened in Classic blue until the Frame
+  answered; it now keeps the Frame's last theme on this PC and opens in it, and its Systems pages show
+  the same theme while the Frame is away.
+- **One colour for every PC icon:** the window, tray, taskbar and app launcher icons all take that
+  theme, and an update no longer sets them back to blue. Each colouring of the launcher icon has a
+  file of its own, so the desktop does not go on showing the old colours.
+- **A new icon:** two nested octagons replace the puzzle piece, on Steam's bar, the Bracers, the
+  Visor, the monitors' header (from the next SteamVR start) and the PC app.
+- **One icon file:** nothing draws the icon from code any more. The Frame and the PC each read their
+  own copy of `native/framework.svg`; `docs/ICON.md` is the brief for changing it.
+- **Monitors in Passthrough** is one switch. On, monitors stay solid in passthrough and SteamVR's
+  camera at the room's edge, which drew over monitors past the play area, is off.
+- **Frame Rate** on the headset's Monitors page is compact: its choices across the card and the live
+  rates in one line.
+- **Move Modules hides again:** locking the Visor after moving modules turns interaction off again
+  when unlocking turned it on, so Look modules hide as they should.
+
 # FrameWork v1.1.1-beta.1 (beta): eye tracking that holds its aim
 
 A beta, tagged on `dev`. Hardware acceptance is open: the changes below were measured on the Frame,

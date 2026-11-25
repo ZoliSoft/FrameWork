@@ -21,6 +21,7 @@ from PySide6.QtNetwork import (QLocalServer, QLocalSocket, QNetworkAccessManager
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from . import common
 from .common import ICON, PORT, take_reopen
+from .saved_theme import install_icon, saved_theme
 
 GUI = Path(__file__).resolve().parent.parent / 'framework_gui.py'
 # The window's exit status for "end FrameWork PC": Keep Running in the Tray is off, or there is no
@@ -266,6 +267,16 @@ class Tray(QObject):
                               'FrameWork PC', str((data.get('repair') or {}).get('message') or 'Restarting Steam…')))
 
 
+def restore_icon():
+    """The icon in the saved theme's colours: an update leaves it as drawn."""
+    saved = saved_theme()
+    try:
+        if saved:
+            install_icon(saved[1])
+    except (OSError, ValueError) as exc:
+        print('Could not update the FrameWork icon:', exc, file=sys.stderr)
+
+
 def application():
     app = QApplication(sys.argv[:1])
     app.setApplicationName('FrameWork PC')
@@ -301,6 +312,8 @@ def main(app, tray_start):
         QLocalServer.removeServer(name)
         if not server.listen(name):
             raise RuntimeError('Cannot start the FrameWork GUI socket')
+    restore_icon()
+    app.setWindowIcon(QIcon(str(ICON)))
     tray = Tray(server)
     # After a PC companion update the restarted service starts in the tray; the updater asks for
     # the window to come back.

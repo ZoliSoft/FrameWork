@@ -777,10 +777,11 @@ class PcGuiTests(unittest.TestCase):
         from unittest.mock import Mock
         colors = {'accent': '#ff9f43', 'text': '#ffffff'}
         fake = SimpleNamespace(_applied_theme=('Classic', tuple(sorted(colors.items()))), setStyleSheet=Mock(),
-                               _apply_icon=Mock(), message=Mock())
-        Window.apply_theme(fake, 'Classic', dict(colors), persist_icon=True)
+                               _save_theme=Mock(), message=Mock())
+        for _ in range(2):
+            Window.apply_theme(fake, 'Classic', dict(colors), save=True)
         fake.setStyleSheet.assert_not_called()
-        fake._apply_icon.assert_called_once_with(colors, True)
+        fake._save_theme.assert_called_once_with('Classic', colors)  # the first reply only
 
     def test_theme_replaces_the_desktop_accent(self):
         # Breeze drew keyboard focus under a tab's name in the desktop's accent colour (purple here).

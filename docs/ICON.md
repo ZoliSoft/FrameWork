@@ -90,6 +90,6 @@ FrameWork themes the icon by swapping four specific colours. Use these exact hex
 - **`drawIcon`** (in `bar.js` and `ui/03-widgets.js`, kept identical by a test): builds the SVG with the role colours as CSS variables `--fw-icon-face`, `--fw-icon-blue`, `--fw-icon-accent` and `--fw-icon-edge`. Each place sets these variables to theme the icon.
 - **Native code reads the file directly:**
   - The Bracer and Visor read it with `QSvgRenderer` and swap the role colours.
-  - The PC app recolours its window icon with `themed_svg`.
+  - The PC app recolours its window, tray and launcher icons with `themed_svg`, in the Frame's last theme. The launcher entry names a file of its own for each colouring (`icons/framework-<hash>.svg`, `pc/pc_gui/saved_theme.py`), so desktops that keep icons by path show the new one.
   - The Monitors helper renders the PC's `framework-template.svg` as a white mark (`pc/native/screens_icon.hpp`).
 - **Tests:** `tests/test_app_icon.py` checks the requirements, and fails if any code draws its own copy of the icon.

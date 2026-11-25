@@ -48,7 +48,7 @@ A check is accepted when its latest result is a pass. A later change to its area
 
 ## P · The Panel in the headset
 
-- **P-01** One themed puzzle piece in an octagon is on the Steam bar; no separate folder buttons.
+- **P-01** The Steam bar shows one FrameWork button with two themed, nested octagons and no separate folder buttons.
   Hovering shows `FrameWork`; it has no outer border when closed and is lit only while open or
   hovered. Presses alternate open and closed. It opens as the navigation rail alone (no tab marked
   open), whatever was open last; choosing a module slides the Panel out of the rail, and a second
@@ -157,7 +157,7 @@ A check is accepted when its latest result is a pass. A later change to its area
 - **B-11** Easy Setup → Mirror to Secondary (or Mirror Primary on the secondary) puts the other
   Bracer on the other arm as the mirror image of the primary: where it sits, its body and handle;
   its buttons stay.
-- **B-12** The FrameWork button's puzzle piece shows no black bars, folded and open, on both arms
+- **B-12** The FrameWork button's nested octagons show no black bars, folded and open, on both arms
   (it now stands 2 mm off the cuff; if bars remain, note the angle and whether Edit Bracer is on).
 
 ## K · Controls
@@ -302,6 +302,9 @@ are the ones the headset decides.
   and settings) from what the Frame last sent; Panel and Bracer changes made then show at once,
   are kept across closing the window, and reach the Frame by themselves once it answers (Settings
   in the headset shows them; a refused change is named in the window's message).
+- **D-12** With the Frame off or asleep, FrameWork PC opens in the Frame's last theme; the window,
+  tray, taskbar and app launcher icons are the nested octagons in that theme's colours, also right
+  after an update. Changing the theme with the Frame on changes all of them.
 
 ## R · Persistence and recovery
 
