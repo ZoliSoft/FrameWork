@@ -112,6 +112,7 @@ class FakeWindows:
         fake.registry = lambda key, name: self.registered.get((key, name))
         fake.registry_keys = lambda key: [k.rsplit('\\', 1)[1] for k, name in self.registered
                                           if name == 'Running' and k.startswith(key + '\\')]
+        fake.documents = lambda: None
         fake.close_windows = lambda pids: self.closed.extend(pids)
         return fake
 

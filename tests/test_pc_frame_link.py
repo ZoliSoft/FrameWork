@@ -1,5 +1,4 @@
 """One connection to the Frame carries every request: matched answers, loss, idle and older Frames."""
-import json
 import os
 import sys
 import tempfile

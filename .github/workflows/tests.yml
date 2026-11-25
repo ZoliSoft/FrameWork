@@ -51,6 +51,7 @@ jobs:
       - name: Companion service and Windows parts
         run: python -m unittest -v tests.test_pc_hostos
       - name: The window opens
+        if: success() || failure()
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
