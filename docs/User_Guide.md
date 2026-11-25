@@ -1,0 +1,178 @@
+# FrameWork User Guide
+
+FrameWork runs on Steam Frame. Its optional PC Companion can configure the headset over SSH and adds desktop utilities and monitor streaming. The examples in this guide use a connected Frame’s live configuration as shown in the PC app. Private details are covered in black.
+
+- [Installation and pairing](#install-on-steam-frame)
+- [Panel, apps and folders](#panel-apps-and-folders)
+- [Command Bar, Bracers and Visor](#command-bar)
+- [Modules and customization](#modules-and-customization)
+- [PC utilities and Monitors](#pc-utilities)
+- [Configuration, backups and updates](#configuration-and-backups)
+- [Troubleshooting and removal](#troubleshooting)
+
+## Install on Steam Frame
+
+1. Enable Developer Mode and open Desktop Mode on the Frame. Keep SteamVR running so the installer can check Steam’s interface. A first install builds native helpers on the Frame and uses the compiler and Qt development libraries available on supported SteamOS setups. The installer names any missing dependency.
+2. Download `FrameWork-Frame.run` and `SHA256SUMS` from the same release. The `.run` already contains the Frame archive. [GitHub releases](https://github.com/ZoliSoft/FrameWork/releases)
+3. In Konsole, change to the download folder and run as `steamos`, without sudo.
+
+   ```sh
+   cd ~/Downloads
+   sha256sum --ignore-missing -c SHA256SUMS &&
+   bash FrameWork-Frame.run
+   ```
+
+   The installer checks the Steam main and bar pages and verifies that Steam’s debugger is limited to loopback. It then checks that the FrameWork service reaches both pages. During an update the Panel may close and reopen as the FrameWork service restarts.
+4. In the headset, select the FrameWork octagon in Steam’s bar. It opens the navigation rail. Select a module to slide out the Panel.
+
+If you already use the PC Companion, its **Updates → Install FrameWork** action can guide an install over SSH. The standalone installer works in a logged-in Frame session without the PC app.
+
+### Set up the PC Companion
+
+The Linux source installer needs Python 3, PySide6 with Qt WebEngine and WebChannel, OpenSSH and systemd user services. The optional Monitors helper has additional native build and desktop portal requirements. The source installer builds it when requested or when updating a previously installed helper. [Monitors design and requirements](MULTI_MONITOR_DESIGN.md)
+
+1. Download the release’s `FrameWork-PC-<tag>.tar.gz` and `SHA256SUMS`. Verify the archive with `sha256sum --ignore-missing -c SHA256SUMS`, then extract it and run `bash pc/install-pc.sh` from the extracted folder.
+2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC Companion → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
+3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
+4. After connecting, use **Systems** to edit the Panel, Bar, Bracers or Visor. The VR Preview reflects the active Frame configuration. **Settings → FrameWork** contains shared settings. **Settings → PC Companion** contains connection, directories, backups, Monitors and other workstation controls.
+
+![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
+
+The Dashboard shows connection and battery status and can show more modules. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
+
+## Panel, apps and folders
+
+![Panel controls and live Frame configuration in the PC companion’s VR Preview](images/panel.png)
+
+| Action | Control |
+| --- | --- |
+| Open or close | Select the FrameWork octagon in Steam’s bar. Select a rail button to open its module. Select it again or use the module’s close control to fold the Panel back to the rail. |
+| Move, resize or dock | Grab the top handle to move or the corner to resize. Drop the Panel beside a window to dock where supported. Use Panel settings to adjust the gap or reset its placement. |
+| Add an app or a folder | Open **Apps**, select **+**, then choose **App** or **Folder**. Pick a destination for the app and optionally give it a display name. |
+| Organize | Unlock the Panel’s padlock. Drag tiles to reorder or drop them on folders to move them. Hold an app tile to open its settings. Use the trash target to remove its assignment. |
+| Hide assigned Steam icons | In Panel settings, enable **Hide Original Icons**. It starts off. Turn it off to restore the original icons. |
+| Bring back an item you ignored | In Panel settings, expand **Ignored Apps** and select **Restore** next to the entry. |
+
+Select an open app to bring it forward. A program from Steam’s launch menu can still be launched when closed. A tile for a transient window may be unavailable when that window is closed. Controller trigger selects items, the thumbstick scrolls, and text fields use SteamVR’s keyboard.
+
+## Command Bar
+
+Use **Settings → Bar** on the Frame or **Systems → Bar** in the PC app. Choose which controls appear and where the Bar sits. Detach the Bar to move and resize it separately. Use **Return Command Bar** in Bar settings to recover it to the Panel.
+
+The Bar can show battery and clock, audio and microphone controls, Steam notifications, and streaming controls and readings. Available actions depend on the current devices and streaming session. Marking notifications read or stopping streaming changes Steam state.
+
+![Bar settings and preview from the connected Frame](images/bar.png)
+
+## Bracers
+
+Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC Companion. Each arm can have its own fit and buttons.
+
+1. Pick **Primary** or **Secondary**, choose an arm, and enable **Show This Bracer**.
+2. Use **Fit** to position and size the Bracer. **Easy Setup** can mirror the body fit to the other arm.
+3. Open **Buttons** to assign modules to the eight rails. Use **Panel** to set the wrist Panel’s size and text. Use **Behavior** to set retraction.
+4. In the headset, press the FrameWork button on the Bracer to extend or retract it. A module button opens that module above the arm. Use **Edit Bracer** to arrange it in the headset.
+
+![Bracer rail editing and preview from the connected Frame](images/bracer.png)
+
+## Visor
+
+Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, choose its modules, then set their placement, opacity and visibility. Visor content stays fixed in your field of view. **Move Modules** lets you arrange cards in the headset.
+
+- Set the **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
+- Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and use the calibration controls before relying on gaze. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
+- The Visor’s FrameWork button can open its own Panel. The dashboard Panel and the wrist Panel are independent surfaces.
+
+![Visor settings and fixed-in-view card preview from the connected Frame](images/visor.png)
+
+## Modules and customization
+
+Enable modules in the Frame’s **Settings → General** or the PC app’s **Settings → FrameWork**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported.
+
+| Module | What it does |
+| --- | --- |
+| Apps | Organizes Steam apps, folders and launch targets. |
+| Customization | Changes themes, optional system-wide colors, keyboard appearance, startup videos and splash images. |
+| Controls | Maps supported aux-button presses, controller knocks and headset taps. Test one binding at a time and calibrate knocks in the Controls module. |
+| Diagnostics | Shows Frame readings, performance and conflicts. Use it with **Utilities → Pull Logs** when investigating a failure. |
+| Devices | Shows device connection status. |
+| Cooling | Shows fan and temperature readings. **Stock** uses Valve’s fan control. Custom fan profiles require the optional privileged Cooling controller. |
+| Tweaks | Exposes supported SteamVR options, including streaming and eye-tracking settings. Some headset-side settings apply only during streaming or to the next stream. |
+| Monitors | Manages streamed physical and virtual PC displays on supported Linux systems. |
+
+In **Customization**, preview a theme and apply it when ready. The PC app and FrameWork surfaces follow the active palette. **Apply System-Wide** extends a supported theme to more Steam surfaces. The **Keyboard** settings configure SteamVR’s keyboard styling. Select **Off** to return that keyboard to its usual appearance. Place custom startup WebM videos or splash PNGs in the applicable configured folders, then preview and select them in Customization.
+
+![Customization settings showing the active Frame theme](images/customization.png)
+
+The optional Cooling controller is installed separately and requires sudo. If you use it, select
+**Stock**, then restore Valve’s stock fan service before uninstalling FrameWork. [Cooling setup and checks](COOLING_FIRST_TEST.md)
+
+```sh
+sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh --restore-stock
+```
+
+## PC utilities
+
+In **Utilities**:
+
+- Use **Send to Frame** or **Get from Frame** to move text between clipboards.
+- Set each transfer folder above its file list. Use the arrows to copy selected files. **Cancel** saves the partial transfer, **Resume** continues it, and the SHA-256 check runs before the destination is replaced. When a filename already exists, choose **Replace**, **Keep Both** or **Skip**.
+- Use **Pull Logs** to collect a ZIP of PC and Frame diagnostics. Review it before sharing.
+
+### Monitors
+
+Enable **Frame Integration** in **Settings → FrameWork → Monitors** and the **PC Capture Service** in **Settings → PC Companion → Monitors**. Start streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+
+Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. Virtual displays and controller input depend on the Linux compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources. [Monitors requirements and design](MULTI_MONITOR_DESIGN.md)
+
+## Configuration and backups
+
+![PC Companion settings with private details covered](images/pc-settings.png)
+
+| Data | Default location |
+| --- | --- |
+| Frame layout, modules and theme | `~/.config/framework/layout.json` on the Frame. Configuration recovery uses a previous valid copy if available. |
+| Panel placement | `~/.config/framework/native_panel.json` on the Frame. Use **Reset Panel** to return to the default placement. |
+| PC Companion preferences | `~/.config/framework-pc/gui.json` on Linux. Use **Settings → PC Companion** to change them. |
+| User files | `~/Documents/FrameWork` on each device. Set the roots under **Settings → PC Companion → Folders**. |
+
+The default content directories are `Transfer`, `Logs`, `Boot_Videos`, `Splash_Images` and
+`Screenshots`, where applicable. Use **Back Up Configuration** or **Restore Backup** in PC
+Companion settings. The backup ZIP goes under `Backups` in the PC content root. You can back up
+the PC alone while the Frame is unavailable. Keep pairing files and local credentials private.
+
+The PC app uses SSH to reach the Frame’s local configuration service. The Frame checks the
+paired PC’s certificate for companion requests. Steam UI integration runs on the Frame itself.
+The PC app displays saved configuration when the Frame is away and uses the live connection for
+requests such as file transfers, clipboard sharing and health readings.
+
+### Update FrameWork
+
+![The PC companion’s Updates page](images/updates.png)
+
+- On the PC, open **Updates** and choose **Stable** or **Beta**. **Check for Updates** compares the two installed versions separately. **What’s New** shows the changes for the offered version. A PC update stages its files before asking you to restart the app.
+- In the headset, open **Settings → Updates**. Check, download, then confirm the install. The FrameWork service restarts and the Panel reopens when ready.
+- If an update cannot be downloaded from the Frame, use the PC Companion or download the standalone installer from the release page.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| The Panel doesn’t appear | Keep SteamVR and its dashboard running. Run the Frame diagnostic below, then check whether you can reach the navigation rail from Steam’s bar. |
+| PC Companion says the Frame is unavailable | Wake the Frame. Check the network and SSH address in **Frame Connection**. Use the connection wizard if SSH access hasn’t been established. |
+| Installer fails preflight | Read the reason it reports. Run it from the logged-in Frame Desktop Mode session as `steamos`. Keep Steam’s debugger on loopback. |
+| Monitors cannot capture or accept input | Check both Monitors switches and the desktop portal permissions. Verify the streaming session and see the Monitors requirements. |
+| A fan conflict is reported | Return to **Stock** and verify which service owns fan control before changing Cooling. |
+
+For an installed Frame, run these in the Frame terminal:
+
+```sh
+python3 ~/.local/share/framework/current/frameworkctl.py doctor
+systemctl --user status framework.service --no-pager
+journalctl --user -u framework.service -b -n 80 --no-pager
+```
+
+To stop it temporarily, run `systemctl --user stop framework.service`. Select **FrameWork** from the Frame’s app menu or run `systemctl --user start framework.service` to bring it back. On the PC, `systemctl --user status framework-pc.service framework-pc-gui.service` checks the companion and tray.
+
+### Remove FrameWork from the Frame
+
+Download `uninstall.sh` and `SHA256SUMS` from the same release. Verify the download, then run `bash uninstall.sh` as `steamos`. This removes the user service and installed files and preserves your layout and pairing. If you installed the optional Cooling controller, restore Valve’s stock fan service first. [Release assets](https://github.com/ZoliSoft/FrameWork/releases) · [Cooling setup and recovery](COOLING_FIRST_TEST.md)
