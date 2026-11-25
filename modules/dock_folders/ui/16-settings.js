@@ -700,7 +700,8 @@
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
       }
     });
-    group('GitHub Access', () => {
+    // Only while GitHub wants a key: once the repository is public, its release files are everyone's.
+    if (check.needs_key || u.key && check.access !== 'public') group('GitHub Access', () => {
       if (u.key) {
         setting('Update Key', null, 'GitHub lets the Frame read FrameWork’s releases with this key once it is added, read-only, to ' +
           u.deploy_keys_page + ' (Add deploy key). The PC app’s Updates tab can copy it.');
@@ -709,7 +710,7 @@
         setting('Update Key', action('Make Update Key', () => frameUpdateAction('frame_update_key'), check.needs_key ? 'fw-primary' : '', busy),
           'Needed while FrameWork’s repository is private: a read-only key that lets this Frame download releases from GitHub.');
       }
-    }, check.access === 'key' ? 'Using the update key' : check.access === 'public' ? 'Public' : '');
+    }, check.access === 'key' ? 'Using the update key' : '');
   }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}

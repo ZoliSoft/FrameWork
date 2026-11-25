@@ -116,6 +116,7 @@ install -m 644 "$here/../modules/dock_folders/main_ui.js" "$dest/main_ui.js"
 install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
 install -m 644 "$here/../framework/desktop_utilities.py" "$dest/desktop_utilities.py"
 install -m 644 "$here/frame_install.py" "$dest/frame_install.py"
+install -m 644 "$here/../framework/release_files.py" "$dest/release_files.py"
 tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh
 install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
@@ -124,7 +125,7 @@ install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
 install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
 install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/release_files.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

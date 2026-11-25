@@ -35,6 +35,30 @@ newer than the installed version, so every release needs its section there.
 
 A tag is never moved or reused once pushed: a mistake gets the next number.
 
+## Steam Frame installer
+
+The release workflow uploads `FrameWork-Frame.run` and its entry in `SHA256SUMS` alongside the
+archives used by the in-app updater. Build the same files locally with
+`python3 tools/build_release.py OUT_DIR` from a clean checkout of the release commit.
+
+On the Steam Frame, download `FrameWork-Frame.run` and `SHA256SUMS` to the same folder. In Konsole
+in Desktop Mode, open that folder and run:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS
+bash FrameWork-Frame.run --check
+bash FrameWork-Frame.run
+```
+
+Run as the `steamos` user without sudo. The first command should report
+`FrameWork-Frame.run: OK`. The second checks the embedded archive. The installer runs the usual
+Steam access and readiness checks, builds native helpers when needed, and rolls back a failed update.
+
+For a reinstall test, download `uninstall.sh` from the same release and verify it with
+`SHA256SUMS`. Run `bash uninstall.sh` in Desktop Mode as `steamos`. This removes the installed
+service and releases and keeps the saved layout and pairing. If the optional root Cooling
+controller was installed, restore stock fan control before running the uninstaller.
+
 ## Checks before any tag
 
 - `python3 tools/run_tests.py` passes, and CI is green for the tagged commit.

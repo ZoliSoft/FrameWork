@@ -11,9 +11,8 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'pc'))
-import frame_install  # noqa: E402
 import framework_pc  # noqa: E402
-from framework import frame_updates  # noqa: E402
+from framework import frame_updates, release_files  # noqa: E402
 from framework.frame_updates import FrameUpdates  # noqa: E402
 from framework.screenshot_copy import ScreenshotCopier, pending  # noqa: E402
 
@@ -21,19 +20,13 @@ TAGS = (b'1\trefs/tags/v1.0.29\n2\trefs/tags/v1.0.30-beta.11\n3\trefs/tags/v1.0.
         b'4\trefs/tags/v1.0.30-test.1\n5\trefs/tags/v1.0.28\n')
 
 
-class ReleaseRulesTest(unittest.TestCase):
-    def test_the_frame_and_the_pc_read_releases_alike(self):
-        # The Frame has its own copy of the PC app's release rules (the PC folder is not installed there).
-        for channel in ('stable', 'beta'):
-            self.assertEqual(frame_updates.latest_release_tag(TAGS, channel), frame_install.latest_release_tag(TAGS, channel))
-        for value in ('1.0.30', 'v1.0.30-beta.2', '1.0.30-test.1', 'x', None, '1.0'):
-            self.assertEqual(frame_updates.version_tuple(value), frame_install.version_tuple(value))
-        manifest = json.dumps({'tag': 'v1.0.31', 'frame_version': '1.0.31', 'pc_version': '1.0.30'}).encode()
-        self.assertEqual(frame_updates.parse_release_manifest(manifest, 'v1.0.31'),
-                         frame_install.parse_release_manifest(manifest, 'v1.0.31'))
-        notes = '# FrameWork v1.0.31: b\n\nB.\n\n# FrameWork v1.0.30: a\n\nA.\n'
-        self.assertEqual(frame_updates.release_notes(notes, 'v1.0.31', '1.0.29'),
-                         frame_install.release_notes(notes, 'v1.0.31', '1.0.29'))
+class PrivateReleases:
+    """GitHub's answer while the repository is private: no files for anyone."""
+    def latest(self, _channel):
+        raise release_files.NotPublic('none')
+
+    def download(self, *_args):
+        raise release_files.NotPublic('none')
 
 
 class FakeGit:
@@ -97,7 +90,7 @@ class FrameUpdatesTest(unittest.IsolatedAsyncioTestCase):
         self.work.cleanup()
 
     def updates(self, git):
-        return FrameUpdates(self.root, self.cache, run=git)
+        return FrameUpdates(self.root, self.cache, run=git, releases=PrivateReleases())
 
     async def settle(self, updates):
         await updates.task

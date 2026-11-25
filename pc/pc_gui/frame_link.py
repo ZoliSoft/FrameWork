@@ -12,7 +12,7 @@ import itertools
 import json
 import time
 from PySide6.QtCore import QObject, QProcess, QTimer
-from .common import FRAME_RPC_COMMAND, SSH_SHARED
+from .common import FRAME_RPC_COMMAND, SSH_KEY, SSH_SHARED
 
 SSH_FAILED = 255      # ssh's own exit code: the Frame could not be reached
 FAILED = -1           # no answer in time, or no longer wanted
@@ -97,7 +97,7 @@ class FrameLink(QObject):
         return process
 
     def _open(self):
-        process = self.process = self._ssh(FRAME_RPC_COMMAND + ' --stream', STREAM_OPTIONS)
+        process = self.process = self._ssh(FRAME_RPC_COMMAND + ' --stream', [*SSH_KEY, *STREAM_OPTIONS])
         self.ready, self.buffer = False, bytearray()
         process.readyReadStandardOutput.connect(lambda: self._read(process))
         process.finished.connect(lambda code, status: self._ended(

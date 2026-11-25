@@ -1,0 +1,41 @@
+# A pushed tag's release files (tools/build_release.py), attached to its GitHub release: updates
+# download them. A beta is published at once; a stable release waits as a draft to be published.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          built="$(python tools/build_release.py out)"
+          test "$built" = "$TAG" || { echo "release.json says $built, the tag is $TAG"; exit 1; }
+          (cd out && sha256sum -c SHA256SUMS)
+          bash out/FrameWork-Frame.run --check
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Published only once every file is there: an update check must not find half a release.
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --draft --title "FrameWork $TAG" --notes-file out/release-page.md
+          rm out/release-page.md
+          gh release upload "$TAG" out/* --clobber
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --prerelease --draft=false ;;
+          esac

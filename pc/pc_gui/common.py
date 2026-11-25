@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import shlex
 import time
 import uuid
 import zipfile
@@ -74,6 +73,21 @@ def ssh_shared_options():
 
 
 SSH_SHARED = ssh_shared_options()
+
+
+# The key the guided connection made (first_contact.py); a user's own keys and ssh_config work as before.
+SSH_KEY_FILE = STATE_DIR / 'ssh/framework_rsa'
+SSH_KEY = []
+
+
+def use_ssh_key():
+    """Every ssh and scp from now on offers the app's own key (the lists are shared, so extended)."""
+    if SSH_KEY_FILE.is_file() and not SSH_KEY:
+        SSH_KEY.extend(['-i', str(SSH_KEY_FILE)])
+        SSH_SHARED.extend(SSH_KEY)
+
+
+use_ssh_key()
 
 
 # Seconds between Frame state checks while the window is hidden in the tray.
@@ -234,19 +248,15 @@ def read_settings(path=GUI_FILE):
             'tab_order': tab_order(data.get('tab_order') if isinstance(data, dict) else None)}
 
 
-# Transfers: rsync over the shared SSH connection. An interrupted file waits in this hidden folder
-# beside its destination, so a resume sends only what is missing.
+# An interrupted transfer (transfer.py) waits in this hidden folder beside its destination.
 PARTIAL_DIR = '.framework-partial'
 
 
 # While the Frame streams from this PC, transfers are held to this rate so the stream keeps its bandwidth.
-STREAM_BWLIMIT = '20m'
+STREAM_RATE = 20 * 1024 * 1024
 
 
 TRANSFER_STALL_MS = 120 * 1000
-
-
-TRANSFER_PROGRESS = re.compile(rb'([\d,]+)B?\s+(\d+)%\s+(\S+/s)')
 
 
 def streaming_from_this_pc(tables=('/proc/net/tcp', '/proc/net/tcp6')):
@@ -264,24 +274,6 @@ def streaming_from_this_pc(tables=('/proc/net/tcp', '/proc/net/tcp6')):
             if len(fields) > 3 and fields[3] == '01' and int(fields[1].rsplit(':', 1)[1], 16) in (27036, 27037):
                 return True
     return False
-
-
-def rsync_arguments(source, destination, limit=None):
-    ssh = shlex.join(['ssh', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                      '-o', 'ConnectTimeout=5'])
-    arguments = ['-s', '--partial-dir=' + PARTIAL_DIR, '--info=progress2', '-e', ssh]
-    if limit:
-        arguments.append('--bwlimit=' + limit)
-    return [*arguments, '--', source, destination]
-
-
-def transfer_progress(raw):
-    """(percent, rate) from the last progress line in rsync output, or None."""
-    found = TRANSFER_PROGRESS.findall(raw.replace(b'\r', b'\n'))
-    if not found:
-        return None
-    _bytes, percent, rate = found[-1]
-    return int(percent), rate.decode('ascii', errors='replace')
 
 
 def free_name(name, taken):

@@ -1,17 +1,22 @@
 """FrameInstallDialog: installing or updating FrameWork on the Frame from the PC."""
+import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
-from frame_install import (GITHUB_REPO, install_archive_name, installation_script, latest_release_tag,
-                           preflight_script)
+import hostos
+from frame_install import (SOURCE_VERSION, install_archive_name, installation_script, newer_release,
+                           preflight_script, version_tuple)
+from release_files import REPO
 from . import common
-from .common import INSTALL_BUNDLE, SSH_SHARED, request_reopen
+from .common import HERE, INSTALL_BUNDLE, SSH_SHARED, request_reopen
 
 # install.sh announces each stage on a line of its own; the dialog shows them as they arrive.
 STAGE_PREFIX = 'FrameWork install: '
@@ -41,6 +46,7 @@ class FrameInstallDialog(QDialog):
         self.one_step = bool(update_tag) or self.pc_target
         self.archive = install_archive_name(uuid.uuid4().hex)
         self.bundle = INSTALL_BUNDLE
+        self.carried = False      # the bundle is the one this app brought along
         self.archive_uploaded = False
         self.workdir = None
         self.process = None
@@ -69,7 +75,8 @@ class FrameInstallDialog(QDialog):
                              'it. It takes about a minute. FrameWork restarts on the Frame, so its panel closes and comes '
                              'back; SteamVR keeps running and does not need restarting.')
         else:
-            guidance_text = 'Before installing: enable Developer Mode on the Frame; set the steamos user password, enable SSH, and authorize this PC’s SSH key. Keep the Frame desktop session and Steam dashboard open. The readiness check verifies SSH, the user session, required build files, and Steam UI access.'
+            guidance_text = ('Keep Developer Mode on, and the Steam dashboard open on the Frame. The readiness check '
+                             'looks at the connection, the user session, the build files and access to Steam’s UI.')
         guidance = QLabel(guidance_text)
         guidance.setWordWrap(True)
         layout.addWidget(guidance)
@@ -102,6 +109,10 @@ class FrameInstallDialog(QDialog):
         self.install_button.setEnabled(False)
         if self.frame_target and not update_tag:
             buttons.addWidget(self.install_button)
+        self.connect_button = QPushButton('Connect…')
+        self.connect_button.clicked.connect(self.connect_frame)
+        self.connect_button.hide()
+        buttons.addWidget(self.connect_button)
         self.restart_button = QPushButton('Restart FrameWork')
         self.restart_button.setObjectName('primary')
         self.restart_button.clicked.connect(self.restart_application)
@@ -142,9 +153,11 @@ class FrameInstallDialog(QDialog):
         self.step_text = text
         self.state.setText(text)
 
-    def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None, live=False):
+    def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None, live=False, failed=None,
+             quiet=False):
         """Runs one step. `live`: its output is shown as it arrives, and install.sh's stage lines
-        replace the step's text."""
+        replace the step's text. `quiet`: its output is for this dialog, not its log. `failed`: what
+        follows when it did not work, instead of stopping there."""
         self.check_button.setEnabled(False)
         self.install_button.setEnabled(False)
         process = QProcess(self)
@@ -155,17 +168,15 @@ class FrameInstallDialog(QDialog):
             process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
             self._live_lines = b''
             process.readyReadStandardOutput.connect(lambda: self._read_live(process))
-        if program == 'git' or env_vars:
+        if env_vars:
             environment = QProcessEnvironment.systemEnvironment()
-            if program == 'git':
-                environment.insert('GIT_TERMINAL_PROMPT', '0')
-            for key, value in (env_vars or {}).items():
+            for key, value in env_vars.items():
                 environment.insert(key, value)
             process.setProcessEnvironment(environment)
         if data is not None:
             process.started.connect(lambda: (process.write(data.encode('utf-8')), process.closeWriteChannel()))
-        process.finished.connect(lambda code, _status: self._finished(process, code, callback, live))
-        process.errorOccurred.connect(lambda _error: self._finished(process, -1, callback, live)
+        process.finished.connect(lambda code, _status: self._finished(process, code, callback, live, failed, quiet))
+        process.errorOccurred.connect(lambda _error: self._finished(process, -1, callback, live, failed, quiet)
                                       if process.state() == QProcess.ProcessState.NotRunning else None)
         process.start()
         watchdog = QTimer(process)
@@ -191,7 +202,7 @@ class FrameInstallDialog(QDialog):
             if line:
                 self.log.appendPlainText(line[-600:])
 
-    def _finished(self, process, code, callback, live=False):
+    def _finished(self, process, code, callback, live=False, failed=None, quiet=False):
         if process is not self.process:
             return
         self.process = None
@@ -202,11 +213,13 @@ class FrameInstallDialog(QDialog):
             self._last_process_output = bytes(process.readAllStandardOutput())
             out = self._last_process_output.decode('utf-8', 'replace')
             err = bytes(process.readAllStandardError()).decode('utf-8', 'replace')
-            message = (err if process.program() == 'git' and process.arguments()[:1] == ['ls-remote']
-                       else out + '\n' + err).strip()
+            message = (err if quiet else out + '\n' + err).strip()
             if message:
                 self.log.appendPlainText(message[-6000:])
         process.deleteLater()
+        if code and failed:
+            failed()
+            return
         if code:
             self.ready = False
             if self.install_phase == 'pairing':
@@ -220,12 +233,13 @@ class FrameInstallDialog(QDialog):
                 self._done(('FrameWork is updated on the Frame, but the ' if self.frame_done else 'The ') +
                            'PC companion update stopped; this PC keeps the version it had. The log above says why.')
                 self.check_button.setText('Try Again')
-            elif process.program() == 'git':
-                self._done('GitHub download failed. Check the connection and try again.')
+            elif self.install_phase == 'download':
+                self._done('The download failed; nothing was changed. The log above says why.')
             elif process.program() == 'ssh' and code == 255:
                 # (ssh's own failure: it could not connect or log in.)
-                self._done('Could not reach the Frame over SSH. Check that it is on and on the network; SSH must '
-                           'accept this PC’s key without a password prompt.')
+                self._done('This PC could not connect to the Frame. Check that it is on and on the network; if this '
+                           'PC was never connected to it, choose Connect.')
+                self.connect_button.show()
             else:
                 self._done('Check failed: the log above says why. Fix that and check again.')
             self.check_button.setEnabled(True)
@@ -261,44 +275,51 @@ class FrameInstallDialog(QDialog):
 
     def _prepare_bundle(self):
         if self.release_tag:
-            self._clone_release()
+            self._download_release()
             return
+        # A first install, or the same version again: the newest release, or the one this app brings
+        # along when GitHub has no newer one (or cannot be reached).
         self._step(self.progress.value(), 'Finding the latest GitHub release…')
-        self._run('git', ['ls-remote', '--tags', '--refs', GITHUB_REPO],
-                  self._install_tag_checked, timeout=15000)
+        self._run(sys.executable, [str(HERE / 'frame_install.py'), '--latest',
+                                   getattr(self.window, 'update_channel', 'stable')],
+                  self._latest_found, timeout=90000, failed=self._latest_found, quiet=True)
 
-    def _install_tag_checked(self):
+    def _latest_found(self):
+        tag = None
         try:
-            tag = latest_release_tag(self._last_process_output)
-        except ValueError as exc:
-            self._done(str(exc))
+            tag = json.loads(self._last_process_output).get('tag')
+        except (ValueError, AttributeError):
+            pass
+        carried = INSTALL_BUNDLE.is_file()
+        if version_tuple(tag) and (newer_release(tag) or not carried):
+            self.release_tag = tag
+            self._download_release()
+        elif carried:
+            self.carried, self.bundle = True, INSTALL_BUNDLE
+            self.release_tag = 'v' + SOURCE_VERSION
+            self._copy_bundle()
+        else:
+            self._done('No FrameWork release could be found. Check the internet connection and try again.')
             self.check_button.setEnabled(True)
-            return
-        if not tag:
-            self._done('No numbered FrameWork release was found on GitHub.')
-            self.check_button.setEnabled(True)
-            return
-        self.release_tag = tag
-        self._clone_release()
 
-    def _clone_release(self):
+    def _download_release(self):
         common.STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.workdir:
             shutil.rmtree(self.workdir, ignore_errors=True)
         self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=common.STATE_DIR))
-        self._step(2 if self.frame_target else 1, 'Downloading FrameWork ' + self.release_tag + ' from GitHub…')
-        self._run('git', ['clone', '--quiet', '--depth', '1', '--branch', self.release_tag,
-                          '--single-branch', GITHUB_REPO, str(self.workdir / 'source')],
-                  self._pack_update if self.frame_target else self._pc_ready, timeout=120000)
-
-    def _pack_update(self):
         self.bundle = self.workdir / 'frame-install.tar.gz'
-        self._step(3, 'Packaging the release…')
-        self._run('tar', ['-czf', str(self.bundle), '-C', str(self.workdir / 'source'),
-                          'framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh'],
-                  self._copy_bundle)
+        self.install_phase = 'download'
+        wanted = self.targets - ({'pc'} if hostos.WINDOWS else set())
+        if not wanted:
+            self._pc_ready()
+            return
+        self._step(2 if self.frame_target else 1, 'Downloading FrameWork ' + self.release_tag + '…')
+        self._run(sys.executable, [str(HERE / 'frame_install.py'), '--download', self.release_tag, str(self.workdir),
+                                   *sorted(wanted)],
+                  self._copy_bundle if self.frame_target else self._pc_ready, timeout=600000, live=True)
 
     def _copy_bundle(self):
+        self.install_phase = 'readiness'
         self.archive_uploaded = True
         self._step(3, 'Copying FrameWork to the Frame…')
         self._run('scp', ['-q', *SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
@@ -335,7 +356,8 @@ class FrameInstallDialog(QDialog):
         self.window.refresh_theme()
         self.window.refresh_status()
         if self.release_tag:
-            self.window.latest_release = self.release_tag
+            if not self.carried:
+                self.window.latest_release = self.release_tag
             self.window._update_installed_target('frame', self.release_tag)
         self._pair_companion()
 
@@ -378,6 +400,14 @@ class FrameInstallDialog(QDialog):
                    'FrameWork installed and PC companion paired.')
 
     def update_pc(self):
+        if hostos.WINDOWS:
+            # (The installer updates an installed FrameWork PC.)
+            QDesktopServices.openUrl(QUrl(f'https://github.com/{REPO}/releases/tag/{self.release_tag}'))
+            self.install_phase = 'done'
+            self.check_button.hide()
+            self._done(self._frame_summary() + 'Download FrameWork-PC-Setup.exe from the release page that just opened, '
+                       'then run it.')
+            return
         source = self.workdir / 'source' if self.workdir else None
         if not source or not (source / 'pc/install-pc.sh').is_file():
             self._done('The GitHub release source is unavailable. Try again.')
@@ -416,6 +446,10 @@ class FrameInstallDialog(QDialog):
             return ''
         version = (' ' + self.release_tag.lstrip('v')) if self.release_tag else ''
         return f'FrameWork{version} is running on the Frame. '
+
+    def connect_frame(self):
+        self.reject()
+        self.window.show_connect()
 
     def restart_application(self):
         self.restart_button.setEnabled(False)

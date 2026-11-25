@@ -14,6 +14,7 @@ except ImportError:
     raise unittest.SkipTest('PySide6 WebEngine is not installed')
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
+from frame_install import SOURCE_VERSION  # noqa: E402
 from framework_gui import (HOST, ICON_TEMPLATE, FrameInstallDialog, MovableCard, OverviewBoard, Window, settle_grid, battery_fill_levels, parse_frame_status, frame_state_serial,
                            parse_frame_theme, read_settings, themed_svg, controls_widget, set_color,
                            DASHBOARD_MODULES, FrameBridge)  # noqa: E402
@@ -158,10 +159,13 @@ class PcGuiTests(unittest.TestCase):
 
     def test_offline_startup_check_does_not_open_installer(self):
         from unittest.mock import Mock
-        fake = SimpleNamespace(isVisible=lambda: True, message=Mock(), show_installation=Mock())
+        fake = SimpleNamespace(isVisible=lambda: True, message=Mock(), show_installation=Mock(),
+                               first_run=False, show_connect=Mock())
+        fake._no_frame_installation = Window._no_frame_installation.__get__(fake)
         fake._ssh = lambda _command, _callback, **options: options['on_error'](ConnectionError('offline'))
         Window._check_frame_installation(fake)
         fake.show_installation.assert_not_called()
+        fake.show_connect.assert_not_called()
         self.assertIn('Frame unavailable', fake.message.setText.call_args.args[0])
 
     def test_cooling_dropdown_includes_saved_profiles_without_writing_on_refresh(self):
@@ -298,21 +302,41 @@ class PcGuiTests(unittest.TestCase):
                 self.assertTrue(card.body.isVisible())
                 card.close()
 
-    def test_first_frame_install_fetches_latest_github_release(self):
+    def test_first_frame_install_takes_the_newest_release_or_the_one_it_carries(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as root, patch('pc_gui.common.STATE_DIR', Path(root)):
             parent = QWidget()
+            parent.frame_host = 'steamos@frame'
             dialog = FrameInstallDialog(parent)
             calls = []
             dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback))
             dialog._prepare_bundle()
-            self.assertEqual(calls[0][0:2], ('git', ['ls-remote', '--tags', '--refs',
-                                                        'https://github.com/ZoliSoft/FrameWork.git']))
-            dialog._last_process_output = b'abc\trefs/tags/v1.0.16\n'
-            calls[0][2]()
-            self.assertEqual(calls[1][1][0:6], ['clone', '--quiet', '--depth', '1', '--branch', 'v1.0.16'])
+            self.assertEqual(calls[0][1][1:], ['--latest', 'stable'])
+            carried = Path(root) / 'frame-install.tar.gz'
+            # GitHub is away and this app brings none (the source tree): it says so.
+            with patch('pc_gui.install_dialog.INSTALL_BUNDLE', carried):
+                dialog._latest_found()
+                self.assertIn('No FrameWork release could be found', dialog.state.text())
+                self.assertEqual(len(calls), 1)
+                # It brings one, and GitHub has nothing newer: that one, without a download.
+                carried.write_bytes(b'x')
+                dialog._last_process_output = b'{"tag": "v1.0.16"}'
+                dialog._latest_found()
+                self.assertEqual((dialog.bundle, dialog.release_tag), (carried, 'v' + SOURCE_VERSION))
+                self.assertEqual(calls.pop()[0], 'scp')
+                dialog.carried, dialog.archive_uploaded = False, False
+            # A newer one, or none brought along: downloaded.
+                dialog._last_process_output = b'{"tag": "v99.0.0"}'
+                dialog._latest_found()
+                self.assertEqual(calls.pop()[1][1:3], ['--download', 'v99.0.0'])
+                carried.unlink()
+                dialog._last_process_output = b'{"tag": "v1.0.16"}'
+                dialog._latest_found()
+            self.assertEqual(calls[1][1][1:3], ['--download', 'v1.0.16'])
+            self.assertEqual(calls[1][1][4:], ['frame'])
+            self.assertEqual(calls[1][2], dialog._copy_bundle)
             (Path(root) / 'pairing.json').write_text('{"token":"test","port":47621}')
             installed = []
             dialog.window = SimpleNamespace(frame_host='steamos@frame', refresh_theme=lambda: None,
@@ -997,22 +1021,6 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(free_name('a.png', {'a.png'}), 'a (2).png')
         self.assertEqual(free_name('a.png', {'a.png', 'a (2).png'}), 'a (3).png')
 
-    def test_progress_from_either_rsync_format(self):
-        from framework_gui import transfer_progress
-        self.assertEqual(transfer_progress(b'  43,253,760B  14%   42.0MB/s    0:00:06\r  86,000,000B  29%   41.9MB/s'),
-                         (29, '41.9MB/s'))
-        self.assertEqual(transfer_progress(b'    1,048,576  50%    1.00MB/s    0:00:01'), (50, '1.00MB/s'))
-        self.assertIsNone(transfer_progress(b'sending incremental file list'))
-
-    def test_rsync_keeps_partials_and_limits_only_when_asked(self):
-        from framework_gui import PARTIAL_DIR, rsync_arguments
-        plain = rsync_arguments('/a b', 'steamos@frame:/x y')
-        self.assertIn('--partial-dir=' + PARTIAL_DIR, plain)
-        self.assertIn('-s', plain)
-        self.assertEqual(plain[-3:], ['--', '/a b', 'steamos@frame:/x y'])
-        self.assertFalse(any(arg.startswith('--bwlimit') for arg in plain))
-        self.assertIn('--bwlimit=20m', rsync_arguments('a', 'b', '20m'))
-
     def test_streaming_is_seen_on_steam_ports(self):
         from framework_gui import streaming_from_this_pc
         with tempfile.TemporaryDirectory() as root:
@@ -1054,6 +1062,7 @@ class RenewPairingTests(unittest.TestCase):
                 on_error(RuntimeError('timed out'))
         fake = SimpleNamespace(frame_host='steamos@frame', message=message, pairing_label=label, _ssh=ssh,
                                _ask=lambda *_: True)
+        fake.send_pairing = W.send_pairing.__get__(fake)
         return W, fake, calls
 
     def test_new_token_and_certificate_reach_the_frame(self):

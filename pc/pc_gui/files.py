@@ -1,10 +1,10 @@
 """The Utilities tab: clipboard, content folders, the file browser and transfers."""
 import io
 import os
-import shlex
 import subprocess
 import zipfile
-from PySide6.QtCore import QProcess, QTimer, QUrl, Qt
+import hostos
+from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QTreeWidget,
@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDi
 from datetime import datetime
 from pathlib import Path
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
-from .common import (FRAME_UTILITY_COMMAND, INCIDENT_FILE, MAX_TRANSFER_FILE, PARTIAL_DIR, STREAM_BWLIMIT,
-                     TRANSFER_STALL_MS, free_name, pc_timeline, rsync_arguments, streaming_from_this_pc,
-                     transfer_progress)
+from .common import (FRAME_UTILITY_COMMAND, INCIDENT_FILE, MAX_TRANSFER_FILE, PARTIAL_DIR, STREAM_RATE,
+                     TRANSFER_STALL_MS, free_name, pc_timeline, streaming_from_this_pc)
+from .transfer import Transfer, TransferTask
 from .widgets import SettingsGroup, setting_row
 
 
@@ -584,99 +584,50 @@ class FilesMixin:
 
     def _next_transfer(self):
         jobs = getattr(self, 'transfer_jobs', [])
-        if any(job['state'] in ('running', 'cancelling', 'verifying') for job in jobs):
+        if any(job['state'] in ('running', 'cancelling') for job in jobs):
             return
         job = next((job for job in jobs if job['state'] == 'queued'), None)
         if job is None:
             self._update_transfer_buttons()
             return
-        remote = self.frame_host + ':' + job['remote']
-        source, destination = (job['local'], remote) if job['side'] == 'Frame' else (remote, job['local'])
         limited = streaming_from_this_pc()
-        process = QProcess(self)
-        job.update(state='running', process=process, output=b'', error=b'')
-        process.setProgram('rsync')
-        process.setArguments(rsync_arguments(source, destination, STREAM_BWLIMIT if limited else None))
-        stall = QTimer(process)
+        task = TransferTask(Transfer(self.frame_host, job['side'] == 'Frame', job['local'], job['remote'],
+                                     STREAM_RATE if limited else 0, max_size=MAX_TRANSFER_FILE), self)
+        job.update(state='running', task=task)
+        stall = QTimer(task)
         stall.setSingleShot(True)
-        stall.timeout.connect(lambda: (job.update(stalled=True), process.terminate()))
+        stall.timeout.connect(lambda: task.stop('stalled'))
 
-        def output():
-            job['output'] = (job['output'] + bytes(process.readAllStandardOutput()))[-4096:]
-            progress = transfer_progress(job['output'])
-            if progress:
-                self._transfer_status(job, f'{progress[0]}% · {progress[1]}' + (' (limited while streaming)'
-                                                                               if limited else ''))
+        def progress(done, size, rate):
+            percent = 100 * done // size if size else 100
+            self._transfer_status(job, 'Verifying checksum…' if done == size else
+                                  f'{percent}% · {rate / 1e6:.1f} MB/s' + (' (limited while streaming)' if limited else ''))
             stall.start(TRANSFER_STALL_MS)
-        process.readyReadStandardOutput.connect(output)
-        process.readyReadStandardError.connect(
-            lambda: job.update(error=(job['error'] + bytes(process.readAllStandardError()))[-2048:]))
-        process.finished.connect(lambda code, _status: self._transfer_done(job, code))
-        process.errorOccurred.connect(lambda _error: self._transfer_done(job, -1)
-                                      if process.state() == QProcess.ProcessState.NotRunning else None)
+        task.progressed.connect(progress)
+        task.ended.connect(lambda problem: self._transfer_done(job, problem))
         self._transfer_status(job, 'Starting' + (' (limited while streaming)' if limited else ''))
         self.message.setText('Transferring ' + job['label'] + ' to ' + job['side'] + '…')
-        process.start()
+        task.start()
         stall.start(TRANSFER_STALL_MS)
         self._update_transfer_buttons()
 
-    def _transfer_done(self, job, code):
-        process = job.pop('process', None)
-        if process is None:
+    def _transfer_done(self, job, problem):
+        task = job.pop('task', None)
+        if task is None:
             return
-        process.deleteLater()
-        if job['state'] == 'cancelling':
-            job['state'] = 'cancelled'
-            self._transfer_status(job, 'Cancelled: Resume continues it')
-        elif code == 0:
-            job['state'] = 'verifying'
-            self._transfer_status(job, 'Verifying checksum…')
-            self._verify_transfer(job)
-            return
-        else:
-            job['state'] = 'failed'
-            reason = 'stalled' if job.pop('stalled', False) else \
-                job['error'].decode('utf-8', errors='replace').strip().splitlines()[-1:] or ['failed']
-            reason = reason if isinstance(reason, str) else reason[0]
-            self._transfer_status(job, 'Failed (' + reason[:80] + '): Resume retries it')
-            self.message.setText('Could not transfer ' + job['label'] + ': ' + reason[:200])
-        self._update_transfer_buttons()
-        self._next_transfer()
-
-    def _verify_transfer(self, job):
-        """Both copies' SHA-256, compared; a copy that differs is removed (resume sends it again)."""
-        local = QProcess(self)
-        local.setProgram('sha256sum')
-        local.setArguments(['--', job['local']])
-
-        def local_done(code, _status):
-            digest = bytes(local.readAllStandardOutput()).split(b' ', 1)[0].decode('ascii', errors='replace')
-            local.deleteLater()
-            if code != 0 or len(digest) != 64:
-                return self._verified(job, None, 'the PC copy could not be read')
-            self._ssh('sha256sum -- ' + shlex.quote(job['remote']),
-                      lambda raw: self._verified(job, digest == raw.split(b' ', 1)[0].decode('ascii', errors='replace'),
-                                                 'the copies differ'),
-                      on_error=lambda exc: self._verified(job, None, 'the Frame copy could not be read'))
-        local.finished.connect(local_done)
-        local.start()
-
-    def _verified(self, job, same, problem):
-        if same:
+        task.deleteLater()
+        if not problem:
             job['state'] = 'complete'
             self._transfer_status(job, 'Complete · checksum verified')
             self.message.setText('Sent ' + job['label'] + ' to ' + job['side'] + ' (checksum verified).')
             self._refresh_files('frame' if job['side'] == 'Frame' else 'pc')
+        elif job['state'] == 'cancelling':
+            job['state'] = 'cancelled'
+            self._transfer_status(job, 'Cancelled: Resume continues it')
         else:
             job['state'] = 'failed'
-            self._transfer_status(job, 'Failed: ' + problem + (': Resume sends it again' if same is False else ''))
-            self.message.setText('Could not verify ' + job['label'] + ': ' + problem + '.')
-            if same is False:
-                # The received copy is wrong: remove it so a resume sends it whole.
-                if job['side'] == 'PC':
-                    Path(job['local']).unlink(missing_ok=True)
-                else:
-                    self._ssh('rm -f -- ' + shlex.quote(job['remote']), lambda _raw: None)
+            self._transfer_status(job, 'Failed (' + problem[:80] + '): Resume retries it')
+            self.message.setText('Could not transfer ' + job['label'] + ': ' + problem[:200])
         self._update_transfer_buttons()
         self._next_transfer()
 
@@ -694,7 +645,7 @@ class FilesMixin:
             elif job['state'] == 'running':
                 job['state'] = 'cancelling'
                 self._transfer_status(job, 'Cancelling…')
-                job['process'].terminate()  # rsync keeps what it has for a resume
+                job['task'].stop()  # what arrived stays for a resume
         self._update_transfer_buttons()
 
     def resume_transfers(self):
@@ -748,7 +699,7 @@ class FilesMixin:
                         out.writestr('Frame/' + name, source.read(name))
                     if name == 'incidents/timeline.txt':
                         timeline += source.read(name).decode('utf-8', errors='replace').splitlines()
-                for unit in ('framework-pc.service', 'framework-pc-gui.service'):
+                for unit in () if hostos.WINDOWS else ('framework-pc.service', 'framework-pc-gui.service'):
                     result = subprocess.run(['journalctl', '--user', '-u', unit, '-n', '1200', '--no-pager',
                                              '--output=short-iso'], capture_output=True, timeout=10, check=False)
                     out.writestr('PC/' + unit + '.log', result.stdout[-2 * 1024 * 1024:])

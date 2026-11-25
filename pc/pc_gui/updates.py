@@ -4,10 +4,10 @@ import json
 import re
 import sys
 import time
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, Qt
+from PySide6.QtCore import QProcess, QTimer, Qt
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel, QPushButton, QTextBrowser, QVBoxLayout
-from frame_install import (CHANNELS, GITHUB_REPO, SOURCE_VERSION, available_updates, latest_release_tag,
-                           is_prerelease, parse_release_manifest, release_notes, version_tuple)
+from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prerelease,
+                           parse_release_manifest, release_notes, version_tuple)
 from .common import HERE
 from .install_dialog import FrameInstallDialog, restart_framework_pc
 from .widgets import SettingsGroup, setting_row
@@ -70,15 +70,19 @@ class UpdatesMixin:
                               'over a damaged one. Your settings are kept.', install))
         group.add(setting_row('Without this PC', 'The Frame can also check for and install updates on its own, '
                               'in its Panel under Settings → Updates.'))
-        # The Frame's read-only deploy key (made there), for GitHub while the repository is private.
+        # The Frame's read-only deploy key (made there), shown only while the Frame needs one: GitHub
+        # offers release files to everyone once the repository is public.
         self.frame_key_label = QLabel('Open the Frame’s Settings → Updates and choose Make Update Key.', objectName='rowHint')
         self.frame_key_label.setWordWrap(True)
         self.frame_key_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.frame_key_copy = QPushButton('Copy Key')
         self.frame_key_copy.clicked.connect(self.copy_frame_update_key)
         self.frame_key_copy.hide()
-        group.add(setting_row('Frame Update Key', self.frame_key_label, self.frame_key_copy))
         layout.addWidget(group)
+        self.frame_key_group = SettingsGroup('GitHub Access')
+        self.frame_key_group.add(setting_row('Frame Update Key', self.frame_key_label, self.frame_key_copy))
+        self.frame_key_group.hide()
+        layout.addWidget(self.frame_key_group)
         return page
 
     def check_conflicts(self):
@@ -104,9 +108,14 @@ class UpdatesMixin:
         command = ('test -x /home/steamos/.local/share/framework/current/frameworkctl.py '
                    '&& systemctl --user is-active --quiet framework.service && echo installed')
         self._ssh(command, lambda _raw: None, timeout=12000,
-                  on_error=lambda _exc: self.message.setText(
-                      'Frame unavailable or FrameWork is stopped. Connect the Frame and retry. '
-                      'Installation is available in Settings → PC Companion.'))
+                  on_error=self._no_frame_installation)
+
+    def _no_frame_installation(self, _exc):
+        self.message.setText('Frame unavailable or FrameWork is stopped. Connect the Frame and retry, or connect to '
+                             'one in Settings → PC Companion.')
+        if self.first_run:
+            self.first_run = False
+            self.show_connect()
 
     def show_installation(self):
         if self.install_dialog and self.install_dialog.isVisible():
@@ -134,7 +143,7 @@ class UpdatesMixin:
         self.install_dialog.check()
 
     def check_for_updates(self, manual=False):
-        if self.update_process or self.manifest_process:
+        if self.update_process:
             if manual:
                 self.message.setText('An update check is already running.')
             return
@@ -150,11 +159,8 @@ class UpdatesMixin:
                         on_error=lambda _exc: self._frame_version_unavailable(host, manual))
         process = QProcess(self)
         self.update_process = process
-        environment = QProcessEnvironment.systemEnvironment()
-        environment.insert('GIT_TERMINAL_PROMPT', '0')
-        process.setProcessEnvironment(environment)
-        process.setProgram('git')
-        process.setArguments(['ls-remote', '--tags', '--refs', GITHUB_REPO])
+        process.setProgram(sys.executable)
+        process.setArguments([str(HERE / 'frame_install.py'), '--latest', self.update_channel])
         process.finished.connect(lambda code, _status: self._release_checked(process, code, manual))
         process.errorOccurred.connect(lambda _error: self._release_checked(process, -1, manual)
                                       if process.state() == QProcess.ProcessState.NotRunning else None)
@@ -162,20 +168,20 @@ class UpdatesMixin:
         watchdog = QTimer(process)
         watchdog.setSingleShot(True)
         watchdog.timeout.connect(process.kill)
-        watchdog.start(10000)
+        watchdog.start(90000)
 
     def _frame_version_checked(self, state, host, manual):
         if host != self.frame_host:
             return
         version = state.get('version') if isinstance(state, dict) else None
         self.frame_version = version if version_tuple(version) else None
-        self._refresh_update_offer(manual=manual and self.update_process is None and self.manifest_process is None)
+        self._refresh_update_offer(manual=manual and self.update_process is None)
 
     def _frame_version_unavailable(self, host, manual):
         if host != self.frame_host:
             return
         self.frame_version = None
-        self._refresh_update_offer(manual=manual and self.update_process is None and self.manifest_process is None)
+        self._refresh_update_offer(manual=manual and self.update_process is None)
 
     def _release_checked(self, process, code, manual):
         if process is not self.update_process:
@@ -183,46 +189,16 @@ class UpdatesMixin:
         self.update_process = None
         try:
             if code:
-                raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or 'GitHub is unavailable')
-            tag = latest_release_tag(bytes(process.readAllStandardOutput()), self.update_channel)
-            self.latest_release = tag
-            if tag and version_tuple(tag) >= (1, 0, 19):
-                manifest = QProcess(self)
-                self.manifest_process = manifest
-                environment = QProcessEnvironment.systemEnvironment()
-                environment.insert('GIT_TERMINAL_PROMPT', '0')
-                manifest.setProcessEnvironment(environment)
-                manifest.setProgram(sys.executable)
-                manifest.setArguments([str(HERE / 'frame_install.py'), '--release', tag])
-                manifest.finished.connect(lambda result, _status: self._manifest_checked(manifest, result, tag, manual))
-                manifest.errorOccurred.connect(lambda _error: self._manifest_checked(manifest, -1, tag, manual)
-                                               if manifest.state() == QProcess.ProcessState.NotRunning else None)
-                manifest.start()
-                watchdog = QTimer(manifest)
-                watchdog.setSingleShot(True)
-                watchdog.timeout.connect(manifest.kill)
-                watchdog.start(40000)
-            else:
-                self._refresh_update_offer(manual=manual)
-        except (ValueError, OSError, TypeError) as exc:
-            if manual:
-                self.message.setText('Could not check GitHub tags: ' + str(exc)[:150])
-        finally:
-            process.deleteLater()
-
-    def _manifest_checked(self, process, code, tag, manual):
-        if process is not self.manifest_process:
-            return
-        self.manifest_process = None
-        try:
-            if code:
-                raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-180:] or
-                                 'Could not read release details')
+                raise ValueError(bytes(process.readAllStandardError()).decode('utf-8', 'replace').strip()[-180:] or
+                                 'GitHub is unavailable')
             reply = json.loads(bytes(process.readAllStandardOutput()))
-            if not isinstance(reply, dict) or not isinstance(reply.get('manifest'), str):
+            if not isinstance(reply, dict):
                 raise ValueError('Could not read release details')
-            self.latest_release_versions = parse_release_manifest(reply['manifest'].encode('utf-8'), tag)
-            self.latest_release_notes = reply.get('notes') if isinstance(reply.get('notes'), str) else ''
+            tag = reply.get('tag')
+            if tag:
+                self.latest_release_versions = parse_release_manifest(str(reply.get('manifest')).encode('utf-8'), tag)
+                self.latest_release_notes = reply.get('notes') if isinstance(reply.get('notes'), str) else ''
+            self.latest_release = tag
             self._refresh_update_offer(manual=manual)
         except (ValueError, OSError, TypeError) as exc:
             self.latest_release = None
@@ -230,7 +206,7 @@ class UpdatesMixin:
             self.latest_release_notes = ''
             self._refresh_update_offer()
             if manual:
-                self.message.setText('Could not verify application versions: ' + str(exc)[:150])
+                self.message.setText('Could not check for updates: ' + str(exc)[:150])
         finally:
             process.deleteLater()
 
@@ -291,12 +267,14 @@ class UpdatesMixin:
                 self.frame_key_label.setText('Add this key, read-only, to github.com/ZoliSoft/FrameWork → Settings → '
                                              'Deploy keys so the Frame can download updates by itself:\n' + key)
             self.frame_key_copy.setVisible(bool(self.frame_update_key))
-        def unavailable(exc):
+            check = status.get('check') if isinstance(status, dict) else None
+            check = check if isinstance(check, dict) else {}
+            self.frame_key_group.setVisible(bool(check.get('needs_key') or
+                                                 self.frame_update_key and check.get('access') != 'public'))
+        def unavailable(_exc):
             # An older FrameWork on the Frame (it updates itself from 1.0.30-beta.13), or the Frame away.
             self.frame_update_key = None
-            self.frame_key_copy.hide()
-            if 'Unknown action' in str(exc):
-                self.frame_key_label.setText('Update FrameWork on the Frame first: it can update itself from the next version.')
+            self.frame_key_group.hide()
             return True
         self._frame_rpc('frame_update_status', {}, show, on_error=unavailable)
 

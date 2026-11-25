@@ -1,6 +1,6 @@
 # Roadmap to public
 
-**Updated:** 2026-11-24. The steps from today's private project to a public release on Windows,
+**Updated:** 2026-11-25. The steps from today's private project to a public release on Windows,
 Linux and the Frame. Decisions behind it: D-036 and D-037 in the
 [master roadmap](FrameWork_Master_Roadmap_v0.6.md).
 
@@ -25,8 +25,8 @@ Linux and the Frame. Decisions behind it: D-036 and D-037 in the
 | Stage | State |
 |---|---|
 | 1. Portable base | **Done**, committed on `dev` |
-| 2. Transfers, updates and first connection | Next |
-| 3. Installers | Not started |
+| 2. Transfers, updates and first connection | In progress |
+| 3. Installers | In progress |
 | 4. Windows Monitors | Not started |
 | 5. Testing | Not started; 2 of 108 acceptance checks recorded |
 | 6. Public repository | Not started |
@@ -44,6 +44,11 @@ repository opens only after its checks pass.
 - [x] GPL-3.0-or-later license and third-party notices.
 
 ## Stage 2: Transfers, updates and first connection
+
+The PC transfer queue and the splash and boot-video copy paths share resumable, checksum-verified
+copies. The guided connection and release-file updater are implemented in the working branch.
+First connection on a clean Windows PC and the in-app upgrade from an existing release still
+need end-to-end verification. Windows PC updates depend on the installer in Stage 3.
 
 - [ ] **File transfers** without rsync, the same on both platforms: resume, progress, the 20 MB/s
   limit while streaming, and checksums as today. The startup-video and splash copies too.
@@ -63,9 +68,9 @@ installs FrameWork on the Frame and updates itself.
 
 Built by CI from a tag and attached to the GitHub release as a draft, with `SHA256SUMS`.
 
-- [ ] **Frame `.run`:** self-extracting, runs the existing installer with its readiness check and
-  rollback. It still compiles the native helpers on the Frame (GitHub's ARM machines do not match its
-  Qt); release-built helpers are a later improvement.
+- [x] **Frame `.run`:** the release builder bundles the Frame archive, checks its SHA-256 before
+  extraction, and runs the existing installer with its readiness check and rollback. It builds the
+  native helpers on the Frame when needed. A clean Steam Frame install is still due for acceptance.
 - [ ] **Linux AppImage:** installs to a fixed folder, sets up the two user services and the launcher
   entry, keeps the rollback. Replaces an existing `install-pc.sh` install, keeping its settings and
   pairing.

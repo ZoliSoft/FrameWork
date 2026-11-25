@@ -1,3 +1,19 @@
+# FrameWork v1.1.1-beta.5 (beta): transition to packaged updates
+
+- **Update from the existing Beta channel.** This release is available to the tag-based updater
+  and introduces checksum-verified GitHub release downloads. The app can still use Git while the
+  repository is private.
+- **Install directly on Steam Frame.** Download `FrameWork-Frame.run` and `SHA256SUMS` from the
+  release. The installer verifies its archive before running the usual Steam readiness checks
+  and rollback. The release also includes `uninstall.sh` for reinstall testing.
+- **Connect a PC to a Frame.** The guided setup looks for the Frame, uses SteamOS pairing or a
+  password to authorize the PC's SSH key, and asks you to confirm the Frame's identity.
+- **Resume interrupted transfers.** File transfers, splash images, and startup-video previews use
+  checksum verification and keep the transfer speed limit during streaming.
+- **PC portability.** The companion service and app have a Windows foundation, and PC control
+  requests share one connection to the Frame. Windows installation and Monitors are still in
+  development.
+
 # FrameWork v1.1.1-beta.4 (beta): settings from the PC app at any time, and a tidier Panel
 
 A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.

@@ -31,11 +31,11 @@ from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOAR
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
                            INSTALL_BUNDLE, MAX_TRANSFER_FILE, PARTIAL_DIR, PC_BACKUP_FILES, PC_LOG_LINE,
-                           PORT, SPLASH_NAME, SSH_SHARED, STATE_DIR, STREAM_BWLIMIT, TOKEN_FILE,
-                           TRANSFER_PROGRESS, TRANSFER_STALL_MS, auto_repair_summary, frame_state_serial,
+                           PORT, SPLASH_NAME, SSH_SHARED, STATE_DIR, STREAM_RATE, TOKEN_FILE,
+                           TRANSFER_STALL_MS, auto_repair_summary, frame_state_serial,
                            free_name, pairing_summary, parse_frame_status, parse_frame_theme, pc_timeline,
-                           read_backup, read_settings, replace_pc_files, rsync_arguments, ssh_shared_options,
-                           streaming_from_this_pc, transfer_progress, write_backup)  # noqa: F401
+                           read_backup, read_settings, replace_pc_files, ssh_shared_options,
+                           streaming_from_this_pc, write_backup)  # noqa: F401
 from pc_gui.widgets import (ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
                             GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, GRID_ROW, MovableCard,
                             OverviewBoard, PowerMark, ResizeGrip, STATE_COLORS, SegmentedBattery,
@@ -98,8 +98,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.offered_targets = frozenset()
         self.frame_version = None
         self.pc_version = SOURCE_VERSION
+        self.connect_dialog = None
+        self.first_run = not GUI_FILE.exists()  # nothing was ever set up here: the guided connection opens
         self.update_process = None
-        self.manifest_process = None
         self.install_dialog = None
         self._startup_install_checked = False
         self._last_conflict_check = 0
@@ -398,10 +399,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             self.update_process.blockSignals(True)
             self.update_process.kill()
             self.update_process = None
-        if self.manifest_process:
-            self.manifest_process.blockSignals(True)
-            self.manifest_process.kill()
-            self.manifest_process = None
+        for job in getattr(self, 'transfer_jobs', ()):
+            if job.get('task'):
+                job['task'].stop()
         if self.frame_bridge:
             self.frame_bridge.stop()
         if self.preview_bridge:

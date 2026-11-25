@@ -1,36 +1,30 @@
-"""Small, testable pieces of the desktop-to-Frame installer."""
+"""Finding and fetching FrameWork releases for the PC app, and the scripts that install one on the Frame.
+
+Run by the app as a program of its own, so a slow network never holds the window:
+    frame_install.py --latest CHANNEL              the newest release: {tag, manifest, notes}
+    frame_install.py --download TAG FOLDER WHAT…   `frame`: FOLDER/frame-install.tar.gz, `pc`: FOLDER/source
+Releases are GitHub's release files (release_files.py); while the repository is private, the same
+through git with the user's own credentials."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+if not (_HERE / 'release_files.py').exists() and str(_HERE.parent / 'framework') not in sys.path:
+    sys.path.insert(1, str(_HERE.parent / 'framework'))
+import hostos  # noqa: E402
+from release_files import (CHANNELS, MAX_NOTES, NotPublic, Releases, frame_package, is_prerelease,  # noqa: E402,F401
+                           latest_release_tag, parse_release_manifest, pc_package, release_notes, unpack,
+                           version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.1-beta.4'
-# Releases: vX.Y.Z is a stable release (from `main`); vX.Y.Z-beta.N is a beta release (from
-# `dev`), offered only on the Beta channel. `-test.N` is the same kind of release under its first
-# name (v1.0.29 knew only that one). Apps from before update channels read plain tags only, so
-# they never see beta releases.
-PRERELEASE = r'(?:-(beta|test)\.(\d+))?'
-TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)' + PRERELEASE + '$')
-CHANNELS = ('stable', 'beta')
-
-
-def version_tuple(value):
-    """A comparable key, or None. A beta sorts before its stable release:
-    2.4.7-beta.1 < 2.4.7-beta.2 < 2.4.7 < 2.4.8-beta.1."""
-    match = TAG.fullmatch(value) if isinstance(value, str) else None
-    if not match:
-        return None
-    major, minor, patch, kind, number = match.groups()
-    return (int(major), int(minor), int(patch), 0 if kind else 1, int(number or 0), 1 if kind == 'beta' else 0)
-
-
-def is_prerelease(value):
-    match = TAG.fullmatch(value) if isinstance(value, str) else None
-    return bool(match and match.group(4))
-
+SOURCE_VERSION = '1.1.1-beta.5'
 
 def newer_release(tag, current=SOURCE_VERSION):
     version = version_tuple(tag)
@@ -38,78 +32,78 @@ def newer_release(tag, current=SOURCE_VERSION):
     return bool(version and installed and version > installed)
 
 
-MAX_NOTES = 512 * 1024
+# What the Frame's install needs from the source (as tools/build_release.py packages it).
+FRAME_SOURCES = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh')
 
 
-def fetch_release(tag):
-    """Read one tag's manifest and release notes through Git (one fetch, private repositories
-    too). Returns (manifest bytes, release notes text, empty if the tag has none)."""
+def git(*arguments, timeout, check=True):
+    try:
+        result = subprocess.run(['git', *arguments], capture_output=True, timeout=timeout, check=False,
+                                env=dict(os.environ, GIT_TERMINAL_PROMPT='0'), **hostos.NO_WINDOW)
+    except FileNotFoundError:
+        raise RuntimeError('GitHub offers no FrameWork release here yet') from None
+    if check and result.returncode:
+        raise RuntimeError(result.stderr.decode('utf-8', 'replace').strip()[-180:] or 'GitHub is unavailable')
+    return result.stdout if not result.returncode else None
+
+
+def git_details(tag):
+    """One tag's manifest and release notes through one fetch."""
+    with tempfile.TemporaryDirectory(prefix='framework-release-') as root:
+        git('init', '--bare', '--quiet', root, timeout=10)
+        git('--git-dir=' + root, 'fetch', '--quiet', '--depth=1', GITHUB_REPO, 'refs/tags/' + tag, timeout=30)
+        manifest = git('--git-dir=' + root, 'show', 'FETCH_HEAD:release.json', timeout=5)
+        notes = git('--git-dir=' + root, 'show', 'FETCH_HEAD:docs/RELEASE_NOTES.md', timeout=5, check=False)
+    parse_release_manifest(manifest, tag)
+    return manifest, (notes or b'')[:MAX_NOTES].decode('utf-8', 'replace')
+
+
+def latest_release(channel, releases=None):
+    """{'tag', 'manifest', 'notes'} of the newest release on `channel` (tag None: there is none)."""
+    if channel not in CHANNELS:
+        raise ValueError('Choose Stable or Beta')
+    releases = releases or Releases()
+    try:
+        tag = releases.latest(channel)
+        manifest, notes = releases.details(tag) if tag else (b'', '')
+    except NotPublic:
+        tag = latest_release_tag(git('ls-remote', '--tags', '--refs', GITHUB_REPO, timeout=15), channel)
+        manifest, notes = git_details(tag) if tag else (b'', '')
+    return {'tag': tag, 'manifest': manifest.decode('utf-8'), 'notes': notes}
+
+
+def download_release(tag, folder, what, releases=None, say=lambda text: None):
+    """The packages of a release the app installs: `frame` as frame-install.tar.gz, `pc` unpacked
+    in source/ (what pc/install-pc.sh installs from)."""
     if not version_tuple(tag):
         raise ValueError('Invalid release tag')
-    environment = os.environ.copy()
-    environment['GIT_TERMINAL_PROMPT'] = '0'
-    with tempfile.TemporaryDirectory(prefix='framework-release-') as root:
-        subprocess.run(['git', 'init', '--bare', '--quiet', root],
-                       check=True, capture_output=True, timeout=10, env=environment)
-        subprocess.run(['git', '--git-dir=' + root, 'fetch', '--quiet', '--depth=1',
-                        GITHUB_REPO, 'refs/tags/' + tag],
-                       check=True, capture_output=True, timeout=30, env=environment)
-        result = subprocess.run(['git', '--git-dir=' + root, 'show', 'FETCH_HEAD:release.json'],
-                                check=True, capture_output=True, timeout=5, env=environment)
-        notes = subprocess.run(['git', '--git-dir=' + root, 'show', 'FETCH_HEAD:docs/RELEASE_NOTES.md'],
-                               capture_output=True, timeout=5, env=environment, check=False)
-    parse_release_manifest(result.stdout, tag)
-    text = notes.stdout[:MAX_NOTES].decode('utf-8', 'replace') if notes.returncode == 0 else ''
-    return result.stdout, text
+    folder, what = Path(folder), set(what)
+    if not what or not what <= {'frame', 'pc'}:
+        raise ValueError('Choose what to download')
+    releases = releases or Releases()
+    shown = [-1]
 
-
-def fetch_release_manifest(tag):
-    """Read one tagged manifest through Git, including private repositories."""
-    return fetch_release(tag)[0]
-
-
-# A section's heading: `# FrameWork v1.0.30-beta.1 (beta): title`. A colon straight after the version
-# is not part of it.
-NOTE_HEADING = re.compile(r'^# FrameWork v([^\s:]+)', re.MULTILINE)
-
-
-def release_notes(markdown, newest, installed=None, limit=6, size=16000):
-    """The release notes sections newer than `installed`, up to `newest`, newest first (at most
-    `limit` sections and about `size` characters). `installed` None: just `newest`'s section."""
-    if not isinstance(markdown, str) or not version_tuple(newest):
-        return ''
-    top, floor = version_tuple(newest), version_tuple(installed) if installed else None
-    starts = list(NOTE_HEADING.finditer(markdown))
-    sections = []
-    for index, heading in enumerate(starts):
-        version = version_tuple(heading.group(1))
-        if not version or version > top or (floor and version <= floor) or (not floor and version != top):
-            continue
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(markdown)
-        sections.append((version, markdown[heading.start():end].strip()))
-    sections.sort(key=lambda item: item[0], reverse=True)
-    text = ''
-    for _version, section in sections[:limit]:
-        if text and len(text) + len(section) > size:
-            break
-        text += ('\n\n' if text else '') + section[:size]
-    return text
-
-
-def parse_release_manifest(raw, tag):
-    if not isinstance(raw, bytes) or len(raw) > 4096:
-        raise ValueError('Invalid release manifest')
+    def progress(done, size):
+        percent = 100 * done // size if size else 0
+        if percent // 10 != shown[0]:
+            shown[0] = percent // 10
+            say(f'Downloading FrameWork {tag} · {percent}%')
+    source, bundle = folder / 'source', folder / 'frame-install.tar.gz'
     try:
-        value = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError('Invalid release manifest') from exc
-    if not isinstance(value, dict) or set(value) != {'tag', 'frame_version', 'pc_version'} or value['tag'] != tag:
-        raise ValueError('Release manifest does not match the tag')
-    versions = {target: value[target + '_version'] for target in ('frame', 'pc')}
-    if any(not version_tuple(number) or version_tuple(number) > version_tuple(tag)
-           for number in versions.values()):
-        raise ValueError('Invalid application version in release manifest')
-    return versions
+        if 'frame' in what:
+            os.replace(releases.download(tag, frame_package(tag), folder, progress), bundle)
+        if 'pc' in what:
+            package = releases.download(tag, pc_package(tag), folder, progress)
+            unpack(package, source)
+            package.unlink()
+    except NotPublic:
+        shutil.rmtree(source, ignore_errors=True)
+        say(f'Downloading FrameWork {tag} with git')
+        git('clone', '--quiet', '--depth', '1', '--branch', tag, '--single-branch', GITHUB_REPO, str(source), timeout=120)
+        if 'frame' in what:
+            with tarfile.open(bundle, 'w:gz') as package:
+                for name in FRAME_SOURCES:
+                    package.add(source / name, name)
 
 
 def available_updates(tag, frame_version, pc_version, release_versions=None):
@@ -117,18 +111,6 @@ def available_updates(tag, frame_version, pc_version, release_versions=None):
     targets = release_versions or {'frame': tag, 'pc': tag}
     return frozenset(name for name, version in (('frame', frame_version), ('pc', pc_version))
                      if newer_release(targets[name], version))
-
-
-def latest_release_tag(raw, channel='stable'):
-    """Choose the newest release tag from GitHub's refs response: stable releases only, or on the
-    Beta channel beta releases too (whichever is newer)."""
-    if not isinstance(raw, bytes) or len(raw) > 128 * 1024:
-        raise ValueError('Tag list is too large')
-    tags = [item.decode('ascii') for item in
-            re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)\s*$', raw, re.MULTILINE)]
-    if channel != 'beta':
-        tags = [tag for tag in tags if not is_prerelease(tag)]
-    return max(tags, key=version_tuple, default=None)
 
 
 def install_archive_name(token):
@@ -165,17 +147,20 @@ bash "$stage/install.sh"
 '''
 
 
-if __name__ == '__main__':
+def main(arguments):
     try:
-        if len(sys.argv) != 3 or sys.argv[1] not in ('--manifest', '--release'):
-            raise ValueError('Usage: frame_install.py --manifest|--release vX.Y.Z')
-        if sys.argv[1] == '--manifest':
-            sys.stdout.buffer.write(fetch_release_manifest(sys.argv[2]))
+        if len(arguments) == 2 and arguments[0] == '--latest':
+            sys.stdout.write(json.dumps(latest_release(arguments[1])))
+        elif len(arguments) >= 4 and arguments[0] == '--download':
+            download_release(arguments[1], arguments[2], arguments[3:],
+                             say=lambda text: print('FrameWork install: ' + text, flush=True))
         else:
-            # The manifest and the release notes, for the PC app's update offer.
-            manifest, notes = fetch_release(sys.argv[2])
-            sys.stdout.write(json.dumps({'manifest': manifest.decode('utf-8'), 'notes': notes}))
-    except (OSError, ValueError, subprocess.CalledProcessError,
-            subprocess.TimeoutExpired) as exc:
-        print('Could not verify release manifest: ' + str(exc)[:160], file=sys.stderr)
-        raise SystemExit(1)
+            raise ValueError('Usage: frame_install.py --latest CHANNEL | --download TAG FOLDER frame|pc…')
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(str(exc)[:300], file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv[1:]))

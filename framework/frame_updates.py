@@ -1,19 +1,16 @@
 """Updates FrameWork on the Frame by itself, without the PC companion (Settings → Updates).
 
-The Frame checks GitHub for the newest release on its update channel (Stable: vX.Y.Z tags; Beta:
-vX.Y.Z-beta.N too), reads that tag's release.json and release notes, and on request downloads the
-tag, runs its read-only preflight and then its own install.sh in a transient systemd unit of its
-own: install.sh restarts framework.service at its end (and puts the previous release back if the
-new one does not start), which ends this process, so the unit outlives it and leaves its result in
-`update_install.json` for the next start to report.
+The Frame checks GitHub for the newest release on its update channel (release_files.py), and on
+request downloads its package, checks it against the release's SHA-256, runs its read-only preflight
+and then its own install.sh in a transient systemd unit of its own: install.sh restarts
+framework.service at its end (and puts the previous release back if the new one does not start),
+which ends this process, so the unit outlives it and leaves its result in `update_install.json` for
+the next start to report.
 
-While the repository is private, GitHub needs a key to let the Frame read it: the Frame makes a
-read-only deploy key (`update_key`, ed25519, kept in the settings folder, readable by this user
-only) whose public half is added to the repository's Deploy keys once. Without one, the public
-https address is tried. GitHub's host key is pinned (update_known_hosts).
-
-The release rules here are the PC app's (pc/frame_install.py); tests/test_frame_updates.py checks
-both agree."""
+While the repository is private, GitHub offers no files to download and the release is read through
+git: the Frame makes a read-only deploy key (`update_key`, ed25519, kept in the settings folder,
+readable by this user only) whose public half is added to the repository's Deploy keys once.
+GitHub's host key is pinned (update_known_hosts)."""
 import asyncio
 import json
 import os
@@ -28,79 +25,15 @@ from pathlib import Path
 
 from . import __version__ as VERSION
 from .config import ROOT
+from .release_files import (CHANNELS, MAX_NOTES, NotPublic, Releases, frame_package, latest_release_tag,
+                            parse_release_manifest, release_notes, unpack, version_tuple)
 
 HTTPS_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
 SSH_REPO = 'git@github.com:ZoliSoft/FrameWork.git'
 DEPLOY_KEYS_PAGE = 'github.com/ZoliSoft/FrameWork/settings/keys'
 # GitHub's published SSH host key (docs.github.com, "GitHub's SSH key fingerprints").
 GITHUB_HOST_KEY = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
-CHANNELS = ('stable', 'beta')
-PRERELEASE = r'(?:-(beta|test)\.(\d+))?'
-TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)' + PRERELEASE + '$')
-NOTE_HEADING = re.compile(r'^# FrameWork v([^\s:]+)', re.MULTILINE)
-MAX_NOTES = 512 * 1024
 CACHE = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'framework'
-
-
-def version_tuple(value):
-    """A comparable key, or None; a beta sorts before its stable release (as pc/frame_install.py)."""
-    match = TAG.fullmatch(value) if isinstance(value, str) else None
-    if not match:
-        return None
-    major, minor, patch, kind, number = match.groups()
-    return (int(major), int(minor), int(patch), 0 if kind else 1, int(number or 0), 1 if kind == 'beta' else 0)
-
-
-def is_prerelease(value):
-    match = TAG.fullmatch(value) if isinstance(value, str) else None
-    return bool(match and match.group(4))
-
-
-def latest_release_tag(raw, channel='stable'):
-    if not isinstance(raw, bytes) or len(raw) > 128 * 1024:
-        raise ValueError('Tag list is too large')
-    tags = [item.decode('ascii') for item in
-            re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)\s*$', raw, re.MULTILINE)]
-    if channel != 'beta':
-        tags = [tag for tag in tags if not is_prerelease(tag)]
-    return max(tags, key=version_tuple, default=None)
-
-
-def parse_release_manifest(raw, tag):
-    if not isinstance(raw, bytes) or len(raw) > 4096:
-        raise ValueError('Invalid release manifest')
-    try:
-        value = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError('Invalid release manifest') from exc
-    if not isinstance(value, dict) or set(value) != {'tag', 'frame_version', 'pc_version'} or value['tag'] != tag:
-        raise ValueError('Release manifest does not match the tag')
-    versions = {target: value[target + '_version'] for target in ('frame', 'pc')}
-    if any(not version_tuple(number) or version_tuple(number) > version_tuple(tag) for number in versions.values()):
-        raise ValueError('Invalid application version in release manifest')
-    return versions
-
-
-def release_notes(markdown, newest, installed=None, limit=6, size=16000):
-    """The notes sections newer than `installed`, up to `newest`, newest first."""
-    if not isinstance(markdown, str) or not version_tuple(newest):
-        return ''
-    top, floor = version_tuple(newest), version_tuple(installed) if installed else None
-    starts = list(NOTE_HEADING.finditer(markdown))
-    sections = []
-    for index, heading in enumerate(starts):
-        version = version_tuple(heading.group(1))
-        if not version or version > top or (floor and version <= floor) or (not floor and version != top):
-            continue
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(markdown)
-        sections.append((version, markdown[heading.start():end].strip()))
-    sections.sort(key=lambda item: item[0], reverse=True)
-    text = ''
-    for _version, section in sections[:limit]:
-        if text and len(text) + len(section) > size:
-            break
-        text += ('\n\n' if text else '') + section[:size]
-    return text
 
 
 class AccessDenied(RuntimeError):
@@ -108,10 +41,11 @@ class AccessDenied(RuntimeError):
 
 
 class FrameUpdates:
-    def __init__(self, root=ROOT, cache=CACHE, run=subprocess.run, systemd_run=None):
+    def __init__(self, root=ROOT, cache=CACHE, run=subprocess.run, releases=None):
         self.root = Path(root)
         self.cache = Path(cache)
         self.run = run
+        self.releases = releases or Releases()
         self.key = self.root / 'update_key'
         self.known_hosts = self.root / 'update_known_hosts'
         self.settings_path = self.root / 'updates.json'
@@ -145,7 +79,7 @@ class FrameUpdates:
             self.check = {'state': 'idle'}
             self.prepared = None
 
-    # ---- the deploy key ---------------------------------------------------------------------
+    # ---- the deploy key (while the repository is private) ---------------------------------------------------------------------
     def public_key(self):
         try:
             text = (self.key.with_suffix('.pub')).read_text('utf-8').strip()
@@ -200,23 +134,33 @@ class FrameUpdates:
 
     # ---- checking -----------------------------------------------------------------------------
     def _check(self):
-        remote, ssh = self._remote()
-        tags = self._git(['ls-remote', '--tags', '--refs', remote], ssh, timeout=30)
-        tag = latest_release_tag(tags, self.channel)
+        try:
+            tag, access = self.releases.latest(self.channel), 'public'
+            manifest, notes = self.releases.details(tag) if tag else (b'', '')
+        except NotPublic:
+            tag, manifest, notes, access = self._check_git()
         if not tag:
-            return {'state': 'done', 'latest': None, 'available': False, 'access': 'key' if ssh else 'public'}
+            return {'state': 'done', 'latest': None, 'available': False, 'access': access}
+        versions = parse_release_manifest(manifest, tag)
+        newer = bool(version_tuple(versions['frame']) and version_tuple(VERSION) and
+                     version_tuple(versions['frame']) > version_tuple(VERSION))
+        return {'state': 'done', 'latest': tag, 'frame_version': versions['frame'], 'available': newer,
+                'notes': release_notes(notes, tag, VERSION) if newer else '', 'access': access}
+
+    def _check_git(self):
+        remote, ssh = self._remote()
+        access = 'key' if ssh else 'public'
+        tag = latest_release_tag(self._git(['ls-remote', '--tags', '--refs', remote], ssh, timeout=30), self.channel)
+        if not tag:
+            return None, b'', '', access
         self._fetch(remote, ssh, tag)
         manifest = self._git(['--git-dir=' + str(self.bare), 'show', 'FETCH_HEAD:release.json'], ssh, timeout=10)
-        versions = parse_release_manifest(manifest, tag)
         try:
             notes = self._git(['--git-dir=' + str(self.bare), 'show', 'FETCH_HEAD:docs/RELEASE_NOTES.md'], ssh,
                               timeout=10)[:MAX_NOTES].decode('utf-8', 'replace')
         except RuntimeError:
             notes = ''
-        newer = bool(version_tuple(versions['frame']) and version_tuple(VERSION) and
-                     version_tuple(versions['frame']) > version_tuple(VERSION))
-        return {'state': 'done', 'latest': tag, 'frame_version': versions['frame'], 'available': newer,
-                'notes': release_notes(notes, tag, VERSION) if newer else '', 'access': 'key' if ssh else 'public'}
+        return tag, manifest, notes, access
 
     def _fetch(self, remote, ssh, tag):
         if not (self.bare / 'HEAD').is_file():
@@ -229,16 +173,23 @@ class FrameUpdates:
     # ---- downloading and installing ------------------------------------------------------------
     def _prepare(self, tag):
         """The release, unpacked and through its own preflight: ready to install."""
-        remote, ssh = self._remote()
         self.step = 'Downloading ' + tag
-        self._fetch(remote, ssh, tag)
-        self.step = 'Unpacking ' + tag
         for old in self.cache.glob('update-stage-*'):
             shutil.rmtree(old, ignore_errors=True)
+        self.cache.mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix='update-stage-', dir=self.cache))
-        archive = self._git(['--git-dir=' + str(self.bare), 'archive', '--format=tar', 'FETCH_HEAD'], ssh, timeout=60)
-        result = self.run(['tar', '-x', '-C', str(stage)], input=archive, capture_output=True, timeout=60, check=False)
-        if result.returncode or not (stage / 'install.sh').is_file():
+        try:
+            def progress(done, size):
+                self.step = f'Downloading {tag} · {100 * done // size}%' if size else 'Downloading ' + tag
+            package = self.releases.download(tag, frame_package(tag), self.cache, progress)
+            self.step = 'Unpacking ' + tag
+            try:
+                unpack(package, stage)
+            finally:
+                package.unlink(missing_ok=True)
+        except NotPublic:
+            self._unpack_git(tag, stage)
+        if not (stage / 'install.sh').is_file():
             raise RuntimeError('The release could not be unpacked')
         parse_release_manifest((stage / 'release.json').read_bytes(), tag)
         self.step = 'Checking the Frame (preflight)'
@@ -248,6 +199,15 @@ class FrameUpdates:
             text = (result.stderr or result.stdout or b'').decode('utf-8', 'replace').strip()
             raise RuntimeError('The preflight check failed: ' + text[-240:])
         return {'tag': tag, 'stage': str(stage)}
+
+    def _unpack_git(self, tag, stage):
+        remote, ssh = self._remote()
+        self._fetch(remote, ssh, tag)
+        self.step = 'Unpacking ' + tag
+        archive = self._git(['--git-dir=' + str(self.bare), 'archive', '--format=tar', 'FETCH_HEAD'], ssh, timeout=60)
+        result = self.run(['tar', '-x', '-C', str(stage)], input=archive, capture_output=True, timeout=60, check=False)
+        if result.returncode:
+            raise RuntimeError('The release could not be unpacked')
 
     def _install(self):
         """Starts install.sh in a unit of its own; it restarts FrameWork when it has finished."""

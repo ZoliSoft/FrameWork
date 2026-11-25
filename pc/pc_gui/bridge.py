@@ -3,16 +3,17 @@ import hashlib
 import itertools
 import json
 import time
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Slot
+from PySide6.QtCore import QObject, QTimer, QUrl, Slot
 from PySide6.QtGui import QPixmap
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 import app_icon
 import hostos
-from .common import ICON_TEMPLATE, SPLASH_NAME, SSH_SHARED
+from .common import ICON_TEMPLATE, SPLASH_NAME, STREAM_RATE, streaming_from_this_pc
 from .files import FilesMixin
 from .frame_link import frame_link
 from .offline import SSH_FAILED, frame_away, offline_frame, offline_sync, queueable
+from .transfer import Transfer, TransferTask
 from vrsettings import FRAME_SETTINGS, PC_SETTING_NAMES
 
 # What this PC's own companion service answers: asked here rather than through the Frame, which can
@@ -27,7 +28,7 @@ class FrameBridge(QObject):
     def __init__(self, window, view):
         super().__init__(view)
         self.window, self.view = window, view
-        self.pending = set()   # processes
+        self.transfers = {}
         self.asked = set()     # requests on the Frame link
         self._state_loaded = False
         self._refresh_pending = False
@@ -200,6 +201,31 @@ class FrameBridge(QObject):
             pass
         return dict(sorted(found.items())[:40])
 
+    def _copy_content(self, host, to_frame, local, remote, done, limit, timeout):
+        key = (host, to_frame, local, remote)
+        if key in self.transfers:
+            self.transfers[key][1].append(done)
+            return
+        rate = STREAM_RATE if streaming_from_this_pc() else 0
+        task = TransferTask(Transfer(host, to_frame, local, remote, rate, max_size=limit), self)
+        self.transfers[key] = (task, [done])
+        watchdog = QTimer(task)
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(lambda: task.stop('timed out'))
+
+        def finished(problem):
+            pending = self.transfers.get(key)
+            watchdog.stop()
+            task.deleteLater()
+            if pending and pending[0] is task:
+                del self.transfers[key]
+                for callback in pending[1]:
+                    callback(problem)
+
+        task.ended.connect(finished)
+        watchdog.start(timeout)
+        task.start()
+
     @Slot(str, str)
     def importSplash(self, folder, present_json):
         """Copies this PC's splash PNGs that the Frame does not have yet, when the user asks."""
@@ -221,26 +247,20 @@ class FrameBridge(QObject):
         if not missing:
             done({'copied': 0, 'skipped': len(local)})
             return
-        process = QProcess(self)
-        self.pending.add(process)
-        process.setProgram('scp')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=3',
-                              *[str(path) for path in missing], self.window.frame_host + ':' + folder[2:] + '/'])
-        def copied(code, _status):
-            if process in self.pending:
-                self.pending.remove(process)
-                if code == 0:
-                    done({'copied': len(missing), 'skipped': len(local) - len(missing)})
-                else:
-                    error = bytes(process.readAllStandardError()).decode('utf-8', 'replace').strip().splitlines()
-                    done({'error': 'Could not copy to the Frame' + (': ' + error[-1][:160] if error else '.')})
-            process.deleteLater()
-        process.finished.connect(copied)
-        process.start()
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(120000)
+        host = self.window.frame_host
+
+        def next_image(index, problem=''):
+            if problem:
+                done({'error': 'Could not copy to the Frame: ' + problem[:160]})
+            elif index == len(missing):
+                done({'copied': len(missing), 'skipped': len(local) - len(missing)})
+            else:
+                path = missing[index]
+                remote = '/home/steamos/' + folder[2:] + '/' + path.name
+                self._copy_content(host, True, path, remote, lambda error: next_image(index + 1, error),
+                                   20 * 1024 * 1024, 120000)
+
+        next_image(0)
 
     @Slot(str, str, int, int)
     def splashPreview(self, key, path, size, modified):
@@ -255,34 +275,24 @@ class FrameBridge(QObject):
             return
         cache = hostos.cache_dir() / 'splash'
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target = cache / (hashlib.sha256(f'{path}|{size}|{modified}'.encode()).hexdigest()[:24] + '.png')
+        host = self.window.frame_host
+        target = cache / (hashlib.sha256(f'{host}|{path}|{size}|{modified}'.encode()).hexdigest()[:24] + '.png')
         if target.is_file() and target.stat().st_size == size:
             ready(QUrl.fromLocalFile(str(target)).toString())
             return
-        part = target.with_suffix('.part')
-        process = QProcess(self)
-        process.setProgram('scp')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', self.window.frame_host + ':' + path, str(part)])
-        def copied(code, _status):
+        def copied(problem):
             try:
-                if code != 0 or not part.is_file() or part.stat().st_size != size:
-                    raise RuntimeError('Could not copy the image from the Frame.')
-                if QPixmap(str(part)).isNull():
+                if problem:
+                    ready('', 'Could not copy the image from the Frame: ' + problem[:160])
+                    return
+                if target.stat().st_size != size or QPixmap(str(target)).isNull():
                     raise RuntimeError('The Frame image is not a readable PNG.')
-                part.replace(target)
                 ready(QUrl.fromLocalFile(str(target)).toString())
             except (OSError, RuntimeError) as exc:
-                part.unlink(missing_ok=True)
+                target.unlink(missing_ok=True)
                 ready('', str(exc))
-            finally:
-                process.deleteLater()
-        process.finished.connect(copied)
-        process.start()
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(60000)
+
+        self._copy_content(host, False, target, path, copied, size, 60000)
 
     def _deliver(self, ident, reply):
         state_reply = reply.get('ok') and isinstance(reply.get('value'), dict) and 'config' in reply['value']
@@ -325,11 +335,9 @@ class FrameBridge(QObject):
         self._run({'id': REFRESH_ID, 'action': 'get_state', 'arg': {}}, REFRESH_ID)
 
     def stop(self):
-        for process in tuple(self.pending):
-            process.blockSignals(True)
-            process.kill()
-            process.waitForFinished(500)
-        self.pending.clear()
+        for task, _callbacks in self.transfers.values():
+            task.stop()
+        self.transfers.clear()
         for number in self.asked:
             frame_link(self.window).cancel(number)
         self.asked.clear()
@@ -359,35 +367,26 @@ class FrameBridge(QObject):
         # A known size names the copy, so a changed file is copied again; without one, a copy is
         # trusted for an hour.
         size = size if isinstance(size, int) and 0 < size <= 80 * 1024 * 1024 else 0
-        target = cache / (hashlib.sha256(f'{path}|{size}'.encode()).hexdigest()[:24] + '.webm')
+        host = self.window.frame_host
+        target = cache / (hashlib.sha256(f'{host}|{path}|{size}'.encode()).hexdigest()[:24] + '.webm')
         if target.is_file() and target.stat().st_size > 0 and (
                 target.stat().st_size == size if size else time.time() - target.stat().st_mtime < 3600):
             self._preview_ready(movie_id, QUrl.fromLocalFile(str(target)).toString(), '')
             return
-        part = target.with_suffix('.part')
-        process = QProcess(self)
-        process.setProgram('scp')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', self.window.frame_host + ':' + path, str(part)])
-        process.finished.connect(lambda code, _status: self._preview_copied(process, code, movie_id, part, target, size))
-        process.start()
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(120000)
+        def copied(problem):
+            try:
+                if problem:
+                    self._preview_ready(movie_id, '', 'Could not copy the Frame video: ' + problem[:160])
+                    return
+                length = target.stat().st_size
+                if not length or (size and length != size):
+                    raise RuntimeError('The Frame video changed during the copy.')
+                self._preview_ready(movie_id, QUrl.fromLocalFile(str(target)).toString(), '')
+            except (OSError, RuntimeError) as exc:
+                target.unlink(missing_ok=True)
+                self._preview_ready(movie_id, '', str(exc))
 
-    def _preview_copied(self, process, code, movie_id, part, target, size=0):
-        try:
-            if code != 0 or not part.is_file() or not 0 < part.stat().st_size <= 80 * 1024 * 1024 or \
-                    (size and part.stat().st_size != size):
-                raise RuntimeError('Could not copy the Frame video for preview.')
-            part.replace(target)
-            self._preview_ready(movie_id, QUrl.fromLocalFile(str(target)).toString(), '')
-        except (OSError, RuntimeError) as exc:
-            part.unlink(missing_ok=True)
-            self._preview_ready(movie_id, '', str(exc))
-        finally:
-            process.deleteLater()
+        self._copy_content(host, False, target, path, copied, size or 80 * 1024 * 1024, 120000)
 
     def _preview_ready(self, movie_id, url, error):
         self.view.page().runJavaScript('window.FrameWorkDesktopPreviewReady&&FrameWorkDesktopPreviewReady(' +

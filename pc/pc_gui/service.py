@@ -13,6 +13,7 @@ import hostos
 from frame_install import SOURCE_VERSION, version_tuple
 from . import common
 from .common import HERE, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
+from .connect import ConnectDialog
 from .frame_link import frame_link
 from .widgets import set_color, set_pill
 
@@ -271,21 +272,28 @@ class ServiceMixin:
                     hostos.restart_companion()
                 except subprocess.SubprocessError:
                     pass  # (not running as a service: it takes the new token when it next starts)
-                data = (common.STATE_DIR / 'pairing.json').read_bytes()
             except (OSError, subprocess.SubprocessError) as exc:
                 self.message.setText('Could not make a new pairing: ' + str(exc)[:160])
                 return
             self.pairing_label.setText(pairing_summary())
-            self._ssh('umask 077 && install -d -m 700 ~/.config/framework && '
-                      'cat > ~/.config/framework/pc_companion.json.new && '
-                      'mv ~/.config/framework/pc_companion.json.new ~/.config/framework/pc_companion.json',
-                      lambda _raw: (setattr(self, '_pairing_checked', self.frame_host),
-                                    self.message.setText('Paired again: the Frame has the new token and certificate.')),
-                      data, on_error=lambda exc: self.message.setText(
-                          'This PC has a new pairing, but the Frame could not receive it (' + str(exc)[:80] +
-                          '). Use Pair Again once the Frame is reachable.'))
+            self.send_pairing(
+                lambda: self.message.setText('Paired again: the Frame has the new token and certificate.'),
+                lambda exc: self.message.setText('This PC has a new pairing, but the Frame could not receive it (' +
+                                                 str(exc)[:80] + '). Use Pair Again once the Frame is reachable.'))
         self._ssh('true', reachable, on_error=lambda exc: self.message.setText(
             'Nothing changed: the Frame is not reachable (' + str(exc)[:100] + ').'))
+
+    def send_pairing(self, done, failed):
+        """Gives the Frame this PC's pairing (its token and certificate fingerprint)."""
+        try:
+            data = (common.STATE_DIR / 'pairing.json').read_bytes()
+        except OSError as exc:
+            failed(exc)
+            return
+        self._ssh('umask 077 && install -d -m 700 ~/.config/framework && '
+                  'cat > ~/.config/framework/pc_companion.json.new && '
+                  'mv ~/.config/framework/pc_companion.json.new ~/.config/framework/pc_companion.json',
+                  lambda _raw: (setattr(self, '_pairing_checked', self.frame_host), done()), data, on_error=failed)
 
     def _refresh_pairing(self):
         """Brings the Frame's copy of this PC's pairing up to date (v1.0.22 added the certificate
@@ -320,6 +328,19 @@ class ServiceMixin:
         if not HOST.fullmatch(host):
             self.message.setText('Enter an SSH address such as steamos@frame.')
             return
+        self.use_frame(host)
+
+    def show_connect(self):
+        if self.connect_dialog and self.connect_dialog.isVisible():
+            self.connect_dialog.raise_()
+            self.connect_dialog.activateWindow()
+            return
+        self.connect_dialog = ConnectDialog(self)
+        self.connect_dialog.finished.connect(lambda _result: setattr(self, 'connect_dialog', None))
+        self.connect_dialog.show()
+
+    def use_frame(self, host):
+        self.host_edit.setText(host)
         self.frame_host = host
         self.frame_version = None
         self._refresh_update_offer()
