@@ -303,7 +303,7 @@ are the ones the headset decides.
   are kept across closing the window, and reach the Frame by themselves once it answers (Settings
   in the headset shows them; a refused change is named in the window's message).
 - **D-12** With the Frame off or asleep, FrameWork PC opens in the Frame's last theme; the window,
-  tray, taskbar and app launcher icons are the nested octagons in that theme's colours, also right
+  tray, taskbar and app launcher icons are the spiral octagon in that theme's colours, also right
   after an update. Changing the theme with the Frame on changes all of them.
 
 ## R · Persistence and recovery

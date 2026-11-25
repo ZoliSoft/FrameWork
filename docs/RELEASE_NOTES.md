@@ -1,3 +1,11 @@
+# FrameWork v1.1.1-beta.3 (beta): a spiral in the icon
+
+A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.
+
+- **The icon's inner octagon has a spiral:** eight arms start at its centre and each ends at one of its
+  points. They follow the theme, and show on the grey Steam bar button and the monitors' white mark.
+  The monitors' header changes at the next SteamVR start.
+
 # FrameWork v1.1.1-beta.2 (beta): your theme with the Frame away, and a new icon
 
 A beta, tagged on `dev`. Hardware acceptance is open for the headset-side changes.
