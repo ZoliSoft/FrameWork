@@ -10,10 +10,11 @@ import copy
 import json
 import os
 from pathlib import Path
-from PySide6.QtCore import QObject, QProcess, QTimer
+from PySide6.QtCore import QObject
 from customization import theme_catalog
 from vrsettings import FRAME_SETTINGS
-from .common import FRAME_RPC_COMMAND, SSH_SHARED, STATE_DIR
+from .common import STATE_DIR
+from .frame_link import SSH_FAILED, frame_link  # noqa: F401  (SSH_FAILED also for bridge.py)
 
 OFFLINE_FILE = STATE_DIR / 'frame_offline.json'
 STATE_LIMIT = 8 * 1024 * 1024
@@ -31,7 +32,6 @@ SIMPLE = {'set_icon_size': ('dock_folders', 'icon_size', 'size'),
 MERGED = {'set_panel_gaps': ('dock_gap', 'bar_gap'), 'set_panel_sides': ('dock_side', 'nav_side')}
 NAMED = {'set_module_enabled': 'module_id', 'set_strip_item': 'item', 'set_vr_setting': 'name'}
 PANEL_ACTIONS = ('wrist', 'zoomTo', 'stripPlace')
-SSH_FAILED = 255
 
 
 def queueable(action, arg):
@@ -239,56 +239,34 @@ def offline_frame(window):
 
 class OfflineSync(QObject):
     """Sends the queued changes once the Frame answers again, one at a time."""
-    PROGRAM = 'ssh'
-
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.process = None
+        self.sending = False
         self.sent = 0
         self.refused = []
 
     def start(self):
         store = offline_frame(self.window)
         host = self.window.frame_host
-        if self.process is not None:
+        if self.sending:
             return
         item = store.first(host)
         if item is None:
             if self.sent:
                 self._finished_all()
             return
-        process = self.process = QProcess(self)
-        process.setProgram(self.PROGRAM)
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1', host, FRAME_RPC_COMMAND])
-        request = {'id': 1, 'action': item['action'], 'arg': item['arg']}
-        process.started.connect(lambda: (process.write((json.dumps(request) + '\n').encode()),
-                                         process.closeWriteChannel()))
-        process.finished.connect(lambda code, _status: self._answered(process, item, host, code))
-        process.errorOccurred.connect(lambda _error: self._answered(process, item, host, -1)
-                                      if process.state() == QProcess.ProcessState.NotRunning else None)
-        process.start()
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(20000)
+        self.sending = True
+        frame_link(self.window).call(host, {'id': 1, 'action': item['action'], 'arg': item['arg']},
+                                     lambda code, reply: self._answered(item, host, code, reply))
 
-    def _answered(self, process, item, host, code):
-        if process is not self.process:
-            return
-        self.process = None
-        output = bytes(process.readAllStandardOutput()) if code == 0 else b''
-        process.deleteLater()
+    def _answered(self, item, host, code, reply):
+        self.sending = False
         if code != 0 or host != self.window.frame_host:
             offline_frame(self.window).release()
             return  # Still away: the queue waits for the next time it answers.
-        try:
-            reply = json.loads(output)
-            ok = isinstance(reply, dict) and reply.get('ok') is True
-            error = '' if ok else str(reply.get('error') if isinstance(reply, dict) else 'Invalid Frame response')
-        except ValueError:
-            ok, error = False, 'Invalid Frame response'
+        ok = reply.get('ok') is True
+        error = '' if ok else str(reply.get('error') or 'Invalid Frame response')
         store = offline_frame(self.window)
         store.done(item)
         self.sent += 1

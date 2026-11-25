@@ -9,10 +9,14 @@ import os
 import socket
 import stat
 import struct
+import sys
+import threading
 from pathlib import Path
 
 MAX_REQUEST = 65536
 MAX_RESPONSE = 4 * 1024 * 1024
+STREAM_IDLE = 180   # seconds without a request before a stream ends by itself
+STREAM_BUSY = 16    # requests of one stream worked on at a time
 
 
 def socket_path():
@@ -88,3 +92,70 @@ async def call(request, path=None):
     finally:
         writer.close()
         await writer.wait_closed()
+
+
+async def stream(reader, write, call=call, idle=STREAM_IDLE):
+    """Many requests over one SSH connection (the PC app's, pc/pc_gui/frame_link.py), as lines of JSON:
+    `{"seq": n, "request": {...}}` in, `{"seq": n, "reply": {...}}` out, or `"error"` in place of
+    `"reply"` when the service did not answer. They are started in order and answered as they finish.
+    Ends when the PC closes the connection, or after `idle` seconds without a request."""
+    lock, busy, tasks = asyncio.Lock(), asyncio.Semaphore(STREAM_BUSY), set()
+
+    async def send(message):
+        raw = (json.dumps(message, ensure_ascii=False) + '\n').encode('utf-8')
+        async with lock:
+            await asyncio.to_thread(write, raw)
+
+    async def answer(number, request):
+        try:
+            message = {'seq': number, 'reply': await call(request)}
+        except Exception as exc:
+            message = {'seq': number, 'error': str(exc)[:300] or type(exc).__name__}
+        finally:
+            busy.release()
+        await send(message)
+
+    await send({'ready': 1})
+    try:
+        while True:
+            try:
+                raw = await asyncio.wait_for(reader.readline(), idle)
+            except TimeoutError:
+                if tasks:
+                    continue  # still working on one
+                return
+            if not raw.endswith(b'\n'):
+                return
+            message = json.loads(raw)
+            number, request = message.get('seq'), message.get('request')
+            if type(number) is not int or not isinstance(request, dict):
+                raise ValueError('Invalid FrameWork control request')
+            await busy.acquire()
+            task = asyncio.create_task(answer(number, request))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+    finally:
+        for task in tuple(tasks):
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def serve_stdio():
+    """`frameworkctl.py rpc --stream`."""
+    reader, loop = asyncio.StreamReader(limit=MAX_REQUEST + 1024), asyncio.get_running_loop()
+
+    def read():
+        # (A thread, as sshd hands over stdin and stdout as one socket: making it non-blocking for
+        # asyncio would make the writes fail whenever the PC is slow to read.)
+        try:
+            while data := os.read(0, 65536):
+                loop.call_soon_threadsafe(reader.feed_data, data)
+            loop.call_soon_threadsafe(reader.feed_eof)
+        except (OSError, RuntimeError):
+            pass
+    threading.Thread(target=read, daemon=True).start()
+
+    def write(raw):
+        sys.stdout.buffer.write(raw)
+        sys.stdout.buffer.flush()
+    await stream(reader, write)

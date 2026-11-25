@@ -1,5 +1,14 @@
 # Third-party notices
 
+FrameWork itself is licensed under the GNU General Public License, version 3 or later
+([LICENSE](LICENSE)). The parts below keep their own licences.
+
+## Also used
+
+- **OpenVR** (Valve, BSD-3-Clause): the header in pc/native/openvr, with its
+  [licence](pc/native/openvr/LICENSE).
+- **Qt 6 and PySide6** (LGPL-3.0): the PC app and the helpers use them as separate libraries.
+
 FrameWork's Controls module (native/gestures.hpp, native/framework_input.cpp) ports code and
 thresholds from two MIT-licensed projects. Their licences follow.
 

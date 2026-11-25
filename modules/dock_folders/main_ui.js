@@ -3148,6 +3148,7 @@
       return;
     }
     const pc = status.status, capture = pc.capture || {}, repair = pc.repair || {};
+    if (pc.platform === 'windows') return;   // the capture that gets stuck is Linux's
     const stuck = capture.state === 'stuck';
     const restarting = repair.state === 'restarting';
     group('Desktop Capture', () => {

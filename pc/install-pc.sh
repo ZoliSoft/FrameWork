@@ -68,6 +68,7 @@ install -m 644 "$here/framework_pc.py" "$dest/framework_pc.py"
 # M0 is an on-demand diagnostic, never run by the installer or status polling.
 install -m 644 "$here/screens_probe.py" "$dest/screens_probe.py"
 install -m 644 "$here/screensctl.py" "$dest/screensctl.py"
+install -m 644 "$here"/hostos.py "$here"/selfsigned.py "$here"/winproc.py "$here"/steam_windows.py "$dest/"
 install -m 644 "$here/stream_budget.py" "$dest/stream_budget.py"
 install -m 644 "$here/../framework/cdp.py" "$dest/cdp.py"
 install -m 644 "$here/screens_ui.py" "$dest/screens_ui.py"
@@ -123,7 +124,7 @@ install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
 install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"
 install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
 install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
+python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

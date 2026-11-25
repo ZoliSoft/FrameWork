@@ -28,7 +28,7 @@ from pc_gui import common  # noqa: E402
 from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
                            TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
-                           DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST, FRAME_RPC_COMMAND,
+                           DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
                            INSTALL_BUNDLE, MAX_TRANSFER_FILE, PARTIAL_DIR, PC_BACKUP_FILES, PC_LOG_LINE,
                            PORT, SPLASH_NAME, SSH_SHARED, STATE_DIR, STREAM_BWLIMIT, TOKEN_FILE,
@@ -48,6 +48,7 @@ from pc_gui.saved_theme import saved_theme
 from pc_gui.placement import ensure_window_rule
 from pc_gui.dashboard import DashboardMixin
 from pc_gui.files import FilesMixin
+from pc_gui.frame_link import frame_link
 from pc_gui.frame_view import FrameViewMixin
 from pc_gui.companion import CompanionMixin
 from pc_gui.updates import UpdatesMixin
@@ -104,7 +105,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._last_conflict_check = 0
         self.network = QNetworkAccessManager(self)
         self.request_busy = False
-        self.theme_process = None
+        self.theme_request = None
         self._icon_palette = None
         self._persisted_palette = None
         self.status = None
@@ -392,13 +393,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.status_timer.stop()
         self.theme_timer.stop()
         self.dashboard_timer.stop()
-        for name in ('theme_process',):
-            process = getattr(self, name)
-            if process:
-                process.blockSignals(True)
-                process.kill()
-                process.waitForFinished(1000)
-                setattr(self, name, None)
+        frame_link(self).stop()
         if self.update_process:
             self.update_process.blockSignals(True)
             self.update_process.kill()

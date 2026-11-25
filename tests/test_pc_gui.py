@@ -682,25 +682,25 @@ class PcGuiTests(unittest.TestCase):
     def test_live_frame_status_validates_battery_and_theme(self):
         value = {'config': {'modules': {'customization': {'theme': 'hev', 'profiles': []}}},
                  'battery': {'percent': 86, 'state': 'On battery', 'charging': False, 'plugged': False}}
-        config, name, colors, battery, version = parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())
+        config, name, colors, battery, version = parse_frame_status({'ok': True, 'value': value})
         self.assertEqual((name, battery['percent'], config['modules']['customization']['theme']), ('HEV', 86, 'hev'))
         self.assertIsNone(version)
         value['version'] = '1.0.13'
-        self.assertEqual(parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())[4], '1.0.13')
+        self.assertEqual(parse_frame_status({'ok': True, 'value': value})[4], '1.0.13')
         self.assertEqual(colors['accent'], '#ffb454')
         for invalid in (-1, 101, '86', True):
             value['battery']['percent'] = invalid
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())
+                parse_frame_status({'ok': True, 'value': value})
         value['battery']['percent'] = None
-        self.assertIsNone(parse_frame_status(json.dumps({'ok': True, 'value': value}).encode())[3]['percent'])
+        self.assertIsNone(parse_frame_status({'ok': True, 'value': value})[3]['percent'])
         with self.assertRaises(ValueError):
-            parse_frame_status(b'{"ok":false,"error":"Frame unavailable"}')
+            parse_frame_status({'ok': False, 'error': 'Frame unavailable'})
 
     def test_state_serial_from_desktop_status(self):
-        self.assertEqual(frame_state_serial(b'{"ok":true,"value":{"state_serial":7}}'), 7)
-        for raw in (b'{"ok":true,"value":{}}', b'{"ok":true,"value":{"state_serial":true}}', b'not json',
-                    b'{"ok":true,"value":{"state_serial":"7"}}'):
+        self.assertEqual(frame_state_serial({"ok": True, "value": {"state_serial": 7}}), 7)
+        for raw in ({"ok": True, "value": {}}, {"ok": True, "value": {"state_serial": True}}, None, {"value": 7},
+                    {"ok": True, "value": {"state_serial": "7"}}):
             with self.subTest(raw=raw):
                 self.assertIsNone(frame_state_serial(raw))
 

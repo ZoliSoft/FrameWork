@@ -14,7 +14,7 @@ from framework import __version__
 from framework.cdp import WebSocket, overlay_key, overlay_pages, pages
 from framework.config import Store
 from framework.fan_probe import sample as fan_sample
-from framework.desktop_rpc import call as control_call
+from framework.desktop_rpc import call as control_call, serve_stdio
 from framework.desktop_utilities import MAX_CLIPBOARD, diagnostic_archive, list_files, DEFAULT_TRANSFER_FOLDER
 
 TARGETS = {
@@ -324,11 +324,14 @@ if __name__ == '__main__':
     parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility',
                                             'aux-restore'],
                         nargs='?', default='doctor')
+    parser.add_argument('--stream', action='store_true', help='rpc: many requests over one connection')
     parser.add_argument('--kind', choices=['list-files', 'diagnostics', 'clipboard-get', 'clipboard-set'])
     parser.add_argument('--output', default=str(Path.home() / 'Downloads/FrameWork_dashboard_snapshot.json'))
     args = parser.parse_args()
     try:
-        if args.command == 'rpc':
+        if args.command == 'rpc' and args.stream:
+            asyncio.run(serve_stdio())
+        elif args.command == 'rpc':
             raw = sys.stdin.buffer.readline(65537)
             if not raw.endswith(b'\n') or len(raw) > 65536:
                 raise ValueError('Invalid desktop control request')

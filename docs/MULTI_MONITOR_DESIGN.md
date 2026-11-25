@@ -21,8 +21,8 @@ Wanted:
 - Point and click on a screen with the controller; type with a real keyboard or SteamVR's.
 - No cost when no screen is shown, and no harm to the game stream or controller input.
 
-Not goals: replacing Steam's Desktop tab, streaming screens to the Frame outside PC streaming,
-or Windows support.
+Not goals: replacing Steam's Desktop tab, or streaming screens to the Frame outside PC streaming.
+Windows was not a goal of this design; it is now part of the public launch (roadmap D-036).
 
 ## Constraints from this setup
 

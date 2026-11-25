@@ -373,14 +373,19 @@ python3 tools/screenshot_pc.py /tmp/shots   # PC window screenshots for UI revie
 The panel script's tests are `tests/test_ui_*.mjs` by area, sharing the fake DOM in
 `tests/helpers/main_ui_dom.mjs`.
 
+## License
+
+FrameWork is free software under the GNU General Public License, version 3 or (at your option) any
+later version: see [LICENSE](LICENSE). It comes without any warranty. The parts that come from other
+projects, and what FrameWork uses, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Source references
 
 - Steam Frame Debugging: https://partner.steamgames.com/doc/steamhardware/steamframe/debugging
 - Framey: https://github.com/chaosfox26/framey (read-only research; not bundled)
 - steam-frame-nix: https://github.com/lhns/steam-frame-nix (runtime patch architecture reference)
 
-FrameWork is independently written for this first prototype and does not incorporate
-Framey GPL source files. No Valve binary or copyrighted proprietary resource is bundled.
+FrameWork is independently written and does not incorporate Framey source files. No Valve binary or copyrighted proprietary resource is bundled.
 
 [Monitors revision 11](docs/history/MONITORS_REVISION_11_2026-11-17.md) adds reliable padlocks, movement without automatic rotation, Grip rotation/ceiling tilt, persistent monitor pictures and responsive pull/push bending.
 

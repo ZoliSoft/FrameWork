@@ -93,6 +93,7 @@ Catch regressions before a tag reaches the devices.
 | 4 | Stock-limit performance profiles. | Implemented in the root controller; needs the root install, then per-profile benchmarks and a thermal soak. |
 | 5 | Feature updates (D-028/D-029): knock passthrough and aux remapping (Controls), screenshot sync, multi-monitor while streaming (Monitors). | Controls and Monitors implemented and device checked; screenshot sync not started. |
 | 6 | Overclocking: a written feasibility report only; any prototype needs a separate decision. | Not started. |
+| 7 | Public launch (D-036): the PC Companion on Windows and Linux with the same features, Monitors included, from bundles that bring their own Python and Qt. | In progress. One connection to the Frame for every request (`pc/pc_gui/frame_link.py`, `frameworkctl.py rpc --stream`): implemented, checked against the Frame; a request takes about 15 ms (120 ms before). The companion service's and app's Linux-only parts have Windows counterparts (`pc/hostos.py`, `winproc.py`, `steam_windows.py`, `selfsigned.py`): implemented, tested with stand-ins and not yet run on Windows (a Windows CI job is in the workflow). Next, in order: file transfers and updates without rsync, git or bash; bundles built by CI; Windows Monitors (real displays, then virtual ones). |
 
 Parked, unchanged from v0.5: workspace snapshots, advanced audio profiles, general media
 management, broader environment customization, a module marketplace, MP4 conversion and immersive
@@ -115,3 +116,14 @@ D-016–D-030 are in [v0.5](history/FrameWork_Master_Roadmap_v0.5.md) and still 
   6.10 WebEngine. Revisit CI-built binaries when the repository is made public.
 - **D-035 (November 20, user direction):** The pre-release channel is named Beta (`-beta.N`);
   `v1.0.30-test.1` is the one bridge tag under its first name, Test.
+- **D-036 (November 24, user direction):** The public launch is Windows and Linux together, at
+  parity: bringing services together is the point of FrameWork, so Windows does not ship without
+  Monitors. Both platforms bundle Python and Qt, and the PC app keeps one connection to the Frame
+  (Windows' OpenSSH cannot share connections). The license, the Windows installer's
+  signing and the virtual display driver: D-037.
+- **D-037 (November 24, user direction):** FrameWork is licensed GPL-3.0-or-later. The Windows
+  installer is not signed; the install page says so and each download has a SHA-256 checksum.
+  Windows' virtual displays use Virtual Display Driver (MIT, signed by SignPath Foundation),
+  shipped in the installer as an option, off while no virtual display is in use, with its own
+  uninstall. (Changing the number of displays restarts all of them, and its authors warn of a
+  black screen during GPU driver updates.)

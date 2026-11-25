@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pc'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from pc_gui.bridge import FrameBridge  # noqa: E402
+from pc_gui.frame_link import FrameLink  # noqa: E402
 from pc_gui.offline import OfflineFrame, OfflineSync, queueable  # noqa: E402
 
 HOST = 'steamos@frame'
@@ -192,9 +193,7 @@ class OfflineBridgeTests(unittest.TestCase):
 
     def test_frame_controls_open_from_the_remembered_state_when_the_frame_does_not_answer(self):
         self.store.remember(HOST, frame_state())
-        process = Mock()
-        self.bridge.pending.add(process)
-        self.bridge._finished(process, 2147483647, 255, 'get_state', {'action': 'get_state'})
+        self.bridge._finished(2147483647, 255, None, 'get_state', {'action': 'get_state'})
         self.assertFalse(self.window._frame_online)
         script = self.scripts()[0]
         self.assertIn('FrameWorkUI.receiveState(', script)
@@ -202,9 +201,7 @@ class OfflineBridgeTests(unittest.TestCase):
         self.window._set_frame_status.assert_not_called()
         # A change whose SSH failed (the Frame went away just now) waits rather than failing.
         self.page.reset_mock()
-        process = Mock()
-        self.bridge.pending.add(process)
-        self.bridge._finished(process, 9, 255, 'set_icon_size', {'action': 'set_icon_size', 'arg': {'size': 'small'}})
+        self.bridge._finished(9, 255, None, 'set_icon_size', {'action': 'set_icon_size', 'arg': {'size': 'small'}})
         self.assertEqual(self.store.pending, [{'action': 'set_icon_size', 'arg': {'size': 'small'}}])
         self.assertIn('FrameWorkUI.receive(9,', self.scripts()[0])
 
@@ -219,10 +216,7 @@ class OfflineBridgeTests(unittest.TestCase):
 
     def from_frame(self, ident, action, value=None, code=0, **arg):
         self.page.reset_mock()
-        process = Mock()
-        process.readAllStandardOutput.return_value = json.dumps({'ok': True, 'value': value}).encode()
-        self.bridge.pending.add(process)
-        self.bridge._finished(process, ident, code, action, {'id': ident, 'action': action, 'arg': arg})
+        self.bridge._finished(ident, code, {'ok': True, 'value': value} if code == 0 else None, action, {'id': ident, 'action': action, 'arg': arg})
 
     FRAME_VR = {'eye_tracking': True, 'dominant_eye': 1, 'foveated_sharpening': True}
 
@@ -311,6 +305,7 @@ class OfflineBridgeTests(unittest.TestCase):
 
 class OfflineSyncTests(unittest.TestCase):
     def test_queued_changes_are_sent_in_order_once_the_frame_answers(self):
+        from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])
         folder = tempfile.TemporaryDirectory()
@@ -324,17 +319,21 @@ class OfflineSyncTests(unittest.TestCase):
         # A stand-in for ssh: records each request; the Frame refuses the out-of-range Bracer change.
         log = root / 'sent.jsonl'
         fake = root / 'ssh'
-        fake.write_text('#!/usr/bin/env python3\nimport json,sys\nrequest=json.loads(sys.stdin.readline())\n'
-                        f'open({str(log)!r},"a").write(json.dumps(request)+"\\n")\n'
-                        'ok=request["arg"].get("side")!=9\n'
-                        'print(json.dumps({"ok":ok,**({} if ok else {"error":"Choose a place on the arm"})}))\n')
+        fake.write_text('#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps({"ready":1}),flush=True)\n'
+                        'for line in sys.stdin:\n message=json.loads(line); request=message["request"]\n'
+                        f' open({str(log)!r},"a").write(json.dumps(request)+"\\n")\n'
+                        ' ok=request["arg"].get("side")!=9\n'
+                        ' print(json.dumps({"seq":message["seq"],"reply":{"ok":ok,**({} if ok else '
+                        '{"error":"Choose a place on the arm"})}}),flush=True)\n')
         fake.chmod(0o700)
         bridges = [Mock(), Mock()]
         window = SimpleNamespace(frame_host=HOST, _offline_frame=store, message=Mock(),
                                  frame_bridge=bridges[0], preview_bridge=bridges[1])
         sync = OfflineSync(None)
         sync.window = window
-        sync.PROGRAM = str(fake)
+        link = window._frame_link = FrameLink()
+        link.PROGRAM = str(fake)
+        self.addCleanup(lambda: (link.stop(), app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)))
         sync.start()
         deadline = time.monotonic() + 20
         while store.pending and time.monotonic() < deadline:

@@ -9,9 +9,11 @@ import zipfile
 from PySide6.QtCore import QProcess, QSignalBlocker, QTimer, QUrl
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QMessageBox
+import hostos
 from frame_install import SOURCE_VERSION, version_tuple
 from . import common
-from .common import HERE, FRAME_RPC_COMMAND, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
+from .common import HERE, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
+from .frame_link import frame_link
 from .widgets import set_color, set_pill
 
 
@@ -44,12 +46,18 @@ class ServiceMixin:
         self.utility_processes.discard(process)
         output = bytes(process.readAllStandardOutput())
         error = bytes(process.readAllStandardError()).decode('utf-8', errors='replace')[-500:]
-        try:
+        process.deleteLater()
+        def answer():
             if code != 0:
                 raise RuntimeError(error.strip() or 'Frame connection failed')
             if len(output) > 10 * 1024 * 1024:
                 raise ValueError('Frame response is too large')
             callback(output)
+        self._answer(answer, on_error)
+
+    def _answer(self, answer, on_error):
+        try:
+            answer()
         except (OSError, ValueError, RuntimeError, KeyError, IndexError,
                 zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
             before = self.message.text()
@@ -57,18 +65,18 @@ class ServiceMixin:
             # An on_error that returns True has dealt with it: the status line stays as it was.
             if on_error and on_error(exc) is True:
                 self.message.setText(before)
-        finally:
-            process.deleteLater()
 
     def _frame_rpc(self, action, arg, callback=None, on_error=None):
-        request = {'id': 1, 'action': action, 'arg': arg}
-        def done(raw):
-            reply = json.loads(raw)
-            if not reply.get('ok'):
-                raise RuntimeError(str(reply.get('error', 'Frame rejected the change')))
-            if callback:
-                callback(reply.get('value'))
-        self._ssh(FRAME_RPC_COMMAND, done, (json.dumps(request) + '\n').encode(), on_error=on_error)
+        def done(code, reply):
+            def answer():
+                if code != 0:
+                    raise RuntimeError('Frame connection unavailable or control service is not installed')
+                if not reply.get('ok'):
+                    raise RuntimeError(str(reply.get('error', 'Frame rejected the change')))
+                if callback:
+                    callback(reply.get('value'))
+            self._answer(answer, on_error)
+        frame_link(self).call(self.frame_host, {'id': 1, 'action': action, 'arg': arg}, done, 30000)
 
     def companion(self, method, path, payload, done):
         """One request to this PC's companion service: `done(data, error)`, one of them None."""
@@ -166,6 +174,10 @@ class ServiceMixin:
         self.repair_label.setText(repair_message)
         self.repair_label.setVisible(bool(repair_message))
         self.repair_button.setEnabled(repair.get('state') != 'running')
+        # The stuck capture, its protection and its automatic repair are Linux's.
+        linux = data.get('platform') != 'windows'
+        for widget in (self.capture_label, self.hangs_label, self.protection_switch, self.auto_repair_switch):
+            widget.setVisible(linux)
         protection = (data.get('prevention') or {}).get('installed')
         self.protection_switch.setEnabled(protection is not None)
         with QSignalBlocker(self.protection_switch):
@@ -254,9 +266,11 @@ class ServiceMixin:
                 for name in ('tls.crt', 'tls.key'):
                     (common.STATE_DIR / name).unlink(missing_ok=True)
                 subprocess.run([sys.executable, str(HERE / 'framework_pc.py'), '--pairing'],
-                               check=True, capture_output=True, timeout=60)
-                subprocess.run(['systemctl', '--user', 'restart', 'framework-pc.service'],
-                               check=False, capture_output=True, timeout=30)
+                               check=True, capture_output=True, timeout=60, **hostos.NO_WINDOW)
+                try:
+                    hostos.restart_companion()
+                except subprocess.SubprocessError:
+                    pass  # (not running as a service: it takes the new token when it next starts)
                 data = (common.STATE_DIR / 'pairing.json').read_bytes()
             except (OSError, subprocess.SubprocessError) as exc:
                 self.message.setText('Could not make a new pairing: ' + str(exc)[:160])

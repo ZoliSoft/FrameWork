@@ -19,6 +19,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import (QLocalServer, QLocalSocket, QNetworkAccessManager, QNetworkReply,
                                QNetworkRequest)
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+import hostos
 from . import common
 from .common import ICON, PORT, take_reopen
 from .saved_theme import install_icon, saved_theme
@@ -32,7 +33,7 @@ STATUS_MS = 10000
 
 def socket_name():
     # FRAMEWORK_PC_SOCKET lets a copy run from the source tree beside the installed one.
-    return os.environ.get('FRAMEWORK_PC_SOCKET') or f'framework-pc-gui-{os.getuid()}'
+    return os.environ.get('FRAMEWORK_PC_SOCKET') or f'framework-pc-gui-{hostos.user_tag()}'
 
 
 def window_socket_name():

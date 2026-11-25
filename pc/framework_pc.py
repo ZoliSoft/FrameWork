@@ -35,17 +35,24 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+# The service runs `python3 -I`, which leaves this file's own directory off sys.path:
+# sibling helpers are only importable once it is added here.
+sys.path.insert(0, str(HERE))
+import hostos  # noqa: E402
+import selfsigned  # noqa: E402
+
 VERSION = '1.1.1-beta.4'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
-CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', str(HOME / '.config')))
+CONFIG = hostos.config_home()
 STATE_DIR = CONFIG / 'framework-pc'
 TOKEN_FILE = STATE_DIR / 'token'
 TLS_CERT = STATE_DIR / 'tls.crt'
 TLS_KEY = STATE_DIR / 'tls.key'
 PAIRING_FILE = STATE_DIR / 'pairing.json'
 GUI_FILE = STATE_DIR / 'gui.json'  # the window's settings: its FrameWork root (pc_content_root)
-DEFAULT_CONTENT_ROOT = HOME / 'Documents/FrameWork'
+DEFAULT_CONTENT_ROOT = hostos.documents() / 'FrameWork'
 SCREENSHOT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._ -]{0,118}\.(png|jpg|jpeg)$', re.IGNORECASE)
 MAX_SCREENSHOT = 64 * 1024 * 1024
 
@@ -86,7 +93,7 @@ def save_screenshot(name, data, root=None):
         out.write(data)
     os.replace(temp, target)
     return {'saved': str(target), 'new': True}
-STEAM_ROOT = Path(os.environ.get('FRAMEWORK_PC_STEAM', str(HOME / '.local/share/Steam')))
+STEAM_ROOT = hostos.steam_root()
 LOG = STEAM_ROOT / 'logs/console-linux.txt'
 RULES = CONFIG / 'kwinrulesrc'
 RULE = 'framework-vrmonitor-nofocus'
@@ -323,12 +330,13 @@ def running_games(proc='/proc', steam=STEAM_ROOT):
 def steam_related(proc='/proc'):
     """Every process belonging to Steam or SteamVR: client, runtime container, SteamVR."""
     pids, units = [], set()
+    runtime = str(hostos.steamvr_runtime(STEAM_ROOT)) + '/'  # in any Steam library
     for pid in _pids(proc):
         exe = _exe(pid, proc)
         unit = _unit(pid, proc)
         apps = str(STEAM_ROOT / 'steamapps') + '/'
         ours = exe.startswith(str(STEAM_ROOT) + '/') and (
-            not exe.startswith(apps) or exe.startswith(apps + 'common/SteamVR/'))
+            not exe.startswith(apps)) or exe.startswith((apps + 'common/SteamVR/', runtime))
         game = unit.startswith('app-steam-app') and not STEAM_UNIT.match(unit)
         if not game and (ours or exe.startswith(CONTAINER) or STEAM_UNIT.match(unit)):
             pids.append(pid)
@@ -384,6 +392,41 @@ def steam_args(proc='/proc', remembered=None):
     return ['-pipewire']
 
 
+def steam_command():
+    return ['steam']
+
+
+def launch_steam(args, run=subprocess.run):
+    # Its own transient unit, so Steam is not tied to this service. The app-steam@
+    # name is how KDE launches it too: the screen-share portal identifies Steam as
+    # app "steam" from it and accepts the restore token Steam saved, so no prompt.
+    run(['systemd-run', '--user', '--collect', '--quiet', '--slice=app.slice',
+         '--unit', 'app-steam@%x.service' % int(time.time()), '--', 'steam', *args],
+        timeout=15, check=True)
+
+
+def end_game(app_id, scope, run=subprocess.run):
+    # A scope contains one Steam game and its runtime. Steam, SteamVR (250820), and the
+    # VR Link session live in other scopes and are never signalled here.
+    run(['systemctl', '--user', 'kill', '--signal=TERM', '--kill-whom=all', scope],
+        check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+if hostos.WINDOWS:
+    import steam_windows
+    from steam_windows import (running_games, steam_command, steam_pids, steam_related,  # noqa: F811
+                               steam_up, steamvr_up)
+
+    def steam_args(proc=None, remembered=None):  # noqa: F811
+        return steam_windows.steam_args(proc, remembered or ARGS_FILE)
+
+    def launch_steam(args, run=None):  # noqa: F811
+        steam_windows.launch(args)
+
+    def end_game(app_id, scope, run=None):  # noqa: F811
+        steam_windows.stop_game(app_id)
+
+
 class Repairer:
     def __init__(self, run=subprocess.run, proc='/proc', sleep=time.sleep, clock=time.monotonic,
                  kill=os.kill, home=HOME):
@@ -427,14 +470,15 @@ class Repairer:
         """Close Steam and SteamVR completely; raises RuntimeError if anything survives."""
         gone = lambda: not steam_related(self.proc)[0]
         if steam_pids(self.proc):
-            self.run(['steam', '-shutdown'], timeout=15, check=False,
+            self.run([*steam_command(), '-shutdown'], timeout=15, check=False, **hostos.NO_WINDOW,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # A healthy client exits within seconds; a stalled one ignores -shutdown.
             self._wait(lambda: not steam_pids(self.proc), 20)
         # Whatever is left (the runtime container, SteamVR, or a stalled client) would keep
         # the relaunched Steam from starting, so stop all of it.
         self._say('Closing SteamVR and Steam runtime')
-        for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        # (Windows has no SIGKILL: its SIGTERM ends a process at once.)
+        for sig, wait in ((signal.SIGTERM, 10), (getattr(signal, 'SIGKILL', signal.SIGTERM), 5)):
             if gone():
                 break
             self._signal(sig)
@@ -452,7 +496,7 @@ class Repairer:
                 return
             self._say('Starting SteamVR' + (' (retry)' if attempt == 2 else ''))
             # The steam command hands the URL to the running client and exits.
-            self.run(['steam', 'steam://rungameid/%d' % STEAMVR_APP], timeout=30, check=False,
+            self.run([*steam_command(), 'steam://rungameid/%d' % STEAMVR_APP], timeout=30, check=False, **hostos.NO_WINDOW,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if self._wait(lambda: steamvr_up(self.proc), STEAMVR_AFTER):
                 return
@@ -463,12 +507,7 @@ class Repairer:
             args = steam_args(self.proc)
             self.close()
             self._say('Starting Steam')
-            # Its own transient unit, so Steam is not tied to this service. The app-steam@
-            # name is how KDE launches it too: the screen-share portal identifies Steam as
-            # app "steam" from it and accepts the restore token Steam saved, so no prompt.
-            self.run(['systemd-run', '--user', '--collect', '--quiet', '--slice=app.slice',
-                      '--unit', 'app-steam@%x.service' % int(time.time()), '--', 'steam', *args],
-                     timeout=15, check=True)
+            launch_steam(args, self.run)
             self._say('Waiting for Steam to start')
             if not self._wait(lambda: steam_up(self.proc, self.home), STARTED_AFTER):
                 raise RuntimeError('Steam did not start again; start it from the PC')
@@ -543,10 +582,6 @@ def keep_share_grants(steam=None, run=subprocess.run):
 # client that disconnects makes VR Link tear down its swap textures, which faulted the GPU
 # mid-game on 2026-11-13. Writes and the device list share vrsettings' one held connection.
 
-HERE = Path(__file__).resolve().parent
-# The service runs `python3 -I`, which leaves this file's own directory off sys.path:
-# sibling helpers (screensctl) are only importable once it is added here.
-sys.path.insert(0, str(HERE))
 for _place in (HERE, HERE.parent / 'framework'):
     if (_place / 'vrsettings.py').is_file():
         sys.path.insert(0, str(_place))
@@ -584,8 +619,8 @@ def load_token():
     return TOKEN_FILE.read_text().strip()
 
 
-def ensure_tls(cert=None, key=None, run=subprocess.run):
-    """This PC's own certificate (made once with openssl); False if there is none."""
+def ensure_tls(cert=None, key=None):
+    """This PC's own certificate (made once); False if there is none."""
     cert, key = Path(cert or TLS_CERT), Path(key or TLS_KEY)
     if cert.is_file() and key.is_file():
         return True
@@ -593,14 +628,13 @@ def ensure_tls(cert=None, key=None, run=subprocess.run):
     temp_cert, temp_key = cert.with_name(cert.name + '.tmp'), key.with_name(key.name + '.tmp')
     old = os.umask(0o077)
     try:
-        run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-             '-keyout', str(temp_key), '-out', str(temp_cert), '-days', '3650', '-subj', '/CN=FrameWork PC'],
-            check=True, capture_output=True, timeout=30)
+        for temp, text in zip((temp_cert, temp_key), selfsigned.generate()):
+            temp.write_text(text)
         os.chmod(temp_key, 0o600)
         os.replace(temp_key, key)
         os.replace(temp_cert, cert)
         return True
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         for temp in (temp_cert, temp_key):
             temp.unlink(missing_ok=True)
         return False
@@ -779,7 +813,7 @@ class Service:
             capture = self.monitor.public()
             repair = {'state': self.repairer.state, 'message': self.repairer.message}
             auto = self.auto.public()
-        return {'version': VERSION, 'capture': capture, 'repair': repair, 'auto_repair': auto,
+        return {'version': VERSION, 'platform': 'windows' if hostos.WINDOWS else 'linux', 'capture': capture, 'repair': repair, 'auto_repair': auto,
                 'prevention': {'installed': rule_installed(self.rules)},
                 'share_prompt': {'remembered': self.share_remembered},
                 'vr': self.vr_settings(),
@@ -789,7 +823,7 @@ class Service:
 
     def saved_vr_settings(self, ops):
         """VR Link settings as SteamVR has saved them, running or not; no OpenVR client connects for this."""
-        user, runtime = self.steam / 'config' / 'steamvr.vrsettings', self.steam / 'steamapps' / 'common' / 'SteamVR'
+        user, runtime = self.steam / 'config' / 'steamvr.vrsettings', hostos.steamvr_runtime(self.steam)
         if not user.is_file() and not runtime.is_dir():
             raise RuntimeError('SteamVR is not installed')
         return vrsettings.read_saved(ops, str(user), str(runtime))
@@ -843,10 +877,7 @@ class Service:
             raise ValueError('Invalid game identity')
         if not any(game['app_id'] == app_id and game['scope'] == scope for game in running_games()):
             raise ValueError('That game is no longer running in a verified Steam game scope')
-        # A scope contains one Steam game and its runtime. Steam, SteamVR (250820), and the
-        # VR Link session live in other scopes and are never signalled here.
-        self.run(['systemctl', '--user', 'kill', '--signal=TERM', '--kill-whom=all', scope],
-                 check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        end_game(app_id, scope, self.run)
         return self.status()
 
     def handle(self, method, path, body):
@@ -907,6 +938,8 @@ class Service:
             enabled = body.get('enabled')
             if not isinstance(enabled, bool):
                 raise ValueError('enabled must be true or false')
+            if hostos.WINDOWS:
+                raise ValueError('Capture Protection is for KDE Plasma on Linux')
             set_rule(enabled, self.rules)
             return self.status()
         if method == 'POST' and path == '/multilink':  # 1.0.14 Frames
@@ -953,8 +986,9 @@ class Service:
 
     def loop(self, stop):
         while not stop.is_set():
-            self.check_share_grants()
-            self.follower.poll()
+            if not hostos.WINDOWS:  # Steam's PipeWire capture and the screen-share portal
+                self.check_share_grants()
+                self.follower.poll()
             try:
                 self.update_monitor_budget()
             except (OSError, ValueError):
@@ -1072,6 +1106,11 @@ def make_handler(service, tls=None):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows reusing an address lets a second program take the same port.
+    allow_reuse_address = not hostos.WINDOWS
+
+
 def main():
     token = load_token()
     tls = tls_context()
@@ -1079,12 +1118,12 @@ def main():
     if '--pairing' in sys.argv[1:]:
         return
     if tls is None:
-        print('FrameWork PC: openssl is unavailable, so the companion speaks plain HTTP', file=sys.stderr)
+        print('FrameWork PC: no certificate could be written, so only this PC is answered', file=sys.stderr)
     service = Service(token)
     stop = threading.Event()
     threading.Thread(target=service.loop, args=(stop,), daemon=True).start()
     threading.Thread(target=service.held_loop, args=(stop,), daemon=True).start()
-    server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(service, tls))
+    server = Server(('0.0.0.0', PORT), make_handler(service, tls))
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     try:
         server.serve_forever()

@@ -8,7 +8,11 @@ import os
 from pathlib import Path
 import socket
 import stat
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hostos  # noqa: E402
 
 APP_KEY = 'com.framework.screens'
 DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': True, 'arrange': False,
@@ -18,11 +22,11 @@ LIMITS = {'width': (0.3, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
 
 
 def state_dir():
-    return Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'framework-pc'
+    return hostos.config_home() / 'framework-pc'
 
 
 def socket_path():
-    return Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'framework-pc/screens.sock'
+    return Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{hostos.user_tag()}')) / 'framework-pc/screens.sock'
 
 
 def validate(value):
@@ -110,6 +114,10 @@ def atomic_json(path, value):
 
 def steamvr_running(proc=Path('/proc')):
     """Read procfs only: offline registration must not race a running VR session."""
+    if hostos.WINDOWS:
+        import winproc
+        return any(name.lower() in ('vrserver.exe', 'vrcompositor.exe', 'vrmonitor.exe', 'framework_screens.exe')
+                   for _pid, name in winproc.processes())
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
@@ -126,13 +134,8 @@ def steamvr_running(proc=Path('/proc')):
 
 
 def steam_config():
-    paths = Path.home() / '.config/openvr/openvrpaths.vrpath'
-    if paths.is_file() and paths.stat().st_size <= 65536:
-        value = json.loads(paths.read_text())
-        candidates = value.get('config', []) if isinstance(value, dict) else []
-        if candidates and isinstance(candidates[0], str):
-            return Path(candidates[0])
-    return Path.home() / '.local/share/Steam/config'
+    candidates = hostos.openvr_paths().get('config')
+    return Path(candidates[0]) if candidates else hostos.steam_root() / 'config'
 
 
 def read_object(path):
@@ -190,6 +193,8 @@ def register(install_dir, config_dir):
 def request(payload):
     path = socket_path()
     try:
+        if hostos.WINDOWS:
+            raise FileNotFoundError  # the Windows helper is not there yet (roadmap phase 7)
         info = path.lstat()
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
             raise ValueError('Invalid Screens control socket')

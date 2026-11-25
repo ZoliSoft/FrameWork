@@ -22,12 +22,18 @@ import glob
 import json
 import os
 import platform
-import select
+import queue
 import struct
 import subprocess
 import sys
 import threading
 import time
+
+WINDOWS = os.name == 'nt'
+if WINDOWS:  # the PC companion's copy, beside winproc.py (pc/winproc.py in the source tree)
+    _here = os.path.dirname(os.path.abspath(__file__))
+    sys.path[:0] = [_here, os.path.join(os.path.dirname(_here), 'pc')]
+    import winproc
 
 VR_BACKGROUND = 3          # EVRApplicationType: never starts SteamVR; fails when it is not running
 SETTINGS_TABLE = b'FnTable:IVRSettings_003'
@@ -39,7 +45,7 @@ SYSTEM_TABLE = b'FnTable:IVRSystem_022'
 # IVRSystem_022 function table entries (openvr_capi.h, VR_IVRSystem_FnTable order).
 ROLE_FN, CLASS_FN, CONNECTED_FN, BOOL_FN, FLOAT_FN, STRING_FN = 18, 19, 20, 21, 22, 27
 POLL_EVENT_FN, ACK_QUIT_FN = 29, 43
-EVENT_SIZE = 60            # sizeof(VREvent_t) for IVRSystem_022 on Linux (pack 4)
+EVENT_SIZE = 64 if WINDOWS else 60   # sizeof(VREvent_t) for IVRSystem_022 (pack 4 on Linux, 8 on Windows)
 QUIT_EVENT, DRIVER_QUIT_EVENT = 700, 704   # VREvent_Quit, VREvent_DriverRequestedQuit
 MAX_TRACKED = 64
 # ETrackedDeviceClass -> kind; display redirects (5) are not devices a person handles.
@@ -55,10 +61,25 @@ RETRY_AFTER_FAULT = 120.0  # the helper ended while the same SteamVR kept runnin
 WATCH_INTERVAL = 0.5       # helper: how often it drains events and checks on vrserver
 
 
+def runtimes():
+    """SteamVR's folders, from its own record (it may be in any Steam library)."""
+    base = os.environ.get('LOCALAPPDATA', '') if WINDOWS else os.path.join(os.path.expanduser('~'), '.config')
+    try:
+        with open(os.path.join(base, 'openvr', 'openvrpaths.vrpath'), encoding='utf-8') as handle:
+            value = json.load(handle).get('runtime')
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [path for path in value if isinstance(path, str)] if isinstance(value, list) else []
+
+
 def library():
+    if WINDOWS:
+        return next((path for path in (os.path.join(root, 'bin', 'win64', 'openvr_api.dll') for root in runtimes())
+                     if os.path.isfile(path)), None)
     arch = 'linuxarm64' if platform.machine() in ('aarch64', 'arm64') else 'linux64'
     home = os.path.expanduser('~')
     candidates = ['/opt/steamvr/bin/%s/libopenvr_api.so' % arch,
+                  *(os.path.join(root, 'bin', arch, 'libopenvr_api.so') for root in runtimes()),
                   home + '/.local/share/Steam/steamapps/common/SteamVR/bin/%s/libopenvr_api.so' % arch,
                   *glob.glob(home + '/.local/share/Steam/ubuntu12_64/libopenvr_api.so')]
     return next((path for path in candidates if os.path.isfile(path)), None)
@@ -66,6 +87,8 @@ def library():
 
 def vrserver_pid(proc='/proc'):
     """The running vrserver's pid, or None (also None when it cannot be identified)."""
+    if WINDOWS:
+        return next((pid for pid, name in winproc.processes() if name.lower() == 'vrserver.exe'), None)
     try:
         names = os.listdir(proc)
     except OSError:
@@ -78,6 +101,30 @@ def vrserver_pid(proc='/proc'):
             except OSError:
                 continue
     return None
+
+
+def alive(pid):
+    return winproc.alive(pid) if WINDOWS else os.path.exists('/proc/%d' % pid)
+
+
+def chunks(fd):
+    """A queue of what is read from `fd`, ended by b'' (a thread: Windows cannot wait on a pipe)."""
+    arrived = queue.SimpleQueue()
+    fd = os.dup(fd)  # its own, so closing the caller's never leaves it reading a reused number
+
+    def read():
+        data = b'-'
+        try:
+            while data:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    data = b''
+                arrived.put(data)
+        finally:
+            os.close(fd)
+    threading.Thread(target=read, daemon=True).start()
+    return arrived
 
 
 # ---- the helper process: the only code that connects to SteamVR ---------------------------
@@ -216,7 +263,7 @@ def session_main(path=None, stdin=0):
         event = ctypes.create_string_buffer(256)
         server = vrserver_pid()
         send({'ready': True})
-        pending = b''
+        pending, requests = b'', chunks(stdin)
         while True:
             while poll(event, EVENT_SIZE):
                 kind = struct.unpack_from('=I', event.raw)[0]
@@ -225,12 +272,12 @@ def session_main(path=None, stdin=0):
                     return 0
                 if kind == DRIVER_QUIT_EVENT:
                     return 0
-            if server and not os.path.exists('/proc/%d' % server):
+            if server and not alive(server):
                 return 0
-            ready, _, _ = select.select([stdin], [], [], WATCH_INTERVAL)
-            if not ready:
+            try:
+                chunk = requests.get(timeout=WATCH_INTERVAL)
+            except queue.Empty:
                 continue
-            chunk = os.read(stdin, 65536)
             if not chunk:
                 return 0  # the parent is gone
             pending += chunk
@@ -253,12 +300,13 @@ class Session:
         self.server, self.clock = server, clock
         self.timeout, self.start_timeout = timeout, start_timeout
         self.lock = threading.Lock()
-        self.proc, self.buffer, self.server_pid = None, b'', None
+        self.proc, self.buffer, self.server_pid, self.output = None, b'', None, None
         self.retry_at, self.reason = None, 'SteamVR is not running'
 
     def _spawn(self):
         return subprocess.Popen([sys.executable, '-I', self.script, '--session'], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                **({'creationflags': 0x08000000} if WINDOWS else {}))  # no console window
 
     def request(self, message):
         """The helper's reply to one request; RuntimeError when SteamVR cannot answer."""
@@ -286,6 +334,7 @@ class Session:
             raise RuntimeError(self.reason)
         self.retry_at = None
         proc, self.buffer = self.spawn(), b''
+        self.output = chunks(proc.stdout.fileno())
         try:
             hello = self._read(proc, self.start_timeout)
         except (OSError, ValueError, TimeoutError):
@@ -303,7 +352,7 @@ class Session:
     def _back_off(self, clean):
         """After a connected helper ended: reconnect freely in a new SteamVR session, slowly in the same one."""
         known, pid = self.server_pid is not None, self.server_pid
-        if (known and os.path.exists('/proc/%d' % pid)) or (not known and not clean):
+        if (known and alive(pid)) or (not known and not clean):
             self.retry_at, self.reason = self.clock() + RETRY_AFTER_FAULT, 'SteamVR did not answer'
         elif not known:  # left cleanly, but whether SteamVR is still the same one is unknown
             self.retry_at, self.reason = self.clock() + RETRY_SOON, 'SteamVR is not running'
@@ -313,17 +362,17 @@ class Session:
 
     def _read(self, proc, timeout):
         deadline = time.monotonic() + timeout
-        fd = proc.stdout.fileno()
         while b'\n' not in self.buffer:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise TimeoutError
-            ready, _, _ = select.select([fd], [], [], left)
-            if ready:
-                chunk = os.read(fd, 65536)
-                if not chunk:
-                    raise OSError('the SteamVR helper ended')
-                self.buffer += chunk
+            try:
+                chunk = self.output.get(timeout=left)
+            except queue.Empty:
+                continue
+            if not chunk:
+                raise OSError('the SteamVR helper ended')
+            self.buffer += chunk
         line, self.buffer = self.buffer.split(b'\n', 1)
         return json.loads(line)
 

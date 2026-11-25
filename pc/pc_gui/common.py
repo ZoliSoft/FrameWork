@@ -8,6 +8,7 @@ import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
+import hostos
 from customization import CLASSIC_COLORS, THEMES, theme_colors
 from desktop_utilities import DEFAULT_CONTENT_ROOT, content_folders
 from frame_install import SOURCE_VERSION, version_tuple
@@ -16,7 +17,7 @@ from frame_install import SOURCE_VERSION, version_tuple
 HERE = Path(__file__).resolve().parent.parent  # the folder holding framework_gui.py
 
 
-STATE_DIR = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework-pc'
+STATE_DIR = hostos.config_home() / 'framework-pc'
 
 
 TOKEN_FILE = STATE_DIR / 'token'
@@ -60,7 +61,9 @@ def ssh_shared_options():
     Wireless Adapter's, and a full key exchange on the headset. A shared connection sends
     neither: requests travel as channels of one idle TCP connection.
     """
-    cache = Path.home() / '.cache/framework-pc'
+    if hostos.WINDOWS:
+        return []  # (its OpenSSH cannot share a connection; the requests use FrameLink's own)
+    cache = hostos.cache_dir()
     try:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(cache, 0o700)
@@ -172,7 +175,7 @@ def read_settings(path=GUI_FILE):
     except (OSError, ValueError):
         data = {}
     host = data.get('frame_host', DEFAULT_HOST) if isinstance(data, dict) else DEFAULT_HOST
-    default_root = str(Path.home() / DEFAULT_CONTENT_ROOT[2:])
+    default_root = str(hostos.documents() / 'FrameWork')
     pc_root = data.get('pc_content_root', default_root) if isinstance(data, dict) else default_root
     pc_root = pc_root if isinstance(pc_root, str) and Path(pc_root).is_absolute() and len(pc_root) <= 480 else default_root
     frame_root = data.get('frame_content_root', DEFAULT_CONTENT_ROOT) if isinstance(data, dict) else DEFAULT_CONTENT_ROOT
@@ -248,6 +251,9 @@ TRANSFER_PROGRESS = re.compile(rb'([\d,]+)B?\s+(\d+)%\s+(\S+/s)')
 
 def streaming_from_this_pc(tables=('/proc/net/tcp', '/proc/net/tcp6')):
     """Whether Steam is streaming from this PC (an established connection on its streaming ports)."""
+    if hostos.WINDOWS:
+        import winproc
+        return any({27036, 27037} & winproc.established_ports(family) for family in (2, 23))
     for table in tables:
         try:
             rows = Path(table).read_text().splitlines()[1:]
@@ -434,11 +440,8 @@ def parse_frame_theme(raw):
     return name, colors
 
 
-def parse_frame_status(raw):
+def parse_frame_status(reply):
     """Validate the live desktop status reply before showing theme and battery."""
-    if len(raw) > 4 * 1024 * 1024:
-        raise ValueError('Frame response is too large')
-    reply = json.loads(raw)
     if not isinstance(reply, dict) or reply.get('ok') is not True:
         raise ValueError(str(reply.get('error', 'Invalid Frame response'))[:150]
                          if isinstance(reply, dict) else 'Invalid Frame response')
@@ -458,10 +461,8 @@ def parse_frame_status(raw):
     return value['config'], name, colors, battery, version if version_tuple(version) else None
 
 
-def frame_state_serial(raw):
+def frame_state_serial(reply):
     """The Frame's state-change counter from a desktop status reply (newer services), or None."""
-    try:
-        serial = json.loads(raw).get('value', {}).get('state_serial')
-    except (ValueError, AttributeError):
-        return None
+    value = reply.get('value') if isinstance(reply, dict) else None
+    serial = value.get('state_serial') if isinstance(value, dict) else None
     return serial if isinstance(serial, int) and not isinstance(serial, bool) else None

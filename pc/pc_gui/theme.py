@@ -3,12 +3,14 @@ import json
 import os
 import time
 from pathlib import Path
-from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox
+import hostos
 from desktop_utilities import DEFAULT_TRANSFER_FOLDER
-from .common import (BACKGROUND_POLL_SECONDS, FRAME_RPC_COMMAND, ICON_TEMPLATE, SSH_SHARED,
+from .common import (BACKGROUND_POLL_SECONDS, ICON_TEMPLATE,
                      frame_state_serial, parse_frame_status, parse_frame_theme)
+from .frame_link import frame_link
 from .offline import offline_frame, offline_sync
 from .saved_theme import install_icon, save_theme
 from .widgets import action_icon, render_icon, themed_svg
@@ -37,7 +39,7 @@ CHEVRON = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewB
 
 def chevrons(color, folder=None):
     """A down and an up chevron in `color`, as files for the stylesheet (it takes no inline SVG)."""
-    folder = Path(folder or os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'framework-pc'
+    folder = Path(folder or os.environ.get('XDG_CACHE_HOME') or hostos.cache_dir().parent) / 'framework-pc'
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, turn in (('down', ''), ('up', ' transform="rotate(180 12 12)"')):
@@ -304,46 +306,32 @@ class ThemeMixin:
             pass
 
     def refresh_theme(self):
-        if self.theme_process and self.theme_process.state() != QProcess.ProcessState.NotRunning:
+        if self.theme_request is not None:
             return
         # In the tray nothing is on screen to keep fresh; check far less often.
         now = time.monotonic()
         if not self.isVisible() and now - getattr(self, '_theme_polled', -1e9) < BACKGROUND_POLL_SECONDS:
             return
         self._theme_polled = now
-        process = QProcess(self)
-        self.theme_process = process
-        process.setProgram('ssh')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
-                              self.frame_host, FRAME_RPC_COMMAND])
         host = self.frame_host
-        process.started.connect(lambda: (process.write(b'{"id":1,"action":"desktop_status","arg":{}}\n'),
-                                          process.closeWriteChannel()))
-        process.finished.connect(lambda code, _status: self._theme_finished(process, code, host))
-        process.errorOccurred.connect(lambda _error: self._theme_finished(process, -1, host)
-                                      if process.state() == QProcess.ProcessState.NotRunning else None)
-        process.start()
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(5000)
+        self.theme_request = frame_link(self).call(host, {'id': 1, 'action': 'desktop_status', 'arg': {}},
+                                                   lambda code, reply: self._theme_finished(code, reply, host), 5000)
 
-    def _theme_finished(self, process, code, host):
-        if self.theme_process is not process:
+    def _theme_finished(self, code, reply, host):
+        self.theme_request = None
+        if host != self.frame_host:
+            QTimer.singleShot(0, self.refresh_theme)
             return
-        changed_host = host != self.frame_host
         try:
-            if changed_host:
-                return
             if code != 0:
                 raise RuntimeError('Frame connection or control service unavailable')
-            raw = bytes(process.readAllStandardOutput())
-            config, name, colors, battery, version = parse_frame_status(raw)
-            self._frame_state_changed(frame_state_serial(raw))
+            config, name, colors, battery, version = parse_frame_status(reply)
+            self._frame_state_changed(frame_state_serial(reply))
             first = self.frame_config is None
             self.frame_config = config
             offline_frame(self).remember_config(host, config)
+            if version != self.frame_version:
+                frame_link(self).updated(host)
             self.frame_version = version
             self._refresh_update_offer()
             self.apply_theme(name, colors, save=True)
@@ -355,17 +343,11 @@ class ThemeMixin:
                 # The widgets' readings need the Frame's settings: fetch them as soon as they
                 # arrive, not at the next 15-second refresh.
                 self.refresh_dashboard_widgets()
-        except (ValueError, KeyError, TypeError, RuntimeError) as exc:
+        except (ValueError, KeyError, TypeError, RuntimeError):
             self.frame_version = None
             self._refresh_update_offer()
             self._set_frame_status(False)
             self._frame_state_changed(None, online=False)
-        finally:
-            process.deleteLater()
-            if self.theme_process is process:
-                self.theme_process = None
-            if changed_host:
-                QTimer.singleShot(0, self.refresh_theme)
 
     def _frame_state_changed(self, serial, online=True):
         """Keeps the embedded Frame Controls page in step with the headset: a changed state

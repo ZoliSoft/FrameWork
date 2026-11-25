@@ -8,8 +8,10 @@ from PySide6.QtGui import QPixmap
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 import app_icon
-from .common import FRAME_RPC_COMMAND, ICON_TEMPLATE, SPLASH_NAME, SSH_SHARED
+import hostos
+from .common import ICON_TEMPLATE, SPLASH_NAME, SSH_SHARED
 from .files import FilesMixin
+from .frame_link import frame_link
 from .offline import SSH_FAILED, frame_away, offline_frame, offline_sync, queueable
 from vrsettings import FRAME_SETTINGS, PC_SETTING_NAMES
 
@@ -25,7 +27,8 @@ class FrameBridge(QObject):
     def __init__(self, window, view):
         super().__init__(view)
         self.window, self.view = window, view
-        self.pending = set()
+        self.pending = set()   # processes
+        self.asked = set()     # requests on the Frame link
         self._state_loaded = False
         self._refresh_pending = False
 
@@ -122,31 +125,13 @@ class FrameBridge(QObject):
                 'streaming': (not away and getattr(self, '_streaming', None)) or {'active': False, 'links': 0}}
 
     def _run(self, request, ident):
-        process = QProcess(self)
-        self.pending.add(process)
-        process.setProgram('ssh')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
-                              self.window.frame_host, FRAME_RPC_COMMAND])
-        process.started.connect(lambda: (process.write((json.dumps(request) + '\n').encode()),
-                                          process.closeWriteChannel()))
-        process.finished.connect(lambda code, _status: self._finished(process, ident, code,
-                                                                     request.get('action'), request))
-        process.errorOccurred.connect(lambda _error: self._failed(process, ident))
-        process.start()
-        timeout = 190000 if request.get('action') == 'download_startup_movie' else 20000
-        watchdog = QTimer(process)
-        watchdog.setSingleShot(True)
-        watchdog.timeout.connect(process.kill)
-        watchdog.start(timeout)
-
-    def _failed(self, process, ident):
-        if process in self.pending and process.state() == QProcess.ProcessState.NotRunning:
-            if ident == REFRESH_ID:
-                self._refresh_pending = False
-            self.pending.remove(process)
-            self._deliver(ident, {'ok': False, 'error': 'Could not start SSH to the Frame'})
-            process.deleteLater()
+        action = request.get('action')
+        def done(code, reply):
+            self.asked.discard(number)
+            self._finished(ident, code, reply, action, request)
+        number = frame_link(self.window).call(self.window.frame_host, request, done,
+                                              190000 if action == 'download_startup_movie' else 20000)
+        self.asked.add(number)
 
     def _queue(self, ident, request):
         """Keeps a change for when the Frame answers, and shows it applied."""
@@ -176,10 +161,7 @@ class FrameBridge(QObject):
                 other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' + json.dumps(shown, ensure_ascii=True) + ');' +
                                            ('window.FrameWorkUI?.connection?.(false);' if away else ''))
 
-    def _finished(self, process, ident, code, action=None, request=None):
-        if process not in self.pending:
-            return
-        self.pending.remove(process)
+    def _finished(self, ident, code, reply, action=None, request=None):
         if ident == REFRESH_ID:
             self._refresh_pending = False
         if code != 0 and action == 'get_state' or code == SSH_FAILED and request and \
@@ -187,30 +169,19 @@ class FrameBridge(QObject):
             # The Frame did not answer: Frame Controls keeps working from what it last sent.
             self.window._frame_online = False
             if action == 'get_state' and offline_frame(self.window).shown(self.window.frame_host) is not None:
-                process.deleteLater()
                 self._deliver_remembered(ident, {})
                 return
             if action != 'get_state' and self._queue(ident, request):
-                process.deleteLater()
                 return
         if code != 0 and action in TWEAKS:
             if code == SSH_FAILED:
                 self.window._frame_online = False
-            process.deleteLater()
             self._deliver_tweaks(ident)
             return
-        try:
-            if code != 0:
-                raise RuntimeError('Frame connection unavailable or control service is not installed')
-            raw = bytes(process.readAllStandardOutput())
-            if len(raw) > 4 * 1024 * 1024:
-                raise ValueError('Frame response is too large')
-            reply = json.loads(raw)
-            if not isinstance(reply, dict) or not isinstance(reply.get('ok'), bool):
-                raise ValueError('Invalid Frame response')
-        except (ValueError, RuntimeError) as exc:
-            reply = {'ok': False, 'error': str(exc)}
-        process.deleteLater()
+        if code != 0:
+            reply = {'ok': False, 'error': 'Frame connection unavailable or control service is not installed'}
+        elif not isinstance(reply.get('ok'), bool):
+            reply = {'ok': False, 'error': 'Invalid Frame response'}
         if (action in TWEAKS or action == 'set_vr_setting') and reply['ok'] and isinstance(reply.get('value'), dict):
             self._deliver_tweaks(ident, reply['value'])
             return
@@ -282,7 +253,7 @@ class FrameBridge(QObject):
                 not 0 < size <= 20 * 1024 * 1024):
             ready('', 'This Frame image cannot be previewed here.')
             return
-        cache = Path.home() / '.cache/framework-pc/splash'
+        cache = hostos.cache_dir() / 'splash'
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         target = cache / (hashlib.sha256(f'{path}|{size}|{modified}'.encode()).hexdigest()[:24] + '.png')
         if target.is_file() and target.stat().st_size == size:
@@ -359,6 +330,9 @@ class FrameBridge(QObject):
             process.kill()
             process.waitForFinished(500)
         self.pending.clear()
+        for number in self.asked:
+            frame_link(self.window).cancel(number)
+        self.asked.clear()
         self._refresh_pending = False
 
     @Slot(str, str, int)
@@ -380,7 +354,7 @@ class FrameBridge(QObject):
                 not any(path.startswith(root) for root in allowed) or '..' in Path(path).parts):
             self._preview_ready(movie_id, '', 'This Frame video cannot be previewed here.')
             return
-        cache = Path.home() / '.cache/framework-pc/previews'
+        cache = hostos.cache_dir() / 'previews'
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         # A known size names the copy, so a changed file is copied again; without one, a copy is
         # trusted for an hour.
