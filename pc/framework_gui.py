@@ -57,7 +57,7 @@ from pc_gui.service import ServiceMixin
 
 
 class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, UpdatesMixin, ThemeMixin, ServiceMixin, QMainWindow):
-    def __init__(self, in_tray=False, start_polling=True):
+    def __init__(self, in_tray=False, start_polling=True, start_minimized=False):
         super().__init__()
         # Started by the tray (pc_gui/tray.py), which keeps running after this window closes.
         self.in_tray = in_tray
@@ -82,6 +82,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.collapsed_cards = settings['collapsed_cards']
         self.dashboard_widgets = settings['dashboard_widgets']
         self.close_to_tray = settings['close_to_tray']
+        self.start_minimized = settings['start_minimized']
         self.update_channel = settings['update_channel']
         self.window_geometry = settings['window_geometry']
         self.tab_order = settings['tab_order']
@@ -139,7 +140,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.refresh_theme()
         if self.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(self.window_geometry.encode('ascii')))
-        self.open_window()
+        self.open_window(minimized=start_minimized)
         QApplication.instance().aboutToQuit.connect(self._shutdown)
 
     def _build(self):
@@ -303,6 +304,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dashboard_version': DASHBOARD_VERSION,
                                     'close_to_tray': self.close_to_tray,
+                                    'start_minimized': self.start_minimized,
                                     'update_channel': self.update_channel,
                                     'window_geometry': self.window_geometry,
                                     'tab_order': self.tab_order,
@@ -343,8 +345,6 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.add_widget_button.setVisible(tab == TAB_DASHBOARD)
         if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
-        if tab == TAB_UPDATES and self.isVisible():
-            self.refresh_frame_update_key()
         if tab == TAB_UTILITIES and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
@@ -357,7 +357,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         event.accept()
         QApplication.instance().exit(0 if self.close_to_tray and self.in_tray else tray.QUIT_ALL)
 
-    def open_window(self):
+    def open_window(self, minimized=False):
+        self._start_minimized = minimized
         if not self.isVisible() and not self._frame_view_ready:
             # Chromium recreates a visible Wayland parent when its view first loads.
             # Prepare it while hidden, then show the already-rendered window once.
@@ -367,6 +368,11 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._show_window()
 
     def _show_window(self):
+        if self._start_minimized:
+            self.showMinimized()
+            return
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.refresh_theme()
         if self._current_tab() == TAB_FRAME:
@@ -421,6 +427,7 @@ def main(argv=None):
     parser.add_argument('--window', action='store_true')
     parser.add_argument('--in-tray', action='store_true', help='the tray keeps running after it closes')
     parser.add_argument('--reopened', action='store_true', help='reopened after a PC companion update')
+    parser.add_argument('--minimized', action='store_true', help='start with the window minimized')
     args = parser.parse_args(argv)
     # The embedded Frame Controls page is a local file. Keep Chromium from probing the
     # network on its own (device discovery multicast, background requests).
@@ -435,7 +442,7 @@ def main(argv=None):
     if not server.listen(name):
         QLocalServer.removeServer(name)
         server.listen(name)
-    window = Window(in_tray=args.in_tray)
+    window = Window(in_tray=args.in_tray, start_minimized=args.minimized)
     if args.reopened:
         window.message.setText(f'FrameWork PC {SOURCE_VERSION} is installed and running.')
     server.newConnection.connect(lambda: _activate(server, window))

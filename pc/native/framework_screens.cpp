@@ -32,7 +32,11 @@
 #include <gio/gunixfdlist.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
+#if __has_include(<spa/param/buffers.h>)
 #include <spa/param/buffers.h>
+#else
+#include <spa/param/param.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <cmath>

@@ -1,3 +1,11 @@
+  function layoutLockButton() {
+    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
+      layoutUnlocked = !layoutUnlocked; selected = null; render();
+    }, 'fw-state' + (layoutUnlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
+    return lock;
+  }
+
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     applyTheme();
@@ -117,13 +125,9 @@
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
-    // Under a break, the padlock: it locks and unlocks the Panel's layout.
-    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
-      layoutUnlocked = !layoutUnlocked; selected = null; render();
-    }, 'fw-rail-tab fw-rail-lock fw-state' + (layoutUnlocked ? '' : ' fw-on'));
-    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
-    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),
-      node('div',null,'fw-rail-break fw-rail-bottom'),lock,...(dockTab?[dockTab]:[]),settingsTab);
+    const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
+    append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
+      ...(dockTab ? [dockTab] : []), settingsTab);
     // Collapsed, no module is open: no tab shows as the open one.
     if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
       tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
@@ -157,7 +161,7 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      ...(appPage ? [layoutLockButton(), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
@@ -213,6 +217,8 @@
     stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
+    for (const change of switchChanges.values()) clearTimeout(change.timer);
+    switchChanges.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);
     document.removeEventListener?.('pointermove', onPointerMove);
     document.removeEventListener?.('pointerup', onPointerUp);

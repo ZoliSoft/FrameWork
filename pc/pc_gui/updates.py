@@ -4,7 +4,7 @@ import json
 import re
 import sys
 import time
-from PySide6.QtCore import QProcess, QTimer, Qt
+from PySide6.QtCore import QProcess, QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prerelease,
                            parse_release_manifest, release_notes, version_tuple)
@@ -70,19 +70,7 @@ class UpdatesMixin:
                               'over a damaged one. Your settings are kept.', install))
         group.add(setting_row('Without this PC', 'The Frame can also check for and install updates on its own, '
                               'in its Panel under Settings → Updates.'))
-        # The Frame's read-only deploy key (made there), shown only while the Frame needs one: GitHub
-        # offers release files to everyone once the repository is public.
-        self.frame_key_label = QLabel('Open the Frame’s Settings → Updates and choose Make Update Key.', objectName='rowHint')
-        self.frame_key_label.setWordWrap(True)
-        self.frame_key_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.frame_key_copy = QPushButton('Copy Key')
-        self.frame_key_copy.clicked.connect(self.copy_frame_update_key)
-        self.frame_key_copy.hide()
         layout.addWidget(group)
-        self.frame_key_group = SettingsGroup('GitHub Access')
-        self.frame_key_group.add(setting_row('Frame Update Key', self.frame_key_label, self.frame_key_copy))
-        self.frame_key_group.hide()
-        layout.addWidget(self.frame_key_group)
         return page
 
     def check_conflicts(self):
@@ -143,10 +131,14 @@ class UpdatesMixin:
         self.install_dialog.check()
 
     def check_for_updates(self, manual=False):
-        if self.update_process:
-            if manual:
-                self.message.setText('An update check is already running.')
-            return
+        running = self.update_process
+        if running is not None:
+            if running.arguments()[-1] == self.update_channel:
+                if manual:
+                    self.message.setText('An update check is already running.')
+                return
+            self.update_process = None
+            running.kill()
         if manual:
             self.message.setText('Checking Frame and PC companion updates…')
             self.dismissed_update = {'frame': '', 'pc': ''}
@@ -185,6 +177,7 @@ class UpdatesMixin:
 
     def _release_checked(self, process, code, manual):
         if process is not self.update_process:
+            process.deleteLater()
             return
         self.update_process = None
         try:
@@ -258,30 +251,6 @@ class UpdatesMixin:
         elif target == 'pc':
             self.pc_version = version
         self._refresh_update_offer()
-
-    def refresh_frame_update_key(self):
-        def show(status):
-            key = status.get('key') if isinstance(status, dict) else None
-            self.frame_update_key = key if isinstance(key, str) else None
-            if self.frame_update_key:
-                self.frame_key_label.setText('Add this key, read-only, to github.com/ZoliSoft/FrameWork → Settings → '
-                                             'Deploy keys so the Frame can download updates by itself:\n' + key)
-            self.frame_key_copy.setVisible(bool(self.frame_update_key))
-            check = status.get('check') if isinstance(status, dict) else None
-            check = check if isinstance(check, dict) else {}
-            self.frame_key_group.setVisible(bool(check.get('needs_key') or
-                                                 self.frame_update_key and check.get('access') != 'public'))
-        def unavailable(_exc):
-            # An older FrameWork on the Frame (it updates itself from 1.0.30-beta.13), or the Frame away.
-            self.frame_update_key = None
-            self.frame_key_group.hide()
-            return True
-        self._frame_rpc('frame_update_status', {}, show, on_error=unavailable)
-
-    def copy_frame_update_key(self):
-        if getattr(self, 'frame_update_key', None):
-            QApplication.clipboard().setText(self.frame_update_key)
-            self.message.setText('The Frame’s update key is copied.')
 
     def pc_update_installed(self, tag):
         """A PC companion update is installed and waits for a restart (the install dialog's

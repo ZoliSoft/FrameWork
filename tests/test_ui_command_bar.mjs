@@ -355,6 +355,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   state.config.modules.screens={enabled:true};state.config.modules.controls={enabled:true};
   window.FrameWorkUI.receiveState(state);await flush();
   assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:buttons'),'ordering lives directly on the Panel');
+  byLabel('Apps').fire('click');
   byLabel('Unlock layout').fire('click');
   byLabel('Monitors').fire('keydown',{key:'ArrowUp',altKey:true});await flush();await flush();
   const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','tweaks'];
@@ -377,7 +378,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   dragged.fire('pointerup',{pointerId:91,clientX:10,clientY:10});await flush();await flush();
   assert.equal(calls.findLast(c=>c[0]==='set_module_order')[1].order[0],'screens');
   assert.equal(find(panel,el=>el.className==='fw-rail').children.at(-1).getAttribute('aria-label'),'FrameWork settings');
-  dragged.fire('click');assert.equal(find(panel,el=>el.className==='fw-head-title').textContent,'Settings','dropping does not open the moved module');
+  dragged.fire('click');assert.equal(find(panel,el=>el.className==='fw-head-title').textContent,'Apps','dropping does not open the moved module');
   window.FrameWorkUI.dispose();
 });
 

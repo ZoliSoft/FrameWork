@@ -95,7 +95,7 @@ A check is accepted when its latest result is a pass. A later change to its area
   is still starting; its × closes it as Steam's taskbar Close does.
 - **F-06** Steam's + → Launch program entries (Chromium, SteamOS Desktop) are offered even when
   closed; a closed Chromium tile keeps its icon and launches it.
-- **F-07** Unlocked: folders show a rename gear and drag handle; reordering folders and tiles,
+- **F-07** Use the padlock immediately to the left of **+** in the Apps header. Unlocked: folders show a rename gear and drag handle; reordering folders and tiles,
   dropping a tile on a folder and moving it between folders persist. Short taps still open apps.
   Locked: drag and customization controls disappear.
 - **F-08** Dragging a tile to the trash removes it from FrameWork, and its Dashboard icon returns

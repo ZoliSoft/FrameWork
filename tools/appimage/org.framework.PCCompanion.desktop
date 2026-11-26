@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FrameWork PC Installer
+Comment=Install the Steam Frame companion
+Exec=AppRun
+Icon=framework
+Terminal=true
+Categories=Utility;Settings;

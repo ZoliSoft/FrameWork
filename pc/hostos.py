@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 WINDOWS = os.name == 'nt'
+PC_GUI_UNIT = 'framework-pc-gui.service'
 # Child processes of a windowless program would each flash a console on Windows.
 NO_WINDOW = {'creationflags': 0x08000000} if WINDOWS else {}
 
@@ -113,6 +114,22 @@ def steamvr_runtime(steam):
 
 
 # ---- FrameWork's own companion service -------------------------------------------------------
+
+def pc_gui_installed():
+    return not WINDOWS and (config_home() / 'systemd/user' / PC_GUI_UNIT).is_file()
+
+
+def pc_gui_login_enabled():
+    if not pc_gui_installed():
+        return None
+    try:
+        status = subprocess.run(['systemctl', '--user', 'is-enabled', PC_GUI_UNIT],
+                                capture_output=True, text=True, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    state = status.stdout.strip()
+    return state == 'enabled' if state in ('enabled', 'disabled', 'enabled-runtime') else None
+
 
 def restart_companion():
     """Runs the companion service afresh (a new pairing token); raises when it cannot."""

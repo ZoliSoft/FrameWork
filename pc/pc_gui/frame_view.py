@@ -84,7 +84,7 @@ class FrameViewMixin:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
         if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_PC:
-            self._request('GET', '/screens/service', callback=self._show_monitor_service)
+            self._refresh_monitor_service()
             self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
         if self._shared_surface() is None:
             if self.frame_view:

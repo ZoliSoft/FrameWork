@@ -153,13 +153,23 @@ class ConfigTests(unittest.TestCase):
             app = json.loads((install / 'framework_screens.vrmanifest').read_text())['applications'][0]
             self.assertEqual(app['arguments'], '--steamvr')
             self.assertTrue(app['is_dashboard_overlay'])
-            self.assertTrue(json.loads((config / 'vrappconfig/com.framework.screens.vrappconfig').read_text())['autolaunch'])
+            auto = config / 'vrappconfig/com.framework.screens.vrappconfig'
+            self.assertTrue(screens.autostart_enabled(install, config))
+            screens.atomic_json(auto, {'autolaunch': True, 'unrelated': 'kept'})
+            with patch.object(screens, 'steamvr_running', return_value=False), patch.object(Path, 'home', return_value=home):
+                screens.set_autostart(False, install, config)
+                self.assertFalse(screens.autostart_enabled(install, config))
+                self.assertEqual(screens.read_object(auto), {'autolaunch': False, 'unrelated': 'kept'})
+                screens.set_autostart(True, install, config)
+            self.assertTrue(screens.autostart_enabled(install, config))
+            self.assertEqual(screens.read_object(config / 'appconfig.json'), value)
 
     def test_registration_while_steamvr_runs_changes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screens, 'steamvr_running', return_value=True):
             path = Path(tmp)
-            with self.assertRaisesRegex(ValueError, 'Stop SteamVR'):
-                screens.register(path / 'app', path / 'config')
+            for enabled in (True, False):
+                with self.subTest(enabled=enabled), self.assertRaisesRegex(ValueError, 'Stop SteamVR'):
+                    screens.set_autostart(enabled, path / 'app', path / 'config')
             self.assertEqual(list(path.iterdir()), [])
 
     def test_malformed_steam_configuration_does_not_change_registration(self):

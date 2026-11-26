@@ -12,7 +12,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -26,6 +26,26 @@ jobs:
           test "$built" = "$TAG" || { echo "release.json says $built, the tag is $TAG"; exit 1; }
           (cd out && sha256sum -c SHA256SUMS)
           bash out/FrameWork-Frame.run --check
+      - name: Linux AppImage
+        run: |
+          mkdir -p "$RUNNER_TEMP/framework-appimage"
+          docker run --rm -v "$PWD:/work:ro" -v "$RUNNER_TEMP/framework-appimage:/build" \
+            -e BUILD_UID="$(id -u)" -e BUILD_GID="$(id -g)" ubuntu:22.04 bash -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends ca-certificates curl g++ meson ninja-build pkg-config \
+                libqt6svg6-dev qt6-base-dev libglib2.0-dev libpipewire-0.3-dev libvulkan-dev libxcb1-dev \
+                libxkbcommon-dev libevdev-dev python3-attr python3-jinja2
+              bash /work/tools/build_appimage.sh --native /build/cache /build/native
+              chown -R "$BUILD_UID:$BUILD_GID" /build
+            '
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxcb-cursor0 libxcb-xinerama0 libpipewire-0.3-0 libvulkan1 \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libnss3
+          bash tools/build_appimage.sh --pack "$RUNNER_TEMP/framework-appimage/cache" \
+            "$RUNNER_TEMP/framework-appimage/native" out/FrameWork-PC.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 out/FrameWork-PC.AppImage --check
+          python tools/build_release.py out --sums
+          (cd out && sha256sum -c SHA256SUMS)
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

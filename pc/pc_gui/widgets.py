@@ -1,6 +1,6 @@
 """The PC app's own widgets and small UI helpers, drawn in the Frame's theme."""
 import re
-from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton,
@@ -119,33 +119,86 @@ class SegmentedBattery(QWidget):
 
 class ThemedSwitch(QCheckBox):
     """Keyboard-accessible on/off slider matching the Frame controls."""
-    def __init__(self, label):
+    def __init__(self, label, *, progress=False):
         super().__init__(label)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(32)
+        self.setMinimumHeight(40)
+        self.change_pending = False
+        self._has_progress = progress
+        self._change_text = ''
+        self._requested = False
+        self._feedback_timer = QTimer(self, singleShot=True)
+        self._feedback_timer.timeout.connect(self._update_feedback)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def _show_feedback(self, text):
+        self._change_text = text
+        self.setAccessibleDescription(text)
+        self.update()
+
+    def _update_feedback(self):
+        self._show_feedback(('Enabling…' if self._requested else 'Disabling…') if self.change_pending else '')
+
+    def begin_change(self, enabled):
+        self.change_pending = True
+        self._requested = enabled
+        self._show_feedback('')
+        self.setEnabled(False)
+        self._feedback_timer.start(400)
+
+    def finish_change(self, checked):
+        feedback_visible = bool(self._change_text)
+        self._feedback_timer.stop()
+        with QSignalBlocker(self):
+            self.setChecked(checked)
+        self.change_pending = False
+        self.setEnabled(True)
+        if feedback_visible:
+            self._show_feedback(('On' if checked else 'Off') if checked == self._requested else 'Unchanged')
+            self._feedback_timer.start(650)
 
     def sizeHint(self):
-        return QSize(64 + self.fontMetrics().horizontalAdvance(self.text()) + 8, 32)
+        width = self.fontMetrics().horizontalAdvance(self.text())
+        if self._has_progress:
+            width += self.fontMetrics().horizontalAdvance('Disabling…') + 10
+        return QSize(64 + width + 8, 40)
 
     def paintEvent(self, _event):
         colors = getattr(self.window(), 'colors', CLASSIC_COLORS)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        track = QColor(colors['accent'] if self.isChecked() else colors['inactive'])
-        if not self.isEnabled():
+        dimmed = not self.isEnabled() and (not self.change_pending or bool(self._change_text))
+        track = QColor(colors['accent'] if self.isChecked() and not dimmed else colors['inactive'])
+        if dimmed:
             track.setAlphaF(.55)
+        labeled = bool(self.text())
+        x = 0 if labeled else max(0, self.width() - 72)
+        y = (self.height() - 30) / 2
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(track)
-        painter.drawRoundedRect(QRectF(0, 1, 52, 30), 15, 15)
+        painter.drawRoundedRect(QRectF(x, y, 52, 30), 15, 15)
         painter.setBrush(QColor('#ffffff'))
-        painter.drawEllipse(QRectF(25 if self.isChecked() else 3, 4, 24, 24))
+        painter.drawEllipse(QRectF(x + (25 if self.isChecked() else 3), y + 3, 24, 24))
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(colors['focus']), 2))
-            painter.drawRoundedRect(QRectF(1, 2, 50, 28), 14, 14)
-        painter.setPen(QColor(colors['text'] if self.isEnabled() else colors['inactive']))
-        painter.drawText(QRectF(64, 0, max(0, self.width() - 64), 32),
+            painter.drawRoundedRect(QRectF(x + 1, y + 1, 50, 28), 14, 14)
+        painter.setPen(QColor(colors['inactive'] if dimmed else colors['text']))
+        painter.drawText(QRectF(64, 0, max(0, self.width() - 64), self.height()),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        if self._change_text:
+            font = painter.font()
+            if font.pointSizeF() > 0:
+                font.setPointSizeF(font.pointSizeF() * 0.9)
+            painter.setFont(font)
+            painter.setPen(QColor(colors['text']))
+            offset = 74 + self.fontMetrics().horizontalAdvance(self.text()) if labeled else 0
+            right = self.width() if labeled else x - 10
+            align = Qt.AlignmentFlag.AlignLeft if labeled else Qt.AlignmentFlag.AlignRight
+            painter.drawText(QRectF(offset, 0, max(0, right - offset), self.height()),
+                             align | Qt.AlignmentFlag.AlignVCenter, self._change_text)
         painter.end()
 
 
@@ -650,10 +703,37 @@ def pill(state='off', text='Checking'):
     return label
 
 
+class SwitchRow(QWidget):
+    """The label and blank space in a switch-only row also activate the switch."""
+    def __init__(self, switch):
+        super().__init__(objectName='settingRow')
+        self.switch = switch
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pressed = False
+
+    def mousePressEvent(self, event):
+        self._pressed = event.button() == Qt.MouseButton.LeftButton and self.switch.isEnabled()
+        if self._pressed:
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._pressed = self._pressed, False
+        if pressed and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            if self.switch.isEnabled():
+                self.switch.setFocus(Qt.FocusReason.MouseFocusReason)
+                self.switch.click()
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+
 def setting_row(label, hint='', *controls):
     """One setting, laid out as on the Frame: its name (and a one-line hint) on the left, its
     controls on the right. `hint` may be a ready QLabel that the caller keeps updating."""
-    widget = QWidget(objectName='settingRow')
+    switch_row = len(controls) == 1 and isinstance(controls[0], ThemedSwitch)
+    widget = SwitchRow(controls[0]) if switch_row else QWidget(objectName='settingRow')
     line = QHBoxLayout(widget)
     line.setContentsMargins(16, 11, 16, 11)
     line.setSpacing(12)
@@ -662,6 +742,9 @@ def setting_row(label, hint='', *controls):
     name = QLabel(label, objectName='rowLabel')
     text.addWidget(name)
     note = hint if isinstance(hint, QLabel) else QLabel(hint, objectName='rowHint')
+    if switch_row:
+        for text_label in (name, note):
+            text_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
     note.setWordWrap(True)
     if not isinstance(hint, QLabel):
         note.setVisible(bool(hint))

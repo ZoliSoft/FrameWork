@@ -38,7 +38,7 @@ temporary="$(mktemp "${output}.XXXXXX")"
 trap 'rm -f -- "$temporary"' EXIT
 g++ -std=c++17 -O2 -fPIC -pie -Wall -Wextra -Wno-missing-field-initializers -DQT_NO_KEYWORDS -pthread \
   -I"$headers" "$here/native/framework_screens.cpp" "${flags[@]}" \
-  -L"$library" -lopenvr_api -Wl,-rpath,"$library" -o "$temporary"
+  -L"$library" -lopenvr_api -Wl,-rpath,"${FRAMEWORK_OPENVR_RPATH:-$library}" -o "$temporary"
 chmod 755 "$temporary"
 mv -f -- "$temporary" "$output"
 echo "Built $output (not launched or registered)."

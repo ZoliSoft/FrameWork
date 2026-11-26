@@ -239,6 +239,12 @@
   #framework-main input[type=checkbox]:checked{background:var(--fw-accent)}
   #framework-main input[type=checkbox]:checked::before{transform:translateX(22px)}
   #framework-main input[type=checkbox]:disabled{opacity:.55}
+  #framework-main .fw-switch[aria-busy=true][data-fw-waiting=""]{opacity:1}
+  #framework-main .fw-switch[data-fw-waiting=visible]{background:var(--fw-inactive)}
+  #framework-main .fw-switch-row .fw-set-control{position:relative}
+  #framework-main .fw-switch-progress{position:absolute;top:100%;right:0;margin-top:1px;line-height:13px;
+    font-size:11px;color:var(--fw-text);white-space:nowrap;pointer-events:none}
+  #framework-main .fw-switch-progress:empty{display:none}
   #framework-main button.fw-symbol-button.fw-searching{background:var(--fw-accent-soft);border-radius:9px;
     animation:fw-search-pulse 1.4s ease-in-out infinite}
   @keyframes fw-search-pulse{50%{opacity:.6}}
@@ -625,6 +631,7 @@
   #framework-main .fw-block .fw-movie-picker+.fw-movie-picker{margin-top:6px}
   #framework-main .fw-set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #framework-main .fw-set-grid .fw-set{min-height:48px}
+  #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
   #framework-main .fw-set-grid .fw-set:nth-child(n+3){border-top:1px solid #ffffff17}
@@ -1301,12 +1308,64 @@
     return content.appendChild(row);
   }
   // A setting that is on or off: the usual slider switch at the row's right.
+  const switchChanges = new Map();
   function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}} = {}) {
+    const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
+    const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
-    toggle.disabled = !!disabled;
+    const status = node('span', '', 'fw-switch-progress');
+    status.setAttribute('role', 'status');
+    const paint = change => {
+      const busy = change?.pending === true;
+      toggle.checked = busy ? change.enabled : !!checked;
+      toggle.disabled = busy || disabled;
+      toggle.setAttribute('aria-checked', String(toggle.checked));
+      toggle.setAttribute('aria-busy', String(busy));
+      toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
+      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+        toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
+    };
     Object.assign(toggle.dataset, data);
-    toggle.addEventListener('change', () => { toggle.disabled = true; apply(toggle.checked); });
-    setting(label, toggle, hint, {label:true, locked});
+    const current = switchChanges.get(key);
+    if (current) current.paint = paint;
+    paint(current);
+    toggle.addEventListener('change', async () => {
+      const previous = switchChanges.get(key);
+      if (previous?.pending || disabled) return;
+      if (previous) clearTimeout(previous.timer);
+      const enabled = toggle.checked;
+      const change = {enabled, pending:true, feedback:false, paint, timer:null};
+      switchChanges.set(key, change);
+      paint(change);
+      try {
+        const result = apply(enabled);
+        if (result && typeof result.then === 'function') {
+          change.timer = setTimeout(() => {
+            change.feedback = true;
+            change.paint(change);
+          }, 400);
+          await result;
+        } else if (change.paint === paint) {
+          checked = enabled;
+        }
+      } catch (err) {
+        if (!stopped) setError(err);
+      } finally {
+        clearTimeout(change.timer);
+        if (switchChanges.get(key) === change) {
+          change.pending = false;
+          const clear = () => {
+            switchChanges.delete(key);
+            change.paint(null);
+          };
+          if (change.feedback) {
+            change.paint(change);
+            change.timer = setTimeout(clear, 650);
+          } else clear();
+        }
+      }
+    });
+    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row'});
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].
@@ -5253,17 +5312,6 @@
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
       }
     });
-    // Only while GitHub wants a key: once the repository is public, its release files are everyone's.
-    if (check.needs_key || u.key && check.access !== 'public') group('GitHub Access', () => {
-      if (u.key) {
-        setting('Update Key', null, 'GitHub lets the Frame read FrameWork’s releases with this key once it is added, read-only, to ' +
-          u.deploy_keys_page + ' (Add deploy key). The PC app’s Updates tab can copy it.');
-        block(node('p', u.key, 'fw-code'));
-      } else {
-        setting('Update Key', action('Make Update Key', () => frameUpdateAction('frame_update_key'), check.needs_key ? 'fw-primary' : '', busy),
-          'Needed while FrameWork’s repository is private: a read-only key that lets this Frame download releases from GitHub.');
-      }
-    }, check.access === 'key' ? 'Using the update key' : '');
   }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
@@ -5303,8 +5351,13 @@
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
             hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
-        block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
-          'fw-muted'));
+        if (appsEnabled()) {
+          block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
+            'fw-muted'));
+        } else {
+          setting('Layout Lock', layoutLockButton(), '',
+            {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
+        }
       });
       group('Docking', () => {
         // Space between the active window and the docked panel.
@@ -6392,6 +6445,14 @@
     if (!desktopPreview) wristSettings(host);
   }
   // ── ui/20-render.js ──
+  function layoutLockButton() {
+    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
+      layoutUnlocked = !layoutUnlocked; selected = null; render();
+    }, 'fw-state' + (layoutUnlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
+    return lock;
+  }
+
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     applyTheme();
@@ -6511,13 +6572,9 @@
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
       controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
-    // Under a break, the padlock: it locks and unlocks the Panel's layout.
-    const lock = iconAction(layoutUnlocked ? 'unlock' : 'lock', layoutUnlocked ? 'Lock layout' : 'Unlock layout', () => {
-      layoutUnlocked = !layoutUnlocked; selected = null; render();
-    }, 'fw-rail-tab fw-rail-lock fw-state' + (layoutUnlocked ? '' : ' fw-on'));
-    lock.setAttribute('aria-pressed', String(!layoutUnlocked));
-    append(rail,...panelModuleOrder().map(id=>moduleTabs[id]).filter(Boolean),
-      node('div',null,'fw-rail-break fw-rail-bottom'),lock,...(dockTab?[dockTab]:[]),settingsTab);
+    const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
+    append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
+      ...(dockTab ? [dockTab] : []), settingsTab);
     // Collapsed, no module is open: no tab shows as the open one.
     if (moduleClosed) for (const tab of rail.children) if (tab.classList?.contains('fw-active')) {
       tab.classList.remove('fw-active'); tab.setAttribute('aria-current', 'false');
@@ -6551,7 +6608,7 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(appPage?[add]:[]), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      ...(appPage ? [layoutLockButton(), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
@@ -6607,6 +6664,8 @@
     stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
+    for (const change of switchChanges.values()) clearTimeout(change.timer);
+    switchChanges.clear();
     document.removeEventListener?.('visibilitychange', onVisibilityChange);
     document.removeEventListener?.('pointermove', onPointerMove);
     document.removeEventListener?.('pointerup', onPointerUp);

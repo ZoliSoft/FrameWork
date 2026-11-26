@@ -25,13 +25,24 @@ FrameWork runs on Steam Frame. Its optional PC Companion can configure the heads
    The installer checks the Steam main and bar pages and verifies that Steam’s debugger is limited to loopback. It then checks that the FrameWork service reaches both pages. During an update the Panel may close and reopen as the FrameWork service restarts.
 4. In the headset, select the FrameWork octagon in Steam’s bar. It opens the navigation rail. Select a module to slide out the Panel.
 
+The installer enables FrameWork to start automatically with the SteamOS user session. The panel becomes available when Steam’s interface is ready.
+
 If you already use the PC Companion, its **Updates → Install FrameWork** action can guide an install over SSH. The standalone installer works in a logged-in Frame session without the PC app.
 
 ### Set up the PC Companion
 
-The Linux source installer needs Python 3, PySide6 with Qt WebEngine and WebChannel, OpenSSH and systemd user services. The optional Monitors helper has additional native build and desktop portal requirements. The source installer builds it when requested or when updating a previously installed helper. [Monitors design and requirements](MULTI_MONITOR_DESIGN.md)
+The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd desktop session, and OpenSSH for connecting to the Frame. It brings its own Python, Qt and prebuilt Monitors helper. For Monitors, the PC still needs a supported desktop portal, PipeWire, Vulkan and SteamVR. [Monitors design and requirements](MULTI_MONITOR_DESIGN.md)
 
-1. Download the release’s `FrameWork-PC-<tag>.tar.gz` and `SHA256SUMS`. Verify the archive with `sha256sum --ignore-missing -c SHA256SUMS`, then extract it and run `bash pc/install-pc.sh` from the extracted folder.
+1. Download `FrameWork-PC.AppImage` and `SHA256SUMS` from the same release. From the download folder, verify and run the installer as your desktop user.
+
+   ```sh
+   sha256sum --ignore-missing -c SHA256SUMS &&
+   chmod +x FrameWork-PC.AppImage &&
+   ./FrameWork-PC.AppImage
+   ```
+
+   If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 ./FrameWork-PC.AppImage` after verifying it and making it executable. An existing companion installation keeps its settings and pairing. Older releases provide a source archive with `pc/install-pc.sh`, which uses the system Python and PySide6.
+
 2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC Companion → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
 3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
 4. After connecting, use **Systems** to edit the Panel, Bar, Bracers or Visor. The VR Preview reflects the active Frame configuration. **Settings → FrameWork** contains shared settings. **Settings → PC Companion** contains connection, directories, backups, Monitors and other workstation controls.
@@ -39,6 +50,8 @@ The Linux source installer needs Python 3, PySide6 with Qt WebEngine and WebChan
 ![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
 
 The Dashboard shows connection and battery status and can show more modules. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
+
+Under **Settings → PC Companion → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
 
 ## Panel, apps and folders
 
@@ -49,7 +62,7 @@ The Dashboard shows connection and battery status and can show more modules. Use
 | Open or close | Select the FrameWork octagon in Steam’s bar. Select a rail button to open its module. Select it again or use the module’s close control to fold the Panel back to the rail. |
 | Move, resize or dock | Grab the top handle to move or the corner to resize. Drop the Panel beside a window to dock where supported. Use Panel settings to adjust the gap or reset its placement. |
 | Add an app or a folder | Open **Apps**, select **+**, then choose **App** or **Folder**. Pick a destination for the app and optionally give it a display name. |
-| Organize | Unlock the Panel’s padlock. Drag tiles to reorder or drop them on folders to move them. Hold an app tile to open its settings. Use the trash target to remove its assignment. |
+| Organize | Use the padlock to the left of **+** in Apps. Drag tiles to reorder or drop them on folders to move them. Hold an app tile to open its settings. Use the trash target to remove its assignment. |
 | Hide assigned Steam icons | In Panel settings, enable **Hide Original Icons**. It starts off. Turn it off to restore the original icons. |
 | Bring back an item you ignored | In Panel settings, expand **Ignored Apps** and select **Restore** next to the entry. |
 
@@ -120,7 +133,7 @@ In **Utilities**:
 
 ### Monitors
 
-Enable **Frame Integration** in **Settings → FrameWork → Monitors** and the **PC Capture Service** in **Settings → PC Companion → Monitors**. Start streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+With SteamVR closed, open **Settings → PC Companion → Monitors** and turn on **Start Monitors with SteamVR** and **PC Capture Service**. Enable **Frame Integration** in **Settings → FrameWork → Monitors**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
 Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. Virtual displays and controller input depend on the Linux compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources. [Monitors requirements and design](MULTI_MONITOR_DESIGN.md)
 

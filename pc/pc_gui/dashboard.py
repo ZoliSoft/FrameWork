@@ -64,15 +64,15 @@ class DashboardMixin:
         self.repair_label.setWordWrap(True)
         col.addWidget(self.repair_label)
         # Prevention first, then recovery. Off until the PC service reports whether it is installed.
-        self.protection_switch = ThemedSwitch('Capture Protection')
+        self.protection_switch = ThemedSwitch('Capture Protection', progress=True)
         self.protection_switch.setToolTip('Keeps SteamVR Status from taking focus, which hangs the PC desktop capture.')
         self.protection_switch.setEnabled(False)
         self.protection_switch.toggled.connect(self.set_prevention)
         col.addWidget(self.protection_switch)
-        self.auto_repair_switch = ThemedSwitch('Auto-Restart When Stuck')
+        self.auto_repair_switch = ThemedSwitch('Auto-Restart When Stuck', progress=True)
         self.auto_repair_switch.setToolTip('Restarts Steam and SteamVR when desktop capture stays stuck, never while a '
                                            'game is running, at most 3 times a day and 30 minutes apart.')
-        self.auto_repair_switch.toggled.connect(lambda on: self._post('/auto-repair', {'enabled': on}))
+        self.auto_repair_switch.toggled.connect(self.set_auto_repair)
         col.addWidget(self.auto_repair_switch)
         self.auto_repair_label = QLabel('', objectName='muted')
         self.auto_repair_label.setWordWrap(True)

@@ -429,16 +429,44 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual([line for line in text.splitlines() if line.startswith('# ')],
                          ['# FrameWork v1.0.31 (stable): release 31', '# FrameWork v1.0.30: release 30', '# FrameWork v1.0.29 (stable): release 29'])
 
+    def test_switching_channel_replaces_an_in_flight_update_check(self):
+        from unittest.mock import Mock
+
+        previous_check = Mock()
+        previous_check.arguments.return_value = ['frame_install.py', '--latest', 'beta']
+        stable_check = Mock()
+        fake = SimpleNamespace(update_process=previous_check, update_channel='beta', message=Mock(),
+                               frame_host='steamos@frame', _save_settings=Mock(), _frame_rpc=Mock(),
+                               _refresh_update_offer=Mock())
+        fake.check_for_updates = Window.check_for_updates.__get__(fake)
+        fake._release_checked = Window._release_checked.__get__(fake)
+
+        with patch('pc_gui.updates.QProcess', return_value=stable_check), patch('pc_gui.updates.QTimer'):
+            Window.set_update_channel(fake, 'stable')
+        previous_check.kill.assert_called_once_with()
+        stable_check.start.assert_called_once_with()
+        self.assertEqual(stable_check.setArguments.call_args.args[0][-2:], ['--latest', 'stable'])
+        self.assertIs(fake.update_process, stable_check)
+        fake._release_checked(previous_check, 0, True)
+        previous_check.readAllStandardOutput.assert_not_called()
+        previous_check.deleteLater.assert_called_once_with()
+        self.assertIs(fake.update_process, stable_check)
+
     def test_pc_update_installs_then_waits_for_restart_framework(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
         app = QApplication.instance() or QApplication([])
-        for steamvr in (False, True):
-            with self.subTest(steamvr=steamvr), tempfile.TemporaryDirectory() as root, \
+        for steamvr, appimage in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(steamvr=steamvr, appimage=appimage), tempfile.TemporaryDirectory() as root, \
                     patch('pc_gui.common.STATE_DIR', Path(root) / 'state'):
-                source = Path(root) / 'source/pc'
-                source.mkdir(parents=True)
-                (source / 'install-pc.sh').write_text('#!/bin/bash\n')
+                if appimage:
+                    from frame_install import PC_APPIMAGE
+                    installer = Path(root) / PC_APPIMAGE
+                    installer.touch()
+                else:
+                    installer = Path(root) / 'source/pc/install-pc.sh'
+                    installer.parent.mkdir(parents=True)
+                    installer.write_text('#!/bin/bash\n')
                 parent = QWidget()
                 parent.status = {'steamvr': {'running': steamvr}}
                 dialog = FrameInstallDialog(parent, 'v1.0.19', {'pc'})
@@ -447,8 +475,12 @@ class PcGuiTests(unittest.TestCase):
                 calls, timers = [], []
                 dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
                 dialog._pc_ready()  # downloaded: the install follows without another press
-                self.assertEqual(calls[0][0], 'bash')
-                self.assertEqual(calls[0][3]['env_vars'], {'FRAMEWORK_PC_DEFER_RESTART': '1'})
+                if appimage:
+                    self.assertEqual(calls[0][:2], (str(installer), ['--install', '--defer-restart']))
+                    self.assertEqual(calls[0][3]['env_vars'], {'APPIMAGE_EXTRACT_AND_RUN': '1'})
+                else:
+                    self.assertEqual(calls[0][:2], ('bash', [str(installer)]))
+                    self.assertEqual(calls[0][3]['env_vars'], {'FRAMEWORK_PC_DEFER_RESTART': '1'})
                 self.assertTrue(calls[0][3]['live'])
                 with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
                     calls[0][2]()
@@ -590,6 +622,81 @@ class PcGuiTests(unittest.TestCase):
         # framework_gui.py hands every launch but --window to the tray before loading the window.
         source = (pc / 'framework_gui.py').read_text()
         self.assertLess(source.index("sys.exit(tray.run(sys.argv[1:]))"), source.index('from pc_gui.frame_view'))
+
+    def test_login_minimization_keeps_manual_and_update_reopen_visible(self):
+        from unittest.mock import Mock
+        from pc_gui import tray
+
+        cases = [
+            (True, False, True, True, None),
+            (True, False, True, False, ((), {'minimized': True})),
+            (True, False, False, True, ((), {'minimized': False})),
+            (False, False, True, True, ((False,), {})),
+            (True, True, True, True, ((True,), {})),
+        ]
+        for tray_start, reopened, minimize, has_tray, expected in cases:
+            with self.subTest(tray_start=tray_start, reopened=reopened, minimize=minimize, has_tray=has_tray), \
+                    patch.dict(os.environ, {'FRAMEWORK_PC_TRAY_SERVICE': '1'}), \
+                    patch('pc_gui.tray.QLocalServer'), patch('pc_gui.tray.QIcon'), patch('pc_gui.tray.restore_icon'), \
+                    patch('pc_gui.tray.take_reopen', return_value=reopened), \
+                    patch('pc_gui.tray.common.read_settings', return_value={'start_minimized': minimize}), \
+                    patch('pc_gui.tray.Tray') as factory:
+                factory.return_value.icon = has_tray
+                tray.main(Mock(), tray_start)
+                window = factory.return_value.open_window
+                if expected is None:
+                    window.assert_not_called()
+                else:
+                    self.assertEqual(window.call_args, expected)
+
+    def test_monitor_autostart_shows_pending_and_reverts_on_failure(self):
+        from unittest.mock import Mock
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QLabel
+        from pc_gui.widgets import ThemedSwitch, setting_row
+
+        app = QApplication.instance() or QApplication([])
+        switch = ThemedSwitch('', progress=True)
+        note = QLabel()
+        row = setting_row('Start Monitors with SteamVR', note, switch)
+        row.resize(450, 80)
+        row.show()
+        app.processEvents()
+        window = SimpleNamespace(monitor_autostart_switch=switch, monitor_autostart_note=note,
+                                 _run_utility=Mock(), _refresh_monitor_autostart=Mock())
+        switch.toggled.connect(lambda enabled: Window._set_monitor_autostart(window, enabled))
+        QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=QPoint(40, 20))
+        self.assertTrue(switch.isChecked())
+        self.assertFalse(switch.isEnabled())
+        self.assertEqual(switch.accessibleDescription(), '', 'fast changes have no progress flash')
+        QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=QPoint(40, 20))
+        window._run_utility.assert_called_once()
+        window._run_utility.call_args.kwargs['on_error'](ValueError('Stop SteamVR before changing Monitors autostart.'))
+        self.assertFalse(switch.isChecked())
+        self.assertTrue(switch.isEnabled())
+        self.assertEqual(switch.accessibleDescription(), '')
+        self.assertIn('Stop SteamVR', note.text())
+
+        track = QPoint(switch.width() - 28, switch.height() // 2)
+        switch_pos = switch.pos()
+        QTest.mouseClick(switch, Qt.MouseButton.LeftButton, pos=track)
+        self.assertTrue(switch.isChecked(), 'the right side of the painted slider accepts clicks')
+        QTest.qWait(475)
+        self.assertEqual(switch.accessibleDescription(), 'Enabling…')
+        self.assertEqual(switch.pos(), switch_pos, 'progress keeps the slider in place')
+        window._run_utility.call_args.args[2](b'')
+        self.assertTrue(switch.isChecked())
+        self.assertTrue(switch.isEnabled())
+        self.assertEqual(switch.accessibleDescription(), 'On')
+        QTest.mouseClick(switch, Qt.MouseButton.LeftButton, pos=track)
+        self.assertFalse(switch.isChecked(), 'completion text does not lock out the next click')
+        window._run_utility.call_args.args[2](b'')
+        self.assertFalse(switch.isChecked())
+        self.assertTrue(switch.isEnabled())
+        self.assertEqual(switch.accessibleDescription(), '')
+        row.close()
+        self.assertIsNotNone(app)
 
     def test_the_tray_starts_the_window_process_and_follows_its_exit(self):
         from pc_gui import tray
@@ -766,9 +873,11 @@ class PcGuiTests(unittest.TestCase):
             path.write_text(json.dumps({'dashboard_widgets': ['cooling'], 'dashboard_version': 2}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['cooling'], 'removed defaults stay removed')
             self.assertTrue(read_settings(path)['close_to_tray'], 'closing keeps the tray by default')
+            self.assertTrue(read_settings(path)['start_minimized'], 'existing installs start in the tray')
             self.assertEqual(read_settings(path)['update_channel'], 'stable', 'stable releases unless chosen')
-            path.write_text(json.dumps({'close_to_tray': False, 'update_channel': 'beta'}))
+            path.write_text(json.dumps({'close_to_tray': False, 'start_minimized': False, 'update_channel': 'beta'}))
             self.assertFalse(read_settings(path)['close_to_tray'])
+            self.assertFalse(read_settings(path)['start_minimized'])
             self.assertEqual(read_settings(path)['update_channel'], 'beta')
             path.write_text(json.dumps({'update_channel': 'test'}))
             self.assertEqual(read_settings(path)['update_channel'], 'beta', 'the first name of the Beta channel')

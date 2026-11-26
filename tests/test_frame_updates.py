@@ -44,10 +44,6 @@ class FakeGit:
         self.calls.append((args, kwargs))
         ssh = 'GIT_SSH_COMMAND' in (kwargs.get('env') or {})
         out = lambda stdout=b'', code=0, stderr=b'': SimpleNamespace(returncode=code, stdout=stdout, stderr=stderr)
-        if args[0] == 'ssh-keygen':
-            key = Path(args[args.index('-f') + 1])
-            key.write_text('private'); key.with_suffix('.pub').write_text('ssh-ed25519 AAAAtest FrameWork updates\n')
-            return out()
         if args[0] == 'git':
             if 'ls-remote' in args or 'fetch' in args:
                 remote = next(a for a in args if 'github.com' in a)
@@ -95,23 +91,24 @@ class FrameUpdatesTest(unittest.IsolatedAsyncioTestCase):
     async def settle(self, updates):
         await updates.task
 
-    async def test_a_private_repository_needs_the_frames_update_key(self):
+    async def test_private_updates_can_use_a_preexisting_identity_without_exposing_it(self):
         git = FakeGit(public=False)
         updates = self.updates(git)
         updates.set_channel('beta')
         updates.start_check()
         await self.settle(updates)
-        self.assertEqual(updates.check, {'state': 'failed', 'needs_key': True})
-        self.assertIn('Make an update key', updates.error)
-        # The key: made once, read-only for this user, its public half shown.
-        self.assertEqual(updates.make_key(), 'ssh-ed25519 AAAAtest FrameWork updates')
-        self.assertEqual(oct(updates.key.stat().st_mode & 0o777), '0o600')
+        self.assertEqual(updates.check, {'state': 'failed'})
+        self.assertIn('Use Updates in the PC app', updates.error)
+        self.assertFalse(updates.key.exists())
+        updates.key.write_text('existing identity')
         updates.start_check()
         await self.settle(updates)
         status = updates.status()
         self.assertEqual(status['check']['latest'], 'v1.0.30-beta.13')
         self.assertTrue(status['check']['available'])
         self.assertEqual(status['check']['access'], 'key')
+        self.assertNotIn('key', status)
+        self.assertNotIn('deploy_keys_page', status)
         self.assertIn('New things.', status['check']['notes'])
         # Through ssh, with GitHub's host key pinned and nothing asked.
         ssh = [kwargs['env']['GIT_SSH_COMMAND'] for args, kwargs in git.calls if 'GIT_SSH_COMMAND' in (kwargs.get('env') or {})]

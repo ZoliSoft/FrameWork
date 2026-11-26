@@ -22,18 +22,23 @@ class ServiceMixin:
     """Part of the PC app's Window (framework_gui.py)."""
 
     def _ssh(self, command, callback, data=b'', timeout=30000, on_error=None):
+        args = [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1', self.frame_host, command]
+        self._run_utility('ssh', args, callback, data=data, timeout=timeout, on_error=on_error,
+                          failure='Frame connection failed')
+
+    def _run_utility(self, program, args, callback, *, data=b'', timeout=30000, on_error=None,
+                     failure='Could not apply the setting'):
         process = QProcess(self)
         self.utility_processes.add(process)
-        process.setProgram('ssh')
-        process.setArguments([*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                              '-o', 'ConnectTimeout=3', '-o', 'ConnectionAttempts=1',
-                              self.frame_host, command])
+        process.setProgram(program)
+        process.setArguments(args)
         if data:
             process.started.connect(lambda: (process.write(data), process.closeWriteChannel()))
         else:
             process.started.connect(process.closeWriteChannel)
-        process.finished.connect(lambda code, _status: self._ssh_finished(process, code, callback, on_error))
-        process.errorOccurred.connect(lambda _error: self._ssh_finished(process, -1, callback, on_error)
+        process.finished.connect(lambda code, _status: self._utility_finished(process, code, callback, on_error, failure))
+        process.errorOccurred.connect(lambda _error: self._utility_finished(process, -1, callback, on_error, failure)
                                       if process.state() == QProcess.ProcessState.NotRunning else None)
         process.start()
         watchdog = QTimer(process)
@@ -41,7 +46,7 @@ class ServiceMixin:
         watchdog.timeout.connect(process.kill)
         watchdog.start(timeout)
 
-    def _ssh_finished(self, process, code, callback, on_error=None):
+    def _utility_finished(self, process, code, callback, on_error, failure):
         if process not in self.utility_processes:
             return
         self.utility_processes.discard(process)
@@ -50,7 +55,7 @@ class ServiceMixin:
         process.deleteLater()
         def answer():
             if code != 0:
-                raise RuntimeError(error.strip() or 'Frame connection failed')
+                raise RuntimeError(error.strip() or failure)
             if len(output) > 10 * 1024 * 1024:
                 raise ValueError('Frame response is too large')
             callback(output)
@@ -180,12 +185,14 @@ class ServiceMixin:
         for widget in (self.capture_label, self.hangs_label, self.protection_switch, self.auto_repair_switch):
             widget.setVisible(linux)
         protection = (data.get('prevention') or {}).get('installed')
-        self.protection_switch.setEnabled(protection is not None)
-        with QSignalBlocker(self.protection_switch):
-            self.protection_switch.setChecked(protection is True)
+        if not self.protection_switch.change_pending:
+            self.protection_switch.setEnabled(protection is not None)
+            with QSignalBlocker(self.protection_switch):
+                self.protection_switch.setChecked(protection is True)
         auto = data.get('auto_repair') or {}
-        with QSignalBlocker(self.auto_repair_switch):
-            self.auto_repair_switch.setChecked(auto.get('enabled') is True)
+        if not self.auto_repair_switch.change_pending:
+            with QSignalBlocker(self.auto_repair_switch):
+                self.auto_repair_switch.setChecked(auto.get('enabled') is True)
         last = auto_repair_summary(auto.get('history') or [])
         self.auto_repair_label.setText(last)
         self.auto_repair_label.setVisible(bool(last))
@@ -195,8 +202,7 @@ class ServiceMixin:
         if self.request_busy:
             return
         self.request_busy = True
-        self._request('POST', path, payload,
-                      self._prevention_done if path == '/prevention' else self._post_done)
+        self._request('POST', path, payload, self._post_done)
 
     def _post_done(self, data):
         self.request_busy = False
@@ -217,7 +223,30 @@ class ServiceMixin:
             self._post('/repair', {'confirm': True})
 
     def set_prevention(self, enabled):
-        self._post('/prevention', {'enabled': enabled})
+        self._post_switch(self.protection_switch, '/prevention', enabled, self._prevention_done)
+
+    def set_auto_repair(self, enabled):
+        self._post_switch(self.auto_repair_switch, '/auto-repair', enabled, self._post_done)
+
+    def _post_switch(self, switch, path, enabled, callback):
+        if self.request_busy:
+            with QSignalBlocker(switch):
+                switch.setChecked(not enabled)
+            self.message.setText('Wait for the current PC action to finish.')
+            return
+        switch.begin_change(enabled)
+        self.request_busy = True
+
+        def done(data, error):
+            switch.finish_change(not enabled if error else enabled)
+            if error:
+                self.request_busy = False
+                self._service_error(error)
+                self.refresh_status()
+            else:
+                callback(data)
+
+        self.companion('POST', path, {'enabled': enabled}, done)
 
     def _set_frame_status(self, connected, battery=None):
         self._battery = battery if connected else None

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QL
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
-from frame_install import (SOURCE_VERSION, install_archive_name, installation_script, newer_release,
+from frame_install import (PC_APPIMAGE, SOURCE_VERSION, install_archive_name, installation_script, newer_release,
                            preflight_script, version_tuple)
 from release_files import REPO
 from . import common
@@ -408,15 +408,21 @@ class FrameInstallDialog(QDialog):
             self._done(self._frame_summary() + 'Download FrameWork-PC-Setup.exe from the release page that just opened, '
                        'then run it.')
             return
-        source = self.workdir / 'source' if self.workdir else None
-        if not source or not (source / 'pc/install-pc.sh').is_file():
-            self._done('The GitHub release source is unavailable. Try again.')
+        appimage = self.workdir / PC_APPIMAGE if self.workdir else None
+        source = self.workdir / 'source/pc/install-pc.sh' if self.workdir else None
+        if appimage and appimage.is_file():
+            command, args = str(appimage), ['--install', '--defer-restart']
+            env = {'APPIMAGE_EXTRACT_AND_RUN': '1'}
+        elif source and source.is_file():
+            command, args = 'bash', [str(source)]
+            env = {'FRAMEWORK_PC_DEFER_RESTART': '1'}
+        else:
+            self._done('The PC installer is unavailable in this GitHub release. Try again.')
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pc'
         self._step(2 + self.pc_offset, 'Installing the PC companion…')
-        self._run('bash', [str(source / 'pc/install-pc.sh')], self._pc_installed,
-                  timeout=120000, env_vars={'FRAMEWORK_PC_DEFER_RESTART': '1'}, live=True)
+        self._run(command, args, self._pc_installed, timeout=300000, env_vars=env, live=True)
 
     def _pc_installed(self):
         if self.workdir:

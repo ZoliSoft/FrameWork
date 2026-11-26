@@ -700,17 +700,6 @@
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
       }
     });
-    // Only while GitHub wants a key: once the repository is public, its release files are everyone's.
-    if (check.needs_key || u.key && check.access !== 'public') group('GitHub Access', () => {
-      if (u.key) {
-        setting('Update Key', null, 'GitHub lets the Frame read FrameWork’s releases with this key once it is added, read-only, to ' +
-          u.deploy_keys_page + ' (Add deploy key). The PC app’s Updates tab can copy it.');
-        block(node('p', u.key, 'fw-code'));
-      } else {
-        setting('Update Key', action('Make Update Key', () => frameUpdateAction('frame_update_key'), check.needs_key ? 'fw-primary' : '', busy),
-          'Needed while FrameWork’s repository is private: a read-only key that lets this Frame download releases from GitHub.');
-      }
-    }, check.access === 'key' ? 'Using the update key' : '');
   }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
@@ -750,8 +739,13 @@
         switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
           enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
             hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
-        block(node('p', 'Unlock the Panel layout using its padlock to drag module buttons into order. Settings stays at the end.',
-          'fw-muted'));
+        if (appsEnabled()) {
+          block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
+            'fw-muted'));
+        } else {
+          setting('Layout Lock', layoutLockButton(), '',
+            {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
+        }
       });
       group('Docking', () => {
         // Space between the active window and the docked panel.

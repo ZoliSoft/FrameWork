@@ -7,6 +7,7 @@ import { Element, descendants, find, flush, openTab, source } from './helpers/ma
 test('global add, themed controls, long press edit, drag placement, and consolidation', async () => {
   const head = new Element('head'); const body = new Element('body');
   const handlers = new Map(); let holdTimer = null; let hit = null, coolingTick = null, diagnosticsTick = null;
+  let deferBarChange = false, barReply, showSwitchProgress, clearSwitchProgress;
   const document = {
     head, body, createElement: tag => new Element(tag), createElementNS: (_,tag) => new Element(tag),
     addEventListener(name, handler) { handlers.set(name, handler); },
@@ -224,14 +225,21 @@ test('global add, themed controls, long press edit, drag placement, and consolid
           stream_telemetry:{state:'live',observed_at:1000,source:'SteamVR streaming status',
             links:[{name:'Wireless Adapter',connected:true,quality:'Excellent',packet_loss_percent:0,ping_ms:10.4},
               {name:'Wi-Fi Connection',connected:true,quality:'Excellent',packet_loss_percent:0,ping_ms:11.2}]}}} : state;
-    queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true,value}));
+    const reply = () => window.FrameWorkUI?.receive(req.id, {ok:true,value});
+    if (deferBarChange && action === 'set_module_enabled' && arg.module_id === 'control_strip') barReply = reply;
+    else queueMicrotask(reply);
   }};
   vm.runInNewContext(source, {window,document,setInterval:(callback,delay) => {
     if (delay === 3000) coolingTick = callback;
     if (delay === 5000) diagnosticsTick = callback;
     return 1;
   },clearInterval:() => {},
-    setTimeout:(callback,delay) => { if (delay === 500) holdTimer = callback; return 1; },
+    setTimeout:(callback,delay) => {
+      if (delay === 400) showSwitchProgress = callback;
+      if (delay === 650) clearSwitchProgress = callback;
+      if (delay === 500) holdTimer = callback;
+      return 1;
+    },
     clearTimeout:() => { holdTimer = null; },Date,Math});
   await flush();
   const panel = body.children.find(child => child.id === 'framework-main');
@@ -317,7 +325,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
 
   const headBar = find(panel, el => el.className === 'fw-head');
   const headerIcons = descendants(headBar).filter(el => el.className?.includes('fw-symbol-button'));
-  assert.equal(headerIcons.length, 2);
+  assert.equal(headerIcons.length, 3);
+  assert.deepEqual(headerIcons.slice(0, 2).map(el => el.attributes.get('aria-label')),
+    ['Unlock layout', 'Add app or folder']);
   assert.ok(headerIcons.every(el => el.children[0].tag === 'svg'));
   assert.ok(!find(headBar, el => el.className === 'fw-head-mark'), 'no puzzle mark in the header');
   assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'FrameWork settings'));
@@ -334,12 +344,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   for (const tab of rail.children.slice(0, 7))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
-  // A break, then the padlock and Settings (Dock between them when it can dock).
+  // A break, then Settings (Dock just above Settings when available).
   assert.equal(rail.children[7].className, 'fw-rail-break fw-rail-bottom');
-  assert.equal(rail.children[8].attributes.get('aria-label'), 'Unlock layout');
-  assert.ok(!find(headBar, el => el.attributes.get('aria-label') === 'Unlock layout'), 'not in the header');
-  assert.equal(rail.children[9].attributes.get('aria-label'), 'FrameWork settings');
-  assert.equal(rail.children[9].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+  assert.equal(rail.children[8].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[8].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
     'Settings has the same octagon frame');
 
   rail.children[5].fire('click'); await flush(); await flush();
@@ -925,11 +933,28 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(diagnosticsContent.scrollTop, 220);
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:bar');
   const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module');
-  stripToggle.checked = false; stripToggle.fire('change'); await flush();
+  stripToggle.checked = false; stripToggle.fire('change');
+  assert.equal(stripToggle.disabled, true);
+  assert.equal(stripToggle.attributes.get('aria-busy'), 'true');
+  assert.doesNotMatch(panel.textContent, /Disabling…/);
+  await flush();
   assert.ok(!find(panel, el => el.dataset?.fwComponent === 'framework.control_strip'), 'turning it off removes the strip');
   assert.equal(panel.children[0].className, 'fw-body', 'the panel takes back the space');
   const stripBack = find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module');
-  stripBack.checked = true; stripBack.fire('change'); await flush();
+  deferBarChange = true;
+  stripBack.checked = true; stripBack.fire('change');
+  assert.equal(stripBack.checked, true);
+  assert.doesNotMatch(panel.textContent, /Enabling…/);
+  showSwitchProgress();
+  assert.match(panel.textContent, /Enabling…/);
+  barReply();
+  await flush();
+  deferBarChange = false;
+  assert.doesNotMatch(panel.textContent, /Enabling…/);
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module').disabled, false);
+  assert.ok(find(panel, el => el.className === 'fw-switch-progress' && el.textContent === 'On'));
+  clearSwitchProgress();
+  assert.ok(!find(panel, el => el.className === 'fw-switch-progress' && el.textContent));
   for (const box of allSwitches(panel)) assert.equal(box.attributes.get('role'), 'switch',
     `${box.attributes.get('aria-label')} is a slider switch`);
   openTab(panel, 'manage:general');
@@ -947,7 +972,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
   }
-  assert.equal(find(panel, el => el.className === 'fw-rail').children.map(el => el.attributes.get('aria-label')).filter(Boolean).join(), 'Lock layout,FrameWork settings',
+  assert.equal(find(panel, el => el.className === 'fw-rail').children.map(el => el.attributes.get('aria-label')).filter(Boolean).join(), 'FrameWork settings',
     'Settings remains in the rail when every optional page is disabled');
   find(panel, el => el.attributes.get('aria-label') === 'Close Settings module').fire('click');
   assert.equal(panel.style.display, 'flex');
@@ -1047,8 +1072,8 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   // Docking is on the navigation rail, just above Settings, not on the Command Bar.
   const rail = find(panel, el => el.tag === 'nav');
   const railLabels = rail.children.map(el => el.attributes.get('aria-label'));
-  assert.deepEqual(railLabels.slice(-3), ['Unlock layout', 'Detach from the active window', 'FrameWork settings']);
-  assert.equal(rail.children.at(-4).className, 'fw-rail-break fw-rail-bottom', 'a break above the padlock');
+  assert.deepEqual(railLabels.slice(-2), ['Detach from the active window', 'FrameWork settings']);
+  assert.equal(rail.children.at(-3).className, 'fw-rail-break fw-rail-bottom', 'a break above Dock');
   byLabel('Cooling').fire('click'); await flush();
   assert.match(panel.textContent, /Cooling/);
   assert.match(panel.textContent, /Stock cooling is active/);

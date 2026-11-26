@@ -1,20 +1,19 @@
 # Roadmap to public
 
-**Updated:** 2026-11-25. The steps from today's private project to a public release on Windows,
-Linux and the Frame. Decisions behind it: D-036 and D-037 in the
+**Updated:** 2026-11-25. The initial public release targets Linux and Steam Frame. Windows
+follows separately. Earlier decisions are recorded as D-036 and D-037 in the
 [master roadmap](FrameWork_Master_Roadmap_v0.6.md).
 
 ## What launches
 
 | For | File | Contains |
 |---|---|---|
-| Windows 10 and 11, 64-bit | `FrameWork-PC-Setup.exe` | PC app, companion service, Monitors, optional virtual display driver |
-| Linux, 64-bit, glibc 2.34 or newer | `FrameWork-PC.AppImage` | The same; opening it installs into the user's home folder |
+| Linux, x86-64, glibc 2.35 or newer | `FrameWork-PC.AppImage` | PC app, companion service and prebuilt Monitors helper. Installs into the user's home folder. |
 | Steam Frame | `FrameWork-Frame.run` | FrameWork for the headset, installed on the Frame itself |
+| Windows 10 and 11, 64-bit, later release | `FrameWork-PC-Setup.exe` | PC app, companion service, Monitors, optional virtual display driver |
 
-- **Parity:** Windows and Linux launch together, with the same features, Monitors included. The
-  exceptions are the stuck-capture watch and Capture Protection, for a bug only Linux has.
-- **No prerequisites to install on the PC:** both PC installers bring Python and Qt.
+- **Windows follow-up:** bring over Monitors and the shared companion features.
+- **Bundled runtimes:** PC installers bring Python and Qt.
 - **Both PC installers carry the Frame package,** so the PC app can still set up the Frame.
 - GPL-3.0-or-later, free, unsigned installers with published SHA-256 checksums, no telemetry.
 
@@ -28,7 +27,7 @@ Linux and the Frame. Decisions behind it: D-036 and D-037 in the
 | 2. Transfers, updates and first connection | In progress |
 | 3. Installers | In progress |
 | 4. Windows Monitors | Not started |
-| 5. Testing | Not started; 2 of 108 acceptance checks recorded |
+| 5. Testing | In progress with 3 of 108 acceptance checks passed |
 | 6. Public repository | Not started |
 | 7. Launch | Not started |
 
@@ -46,9 +45,20 @@ repository opens only after its checks pass.
 ## Stage 2: Transfers, updates and first connection
 
 The PC transfer queue and the splash and boot-video copy paths share resumable, checksum-verified
-copies. The guided connection and release-file updater are implemented in the working branch.
-First connection on a clean Windows PC and the in-app upgrade from an existing release still
-need end-to-end verification. Windows PC updates depend on the installer in Stage 3.
+copies. Beta.5 includes guided connection and the release-file updater. First connection on a
+clean Windows PC and a live transition through the installed app still need end-to-end verification.
+Windows PC updates depend on the installer in Stage 3.
+
+On 2026-11-25, a live two-way 12 MiB transfer to the Frame resumed after cancellation in both
+directions and matched SHA-256 on both devices. The Frame reused a pinned TLS connection to the
+PC companion, and the PC development app's control link reused one SSH process for three requests
+to the Frame. A disposable beta.4 to beta.5 PC upgrade from GitHub preserved settings and pairing
+and retained the previous version. With the repository private, the updater used its Git fallback.
+
+The offscreen PC app test used live GitHub tags and verified separate Frame-only and PC-only
+offers, dismissal and manual recheck, and the current release notes. It also exposed a race
+when switching channels during a check. The local fix passed a repeat run, including a newer
+Stable release offered to an older beta installation. The fix is pending a release.
 
 - [ ] **File transfers** without rsync, the same on both platforms: resume, progress, the 20 MB/s
   limit while streaming, and checksums as today. The startup-video and splash copies too.
@@ -57,9 +67,11 @@ need end-to-end verification. Windows PC updates depend on the installer in Stag
   Frame's password to install it, show the Frame's host key to confirm, and explain Developer Mode.
 - [ ] **Updates from GitHub release files** instead of `git` and `bash`: list releases, download,
   check the SHA-256, install, and roll back on failure. Stable and Beta channels stay.
-- [ ] **Frame updates over HTTPS** from the same release files. The deploy key is needed only while
-  the repository is private, and its page goes away.
-- [ ] **One last git-style release** that moves existing installs to the new updater.
+- [ ] **Frame updates over HTTPS** from the same release files. The key section and key generation
+  are removed from the apps. Already provisioned private-beta installs can still use Git.
+  Verify anonymous downloads after opening the repository.
+- [x] **Transition beta:** v1.1.1-beta.5 is published and discoverable by the tag-based updater.
+  The in-app migration from an existing installation still needs a live test.
 
 **Done when:** a PC with no git, rsync, bash or openssl connects to a Frame, transfers files,
 installs FrameWork on the Frame and updates itself.
@@ -69,12 +81,13 @@ installs FrameWork on the Frame and updates itself.
 Built by CI from a tag and attached to the GitHub release as a draft, with `SHA256SUMS`.
 
 - [x] **Frame `.run`:** the release builder bundles the Frame archive, checks its SHA-256 before
-  extraction, and runs the existing installer with its readiness check and rollback. It builds the
-  native helpers on the Frame when needed. A clean Steam Frame install is still due for acceptance.
-- [ ] **Linux AppImage:** installs to a fixed folder, sets up the two user services and the launcher
-  entry, keeps the rollback. Replaces an existing `install-pc.sh` install, keeping its settings and
-  pairing.
-- [ ] **Monitors helper for Linux, prebuilt** in the bundle, so no compiler is needed.
+  extraction, and runs the existing installer with its readiness check and rollback. On
+  2026-11-25, v1.1.1-beta.5 installed on a Steam Frame after uninstall with settings retained.
+  The native helpers built, both Steam injections passed, and the owner saw the Panel in the
+  headset. See [U-02 in the acceptance results](ACCEPTANCE_RESULTS.md).
+- [x] **Linux AppImage build:** bundles Python and Qt and installs the two user services and the
+  launcher entry. The installer reuses existing settings and pairing.
+- [x] **Monitors helper for Linux, prebuilt** in the bundle, so no compiler is needed.
 - [ ] **Windows installer:** per-user app, start at sign-in, firewall rule for TCP 47621 (private
   networks only), Start menu entry and icon in the theme's colours where Windows allows it.
 - [ ] **Uninstallers for both PCs** (there is none for the PC today): services, sign-in entry,
@@ -135,8 +148,10 @@ GitHub no-reply address. Left to do:
   tree. They stay readable in the git history unless it is rewritten.
 - [ ] **Decide about the history:** publish all commits (proposed, since the scan found no secrets)
   or start the public repository from a single commit.
-- [ ] **README rewritten** for a newcomer: what it does, pictures, the three installs, first
-  connection, requirements, uninstall, troubleshooting. Today's is 400 lines of developer notes.
+- [ ] **Public documentation:** the [README](../README.md) and [User Guide](User_Guide.md) cover
+  the available installs, first connection, controls, configuration and recovery. The screenshots
+  use the live Frame configuration with private details covered. The Linux AppImage instructions
+  are in place. Add Windows instructions for its release.
 - [ ] **CONTRIBUTING, SECURITY and issue forms** (version, platform, GPU, SteamVR version, log).
 - [ ] **A privacy note:** what FrameWork stores, that it talks only to the user's own PC and Frame
   and to GitHub for updates.

@@ -10,6 +10,11 @@ dest="${XDG_DATA_HOME:-$HOME/.local/share}/framework-pc"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 state="${XDG_CONFIG_HOME:-$HOME/.config}/framework-pc"
 install -d -m 700 "$dest" "$state"
+exec 9>"$state/install.lock"
+if ! flock -n 9; then
+  echo 'Another FrameWork PC installation is running.' >&2
+  exit 1
+fi
 # A failed update leaves the version that was installed: the files, service units and launcher
 # entry this script replaces are copied first and put back if any step fails. The copy stays as
 # framework-pc.previous until the next install.
@@ -18,6 +23,8 @@ desktop_file="${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.framework.PC
 committed=false
 restarted=false
 had_install=false
+had_gui_unit=false
+if [[ -f "$units/framework-pc-gui.service" ]]; then had_gui_unit=true; fi
 if [[ -f "$dest/framework_gui.py" ]]; then
   had_install=true
   rm -rf -- "$previous.tmp"
@@ -53,6 +60,31 @@ rollback() {
   exit "$status"
 }
 trap rollback EXIT
+python=/usr/bin/python3
+if [[ -n "${FRAMEWORK_PC_RUNTIME_BUNDLE:-}" ]]; then
+  bundle="$FRAMEWORK_PC_RUNTIME_BUNDLE"
+  runtime="$(<"$bundle/runtime-id")"
+  [[ "$runtime" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+  if [[ ! -x "$dest/runtime/$runtime/bin/python3" ]]; then
+    echo 'FrameWork install: Installing the bundled Python and Qt'
+    install -d "$dest/runtime"
+    rm -rf -- "$dest/runtime/.incoming"
+    cp -a "$bundle" "$dest/runtime/.incoming"
+    # AppImage extraction may leave the originating directories read-only.
+    chmod -R u+w "$dest/runtime/.incoming"
+    mv -T -- "$dest/runtime/.incoming" "$dest/runtime/$runtime"
+  fi
+  printf '%s\n' "$runtime" > "$dest/appimage-runtime"
+fi
+if [[ -f "$dest/appimage-runtime" ]]; then
+  runtime="$(<"$dest/appimage-runtime")"
+  [[ "$runtime" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+  python="$dest/runtime/$runtime/bin/python3"
+fi
+"$python" -I -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
+  echo 'The FrameWork GUI needs PySide6 with Qt WebEngine and WebChannel.' >&2
+  exit 1
+}
 bash "$here/install-screens-identities.sh"
 content_root="$HOME/Documents/FrameWork"
 install -d -m 700 "$content_root" "$content_root/Transfer" "$content_root/Logs" \
@@ -88,7 +120,14 @@ screens_key() {
     done
   } | sha256sum | cut -d ' ' -f 1
 }
-if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || -e "$dest/native/framework_screens" ]]; then
+if [[ -n "${FRAMEWORK_PC_SCREENS_BUNDLE:-}" ]]; then
+  echo 'FrameWork install: Installing the Monitors helper'
+  install -d "$dest/native"
+  cp -a --remove-destination "$FRAMEWORK_PC_SCREENS_BUNDLE/." "$dest/native/"
+  install -m 755 "$here/screens-appimage.sh" "$dest/native/framework_screens"
+  rm -f -- "$dest/native/screens-build-key"
+  echo 'The new Monitors helper starts with the next SteamVR start.'
+elif [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || -e "$dest/native/framework_screens" ]]; then
   key="$(screens_key)"
   if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || ! -x "$dest/native/framework_screens" ||
         "$(cat "$dest/native/screens-build-key" 2>/dev/null || true)" != "$key" ]]; then
@@ -102,10 +141,6 @@ if [[ "${FRAMEWORK_PC_BUILD_SCREENS:-0}" == 1 || -e "$dest/native/framework_scre
     fi
   fi
 fi
-python3 -c 'import PySide6.QtWebEngineWidgets, PySide6.QtWebChannel' || {
-  echo 'The FrameWork GUI needs PySide6 with Qt WebEngine and WebChannel.' >&2
-  exit 1
-}
 install -m 644 "$here/framework_gui.py" "$dest/framework_gui.py"
 # The app's parts (pc_gui/); framework_gui.py puts its own folder on the import path.
 install -d "$dest/pc_gui"
@@ -123,17 +158,35 @@ install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
 install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"
-install -m 644 "$here/framework-pc.service" "$units/framework-pc.service"
-install -m 644 "$here/framework-pc-gui.service" "$units/framework-pc-gui.service"
-python3 -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/release_files.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
+# Write the real XDG install path and interpreter into the service templates.
+"$python" -I - "$here" "$dest" "$units" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+
+def systemd_quote(path):
+    return '"' + str(path).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%').replace('$', '$$') + '"'
+
+
+source, dest, units = map(Path, sys.argv[1:])
+for name in ('framework-pc.service', 'framework-pc-gui.service'):
+    unit = (source / name).read_text()
+    unit = re.sub(r'^ExecStart=/usr/bin/python3 -I %h/\.local/share/framework-pc/([\w.]+)',
+                  lambda match: f'ExecStart={systemd_quote(sys.executable)} -I {systemd_quote(dest / match[1])}',
+                  unit, flags=re.M)
+    (units / name).write_text(unit)
+PY
+"$python" -I -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/release_files.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
 if [[ ! -s "$state/token" ]]; then
-  ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
+  ( umask 077; "$python" -I -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi
 # The pairing the Frame receives: the token, the port and this PC's TLS certificate fingerprint.
-python3 "$dest/framework_pc.py" --pairing
+"$python" -I "$dest/framework_pc.py" --pairing
 systemctl --user daemon-reload
 systemctl --user enable framework-pc.service
-systemctl --user enable framework-pc-gui.service
+# First installs enable the GUI on login. Updates keep the user's systemd setting.
+if [[ "$had_gui_unit" == false ]]; then systemctl --user enable framework-pc-gui.service; fi
 # Before the tray starts: it gives this entry the icon in the saved theme's colours.
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 install -d "$apps"
@@ -143,7 +196,7 @@ Type=Application
 Name=FrameWork PC
 GenericName=Steam Frame companion
 Comment=Open the FrameWork workstation controls
-Exec=/usr/bin/python3 $dest/framework_gui.py
+Exec="$python" "$dest/framework_gui.py"
 Icon=$dest/framework.svg
 Terminal=false
 Categories=Utility;Settings;
@@ -155,7 +208,7 @@ if [[ "${FRAMEWORK_PC_DEFER_RESTART:-0}" != 1 ]]; then
   # Ask any launcher-started GUI to quit before taking over its single-instance socket.
   # Then wait until it has gone: a new window started while the old one is still closing hands
   # over to it and exits, and the old one then quits too, leaving no window at all.
-  python3 -c 'import os, time; from PySide6.QtNetwork import QLocalSocket
+  "$python" -I -c 'import os, time; from PySide6.QtNetwork import QLocalSocket
 name = f"framework-pc-gui-{os.getuid()}"
 s = QLocalSocket(); s.connectToServer(name)
 if s.waitForConnected(250):

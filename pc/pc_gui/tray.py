@@ -60,11 +60,10 @@ def show_running(name, wait_ms=500):
 def start_tray_service(name, seconds=15):
     """Starts framework-pc-gui.service and shows its window; False if it is not installed or
     does not answer, and this process becomes the tray itself."""
-    unit = Path.home() / '.config/systemd/user/framework-pc-gui.service'
-    if not unit.is_file() or not shutil.which('systemctl'):
+    if not hostos.pc_gui_installed() or not shutil.which('systemctl'):
         return False
     try:
-        if subprocess.run(['systemctl', '--user', 'start', 'framework-pc-gui.service'],
+        if subprocess.run(['systemctl', '--user', 'start', hostos.PC_GUI_UNIT],
                           capture_output=True, timeout=20, check=False).returncode:
             return False
     except (OSError, subprocess.TimeoutExpired):
@@ -85,7 +84,7 @@ def status_label(data):
     return 'Desktop streaming' if state == 'streaming' else 'Ready'
 
 
-def window_command(in_tray, reopened=False):
+def window_command(in_tray, reopened=False, minimized=False):
     """The child process that shows the window."""
     arguments = ['-I'] if sys.flags.isolated else []
     arguments += [str(GUI), '--window']
@@ -93,6 +92,8 @@ def window_command(in_tray, reopened=False):
         arguments.append('--in-tray')
     if reopened:
         arguments.append('--reopened')
+    if minimized:
+        arguments.append('--minimized')
     return sys.executable, arguments
 
 
@@ -140,14 +141,14 @@ class Tray(QObject):
     def window_running(self):
         return self.window is not None and self.window.state() != QProcess.ProcessState.NotRunning
 
-    def open_window(self, reopened=False):
+    def open_window(self, reopened=False, minimized=False):
         if self.window_running():
             # While it is starting its socket may not answer yet; it shows itself when ready.
             send(window_socket_name(), b'show')
             return
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.ForwardedChannels)
-        program, arguments = window_command(bool(self.icon and self.icon.isVisible()), reopened)
+        program, arguments = window_command(bool(self.icon and self.icon.isVisible()), reopened, minimized)
         process.setProgram(program)
         process.setArguments(arguments)
         process.finished.connect(lambda code, _status: self._window_finished(process, code))
@@ -304,7 +305,8 @@ def main(app, tray_start):
         QLocalServer.removeServer(name)
         if not server.listen(name):
             raise RuntimeError('Cannot start the FrameWork GUI socket')
-    if not tray_start and os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') != '1':
+    service_start = os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') == '1'
+    if not tray_start and not service_start:
         # Opened from the app menu with nothing running: start the tray service with its window
         # open, so the tray outlives this launch as usual.
         server.close()
@@ -316,10 +318,15 @@ def main(app, tray_start):
     restore_icon()
     app.setWindowIcon(QIcon(str(ICON)))
     tray = Tray(server)
-    # After a PC companion update the restarted service starts in the tray; the updater asks for
-    # the window to come back.
+    # Manual launches and restarts requested by the updater bring the window forward.
     reopened = take_reopen()
-    if reopened or not tray_start or not tray.icon:
+    if reopened or not tray_start:
         tray.open_window(reopened)
+    elif service_start:
+        minimized = common.read_settings()['start_minimized']
+        if not minimized or not tray.icon:
+            tray.open_window(minimized=minimized)
+    elif not tray.icon:
+        tray.open_window()
     app.aboutToQuit.connect(lambda: tray.window.kill() if tray.window_running() else None)
     return app.exec()

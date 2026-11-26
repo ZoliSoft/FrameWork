@@ -34,6 +34,7 @@ class PCInstallTests(unittest.TestCase):
             self.assertIn('Application Restart is required', completed.stdout)
             self.assertNotIn('restart', log.read_text())
             self.assertNotIn('stop', log.read_text())
+            self.assertIn('--user enable framework-pc-gui.service', log.read_text())
             self.assertTrue((base / 'data/framework-pc/framework_gui.py').is_file())
             probe = base / 'data/framework-pc/screens_probe.py'
             self.assertEqual(probe.read_bytes(), (ROOT / 'pc/screens_probe.py').read_bytes())
@@ -65,6 +66,14 @@ class PCInstallTests(unittest.TestCase):
                                      'runpy.run_path(sys.argv[1], run_name="staged")', str(gui)],
                                     env=env, cwd=base, text=True, capture_output=True, timeout=30)
             self.assertEqual(loaded.returncode, 0, loaded.stderr)
+
+            # A disabled GUI unit stays disabled on update. The separate PC service stays enabled.
+            log.write_text('')
+            updated = subprocess.run(['bash', str(ROOT / 'pc/install-pc.sh')], cwd=ROOT, env=env,
+                                     text=True, capture_output=True, timeout=30, check=False)
+            self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
+            self.assertIn('--user enable framework-pc.service', log.read_text())
+            self.assertNotIn('--user enable framework-pc-gui.service', log.read_text())
 
 
     def test_a_failed_update_restores_the_installed_version(self):

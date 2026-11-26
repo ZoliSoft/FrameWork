@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+appdir="$(cd "$(dirname "$0")" && pwd)"
+source_dir="$appdir/usr/share/framework-source"
+export FRAMEWORK_PC_RUNTIME_BUNDLE="$appdir/usr/lib/framework-runtime"
+export FRAMEWORK_PC_SCREENS_BUNDLE="$appdir/usr/lib/framework-native"
+
+case "${*:-}" in
+  --version)
+    "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' \
+      "$source_dir/release.json"
+    ;;
+  --check)
+    "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'from PySide6 import QtWebChannel, QtWebEngineWidgets'
+    temp="$(mktemp -d)"
+    trap 'rm -rf -- "$temp"' EXIT
+    XDG_CONFIG_HOME="$temp" LD_LIBRARY_PATH="$FRAMEWORK_PC_RUNTIME_BUNDLE/lib/python3.14/site-packages/PySide6/Qt/lib" \
+      "$FRAMEWORK_PC_SCREENS_BUNDLE/framework_screens.bin"
+    printf 'FrameWork PC %s installer checked.\n' "$("$0" --version)"
+    ;;
+  ''|--install|'--install --defer-restart')
+    if (( EUID == 0 )); then
+      echo 'Run this installer as the desktop user, without sudo.' >&2
+      exit 1
+    fi
+    if [[ ${2:-} == --defer-restart ]]; then export FRAMEWORK_PC_DEFER_RESTART=1; fi
+    exec bash "$source_dir/pc/install-pc.sh"
+    ;;
+  *)
+    echo 'Usage: FrameWork-PC.AppImage [--install [--defer-restart] | --check | --version]' >&2
+    exit 2
+    ;;
+esac

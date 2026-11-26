@@ -1,5 +1,7 @@
-"""Settings → PC Companion: the Frame's address and pairing, monitors, capture service, folders, backups
-and restore. (Installing and updating are in the Updates tab: pc_gui/updates.py.)"""
+"""Settings → PC Companion: pairing, startup, monitors, folders, and backups."""
+import sys
+import hostos
+import screensctl
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
@@ -15,6 +17,65 @@ class CompanionMixin:
     def _set_close_to_tray(self, on):
         self.close_to_tray = bool(on)
         self._save_settings()
+
+    def _refresh_login_start(self):
+        enabled = hostos.pc_gui_login_enabled()
+        with QSignalBlocker(self.start_on_login_switch):
+            self.start_on_login_switch.setChecked(enabled is True)
+        self.start_on_login_switch.setEnabled(enabled is not None)
+
+    def _set_start_on_login(self, enabled):
+        switch = self.start_on_login_switch
+        switch.begin_change(enabled)
+
+        def done(_output):
+            switch.finish_change(enabled)
+            self.login_start_note.setText('Start the app when you sign in to this PC.')
+
+        def failed(_error):
+            switch.finish_change(not enabled)
+            self._refresh_login_start()
+            self.login_start_note.setText('Could not change startup. Check that the desktop user service is available.')
+            return True
+
+        self._run_utility('systemctl', ['--user', 'enable' if enabled else 'disable', hostos.PC_GUI_UNIT],
+                          done, timeout=5000, on_error=failed)
+
+    def _set_start_minimized(self, enabled):
+        self.start_minimized = enabled
+        self._save_settings()
+
+    def _refresh_monitor_autostart(self):
+        installed = (common.HERE / 'native/framework_screens').is_file()
+        try:
+            enabled = installed and screensctl.autostart_enabled(common.HERE, screensctl.steam_config())
+        except (OSError, ValueError):
+            enabled = False
+            self.monitor_autostart_note.setText('Could not read SteamVR’s Monitors startup setting.')
+        else:
+            self.monitor_autostart_note.setText('Launch Monitors with SteamVR. Close SteamVR before changing this.'
+                                               if installed else 'Install the Monitors helper to use this setting.')
+        with QSignalBlocker(self.monitor_autostart_switch):
+            self.monitor_autostart_switch.setChecked(enabled)
+        self.monitor_autostart_switch.setEnabled(installed)
+
+    def _set_monitor_autostart(self, enabled):
+        switch = self.monitor_autostart_switch
+        switch.begin_change(enabled)
+
+        def done(_output):
+            switch.finish_change(enabled)
+            self._refresh_monitor_autostart()
+
+        def failed(error):
+            switch.finish_change(not enabled)
+            self._refresh_monitor_autostart()
+            self.monitor_autostart_note.setText(str(error)[:250])
+            return True
+
+        self._run_utility(sys.executable, ['-I', str(common.HERE / 'screensctl.py'),
+                                         'autostart', 'on' if enabled else 'off'],
+                          done, timeout=15000, on_error=failed, failure='Could not save the SteamVR startup setting.')
 
     def _settings(self):
         self.settings_tabs = QTabWidget()
@@ -65,6 +126,20 @@ class CompanionMixin:
         layout.addWidget(group)
 
         group = SettingsGroup('This App')
+        if not hostos.WINDOWS:
+            self.start_on_login_switch = ThemedSwitch('', progress=True)
+            self.start_on_login_switch.setAccessibleName('Start on Login')
+            self.start_on_login_switch.toggled.connect(self._set_start_on_login)
+            self.login_start_note = QLabel('Start the app when you sign in to this PC.', objectName='rowHint')
+            self.login_start_note.setWordWrap(True)
+            group.add(setting_row('Start on Login', self.login_start_note, self.start_on_login_switch))
+            self._refresh_login_start()
+            self.start_minimized_switch = ThemedSwitch('')
+            self.start_minimized_switch.setAccessibleName('Start Minimized')
+            self.start_minimized_switch.setChecked(self.start_minimized)
+            self.start_minimized_switch.toggled.connect(self._set_start_minimized)
+            group.add(setting_row('Start Minimized', 'Start in the tray at login, or minimize the window if there is no tray.',
+                                  self.start_minimized_switch))
         self.close_to_tray_switch = ThemedSwitch('')  # the row already names it
         self.close_to_tray_switch.setAccessibleName('Keep running in the tray')
         self.close_to_tray_switch.setChecked(self.close_to_tray)
@@ -75,7 +150,16 @@ class CompanionMixin:
         layout.addWidget(group)
 
         group = SettingsGroup('Monitors')
-        self.monitor_service_switch = ThemedSwitch('')  # the row already names it
+        if not hostos.WINDOWS:
+            self.monitor_autostart_switch = ThemedSwitch('', progress=True)
+            self.monitor_autostart_switch.setAccessibleName('Start Monitors with SteamVR')
+            self.monitor_autostart_switch.toggled.connect(self._set_monitor_autostart)
+            self.monitor_autostart_note = QLabel(objectName='rowHint')
+            self.monitor_autostart_note.setWordWrap(True)
+            group.add(setting_row('Start Monitors with SteamVR', self.monitor_autostart_note, self.monitor_autostart_switch))
+            self._refresh_monitor_autostart()
+        self.monitor_service_switch = ThemedSwitch('', progress=True)  # the row already names it
+        self._monitor_service_revision = 0
         self.monitor_service_switch.setAccessibleName('PC Capture Service')
         self.monitor_service_switch.setEnabled(False)
         self.monitor_service_switch.toggled.connect(self._set_monitor_service)
@@ -240,8 +324,34 @@ class CompanionMixin:
         self._request('POST', '/screens/control', payload, self._show_monitor_rates)
 
     def _set_monitor_service(self, enabled):
-        self.monitor_service_switch.setEnabled(False)
-        self._request('POST', '/screens/service', {'enabled': enabled}, self._show_monitor_service)
+        switch = self.monitor_service_switch
+        self._monitor_service_revision += 1
+        switch.begin_change(enabled)
+
+        def done(data, error):
+            if error:
+                switch.finish_change(not enabled)
+                self.monitor_service_note.setText(error)
+            else:
+                switch.finish_change(data.get('enabled') is True)
+                self._show_monitor_service(data)
+
+        self.companion('POST', '/screens/service', {'enabled': enabled}, done)
+
+    def _refresh_monitor_service(self):
+        if self.monitor_service_switch.change_pending:
+            return
+        revision = self._monitor_service_revision
+
+        def done(data, error):
+            if revision != self._monitor_service_revision:
+                return
+            if error:
+                self.monitor_service_note.setText(error)
+            else:
+                self._show_monitor_service(data)
+
+        self.companion('GET', '/screens/service', None, done)
 
     def _show_monitor_service(self, data):
         with QSignalBlocker(self.monitor_service_switch):

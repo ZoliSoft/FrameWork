@@ -131,7 +131,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.1-beta.5'
+VERSION='v1.1.1-beta.6'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -259,6 +259,10 @@ fi
 stage 'Restarting FrameWork (its panel closes and comes back; SteamVR keeps running)'
 systemctl --user daemon-reload
 systemctl --user enable framework.service
+if [[ "$(systemctl --user is-enabled framework.service 2>/dev/null || true)" != enabled ]]; then
+  echo 'ERROR: FrameWork could not be enabled to start with the SteamOS user session.' >&2
+  exit 2
+fi
 systemctl --user restart framework.service
 stage "Waiting for FrameWork to reach Steam's UI (up to 30 seconds)"
 READY=false

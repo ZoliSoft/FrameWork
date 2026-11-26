@@ -156,7 +156,7 @@ def register(install_dir, config_dir):
     confined to this opt-in command and preserve all unrelated entries and fields.
     """
     if steamvr_running():
-        raise ValueError('Stop SteamVR before enabling/registering Screens; no live OpenVR registration is used')
+        raise ValueError('Stop SteamVR before changing Monitors autostart.')
     install_dir, config_dir = Path(install_dir).resolve(), Path(config_dir).resolve()
     home = Path.home().resolve()
     if not install_dir.is_relative_to(home) or not config_dir.is_relative_to(home):
@@ -188,6 +188,33 @@ def register(install_dir, config_dir):
     atomic_json(auto_path, autoconfig)
     # Register last, once the executable, manifest and autolaunch file are ready.
     atomic_json(app_path, appconfig)
+
+
+def autostart_enabled(install_dir, config_dir):
+    manifest = Path(install_dir).resolve() / 'framework_screens.vrmanifest'
+    config_dir = Path(config_dir)
+    paths = read_object(config_dir / 'appconfig.json').get('manifest_paths', [])
+    if not isinstance(paths, list) or any(not isinstance(item, str) for item in paths):
+        raise ValueError('Invalid SteamVR manifest_paths')
+    auto_path = config_dir / 'vrappconfig' / (APP_KEY + '.vrappconfig')
+    return str(manifest) in paths and read_object(auto_path).get('autolaunch') is True
+
+
+def set_autostart(enabled, install_dir, config_dir):
+    """Change SteamVR startup without modifying saved capture settings."""
+    if enabled:
+        register(install_dir, config_dir)
+        return
+    if steamvr_running():
+        raise ValueError('Stop SteamVR before changing Monitors autostart.')
+    config_dir = Path(config_dir).resolve()
+    if not config_dir.is_relative_to(Path.home().resolve()):
+        raise ValueError('SteamVR configuration must be under your home directory.')
+    if autostart_enabled(install_dir, config_dir):
+        auto_path = config_dir / 'vrappconfig' / (APP_KEY + '.vrappconfig')
+        config = read_object(auto_path)
+        config['autolaunch'] = False
+        atomic_json(auto_path, config)
 
 
 def request(payload):
@@ -498,6 +525,8 @@ def main(argv=None):
     enable = sub.add_parser('enable')
     enable.add_argument('--install-dir', type=Path, default=Path(__file__).resolve().parent)
     enable.add_argument('--steam-config', type=Path)
+    autostart = sub.add_parser('autostart', help='change whether SteamVR launches Monitors')
+    autostart.add_argument('mode', choices=('on', 'off'))
     sub.add_parser('disable')
     sub.add_parser('pause',help='stop desktop capture and uploads for this VR session')
     sub.add_parser('resume',help='resume desktop capture without reconnecting to SteamVR')
@@ -517,6 +546,9 @@ def main(argv=None):
     status_parser.add_argument('--summary', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.action == 'autostart':
+            set_autostart(args.mode == 'on', Path(__file__).resolve().parent, steam_config())
+            return 0
         if args.action in ('status','list'):
             result = status()
             if args.action == 'list':
@@ -546,6 +578,10 @@ def main(argv=None):
         else: print(json.dumps(result,indent=2))
         return 0
     except (OSError,ValueError) as exc:
+        if args.action == 'autostart':
+            print(str(exc) if isinstance(exc, ValueError) else 'Could not save the SteamVR startup setting.',
+                  file=sys.stderr)
+            return 1
         print(json.dumps({'ok':False,'error':str(exc)})); return 1
 
 

@@ -19,12 +19,12 @@ _HERE = Path(__file__).resolve().parent
 if not (_HERE / 'release_files.py').exists() and str(_HERE.parent / 'framework') not in sys.path:
     sys.path.insert(1, str(_HERE.parent / 'framework'))
 import hostos  # noqa: E402
-from release_files import (CHANNELS, MAX_NOTES, NotPublic, Releases, frame_package, is_prerelease,  # noqa: E402,F401
+from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, NotPublic, Releases, frame_package, is_prerelease,  # noqa: E402,F401
                            latest_release_tag, parse_release_manifest, pc_package, release_notes, unpack,
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.1-beta.5'
+SOURCE_VERSION = '1.1.1-beta.6'
 
 def newer_release(tag, current=SOURCE_VERSION):
     version = version_tuple(tag)
@@ -73,8 +73,7 @@ def latest_release(channel, releases=None):
 
 
 def download_release(tag, folder, what, releases=None, say=lambda text: None):
-    """The packages of a release the app installs: `frame` as frame-install.tar.gz, `pc` unpacked
-    in source/ (what pc/install-pc.sh installs from)."""
+    """Stage the Frame archive and either the PC AppImage or the PC source tree."""
     if not version_tuple(tag):
         raise ValueError('Invalid release tag')
     folder, what = Path(folder), set(what)
@@ -89,14 +88,19 @@ def download_release(tag, folder, what, releases=None, say=lambda text: None):
             shown[0] = percent // 10
             say(f'Downloading FrameWork {tag} · {percent}%')
     source, bundle = folder / 'source', folder / 'frame-install.tar.gz'
+    appimage = 'pc' in what and (_HERE / 'appimage-runtime').is_file()
     try:
         if 'frame' in what:
             os.replace(releases.download(tag, frame_package(tag), folder, progress), bundle)
-        if 'pc' in what:
+        if appimage:
+            releases.download(tag, PC_APPIMAGE, folder, progress).chmod(0o700)
+        elif 'pc' in what:
             package = releases.download(tag, pc_package(tag), folder, progress)
             unpack(package, source)
             package.unlink()
     except NotPublic:
+        if appimage:
+            raise RuntimeError('Download the AppImage from the GitHub release page and run it to update.') from None
         shutil.rmtree(source, ignore_errors=True)
         say(f'Downloading FrameWork {tag} with git')
         git('clone', '--quiet', '--depth', '1', '--branch', tag, '--single-branch', GITHUB_REPO, str(source), timeout=120)

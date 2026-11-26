@@ -7,16 +7,13 @@ framework.service at its end (and puts the previous release back if the new one 
 which ends this process, so the unit outlives it and leaves its result in `update_install.json` for
 the next start to report.
 
-While the repository is private, GitHub offers no files to download and the release is read through
-git: the Frame makes a read-only deploy key (`update_key`, ed25519, kept in the settings folder,
-readable by this user only) whose public half is added to the repository's Deploy keys once.
-GitHub's host key is pinned (update_known_hosts)."""
+During the private beta, existing Frame installations can still authenticate Git downloads with
+their provisioned SSH identity. The updater pins GitHub's SSH host key for these legacy installs."""
 import asyncio
 import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import tempfile
 import time
@@ -30,7 +27,6 @@ from .release_files import (CHANNELS, MAX_NOTES, NotPublic, Releases, frame_pack
 
 HTTPS_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
 SSH_REPO = 'git@github.com:ZoliSoft/FrameWork.git'
-DEPLOY_KEYS_PAGE = 'github.com/ZoliSoft/FrameWork/settings/keys'
 # GitHub's published SSH host key (docs.github.com, "GitHub's SSH key fingerprints").
 GITHUB_HOST_KEY = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
 CACHE = Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'framework'
@@ -79,27 +75,7 @@ class FrameUpdates:
             self.check = {'state': 'idle'}
             self.prepared = None
 
-    # ---- the deploy key (while the repository is private) ---------------------------------------------------------------------
-    def public_key(self):
-        try:
-            text = (self.key.with_suffix('.pub')).read_text('utf-8').strip()
-        except OSError:
-            return None
-        return text if text.startswith('ssh-ed25519 ') and len(text) < 300 else None
-
-    def make_key(self):
-        """Makes the Frame's read-only update key (once); returns its public half."""
-        if self.public_key() and self.key.is_file():
-            return self.public_key()
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for path in (self.key, self.key.with_suffix('.pub')):
-            path.unlink(missing_ok=True)
-        name = 'FrameWork updates on ' + (socket.gethostname()[:40] or 'the Frame')
-        self.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', name, '-f', str(self.key)],
-                 check=True, capture_output=True, timeout=20)
-        os.chmod(self.key, 0o600)
-        return self.public_key()
-
+    # ---- legacy Git access during the private beta -------------------------------------------
     def _git_env(self, ssh):
         env = os.environ.copy()
         env['GIT_TERMINAL_PROMPT'] = '0'
@@ -128,7 +104,7 @@ class FrameUpdates:
             self._git(['ls-remote', '--heads', HTTPS_REPO, 'refs/heads/main'], ssh=False, timeout=20)
             return HTTPS_REPO, False
         except AccessDenied:
-            if not self.public_key():
+            if not self.key.is_file():
                 raise
             return SSH_REPO, True
 
@@ -253,8 +229,8 @@ class FrameUpdates:
         return {'tag': record['tag'], 'from': record.get('from'), 'state': state, 'log': tail if state == 'failed' else ''}
 
     def status(self):
-        return {'version': VERSION, 'channel': self.channel, 'key': self.public_key(),
-                'deploy_keys_page': DEPLOY_KEYS_PAGE, 'check': self.check, 'busy': self.busy, 'step': self.step,
+        return {'version': VERSION, 'channel': self.channel,
+                'check': self.check, 'busy': self.busy, 'step': self.step,
                 'error': self.error, 'prepared': (self.prepared or {}).get('tag'), 'last_install': self.last_install()}
 
     def _start(self, busy, work):
@@ -266,12 +242,10 @@ class FrameUpdates:
             try:
                 await asyncio.to_thread(work)
             except AccessDenied:
-                self.error = ('GitHub would not let the Frame read FrameWork\'s releases. Make an update key '
-                              'below and add it to the repository\'s Deploy keys.' if not self.public_key() else
-                              'GitHub refused the Frame\'s update key. Add it to the repository\'s Deploy keys '
-                              '(read access is enough), then check again.')
+                self.error = ('Release downloads are unavailable on this Frame. '
+                              'Use Updates in the PC app or install the release on the Frame in Desktop Mode.')
                 if busy == 'checking':
-                    self.check = {'state': 'failed', 'needs_key': True}
+                    self.check = {'state': 'failed'}
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 self.error = str(exc)[:300] or type(exc).__name__
                 if busy == 'checking':

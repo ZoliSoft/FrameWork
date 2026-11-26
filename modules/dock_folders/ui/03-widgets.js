@@ -395,12 +395,64 @@
     return content.appendChild(row);
   }
   // A setting that is on or off: the usual slider switch at the row's right.
+  const switchChanges = new Map();
   function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}} = {}) {
+    const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
+    const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
-    toggle.disabled = !!disabled;
+    const status = node('span', '', 'fw-switch-progress');
+    status.setAttribute('role', 'status');
+    const paint = change => {
+      const busy = change?.pending === true;
+      toggle.checked = busy ? change.enabled : !!checked;
+      toggle.disabled = busy || disabled;
+      toggle.setAttribute('aria-checked', String(toggle.checked));
+      toggle.setAttribute('aria-busy', String(busy));
+      toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
+      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+        toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
+    };
     Object.assign(toggle.dataset, data);
-    toggle.addEventListener('change', () => { toggle.disabled = true; apply(toggle.checked); });
-    setting(label, toggle, hint, {label:true, locked});
+    const current = switchChanges.get(key);
+    if (current) current.paint = paint;
+    paint(current);
+    toggle.addEventListener('change', async () => {
+      const previous = switchChanges.get(key);
+      if (previous?.pending || disabled) return;
+      if (previous) clearTimeout(previous.timer);
+      const enabled = toggle.checked;
+      const change = {enabled, pending:true, feedback:false, paint, timer:null};
+      switchChanges.set(key, change);
+      paint(change);
+      try {
+        const result = apply(enabled);
+        if (result && typeof result.then === 'function') {
+          change.timer = setTimeout(() => {
+            change.feedback = true;
+            change.paint(change);
+          }, 400);
+          await result;
+        } else if (change.paint === paint) {
+          checked = enabled;
+        }
+      } catch (err) {
+        if (!stopped) setError(err);
+      } finally {
+        clearTimeout(change.timer);
+        if (switchChanges.get(key) === change) {
+          change.pending = false;
+          const clear = () => {
+            switchChanges.delete(key);
+            change.paint(null);
+          };
+          if (change.feedback) {
+            change.paint(change);
+            change.timer = setTimeout(clear, 650);
+          } else clear();
+        }
+      }
+    });
+    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row'});
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].

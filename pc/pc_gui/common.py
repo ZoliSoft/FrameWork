@@ -239,6 +239,7 @@ def read_settings(path=GUI_FILE):
             'collapsed_cards': collapsed,
             'dashboard_widgets': dashboard_widgets,
             'close_to_tray': data.get('close_to_tray') is not False if isinstance(data, dict) else True,
+            'start_minimized': data.get('start_minimized') is not False if isinstance(data, dict) else True,
             # 'test' was the Beta channel's first name.
             'update_channel': 'beta' if isinstance(data, dict) and data.get('update_channel') in ('beta', 'test') else 'stable',
             # Qt's saved window geometry (base64), restored when the window opens.

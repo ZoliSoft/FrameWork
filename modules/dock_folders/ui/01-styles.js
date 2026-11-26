@@ -229,6 +229,12 @@
   #framework-main input[type=checkbox]:checked{background:var(--fw-accent)}
   #framework-main input[type=checkbox]:checked::before{transform:translateX(22px)}
   #framework-main input[type=checkbox]:disabled{opacity:.55}
+  #framework-main .fw-switch[aria-busy=true][data-fw-waiting=""]{opacity:1}
+  #framework-main .fw-switch[data-fw-waiting=visible]{background:var(--fw-inactive)}
+  #framework-main .fw-switch-row .fw-set-control{position:relative}
+  #framework-main .fw-switch-progress{position:absolute;top:100%;right:0;margin-top:1px;line-height:13px;
+    font-size:11px;color:var(--fw-text);white-space:nowrap;pointer-events:none}
+  #framework-main .fw-switch-progress:empty{display:none}
   #framework-main button.fw-symbol-button.fw-searching{background:var(--fw-accent-soft);border-radius:9px;
     animation:fw-search-pulse 1.4s ease-in-out infinite}
   @keyframes fw-search-pulse{50%{opacity:.6}}
@@ -615,6 +621,7 @@
   #framework-main .fw-block .fw-movie-picker+.fw-movie-picker{margin-top:6px}
   #framework-main .fw-set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #framework-main .fw-set-grid .fw-set{min-height:48px}
+  #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
   #framework-main .fw-set-grid .fw-set:nth-child(n+3){border-top:1px solid #ffffff17}

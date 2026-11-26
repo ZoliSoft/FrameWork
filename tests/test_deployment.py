@@ -118,14 +118,14 @@ class AcknowledgementTests(unittest.IsolatedAsyncioTestCase):
 
 class InstallerRollbackTests(unittest.TestCase):
     @staticmethod
-    def fake_commands(fake_bin, doctor_ok=False):
+    def fake_commands(fake_bin, doctor_ok=False, enabled=True):
         scripts = {
             'python3': ('#!/bin/sh\ncase "$*" in\n'
                         '  *"frameworkctl.py preflight") exit 0 ;;\n'
                         f'  *"frameworkctl.py doctor") exit {0 if doctor_ok else 1} ;;\n'
                         'esac\nexec /usr/bin/python3 "$@"\n'),
             'systemctl': ('#!/bin/sh\ncase "$2" in\n'
-                          '  is-enabled) echo enabled ;;\n'
+                          f'  is-enabled) echo {"enabled" if enabled else "disabled"} ;;\n'
                           '  is-active) echo active ;;\n'
                           'esac\nexit 0\n'),
             'sleep': '#!/bin/sh\nexit 0\n',
@@ -189,7 +189,8 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             root = home / '.local/share/framework'
             self.assertTrue((root / 'current/frameworkd.py').is_file())
-            self.assertTrue((home / '.config/systemd/user/framework.service').is_file())
+            self.assertIn('WantedBy=default.target',
+                          (home / '.config/systemd/user/framework.service').read_text())
             self.assertTrue((root / 'current/modules/tweaks/manifest.json').is_file())
             self.assertTrue((root / 'current/modules/screens/manifest.json').is_file())
             self.assertTrue((root / 'current/native/framework.svg').is_file())
@@ -210,6 +211,21 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertIn('Exec=systemctl --user start framework.service', launcher)
             self.assertIn('Icon=%s/current/native/framework.svg' % root, launcher)
             self.assertIn('X-FrameWork-Managed=true', launcher)
+
+    def test_installer_requires_persistent_login_start(self):
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            fake_bin = Path(tmp) / 'bin'
+            fake_bin.mkdir()
+            self.fake_commands(fake_bin, doctor_ok=True, enabled=False)
+            env = dict(os.environ, HOME=str(home), PATH=str(fake_bin) + ':' + os.environ['PATH'],
+                       FRAMEWORK_NATIVE_OVERLAY='skip')
+            result = subprocess.run(['bash', str(source / 'install.sh')], cwd=source,
+                                    env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn('could not be enabled to start with the SteamOS user session', result.stderr)
+            self.assertFalse((home / '.local/share/framework/current').exists())
 
     def test_unchanged_native_helpers_are_reused_without_a_compiler(self):
         source = Path(__file__).resolve().parents[1]

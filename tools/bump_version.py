@@ -22,7 +22,7 @@ PLACES = [
     ('release.json', r'"tag": "v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
     ('release.json', r'"frame_version": "(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
     ('release.json', r'"pc_version": "(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
-    ('README.md', r'^\*\*This branch\*\* · v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)$'),
+    ('README.md', r'^\*\*(?:This|Current) branch\*\* · v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)$'),
     *[(path.relative_to(ROOT).as_posix(), r'"version": ?"(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"') for path in MODULES],
 ]
 

@@ -1,3 +1,21 @@
+# FrameWork v1.1.1-beta.6 (beta) · First Linux AppImage
+
+- **Linux installation.** `FrameWork-PC.AppImage` brings Python, Qt and the prebuilt Monitors
+  helper. It installs the desktop launcher and user services, and keeps existing settings and pairing.
+- **Startup preferences.** Set **Start on Login**, **Start Minimized**, and **Start Monitors with
+  SteamVR** in the PC Companion settings. Close SteamVR before changing Monitors autostart. The
+  headset installer verifies that FrameWork is enabled to start with SteamOS.
+- **Easier settings switches.** Click anywhere on a switch row. Slower changes show their progress
+  in place while they apply.
+- **Apps panel.** The layout padlock is immediately to the left of **+**. The updated User Guide
+  shows the new layout and desktop settings.
+- **Frame updates.** The key setup controls have been removed from the apps. Previously paired
+  private-beta devices can still use their existing Git credentials where configured.
+
+To install or update the packaged PC app during the private beta, download `FrameWork-PC.AppImage`
+and `SHA256SUMS` from this release. Verify the checksum, make the AppImage executable, and run it
+as your desktop user. [Installation and pairing](https://github.com/ZoliSoft/FrameWork/blob/v1.1.1-beta.6/docs/User_Guide.md#set-up-the-pc-companion)
+
 # FrameWork v1.1.1-beta.5 (beta): transition to packaged updates
 
 - **Update from the existing Beta channel.** This release is available to the tag-based updater

@@ -2,6 +2,7 @@
 
 Current documents:
 
+- [User Guide](User_Guide.md): installation, headset controls, PC Companion, configuration and recovery.
 - [Master roadmap v0.6](FrameWork_Master_Roadmap_v0.6.md): priorities, decisions and status, including
   the improvement roadmap adopted on November 20.
 - [Roadmap to public](ROADMAP_TO_PUBLIC.md): the steps to the public launch on Windows, Linux and the Frame.
