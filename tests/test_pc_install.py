@@ -1,12 +1,22 @@
 """The guided PC update stages files before asking for a restart."""
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def runtime_bundle(base):
+    """Use the Qt-enabled test interpreter through the installer's runtime bundle."""
+    bundle = base / 'test-runtime'
+    (bundle / 'bin').mkdir(parents=True)
+    (bundle / 'bin/python3').symlink_to(sys.executable)
+    (bundle / 'runtime-id').write_text('test-runtime\n')
+    return str(bundle)
 
 
 class PCInstallTests(unittest.TestCase):
@@ -23,6 +33,7 @@ class PCInstallTests(unittest.TestCase):
             env = os.environ.copy()
             env.update({'HOME': str(base), 'XDG_DATA_HOME': str(base / 'data'),
                         'XDG_CONFIG_HOME': str(base / 'config'),
+                        'FRAMEWORK_PC_RUNTIME_BUNDLE': runtime_bundle(base),
                         'FRAMEWORK_PC_DEFER_RESTART': '1',
                         'FRAMEWORK_PC_BUILD_SCREENS': '0',
                         'FRAMEWORK_TEST_SYSTEMCTL_LOG': str(log),
@@ -89,6 +100,7 @@ class PCInstallTests(unittest.TestCase):
             env = os.environ.copy()
             env.update({'HOME': str(base), 'XDG_DATA_HOME': str(base / 'data'),
                         'XDG_CONFIG_HOME': str(base / 'config'), 'FRAMEWORK_PC_DEFER_RESTART': '1',
+                        'FRAMEWORK_PC_RUNTIME_BUNDLE': runtime_bundle(base),
                         'FRAMEWORK_PC_BUILD_SCREENS': '0', 'FRAMEWORK_TEST_FAIL': str(base / 'fail'),
                         'PATH': str(fake_bin) + os.pathsep + env.get('PATH', '')})
             install = lambda: subprocess.run(['bash', str(ROOT / 'pc/install-pc.sh')], cwd=ROOT, env=env,
@@ -141,6 +153,7 @@ class PCInstallTests(unittest.TestCase):
             env = os.environ.copy()
             env.update({'HOME': str(base), 'XDG_DATA_HOME': str(base / 'data'),
                         'XDG_CONFIG_HOME': str(base / 'config'), 'FRAMEWORK_PC_DEFER_RESTART': '1',
+                        'FRAMEWORK_PC_RUNTIME_BUNDLE': runtime_bundle(base),
                         'FRAMEWORK_PC_BUILD_SCREENS': '0', 'FRAMEWORK_OPENVR_LIB': str(library),
                         'FRAMEWORK_TEST_GXX_LOG': str(log), 'FRAMEWORK_TEST_GXX_FAIL': str(base / 'fail'),
                         'PATH': str(fake_bin) + os.pathsep + env.get('PATH', '')})

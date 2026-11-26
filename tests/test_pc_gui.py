@@ -734,8 +734,9 @@ class PcGuiTests(unittest.TestCase):
     def test_menu_launch_starts_the_tray_service_and_shows_it(self):
         from pc_gui import tray
         with tempfile.TemporaryDirectory() as root:
-            unit = Path(root) / '.config/systemd/user/framework-pc-gui.service'
-            with patch('pathlib.Path.home', return_value=Path(root)):
+            config = Path(root) / 'config'
+            unit = config / 'systemd/user/framework-pc-gui.service'
+            with patch.dict(os.environ, {'XDG_CONFIG_HOME': str(config)}):
                 self.assertFalse(tray.start_tray_service('sock'), 'no service installed: this launch is the tray')
                 unit.parent.mkdir(parents=True)
                 unit.write_text('[Service]\n')
