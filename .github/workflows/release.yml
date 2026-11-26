@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/framework-appimage"
           docker run --rm -v "$PWD:/work:ro" -v "$RUNNER_TEMP/framework-appimage:/build" \
-            -e BUILD_UID="$(id -u)" -e BUILD_GID="$(id -g)" ubuntu:22.04 bash -ec '
+            -e DEBIAN_FRONTEND=noninteractive -e BUILD_UID="$(id -u)" -e BUILD_GID="$(id -g)" ubuntu:22.04 bash -ec '
               apt-get update -qq
               apt-get install -y --no-install-recommends ca-certificates curl g++ meson ninja-build pkg-config \
                 libqt6svg6-dev qt6-base-dev libglib2.0-dev libpipewire-0.3-dev libvulkan-dev libxcb1-dev \
@@ -39,7 +39,8 @@ jobs:
               chown -R "$BUILD_UID:$BUILD_GID" /build
             '
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxcb-cursor0 libxcb-xinerama0 libpipewire-0.3-0 libvulkan1 \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libxcb-cursor0 libxcb-xinerama0 libpipewire-0.3-0 libvulkan1 \
             libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libnss3
           bash tools/build_appimage.sh --pack "$RUNNER_TEMP/framework-appimage/cache" \
             "$RUNNER_TEMP/framework-appimage/native" out/FrameWork-PC.AppImage
