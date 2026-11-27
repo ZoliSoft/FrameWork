@@ -34,6 +34,14 @@ INNO_SETUP = ('innosetup-6.7.4.exe', 'a549929319f9120716677c685535ca4671e4b937b5
 QT = ('PySide6==6.12.0', 'PySide6-WebEngine==6.12.0.140', 'PySide6-Pdf==6.12.0.140')
 RUNTIME_ID = 'cpython-3.14.10-20261124-pyside6-6.12.0'  # as the AppImage names the same pair
 SETUP = 'FrameWork-PC-Setup.exe'
+# Windows refuses paths over 259 characters (MAX_PATH), so the setup takes install folders up to
+# MAX_ROOT characters and the build checks every installed path fits under one that long.
+MAX_PATH, MAX_ROOT = 259, 100
+# Runtime parts FrameWork PC never loads (it uses Qt Widgets and WebEngine widgets, not QML): QML
+# modules with their build leftovers (the deepest paths in Qt), and headers and type systems for
+# building bindings.
+UNUSED_RUNTIME = ('include', 'Lib/test', 'Lib/site-packages/PySide6/qml', 'Lib/site-packages/PySide6/include',
+                  'Lib/site-packages/PySide6/typesystems', 'Lib/site-packages/PySide6/glue')
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 # The app's files, (source in the repository, name in the app folder): what install-pc.sh installs
@@ -150,9 +158,13 @@ def stage_runtime(dest, cache):
     say('installing PySide6 into the runtime')
     subprocess.run([str(python), '-I', '-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location',
                     '--only-binary=:all:', '--cache-dir', str(Path(cache) / 'pip'), *QT], check=True)
-    subprocess.run([str(python), '-I', '-c', 'from PySide6 import QtSvg, QtWebChannel, QtWebEngineWidgets'], check=True)
-    for folder in sorted(dest.rglob('__pycache__'), reverse=True):
-        shutil.rmtree(folder, ignore_errors=True)
+    for name in UNUSED_RUNTIME:
+        shutil.rmtree(dest / name, ignore_errors=True)
+    for folder in sorted(dest.rglob('*'), reverse=True):
+        if folder.is_dir() and (folder.name == '__pycache__' or folder.name.startswith('objects-')):
+            shutil.rmtree(folder, ignore_errors=True)
+    subprocess.run([str(python), '-I', '-B', '-c', 'from PySide6 import QtSvg, QtWebChannel, QtWebEngineWidgets'],
+                   check=True)
     (dest / 'licenses').mkdir(exist_ok=True)
     shutil.copyfile(fetch(cache, QT_LICENSE), dest / 'licenses' / QT_LICENSE[0])
     (dest / 'runtime-id').write_text(RUNTIME_ID + '\n', 'ascii')
@@ -207,6 +219,25 @@ def inno_compiler(cache, given):
     return compiler
 
 
+def installed_paths(stage, app_version, runtime_id=RUNTIME_ID):
+    """Each staged file's path under the install folder, as framework-pc.iss places it."""
+    for staged, installed in (('runtime', f'runtimes\\{runtime_id}'), ('app', f'versions\\{app_version}\\app')):
+        folder = Path(stage) / staged
+        for path in folder.rglob('*'):
+            if path.is_file():
+                yield '\\'.join((installed, *path.relative_to(folder).parts))
+
+
+def check_path_lengths(stage, app_version, runtime_id=RUNTIME_ID):
+    """Fails when a file would pass MAX_PATH inside an install folder MAX_ROOT characters long."""
+    room = MAX_PATH - MAX_ROOT - 1
+    longest = sorted(installed_paths(stage, app_version, runtime_id), key=len, reverse=True)
+    say(f'longest installed path: {len(longest[0])} of {room} characters ({longest[0]})')
+    too_long = [path for path in longest if len(path) > room]
+    if too_long:
+        raise SystemExit('build_windows: paths too long for Windows:\n  ' + '\n  '.join(too_long[:20]))
+
+
 def build(out, cache, iscc=None):
     out, cache = Path(out).resolve(), Path(cache).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -217,10 +248,11 @@ def build(out, cache, iscc=None):
         python = stage_runtime(stage / 'runtime', cache)
         stage_app(stage / 'app', app_version)
         make_icon(python, stage / 'framework.ico')
+        check_path_lengths(stage, app_version)
         say('compiling the installer')
         subprocess.run([str(inno_compiler(cache, iscc)), '/Q',
                         '/DAppVersion=' + app_version, '/DNumericVersion=' + numeric_version(app_version),
-                        '/DRuntimeId=' + RUNTIME_ID, '/DStageDir=' + str(stage), '/DOutputDir=' + str(out),
+                        '/DRuntimeId=' + RUNTIME_ID, '/DMaxRoot=' + str(MAX_ROOT), '/DStageDir=' + str(stage), '/DOutputDir=' + str(out),
                         str(ROOT / 'tools/windows/framework-pc.iss')], check=True)
     say(f'{out / SETUP} ({(out / SETUP).stat().st_size // (1 << 20)} MB)')
     return out / SETUP

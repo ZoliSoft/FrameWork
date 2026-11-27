@@ -66,6 +66,31 @@ class StagedAppTests(unittest.TestCase):
             self.assertIn('modules/dock_folders/main_ui.js', names)
             self.assertFalse([name for name in names if '__pycache__' in name or name.endswith('.pyc')])
             self.assertEqual(hostos.windows_install(staged), None, 'not inside ROOT/versions/<version>/app')
+            # The installer runs its helper as `python -I`, from the app folder alone.
+            helper = subprocess.run([sys.executable, '-I', str(staged / 'windows_setup.py'), 'cleanup'],
+                                    capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual((helper.returncode, helper.stderr.strip()),
+                             (2, 'windows_setup.py runs from an installed FrameWork PC only'))
+
+    def test_installed_paths_fit_windows_path_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            stage = Path(folder)
+            build_windows.stage_app(stage / 'app', '9.9.9-beta.1', 'test-runtime')
+            deep = stage / 'runtime/Lib/site-packages/PySide6'
+            deep.mkdir(parents=True)
+            (deep / 'QtCore.pyd').write_bytes(b'')
+            paths = set(build_windows.installed_paths(stage, '9.9.9-beta.1'))
+            self.assertIn('runtimes\\' + build_windows.RUNTIME_ID + '\\Lib\\site-packages\\PySide6\\QtCore.pyd', paths)
+            self.assertIn('versions\\9.9.9-beta.1\\app\\framework_gui.py', paths)
+            with contextlib.redirect_stdout(io.StringIO()):
+                build_windows.check_path_lengths(stage, '9.9.9-beta.1')
+                (deep / ('x' * 120)).write_bytes(b'')
+                with self.assertRaises(SystemExit) as failed:
+                    build_windows.check_path_lengths(stage, '9.9.9-beta.1')
+            self.assertIn('x' * 120, str(failed.exception))
+        # The setup refuses install folders longer than the build allowed for.
+        self.assertIn("'/DMaxRoot=' + str(MAX_ROOT)", (ROOT / 'tools/build_windows.py').read_text())
+        self.assertIn('Result := RootTooLong;', ISS)
 
     def test_versions_and_the_icon(self):
         self.assertEqual(build_windows.numeric_version('1.1.1-beta.7'), '1.1.1.7')
@@ -189,7 +214,7 @@ class InnoScriptTests(unittest.TestCase):
         self.assertIn('Name: "{autoprograms}\\{#AppName}"', ISS)
 
     def test_every_define_the_script_needs_is_passed_by_the_build(self):
-        needed = {'AppVersion', 'NumericVersion', 'RuntimeId', 'StageDir', 'OutputDir'}
+        needed = {'AppVersion', 'NumericVersion', 'RuntimeId', 'MaxRoot', 'StageDir', 'OutputDir'}
         used = set(re.findall(r'\{#(\w+)\}', ISS)) | set(re.findall(r'" \+ (\w+)', ISS))
         defined = set(re.findall(r'^#define (\w+)', ISS, re.M))
         self.assertEqual(used - defined, needed)

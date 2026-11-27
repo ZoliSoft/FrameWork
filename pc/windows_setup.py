@@ -15,7 +15,9 @@ import shutil
 import sys
 from pathlib import Path
 
-import hostos
+# The installer runs this with `python -I`, which leaves this file's own folder off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hostos  # noqa: E402
 
 
 def _winproc():

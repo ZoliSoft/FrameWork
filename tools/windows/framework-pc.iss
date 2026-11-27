@@ -3,6 +3,7 @@
 ;   AppVersion      1.1.1-beta.7       (release.json's pc_version)
 ;   NumericVersion  1.1.1.7            (Windows' four-number file version)
 ;   RuntimeId       cpython-3.14.10-...-pyside6-6.12.0
+;   MaxRoot         the longest install folder (characters) every installed path fits under MAX_PATH with
 ;   StageDir        the staged files: runtime\, app\, framework.ico
 ;   OutputDir       where FrameWork-PC-Setup.exe is written
 ;
@@ -141,6 +142,31 @@ begin
     Result := 'on'
   else
     Result := 'off';
+end;
+
+{ Windows' 260-character path limit: the build checked every file fits under a folder this long. }
+function RootTooLong: String;
+begin
+  Result := '';
+  if Length(WizardDirValue) > {#MaxRoot} then
+    Result := 'Choose a shorter folder (at most {#MaxRoot} characters): some of FrameWork PC''s files would pass ' +
+      'Windows'' 260-character path limit under ' + WizardDirValue;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and (RootTooLong <> '') then
+  begin
+    MsgBox(RootTooLong, mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+{ The same check for silent installs given /DIR. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := RootTooLong;
 end;
 
 procedure AddFirewallRule;

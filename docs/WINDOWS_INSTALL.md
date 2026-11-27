@@ -77,6 +77,9 @@ choose **Yes**). `Documents\FrameWork` is always kept.
   network settings. Run the setup program again to add the rule.
 - **Connecting to the Frame fails at once:** check `ssh -V` in PowerShell; add **OpenSSH Client**
   as above.
+- **"Choose a shorter folder":** the installer takes install folders of up to 100 characters, so
+  every file stays within Windows' 260-character path limit. Keep the suggested folder, or pick a
+  shorter one.
 - **Logs:** **Utilities → Pull Logs** collects the PC and Frame logs into a ZIP.
   The installer writes its own log to `%TEMP%\Setup Log *.txt`.
 

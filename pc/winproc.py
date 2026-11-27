@@ -5,6 +5,7 @@ everything here is about: Steam, SteamVR, its games and FrameWork itself."""
 import ctypes
 import os
 import signal
+import time
 import winreg
 from ctypes import wintypes
 from pathlib import Path
@@ -134,12 +135,16 @@ def python_running(script):
             any(Path(part).name.lower() == script.lower() for part in command(pid)[1:])]
 
 
-def _end(pids):
+def _end(pids, wait=5.0):
+    """Ends the processes and waits until they have gone (a restarted service needs their port)."""
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)  # TerminateProcess
         except OSError:
             pass
+    deadline = time.monotonic() + wait
+    while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def stop_python(script):
