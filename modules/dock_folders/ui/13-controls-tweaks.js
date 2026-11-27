@@ -46,7 +46,8 @@
     const others = [auxApp.running || auxApp.enabled ? 'Frame Aux Shortcuts' : '',
       knockApp.running || knockApp.registered ? 'KnockThru' : ''].filter(Boolean);
     const auxLive = live.aux || {};
-    if (!live.available) statusBanner('off', 'Controls is not built on this Frame',
+    if (status.offline) statusBanner('off', 'Frame disconnected');
+    else if (!live.available) statusBanner('off', 'Controls is not built on this Frame',
       'Reinstall FrameWork on the Frame: it builds Controls with the native panel.');
     else if (!live.running) statusBanner('off', 'Waiting for SteamVR', 'Controls starts with SteamVR.');
     else if (auxLive.conflict) statusBanner('warn', 'Frame Aux Shortcuts has the aux button',
@@ -292,7 +293,7 @@
   function renderControlIntegration(section) {
     // (Called for screenshots, then the integrations: one notice while their settings load.)
     if(!controlsStatus){if(!controlsLoading)refreshControls();if(section==='screenshots')statusBanner('off','Reading screenshot and integration settings…');return;}
-    if(controlsStatus.error){if(section==='screenshots')statusBanner('off','Screenshot and integration settings unavailable',controlsStatus.error);return;}
+    if(controlsStatus.error){if(section==='screenshots')statusBanner('off',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
     if(!conf?.screenshots)return;
     if(section==='screenshots')group('Screenshots',()=>{

@@ -516,7 +516,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Return to Default',panel_toggle:'Toggle Panel'};
+    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','tweaks'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];

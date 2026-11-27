@@ -15,6 +15,15 @@ from framework.customization import (import_movie, importable_movies, movie_cata
 
 
 class CustomizationTest(unittest.TestCase):
+    def test_offline_theme_creation_can_be_retried(self):
+        custom = default()['modules']['customization']
+        create_id = 'user_' + 'a' * 32
+        for _ in range(2):
+            self.assertEqual(save_theme(custom, 'Night', CLASSIC_COLORS, create_id=create_id), create_id)
+        self.assertEqual(len(custom['profiles']), 1)
+        with self.assertRaisesRegex(ValueError, 'Invalid custom theme ID'):
+            save_theme(custom, 'Other', CLASSIC_COLORS, create_id='classic')
+
     def test_local_video_duration_accepts_two_minutes(self):
         def result(seconds):
             payload = {'format': {'duration': str(seconds)}, 'streams': [

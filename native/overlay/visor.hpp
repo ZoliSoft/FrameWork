@@ -220,9 +220,10 @@ class Visor {
     if (enabled != wasEnabled) log(enabled ? "Visor on" : "Visor off");
     layoutKey.clear(); redraw = true;
   }
-  void setColors(QColor surface, QColor accent, QColor blue, QColor soft) {
-    if (surface == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
+  void setColors(QColor surface, QColor accent, QColor blue, QColor soft, QColor background) {
+    if (surface == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3] && background == iconBackground) return;
     colors[0] = surface; colors[1] = accent; colors[2] = blue; colors[3] = soft;
+    iconBackground = background;
     redraw = true; targetDirty = cursorDirty = true;
   }
   void setStatus(const QJsonObject &o) {
@@ -552,6 +553,7 @@ class Visor {
   vr::IVROverlay *overlay;
   QString icon, drawnMinute, layoutKey;
   QColor colors[4] = {QColor("#17283b"), QColor("#9d66ff"), QColor("#30b9ff"), QColor("#2a3f57")};
+  QColor iconBackground{"#101c2b"};
   vr::VROverlayHandle_t button, ring, barSurface, guide;
   bool buttonShown = false, ringShown = false, barShown = false;
   // The cards: each module's own surface.
@@ -1864,10 +1866,8 @@ class Visor {
   // The Panel's button: FrameWork's icon (as on the Bracer), its ring the accent while it can be pressed.
   void drawButton() {
     if (icon.isEmpty()) return;
-    QString svg = icon;
     const QColor face = buttonHover ? colors[3] : colors[0];
-    svg.replace("#17283b", face.name(), Qt::CaseInsensitive).replace("#30b9ff", colors[2].name(), Qt::CaseInsensitive)
-       .replace("#9d66ff", colors[1].name(), Qt::CaseInsensitive);   // the icon's role colours (framework/app_icon.py)
+    const QString svg = themedIcon(icon, face, colors[2], colors[1], iconBackground);
     QSvgRenderer renderer(svg.toUtf8());
     const int px = 160;
     QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);

@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 
 from .cdp import STEAM_PORT, overlay_key, pages
-from .customization import CLASSIC_COLORS, HEX_COLOR
+from .customization import CLASSIC_COLORS, HEX_COLOR, KEYBOARD_COLOR_SOURCES as COLOR_ROLES
 from .system_theme import SystemTheme
 
 SOURCE = Path(__file__).resolve().parents[1] / 'modules' / 'customization' / 'keyboard_theme.js'
@@ -23,10 +23,6 @@ SOURCE_DIGEST = hashlib.sha256(SOURCE.read_bytes()).hexdigest()[:12]
 KEYBOARD_PAGE = 'valve.steam.gamepadui.keyboard'
 
 STYLES = ('glow', 'flat', 'outline', 'raised')
-# Each keyboard colour and the theme colour it follows until one is chosen.
-COLOR_ROLES = {'background': 'surface', 'key': 'surface-raised', 'label': 'text',
-               'special': 'control', 'highlight': 'accent', 'active': 'selected',
-               'hover': 'accent', 'pressed': 'accent'}
 # These follow another keyboard colour instead (the key pointed at, and the key being pressed,
 # are the Highlight until chosen: as they were before they could be chosen).
 FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
@@ -90,10 +86,10 @@ def change_keyboard(customization, changes):
 def resolved_colors(keyboard, theme):
     """Every keyboard colour: the chosen one, or the theme (or keyboard) colour it follows."""
     palette = {**CLASSIC_COLORS, **{key: value for key, value in (theme or {}).items() if HEX_COLOR.fullmatch(str(value))}}
-    colors = {role: keyboard['colors'].get(role) or palette[source] for role, source in COLOR_ROLES.items()
-              if role not in FOLLOWS_ROLE}
+    chosen = {role: keyboard['colors'].get(role) or palette.get('keyboard-' + role) for role in COLOR_ROLES}
+    colors = {role: chosen[role] or palette[source] for role, source in COLOR_ROLES.items() if role not in FOLLOWS_ROLE}
     for role, follows in FOLLOWS_ROLE.items():
-        colors[role] = keyboard['colors'].get(role) or colors[follows]
+        colors[role] = chosen[role] or colors[follows]
     return colors
 
 

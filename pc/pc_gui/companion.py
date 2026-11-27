@@ -149,53 +149,6 @@ class CompanionMixin:
                               'quits it (the PC companion service keeps running).', self.close_to_tray_switch))
         layout.addWidget(group)
 
-        group = SettingsGroup('Monitors')
-        if not hostos.WINDOWS:
-            self.monitor_autostart_switch = ThemedSwitch('', progress=True)
-            self.monitor_autostart_switch.setAccessibleName('Start Monitors with SteamVR')
-            self.monitor_autostart_switch.toggled.connect(self._set_monitor_autostart)
-            self.monitor_autostart_note = QLabel(objectName='rowHint')
-            self.monitor_autostart_note.setWordWrap(True)
-            group.add(setting_row('Start Monitors with SteamVR', self.monitor_autostart_note, self.monitor_autostart_switch))
-            self._refresh_monitor_autostart()
-        self.monitor_service_switch = ThemedSwitch('', progress=True)  # the row already names it
-        self._monitor_service_revision = 0
-        self.monitor_service_switch.setAccessibleName('PC Capture Service')
-        self.monitor_service_switch.setEnabled(False)
-        self.monitor_service_switch.toggled.connect(self._set_monitor_service)
-        self.monitor_service_note = QLabel('Checking PC capture service…', objectName='rowHint')
-        self.monitor_service_note.setWordWrap(True)
-        group.add(setting_row('PC Capture Service', self.monitor_service_note, self.monitor_service_switch))
-        self.monitor_rate_state = None
-        self.monitor_rate_target = QComboBox()
-        self.monitor_rate_target.setAccessibleName('Monitor for frame rate')
-        self.monitor_rate_target.currentIndexChanged.connect(self._monitor_rate_selected)
-        self.monitor_rate_picker = QComboBox()
-        self.monitor_rate_picker.setAccessibleName('Monitor frame rate')
-        for value in (0, 15, 30, 45, 60, 72, 90, 120, 144):
-            self.monitor_rate_picker.addItem('Use default' if value == 0 else str(value) + ' FPS', value)
-        self.monitor_rate_picker.setEnabled(False)
-        self.monitor_rate_picker.activated.connect(self._set_monitor_rate)
-        self.monitor_rate_note = QLabel('', objectName='rowHint')
-        self.monitor_rate_note.setWordWrap(True)
-        group.add(setting_row('Monitor', 'Choose a monitor or the default for monitors without their own cap.', self.monitor_rate_target))
-        self.monitor_primary_button = QPushButton('Use as Primary')
-        self.monitor_primary_button.clicked.connect(self._set_primary_monitor)
-        group.add(setting_row('Frame Rate', self.monitor_rate_note, self.monitor_rate_picker, self.monitor_primary_button))
-        self.monitor_secondary_limit = QComboBox()
-        self.monitor_secondary_limit.setAccessibleName('Secondary monitor FPS limit')
-        for fps in (15, 30, 45, 60):
-            self.monitor_secondary_limit.addItem(str(fps) + ' FPS', fps)
-        self.monitor_secondary_limit.setEnabled(False)
-        self.monitor_secondary_limit.activated.connect(self._set_secondary_limit)
-        # Its hint: the shared budget and the measured connection, kept up to date.
-        self.monitor_secondary_note = QLabel('Most for each monitor after the primary.', objectName='rowHint')
-        self.monitor_secondary_note.setWordWrap(True)
-        group.add(setting_row('Secondary Limit', self.monitor_secondary_note, self.monitor_secondary_limit))
-        group.add(setting_row('Frame Integration',
-                              'Turn off Frame Integration in Settings → FrameWork (Monitors) to stop monitor docking, input and tracking on the Frame.'))
-        layout.addWidget(group)
-
         group = SettingsGroup('Folders', 'Applied to both devices')
         self.content_folder_edits = {'pc': {}, 'frame': {}}
         for side, heading, folders in (('pc', 'This PC', self.pc_content_folders),
@@ -249,6 +202,54 @@ class CompanionMixin:
         self.conflicts_label = QLabel('Checking for conflicts…', objectName='rowHint')
         self.conflicts_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         group.add(setting_row('Conflicting Tools', self.conflicts_label, conflicts))
+        layout.addWidget(group)
+        return page
+
+    def _monitor_settings(self):
+        page, layout = self._settings_column()
+        group = SettingsGroup('Monitors')
+        if not hostos.WINDOWS:
+            self.monitor_autostart_switch = ThemedSwitch('', progress=True)
+            self.monitor_autostart_switch.setAccessibleName('Start Monitors with SteamVR')
+            self.monitor_autostart_switch.toggled.connect(self._set_monitor_autostart)
+            self.monitor_autostart_note = QLabel(objectName='rowHint')
+            self.monitor_autostart_note.setWordWrap(True)
+            group.add(setting_row('Start Monitors with SteamVR', self.monitor_autostart_note, self.monitor_autostart_switch))
+            self._refresh_monitor_autostart()
+        self.monitor_service_switch = ThemedSwitch('', progress=True)  # the row already names it
+        self._monitor_service_revision = 0
+        self.monitor_service_switch.setAccessibleName('PC Capture Service')
+        self.monitor_service_switch.setEnabled(False)
+        self.monitor_service_switch.toggled.connect(self._set_monitor_service)
+        self.monitor_service_note = QLabel('Checking PC capture service…', objectName='rowHint')
+        self.monitor_service_note.setWordWrap(True)
+        group.add(setting_row('PC Capture Service', self.monitor_service_note, self.monitor_service_switch))
+        self.monitor_rate_state = None
+        self.monitor_rate_target = QComboBox()
+        self.monitor_rate_target.setAccessibleName('Monitor for frame rate')
+        self.monitor_rate_target.currentIndexChanged.connect(self._monitor_rate_selected)
+        self.monitor_rate_picker = QComboBox()
+        self.monitor_rate_picker.setAccessibleName('Monitor frame rate')
+        for value in (0, 15, 30, 45, 60, 72, 90, 120, 144):
+            self.monitor_rate_picker.addItem('Use default' if value == 0 else str(value) + ' FPS', value)
+        self.monitor_rate_picker.setEnabled(False)
+        self.monitor_rate_picker.activated.connect(self._set_monitor_rate)
+        self.monitor_rate_note = QLabel('', objectName='rowHint')
+        self.monitor_rate_note.setWordWrap(True)
+        group.add(setting_row('Monitor', 'Choose a monitor or the default for monitors without their own cap.', self.monitor_rate_target))
+        self.monitor_primary_button = QPushButton('Use as Primary')
+        self.monitor_primary_button.clicked.connect(self._set_primary_monitor)
+        group.add(setting_row('Frame Rate', self.monitor_rate_note, self.monitor_rate_picker, self.monitor_primary_button))
+        self.monitor_secondary_limit = QComboBox()
+        self.monitor_secondary_limit.setAccessibleName('Secondary monitor FPS limit')
+        for fps in (15, 30, 45, 60):
+            self.monitor_secondary_limit.addItem(str(fps) + ' FPS', fps)
+        self.monitor_secondary_limit.setEnabled(False)
+        self.monitor_secondary_limit.activated.connect(self._set_secondary_limit)
+        # Its hint: the shared budget and the measured connection, kept up to date.
+        self.monitor_secondary_note = QLabel('Most for each monitor after the primary.', objectName='rowHint')
+        self.monitor_secondary_note.setWordWrap(True)
+        group.add(setting_row('Secondary Limit', self.monitor_secondary_note, self.monitor_secondary_limit))
         layout.addWidget(group)
         return page
 

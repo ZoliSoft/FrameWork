@@ -438,7 +438,6 @@ def pids(name):
 def replaced_apps():
     """What is left of the apps Controls replaces: running, enabled, installed."""
     aux_state = {service: _systemctl('is-enabled', service)[1] or 'not-found' for service in AUX_SERVICES}
-    knock = knockthru_binary()
     return {
         'aux_shortcuts': {'running': process_running('frame-aux-shortcuts'),
                           'enabled': any(v == 'enabled' for v in aux_state.values()),

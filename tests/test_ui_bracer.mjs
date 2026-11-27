@@ -178,12 +178,13 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC Companion and
     // Updates already show.
     assert.ok(!find(panel,el=>el.dataset.fwTab?.startsWith('manage:')),'one pane');
-    for(const name of ['Interface','Modules','Monitors','About'])assert.ok(find(panel,el=>el.dataset?.fwGroup===name),name+' is in the pane');
-    await flush();
-    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
-    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'the PC capture switch is in PC Companion');
-    assert.ok(!calls.some(req=>req.action==='screens_service_status'),'no capture-service request for a switch not shown');
+    for(const name of ['Interface','Modules'])assert.ok(find(panel,el=>el.dataset?.fwGroup===name),name+' is in the pane');
+    for(const name of ['Monitors','About'])assert.ok(!find(panel,el=>el.dataset?.fwGroup===name));
     assert.match(panel.textContent,/Settings → PC Companion/);
+    window.FrameWorkUI.setView('screens');await flush();
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'the PC capture switch is in the native Monitors tab');
+    assert.ok(!calls.some(req=>req.action==='screens_service_status'),'no capture-service request for a switch not shown');
   } else {
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
     // As in the headset: all four tabs, and the PC capture switch usable while Frame integration is off.

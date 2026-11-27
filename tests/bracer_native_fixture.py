@@ -1,5 +1,5 @@
 from pathlib import Path
-import re,shlex,subprocess
+import json,re,shlex,subprocess
 import os,tempfile
 root=Path(__file__).resolve().parents[1]
 workspace=tempfile.TemporaryDirectory(prefix='framework-bracer-native-');dest=Path(workspace.name)
@@ -38,7 +38,7 @@ int main(){
   table[TRANSFORM_SLOT]=reinterpret_cast<void*>(transform);table[SHOW_SLOT]=reinterpret_cast<void*>(show);table[WIDTH_SLOT]=reinterpret_cast<void*>(width);
   table[DESTROY_SLOT]=reinterpret_cast<void*>(destroy);
   struct Fake{void **table;} fake{table};auto *overlay=reinterpret_cast<vr::IVROverlay*>(&fake);
-  WristMenu left(overlay,"/mnt/Data/FrameWork/native/framework.svg"),right(overlay,"/mnt/Data/FrameWork/native/framework.svg","secondary");
+  WristMenu left(overlay,ICON_PATH),right(overlay,ICON_PATH,"secondary");
   assert(left.settings.on && left.settings.left && !right.settings.on && !right.settings.left);
   left.setRail(QJsonArray{QJsonObject{{"page","home"},{"enabled",true}}});right.setRail(QJsonArray{QJsonObject{{"page","home"},{"enabled",true}}});
   left.settings.load(QJsonObject{{"placements",QJsonObject{{"home",QJsonObject{{"face",5},{"along",.18},{"across",.003}}}}}});
@@ -254,7 +254,7 @@ int main(){
   geometry.write(QJsonDocument(previewGeometry).toJson(QJsonDocument::Compact));geometry.close();
   std::cout<<"native dual Bracer settings, namespaces and transformed touch geometry passed\n";
 }
-'''.replace('CREATE_SLOT',str(create)).replace('DESTROY_SLOT',str(names.index('DestroyOverlay'))).replace('TRANSFORM_SLOT',str(names.index('SetOverlayTransformTrackedDeviceRelative'))).replace('SHOW_SLOT',str(names.index('ShowOverlay'))).replace('WIDTH_SLOT',str(names.index('SetOverlayWidthInMeters'))).replace('RAW_SLOT',str(names.index('SetOverlayRaw'))).replace('/mnt/Data/FrameWork/native/framework.svg',str(root/'native/framework.svg'))
+'''.replace('ICON_PATH',json.dumps(str(root/'native/framework.svg'))).replace('CREATE_SLOT',str(create)).replace('DESTROY_SLOT',str(names.index('DestroyOverlay'))).replace('TRANSFORM_SLOT',str(names.index('SetOverlayTransformTrackedDeviceRelative'))).replace('SHOW_SLOT',str(names.index('ShowOverlay'))).replace('WIDTH_SLOT',str(names.index('SetOverlayWidthInMeters'))).replace('RAW_SLOT',str(names.index('SetOverlayRaw'))).replace('/mnt/Data/FrameWork/native/framework.svg',str(root/'native/framework.svg'))
 (dest/'main.cpp').write_text(fixture)
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6WebEngineWidgets','Qt6Svg','vulkan'],text=True))
 subprocess.run(['g++','-std=c++17','-O0','-Wno-subobject-linkage','-fPIC','-pthread','-I'+str(headers),'-I'+str(root/'native'),str(dest/'main.cpp'),*flags,

@@ -16,8 +16,6 @@ PROFILES = {
     'balanced_battery': {'gpu_max': 770, 'cpu_max': 2500},
     'battery_saver': {'gpu_max': 629, 'cpu_max': 1950},
 }
-LABELS = {'stock': 'Stock', 'responsive': 'Responsive', 'balanced_battery': 'Balanced Battery',
-          'battery_saver': 'Battery Saver'}
 CPU = Path('devices/system/cpu/cpufreq')
 DEVFREQ = Path('class/devfreq')
 

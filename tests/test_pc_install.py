@@ -56,8 +56,7 @@ class PCInstallTests(unittest.TestCase):
             self.assertIn('--json', help_result.stdout)
             ctl = base / 'data/framework-pc/screensctl.py'
             self.assertEqual(ctl.read_bytes(), (ROOT / 'pc/screensctl.py').read_bytes())
-            self.assertEqual((base / 'data/framework-pc/screens_ui.py').read_bytes(),
-                             (ROOT / 'pc/screens_ui.py').read_bytes())
+            self.assertFalse((base / 'data/framework-pc/screens_ui.py').exists())
             self.assertEqual((base / 'data/framework-pc/screen_docking.py').read_bytes(),
                              (ROOT / 'framework/screen_docking.py').read_bytes())
             self.assertFalse((base / 'config/framework-pc/screens.json').exists())

@@ -72,7 +72,6 @@ EXPAND = {'x': ('auto', 'left', 'right'), 'y': ('auto', 'down', 'up')}
 # A Look module's zone: degrees round it on each side (kept within the edges).
 ZONE_SIDES = ('left', 'right', 'up', 'down')
 ZONE_LIMIT = 30
-ZONE_DEFAULT = 6
 # The Visor's edges, in degrees from the middle of the view: (smallest, largest) for each.
 EDGE_LIMITS = {'side': (10, 60), 'top': (5, 50), 'bottom': (5, 50)}
 # Once Soft or Hard. The Visor is fixed to the headset (Hard): a saved one is accepted and dropped.

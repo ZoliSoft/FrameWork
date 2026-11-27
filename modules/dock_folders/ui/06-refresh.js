@@ -52,7 +52,7 @@
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   async function refreshStrip(fresh = false) {
-    if (stripLoading || !visible || !stripEnabled()) return;
+    if (stripLoading || !visible || !stripEnabled() || frameOffline) return;
     stripLoading = true;
     const reply = await call('strip_status', {fresh});
     stripLoading = false;
@@ -99,7 +99,7 @@
     if (target === 'manage') { if (!desktopControls) refreshMonitorService(); refreshTweaks(); }
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') refreshTweaks();
+    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();

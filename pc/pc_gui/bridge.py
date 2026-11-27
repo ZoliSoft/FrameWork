@@ -12,7 +12,7 @@ import hostos
 from .common import ICON_TEMPLATE, SPLASH_NAME, STREAM_RATE, streaming_from_this_pc
 from .files import FilesMixin
 from .frame_link import frame_link
-from .offline import SSH_FAILED, frame_away, offline_frame, offline_sync, queueable
+from .offline import THEME_ACTIONS, frame_away, offline_frame, offline_sync, queueable
 from .transfer import Transfer, TransferTask
 from vrsettings import FRAME_SETTINGS, PC_SETTING_NAMES
 
@@ -70,11 +70,20 @@ class FrameBridge(QObject):
             # Away (or with earlier changes still to send), settings changes wait on this PC.
             store = offline_frame(self.window)
             if (queueable(request.get('action'), request.get('arg')) and
-                    (frame_away(self.window) or store.has_pending(self.window.frame_host)) and
+                    (request.get('action') in THEME_ACTIONS or frame_away(self.window) or store.has_pending(self.window.frame_host)) and
                     self._queue(ident, request)):
                 if not frame_away(self.window):
                     offline_sync(self.window).start()
                 return
+            if frame_away(self.window):
+                if request.get('action') == 'controls_status':
+                    value = store.controls_status(self.window.frame_host)
+                    if value:
+                        self._deliver(ident, {'ok': True, 'value': value})
+                        return
+                if request.get('action') == 'get_state':
+                    self._deliver_remembered(ident, {})
+                    return
             self._run(request, ident)
         except (ValueError, KeyError, TypeError) as exc:
             self.window.message.setText('Frame request: ' + str(exc)[:150])
@@ -127,8 +136,20 @@ class FrameBridge(QObject):
 
     def _run(self, request, ident):
         action = request.get('action')
+        host = self.window.frame_host
+        store = offline_frame(self.window)
+        revision = store.revision
         def done(code, reply):
             self.asked.discard(number)
+            if host != self.window.frame_host:
+                if ident == REFRESH_ID:
+                    self._refresh_pending = False
+                self._deliver(ident, {'ok': False, 'error': 'Frame address changed'})
+                return
+            if code == 0 and revision != store.revision and action in ('get_state', 'controls_status', *TWEAKS):
+                # A write was confirmed after this read started. Fetch its new value.
+                self._run(request, ident)
+                return
             self._finished(ident, code, reply, action, request)
         number = frame_link(self.window).call(self.window.frame_host, request, done,
                                               190000 if action == 'download_startup_movie' else 20000)
@@ -137,10 +158,17 @@ class FrameBridge(QObject):
     def _queue(self, ident, request):
         """Keeps a change for when the Frame answers, and shows it applied."""
         host = self.window.frame_host
-        if not offline_frame(self.window).queue(host, request['action'], request.get('arg')):
-            return False
+        store = offline_frame(self.window)
+        try:
+            if not store.queue(host, request['action'], request.get('arg')):
+                return False
+        except ValueError as exc:
+            self._deliver(ident, {'ok': False, 'error': str(exc)})
+            return True
         if request['action'] == 'set_vr_setting':
             self._deliver_tweaks(ident)
+        elif request['action'] == 'set_controls':
+            self._deliver(ident, {'ok': True, 'value': store.controls_status(host)})
         else:
             self._deliver_remembered(ident, {'ok': True})
         return True
@@ -148,10 +176,13 @@ class FrameBridge(QObject):
     def _deliver_remembered(self, ident, fallback):
         """The remembered state, with the changes waiting to be sent, as the answer to `ident`."""
         away = frame_away(self.window)
-        shown = offline_frame(self.window).shown(self.window.frame_host, offline=away)
+        store = offline_frame(self.window)
+        shown = store.shown(self.window.frame_host, offline=away or store.state is None)
         if shown is None:
             self._deliver(ident, fallback)
             return
+        if not shown.get('bar_defaults') or any(item['action'] in THEME_ACTIONS for item in store.pending):
+            self.window._apply_config_theme(shown['config'])
         reply = json.dumps({'ok': True, 'value': shown}, ensure_ascii=True)
         script = ('(()=>{if(!window.FrameWorkUI)return false;FrameWorkUI.receive(' + str(ident) + ',' + reply + ');' +
                   ('FrameWorkUI.receiveState(' + json.dumps(shown, ensure_ascii=True) + ');' if ident == REFRESH_ID else '') +
@@ -165,20 +196,32 @@ class FrameBridge(QObject):
     def _finished(self, ident, code, reply, action=None, request=None):
         if ident == REFRESH_ID:
             self._refresh_pending = False
-        if code != 0 and action == 'get_state' or code == SSH_FAILED and request and \
-                queueable(action, request.get('arg')):
-            # The Frame did not answer: Frame Controls keeps working from what it last sent.
-            self.window._frame_online = False
-            if action == 'get_state' and offline_frame(self.window).shown(self.window.frame_host) is not None:
+        if code != 0 and (action in ('get_state', 'controls_status', *TWEAKS) or
+                          request and queueable(action, request.get('arg'))):
+            self.window._frame_state_changed(None, online=False)
+            if action == 'get_state':
                 self._deliver_remembered(ident, {})
                 return
-            if action != 'get_state' and self._queue(ident, request):
+            if action == 'controls_status':
+                value = offline_frame(self.window).controls_status(self.window.frame_host)
+                if value:
+                    self._deliver(ident, {'ok': True, 'value': value})
+                    return
+            if action in TWEAKS:
+                self._deliver_tweaks(ident)
                 return
-        if code != 0 and action in TWEAKS:
-            if code == SSH_FAILED:
-                self.window._frame_online = False
-            self._deliver_tweaks(ident)
-            return
+            if request and self._queue(ident, request):
+                return
+        if code == 0 and reply.get('ok') and request and queueable(action, request.get('arg')):
+            offline_frame(self.window).revision += 1
+        if code == 0 and action in ('controls_status', 'set_controls') and reply.get('ok'):
+            settings = (reply.get('value') or {}).get('settings')
+            store = offline_frame(self.window)
+            if isinstance(settings, dict) and store.host == self.window.frame_host and store.state:
+                config = store.state['config']
+                store.remember_config(store.host, {**config, 'modules': {**config['modules'], 'controls': settings}})
+                if store.has_pending(store.host):
+                    reply['value']['settings'] = store.controls_status(store.host)['settings']
         if code != 0:
             reply = {'ok': False, 'error': 'Frame connection unavailable or control service is not installed'}
         elif not isinstance(reply.get('ok'), bool):
@@ -315,13 +358,13 @@ class FrameBridge(QObject):
         else:
             self.view.page().runJavaScript(script)
         if state_reply:
-            self.window.frame_config = frame_state['config']
+            self.window.frame_config = reply['value']['config']
             for other in (self.window.frame_view, self.window.preview_view):
                 if other is not None and other is not self.view:
                     other.page().runJavaScript('window.FrameWorkUI?.receiveState?.(' +
                                                json.dumps(reply['value'], ensure_ascii=True) + ')')
             self.window._set_frame_status(True, self.window._battery)
-            self.window._theme_from_state(frame_state)
+            self.window._theme_from_state(reply['value'])
             # Its SteamVR settings too, once, so they can be set from here while it is away.
             if (ident == REFRESH_ID and store.shown_vr(self.window.frame_host) is None and
                     getattr(self.window, '_asked_vr', None) != self.window.frame_host):

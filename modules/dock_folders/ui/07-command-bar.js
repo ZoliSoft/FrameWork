@@ -19,7 +19,7 @@
       stripArmed = ''; act();
     }, 'fw-strip-btn' + (on ? ' fw-on' : '') + (armed ? ' fw-armed' : ''));
     if (shapes?.length) btn.replaceChildren(glyph(kind, shapes, fill));
-    btn.disabled = disabled || stripBusy === kind;
+    btn.disabled = disabled || stripBusy === kind || (desktopPreview && frameOffline);
     if (on !== undefined) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     return btn;
   }
@@ -63,7 +63,7 @@
     // Usable to start a stream too, when Steam knows a PC that can stream VR here.
     const present = !!tray.streaming?.present || !!status.stream?.hosts?.length;
     const fill = !present ? 'var(--fw-inactive)' : links >= 2 ? 'var(--fw-accent)' : 'var(--fw-accent-blue)';
-    const label = !present ? 'Not streaming from a PC' :
+    const label = desktopPreview && frameOffline ? 'PC Streaming' : !present ? 'Not streaming from a PC' :
       `${tray.streaming?.label || 'PC streaming'}${links >= 2 ? ' · Multi-Link' : links === 1 ? ' · single link' : ''}`;
     const btn = stripButton('stream_pc', label, present && (streamLive(status) || stripCard === 'stream'),
       () => { toggleCard('stream'); stopArmed = false; updateStrip(); }, '', !present, tray.streaming?.icon, fill);
@@ -224,7 +224,7 @@
   }
   function notesButton(status) {
     const notes = status.notifications || {}, unread = notes.unread || 0;
-    const label = !notes.available ? 'Notifications are unavailable' :
+    const label = desktopPreview && frameOffline ? 'Notifications' : !notes.available ? 'Notifications are unavailable' :
       unread ? `Notifications: ${unread} unread` : 'Notifications';
     const open = stripCard === 'notes';
     const btn = stripButton('bell', label, open, () => {
@@ -317,8 +317,9 @@
   function panelControls(selected=true) {
     const native = window.frameworkPanel;
     if (native) return selected?selectedBracerHost(native):native;
-    const saved = snapshot?.panel_state;
-    if (!window.FrameWorkDesktop || !saved?.available) return null;
+    const saved = snapshot?.panel_state || {};
+    const barSetup = desktopPanelSetup === 'bar' && (frameOffline || snapshot?.bar_defaults);
+    if (!window.FrameWorkDesktop || (!saved.available && !barSetup)) return null;
     const host={remote:true, attached:!!saved.attached, stripDetached:!!saved.stripDetached,
       stripDock:Number.isInteger(saved.stripDock) ? saved.stripDock : -1, stripSized:!!saved.stripSized,
       zoomLevel:typeof saved.zoom === 'number' ? saved.zoom : 0,
@@ -355,6 +356,7 @@
     if (clockElement.textContent !== text) { clockElement.textContent = text; clockElement.parentElement?.setAttribute?.('aria-label', 'Time ' + text); }
   }
   function renderStrip() {
+    const preview = desktopPreview && frameOffline;
     const status = stripStatus || {};
     const strip = node('div', null, 'fw-strip');
     strip.dataset.fwComponent = 'framework.control_strip';
@@ -372,57 +374,57 @@
     // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
     const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
     const batteryScale = BATTERY_SIZES[batterySize()];
-    const batteryShown = stripItem('battery') && status.battery?.percent != null;
+    const batteryShown = stripItem('battery') && (preview || status.battery?.percent != null);
     const tabHeight = Math.ceil(Math.max(28, clockElement ? clockHeight : 0, batteryShown ? 28 * batteryScale : 0));
     strip.fwVars = {'--fw-clock-font':clockFont + 'px', '--fw-clock-h':clockHeight + 'px', '--fw-tab-h':tabHeight + 'px',
       '--fw-battery-scale':String(batteryScale)};
     for (const [name, value] of Object.entries(strip.fwVars)) strip.style.setProperty(name, value);
     if (window.frameworkPanel) setVar(document.documentElement, '--fw-tab-h', tabHeight + 'px');
-    const battery = status.battery;
-    const batteryChip = stripItem('battery') && battery?.percent != null ? (() => {
+    const battery = status.battery || {};
+    const batteryChip = batteryShown ? (() => {
       const power = batteryMeter(battery.percent, battery.charging, battery.plugged);
       power.className += ' fw-strip-tab';
       power.dataset.fwBatterySize = batterySize();
-      power.title = `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
+      power.title = preview ? 'Frame battery' : `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
       return power;
     })() : null;
     const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
-    const hasAudio=stripItem('audio')&&(audio||status.microphone?.available||status.audio_mirror?.available);
+    const hasAudio=stripItem('audio')&&(preview||audio||status.microphone?.available||status.audio_mirror?.available);
     {
       const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
       const airplane = radios.airplane === true;
-      if ('wifi' in radios && stripItem('wifi')) {
+      if ((preview || 'wifi' in radios) && stripItem('wifi')) {
         const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
         const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
-        const wifi = stripButton('wifi', !radios.wifi ? 'Wi-Fi off' : strength ?
+        const wifi = stripButton('wifi', preview ? 'Wi-Fi' : !radios.wifi ? 'Wi-Fi off' : strength ?
           `Wi-Fi on · ${strength} signal (${Math.round(status.wifi_signal)} dBm)` : 'Wi-Fi on', radios.wifi,
           () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
           radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
         if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
         strip.appendChild(wifi);
       }
-      if (bt?.available && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
-        `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt.enabled,
+      if ((preview ? devicesEnabled() : bt?.available) && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
+        preview ? 'Bluetooth' : `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt?.enabled,
         () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ('airplane' in radios && stripItem('airplane')) strip.appendChild(stripButton('airplane',
-        airplane ? 'Airplane mode on' : 'Airplane mode off',
+      if ((preview || 'airplane' in radios) && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        preview ? 'Airplane Mode' : airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
         airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
       if (hasAudio) {
         const speaker = stripButton(audio?.muted ? 'speaker_off' : 'speaker',
-          audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
+          preview?'Audio controls':audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
         speaker.replaceChildren(speakerGlyph(audio||{volume:0,muted:false}));
         speaker.dataset.fwVolumeLevel = audio?.muted ? 'muted' : String(volumeLevel(audio?.volume||0));
         strip.appendChild(speaker); speakerButton = speaker;
       }
-      if (tray.room_view?.present && stripItem('room_view')) strip.appendChild(stripButton('room_view',
-        tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view.active,
-        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view.icon));
-      if (tray.playspace?.present && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
-        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace.icon));
+      if ((preview || tray.room_view?.present) && stripItem('room_view')) strip.appendChild(stripButton('room_view',
+        preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
+        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon));
+      if ((preview || tray.playspace?.present) && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
+        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
-    if (status.pc_stuck) {
+    if (!preview && status.pc_stuck) {
       const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
@@ -435,9 +437,10 @@
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         loose, () => barHost.strip(!loose)));
     }
-    if (stripItem('notifications') && status.notifications) strip.appendChild(notesButton(status));
+    if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
+    if (preview) return strip;
     if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
     if (hasAudio && stripCard === 'volume' && status.audio_mirror?.available) strip.appendChild(mirrorRow(status.audio_mirror));
     if (hasAudio && stripCard === 'volume' && status.microphone?.available) strip.appendChild(micRow(status.microphone));

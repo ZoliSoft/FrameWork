@@ -521,6 +521,16 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(find(panel, el => el.dataset?.fwKeyboardField === 'theme-name').disabled);
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Delete theme'));
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Reset to Default'), 'nothing to reset yet');
+  // The colours are grouped by what they paint; the passthrough button is sized like the rest.
+  const colorSection = title => find(panel, el => el.tag === 'section' && el.attributes.get('aria-label') === title);
+  for (const [title, label] of [['FrameWork & SteamVR', 'Pick Accent color'], ['FrameWork controls', 'Pick Buttons color'],
+    ['Keyboard', 'Pick keyboard highlight color'], ['Room View', 'Pick Passthrough color']]) {
+    assert.ok(find(colorSection(title), el => el.attributes.get('aria-label') === label), label + ' in ' + title);
+  }
+  assert.equal(find(colorSection('Room View'), el => el.tag === 'button').className, 'fw-theme-color');
+  find(colorSection('Keyboard'), el => el.attributes.get('aria-label') === 'Pick keyboard highlight color').fire('click');
+  assert.ok(find(colorSection('Keyboard'), el => el.classList?.contains?.('fw-color-picker')), 'the picker opens in its section');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Done').fire('click');
   find(panel, el => el.attributes.get('aria-label') === 'Pick Passthrough color').fire('click');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Brightness'), 'the passthrough tint is a hue alone');
   find(panel, el => el.attributes.get('aria-label') === 'Choose color #00ff00').fire('click');

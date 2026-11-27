@@ -41,7 +41,7 @@ The optional **PC Companion** gives you a larger view of your setup. Open **Syst
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later. FrameWork verifies the file with SHA-256 before replacing the destination. Use **Pull Logs** to collect PC and Frame diagnostics, or **Back Up Configuration** in PC Companion settings to save a copy of your setup.
 
-If you stream from a supported Linux PC, **Monitors** lets you bring physical or virtual displays into VR, move them around, curve them, or link them together. With SteamVR closed, turn on **Start Monitors with SteamVR** and **PC Capture Service** in the PC Companion’s Monitors settings. Enable **Frame Integration**, start streaming, then open Monitors and approve the desktop sharing prompts. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](docs/MULTI_MONITOR_DESIGN.md)
+If you stream from a supported Linux PC, **Monitors** lets you bring physical or virtual displays into VR, move them around, curve them, or link them together. With SteamVR closed, turn on **Start Monitors with SteamVR** and **PC Capture Service** in the PC Companion’s Monitors settings. Enable **Frame Integration**, start streaming, then open Monitors and approve the desktop sharing prompts. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](docs/User_Guide.md#monitors)
 
 I’ll be working over time to bring these systems to Windows. I’ve tested the PC Companion with a connected Frame on CachyOS and checked the installer on Ubuntu 22.04. I’ll use feedback from other Linux setups to see what needs work.
 

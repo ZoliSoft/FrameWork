@@ -109,7 +109,7 @@ class AppearanceActions:
         if action == 'save_theme':
             async with self.lock:
                 self.store.mutate(lambda c: save_theme(c['modules']['customization'],
-                                        arg.get('name'), arg.get('colors'), arg.get('id')))
+                                        arg.get('name'), arg.get('colors'), arg.get('id'), arg.get('create_id')))
             self.update_system_theme()
             await self.sync_theme_tint()
             await self.publish()

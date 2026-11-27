@@ -52,6 +52,48 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   window.FrameWorkUI.dispose();
 });
 
+test('offline preview renders the configured Command Bar without any live readings', async () => {
+  const document = {head:new Element('head'), body:new Element('body'), documentElement:new Element('html'),
+    createElement:tag=>new Element(tag), createElementNS:(_,tag)=>new Element(tag), addEventListener(){}, removeEventListener(){}};
+  const state = {config:{modules:{dock_folders:{},control_strip:{items:{room_view:false}},customization:{theme:'classic'}}},
+    themes:[{name:'Classic',id:'classic',colors:{}},{name:'HEV',id:'hev',colors:{accent:'#ff8c32'}}],bar_defaults:true};
+  const changes = [];
+  const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:'preview', frameworkCall(raw) {
+    const req = JSON.parse(raw);
+    if (req.action === 'set_theme') {
+      changes.push(req.arg.theme);
+      state.config.modules.customization.theme = req.arg.theme;
+    }
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id, ['get_state','set_theme'].includes(req.action)?{ok:true,value:state}:{ok:false}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math});
+  await flush(); window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.connection(false); await flush();
+  const bar = () => find(document.body,e=>e.dataset?.fwComponent==='framework.control_strip');
+  const has = label => find(bar(),e=>e.attributes.get('aria-label')===label);
+  assert.ok(has('Audio controls') && has('Frame battery') && has('Playspace menu'));
+  assert.ok(!has('Room View'));
+  assert.ok(has('Wi-Fi').disabled);
+  state.config.modules.control_strip.items = {wifi:false, room_view:true};
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.ok(!has('Wi-Fi') && has('Room View'));
+  window.FrameWorkUI.openPage('customization'); await flush();
+  // A theme card previews the theme; only Save theme choice applies it, as on the headset.
+  const theme = () => find(document.body,e=>e.attributes.get('aria-label')==='Preview HEV theme');
+  const save = () => find(document.body,e=>e.attributes.get('aria-label')==='Save theme choice');
+  assert.ok(save().disabled);
+  theme().fire('click'); await flush();
+  assert.deepEqual(changes, []);
+  assert.equal(theme().attributes.get('aria-pressed'), 'true');
+  window.FrameWorkUI.receiveState(state); await flush();
+  assert.equal(theme().attributes.get('aria-pressed'), 'true', 'a state refresh keeps the preview');
+  assert.ok(!save().disabled);
+  save().fire('click'); await flush();
+  assert.deepEqual(changes, ['hev']);
+  assert.equal(theme().attributes.get('aria-pressed'), 'true');
+  assert.ok(save().disabled);
+  window.FrameWorkUI.dispose();
+});
+
 test('PC Frame Controls show the headset panel settings and only re-render on changes', async () => {
   const head = new Element('head'); const body = new Element('body');
   const document = {head, body, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
@@ -114,9 +156,9 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.ok(deviceReads >= 2);
   assert.equal(panel.children[1], before, 'an unchanged devices reading does not rebuild the panel');
   window.FrameWorkUI.connection(false);
-  assert.match(panel.textContent, /The Frame is not answering/);
+  assert.match(panel.textContent, /last known settings/);
   window.FrameWorkUI.connection(true);
-  assert.doesNotMatch(panel.textContent, /The Frame is not answering/);
+  assert.doesNotMatch(panel.textContent, /last known settings/);
 });
 
 test('PC app: streaming and eye tracking settings are set at any time', async () => {

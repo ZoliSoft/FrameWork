@@ -33,7 +33,7 @@ class IconCheckTests(unittest.TestCase):
             extra=' width="512" height="512" fill="none" version="1.1"'))
         self.assertEqual(tree, ['svg', {'fill': 'none', 'viewBox': '0 0 64 64'},
                                 [['path', {'fill': '#30b9ff', 'stroke': '#dfcaff', 'stroke-width': '2', 'd': 'M0 0H64'}, []]]])
-        self.assertEqual(notes, ['left out label'])
+        self.assertEqual(notes, [])
         self.assertEqual(app_icon.roles(tree), {'blue', 'edge'})
 
     def test_gradients_and_local_links_are_kept(self):
@@ -113,9 +113,11 @@ class IconSourcesTests(unittest.TestCase):
         pc = (ROOT / 'pc/install-pc.sh').read_text()
         self.assertIn('install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"', pc)
         self.assertIn('install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"', pc)
+        self.assertIn('install -m 644 "$here/../framework/icon_artwork.py" "$dest/icon_artwork.py"', pc)
         screens = (ROOT / 'pc/install-screens.sh').read_text()
         self.assertIn('stage_file "$here/../native/framework.svg" framework-template.svg', screens)
         self.assertIn('stage_file "$here/../framework/app_icon.py" app_icon.py', screens)
+        self.assertIn('stage_file "$here/../framework/icon_artwork.py" icon_artwork.py', screens)
         self.assertIn('Qt6Svg', (ROOT / 'pc/build-screens.sh').read_text())
 
     def test_the_monitor_header_and_native_views_read_the_file(self):

@@ -6,15 +6,13 @@ import sys
 import tempfile
 import time
 import uuid
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
 from frame_install import (PC_APPIMAGE, SOURCE_VERSION, install_archive_name, installation_script, newer_release,
                            preflight_script, version_tuple)
-from release_files import REPO
 from . import common
 from .common import HERE, INSTALL_BUNDLE, SSH_SHARED, request_reopen
 
@@ -35,6 +33,8 @@ class FrameInstallDialog(QDialog):
         self.update_tag = update_tag
         self.release_tag = update_tag
         self.targets = set(targets or ('frame',))
+        if hostos.WINDOWS and 'pc' in self.targets:
+            raise ValueError('Packaged Windows PC updates are not available yet')
         if not self.targets or not self.targets <= {'frame', 'pc'} or (len(self.targets) == 2 and not update_tag):
             raise ValueError('Choose what to update')
         self.frame_target = 'frame' in self.targets
@@ -86,9 +86,8 @@ class FrameInstallDialog(QDialog):
         self.developer_mode.toggled.connect(self._update_buttons)
         if self.frame_target and not update_tag:
             layout.addWidget(self.developer_mode)
-        start = 'Update Both' if self.both else 'Update PC Companion' if self.pc_target else 'Update Frame'
-        self.state = QLabel('Run the readiness check before installing.' if not self.one_step else
-                            'Select ' + start + ' to start.', objectName='muted')
+        self.state = QLabel('Starting update…' if self.one_step else 'Run the readiness check before installing.',
+                            objectName='muted')
         self.state.setWordWrap(True)
         layout.addWidget(self.state)
         self.progress = QProgressBar()
@@ -101,9 +100,10 @@ class FrameInstallDialog(QDialog):
         self.log.setReadOnly(True)
         layout.addWidget(self.log, 1)
         buttons = QHBoxLayout()
-        self.check_button = QPushButton(start if self.one_step else 'Check readiness')
+        self.check_button = QPushButton('Try Again' if self.one_step else 'Check readiness')
         self.check_button.clicked.connect(self.check)
         buttons.addWidget(self.check_button)
+        self.check_button.setVisible(not self.one_step)
         self.install_button = QPushButton('Install on Frame')
         self.install_button.clicked.connect(self.install)
         self.install_button.setEnabled(False)
@@ -158,6 +158,8 @@ class FrameInstallDialog(QDialog):
         """Runs one step. `live`: its output is shown as it arrives, and install.sh's stage lines
         replace the step's text. `quiet`: its output is for this dialog, not its log. `failed`: what
         follows when it did not work, instead of stopping there."""
+        if self.one_step:
+            self.check_button.hide()
         self.check_button.setEnabled(False)
         self.install_button.setEnabled(False)
         process = QProcess(self)
@@ -242,6 +244,7 @@ class FrameInstallDialog(QDialog):
                 self.connect_button.show()
             else:
                 self._done('Check failed: the log above says why. Fix that and check again.')
+            self.check_button.show()
             self.check_button.setEnabled(True)
             self._update_buttons()
             return
@@ -300,6 +303,7 @@ class FrameInstallDialog(QDialog):
             self._copy_bundle()
         else:
             self._done('No FrameWork release could be found. Check the internet connection and try again.')
+            self.check_button.show()
             self.check_button.setEnabled(True)
 
     def _download_release(self):
@@ -309,13 +313,9 @@ class FrameInstallDialog(QDialog):
         self.workdir = Path(tempfile.mkdtemp(prefix='framework-update-', dir=common.STATE_DIR))
         self.bundle = self.workdir / 'frame-install.tar.gz'
         self.install_phase = 'download'
-        wanted = self.targets - ({'pc'} if hostos.WINDOWS else set())
-        if not wanted:
-            self._pc_ready()
-            return
         self._step(2 if self.frame_target else 1, 'Downloading FrameWork ' + self.release_tag + '…')
         self._run(sys.executable, [str(HERE / 'frame_install.py'), '--download', self.release_tag, str(self.workdir),
-                                   *sorted(wanted)],
+                                   *sorted(self.targets)],
                   self._copy_bundle if self.frame_target else self._pc_ready, timeout=600000, live=True)
 
     def _copy_bundle(self):
@@ -364,6 +364,7 @@ class FrameInstallDialog(QDialog):
     def _pair_companion(self):
         if not (common.STATE_DIR / 'pairing.json').is_file():
             self._done('FrameWork installed, but PC pairing data is missing. Reinstall the PC companion.')
+            self.check_button.show()
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pairing'
@@ -400,14 +401,6 @@ class FrameInstallDialog(QDialog):
                    'FrameWork installed and PC companion paired.')
 
     def update_pc(self):
-        if hostos.WINDOWS:
-            # (The installer updates an installed FrameWork PC.)
-            QDesktopServices.openUrl(QUrl(f'https://github.com/{REPO}/releases/tag/{self.release_tag}'))
-            self.install_phase = 'done'
-            self.check_button.hide()
-            self._done(self._frame_summary() + 'Download FrameWork-PC-Setup.exe from the release page that just opened, '
-                       'then run it.')
-            return
         appimage = self.workdir / PC_APPIMAGE if self.workdir else None
         source = self.workdir / 'source/pc/install-pc.sh' if self.workdir else None
         if appimage and appimage.is_file():
@@ -418,6 +411,7 @@ class FrameInstallDialog(QDialog):
             env = {'FRAMEWORK_PC_DEFER_RESTART': '1'}
         else:
             self._done('The PC installer is unavailable in this GitHub release. Try again.')
+            self.check_button.show()
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pc'

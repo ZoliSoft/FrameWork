@@ -249,12 +249,12 @@ class ScreenshotCopyTest(unittest.IsolatedAsyncioTestCase):
 class PcTabOrderTest(unittest.TestCase):
     def test_saved_order_with_new_tabs_in_their_places(self):
         from pc_gui.common import TAB_ORDER, tab_order
-        self.assertEqual(TAB_ORDER, ('dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates'))
+        self.assertEqual(TAB_ORDER, ('dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates', 'about'))
         self.assertEqual(tab_order(None), list(TAB_ORDER))
         self.assertEqual(tab_order(['settings', 'dashboard', 'gone', 'settings']),
-                         ['settings', 'updates', 'dashboard', 'utilities', 'systems', 'tweaks'])
+                         ['settings', 'updates', 'about', 'dashboard', 'utilities', 'systems', 'tweaks'])
         self.assertEqual(tab_order(['updates', 'tweaks', 'systems', 'utilities', 'dashboard']),
-                         ['updates', 'tweaks', 'settings', 'systems', 'utilities', 'dashboard'])
+                         ['updates', 'about', 'tweaks', 'settings', 'systems', 'utilities', 'dashboard'])
 
 
 if __name__ == '__main__':

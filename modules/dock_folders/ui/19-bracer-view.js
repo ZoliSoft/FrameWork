@@ -2,7 +2,8 @@
   // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
   // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor'].includes(view)) return;
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
+    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
     if (view !== 'bracer' && desktopControls) {
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }

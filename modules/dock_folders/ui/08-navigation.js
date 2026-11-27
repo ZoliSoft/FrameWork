@@ -46,6 +46,10 @@
     const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    const controls = state.config.modules.controls;
+    if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
+      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
+    }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
     if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
     if (page === 'cooling' && !coolingEnabled()) page = firstPage();
@@ -53,7 +57,7 @@
     if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
     if (page === 'devices' && !devicesEnabled()) page = firstPage();
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !screensEnabled()) page = firstPage();
+    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {

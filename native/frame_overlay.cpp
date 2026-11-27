@@ -27,6 +27,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSvgRenderer>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -308,6 +309,27 @@ struct Placement {
 #include "overlay/wrist_settings.hpp"
 
 #include "overlay/laser_gate.hpp"
+
+// Resolve the role colours in one pass so a theme colour can itself match a swatch.
+static QString themedIcon(const QString &icon, const QColor &face, const QColor &blue,
+                          const QColor &accent, const QColor &background) {
+  static const QRegularExpression swatches("#17283b|#30b9ff|#9d66ff|#101c2b",
+                                         QRegularExpression::CaseInsensitiveOption);
+  const std::map<QString, QString> paints{
+    {"#17283b", face.name()}, {"#30b9ff", blue.name()}, {"#9d66ff", accent.name()}, {"#101c2b", background.name()}
+  };
+  QString svg;
+  qsizetype end = 0;
+  auto matches = swatches.globalMatch(icon);
+  while (matches.hasNext()) {
+    const auto match = matches.next();
+    svg += QStringView(icon).mid(end, match.capturedStart() - end);
+    svg += paints.at(match.captured().toLower());
+    end = match.capturedEnd();
+  }
+  svg += QStringView(icon).mid(end);
+  return svg;
+}
 
 #include "overlay/wrist_menu.hpp"
 #include "overlay/visor.hpp"
@@ -2509,9 +2531,9 @@ int main(int argc, char **argv) {
         p.view.reset();p.page=nullptr;p.loaded=false;p.previousHash.clear();
       }
     }
-    page->runJavaScript("(() => { const host=document.getElementById('framework-main');if(!host)return '';const style=getComputedStyle(host);return ['--fw-surface','--fw-accent','--fw-accent-blue','--fw-accent-soft'].map(name=>style.getPropertyValue(name).trim()).join('|'); })()",[&](const QVariant &result){
-      const auto parts=result.toString().split('|');if(parts.size()!=4)return;QColor c[4];for(int i=0;i<4;++i){c[i]=QColor::fromString(parts[i]);if(!c[i].isValid())return;}
-      wrist.setColors(c[0],c[1],c[2],c[3]);secondaryWrist.setColors(c[0],c[1],c[2],c[3]);visor.setColors(c[0],c[1],c[2],c[3]);
+    page->runJavaScript("(() => { const host=document.getElementById('framework-main');if(!host)return '';const style=getComputedStyle(host);return ['--fw-surface','--fw-accent','--fw-accent-blue','--fw-accent-soft','--fw-surface-raised'].map(name=>style.getPropertyValue(name).trim()).join('|'); })()",[&](const QVariant &result){
+      const auto parts=result.toString().split('|');if(parts.size()!=5)return;QColor c[5];for(int i=0;i<5;++i){c[i]=QColor::fromString(parts[i]);if(!c[i].isValid())return;}
+      wrist.setColors(c[0],c[1],c[2],c[3],c[4]);secondaryWrist.setColors(c[0],c[1],c[2],c[3],c[4]);visor.setColors(c[0],c[1],c[2],c[3],c[4]);
     });
   });themeTimer.start();
   // Buffered SteamVR keyboards do not always send a character event for each edit. Polling

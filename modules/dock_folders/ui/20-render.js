@@ -65,42 +65,42 @@
     renderedPage = page;
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
-    const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
+    const appsTab = appsEnabled() ? iconAction('module:home', 'Apps', () => {
       if (collapseIfOpen(['home','add','edit','folder_edit'].includes(page))) return;
       leavePage(); page = 'home'; setModuleClosed(false); error = ''; appPickerOpen = false; locationOpen = false; render();
     }, 'fw-rail-tab' + (['home','add','edit','folder_edit'].includes(page) ? ' fw-active' : ''), 'tab') : null;
     appsTab?.setAttribute('aria-current', ['home','add','edit','folder_edit'].includes(page) ? 'page' : 'false');
-    const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
+    const coolingTab = coolingEnabled() ? iconAction('module:cooling', 'Cooling', () => {
       if (collapseIfOpen(page === 'cooling')) return;
       leavePage(); page = 'cooling'; setModuleClosed(false); error = ''; render(); refreshCooling();
     }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
     coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
-    const diagnosticsTab = diagnosticsEnabled() ? iconAction('heartbeat', 'Diagnostics', () => {
+    const diagnosticsTab = diagnosticsEnabled() ? iconAction('module:diagnostics', 'Diagnostics', () => {
       if (collapseIfOpen(page === 'diagnostics')) return;
       leavePage(); page = 'diagnostics'; setModuleClosed(false); error = ''; render(); refreshDiagnostics();
     }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
     diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
-    const devicesTab = devicesEnabled() ? iconAction('bluetooth', 'Devices', () => {
+    const devicesTab = devicesEnabled() ? iconAction('module:devices', 'Devices', () => {
       if (collapseIfOpen(page === 'devices')) return;
       leavePage(); page = 'devices'; setModuleClosed(false); error = ''; render(); refreshDevices();
     }, 'fw-rail-tab' + (page === 'devices' ? ' fw-active' : ''), 'tab') : null;
     devicesTab?.setAttribute('aria-current', page === 'devices' ? 'page' : 'false');
-    const controlsTab = controlsEnabled() ? iconAction('dpad', 'Controls', () => {
+    const controlsTab = controlsEnabled() ? iconAction('module:controls', 'Controls', () => {
       if (collapseIfOpen(page === 'controls')) return;
       leavePage(); page = 'controls'; setModuleClosed(false); error = ''; render(); refreshControls();
     }, 'fw-rail-tab' + (page === 'controls' ? ' fw-active' : ''), 'tab') : null;
     controlsTab?.setAttribute('aria-current', page === 'controls' ? 'page' : 'false');
-    const screensTab=screensEnabled()?iconAction('monitor','Monitors',()=>{
+    const screensTab=screensEnabled()?iconAction('module:screens','Monitors',()=>{
       if(collapseIfOpen(page==='screens'))return;
       openPage('screens');
     },'fw-rail-tab'+(page==='screens'?' fw-active':''),'tab'):null;
     screensTab?.setAttribute('aria-current',page==='screens'?'page':'false');
-    const customizationTab = customizationEnabled() ? iconAction('palette', 'Customization', () => {
+    const customizationTab = customizationEnabled() ? iconAction('module:customization', 'Customization', () => {
       if (collapseIfOpen(page === 'customization')) return;
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
-    const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
+    const tweaksTab = tweaksEnabled() ? iconAction('module:tweaks', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
       if (collapseIfOpen(page === 'tweaks')) return;
       leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
@@ -117,7 +117,7 @@
         else await request('set_panel_attachment', {attached:!attached});
       }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
-    const settingsTab = iconAction('gear', 'FrameWork settings', () => {
+    const settingsTab = iconAction('module:manage', 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
     }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
@@ -165,8 +165,10 @@
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. ' +
-      'Changes to them are kept on this PC and sent when it answers again.', 'fw-error fw-offline'));
+    if (snapshot?.bar_defaults) {
+      content.appendChild(node('p', 'Connect the Frame to read its settings. You can set up the Command Bar and theme now.', 'fw-muted'));
+      if (desktopPanelSetup !== 'bar' && page !== 'customization') return;
+    } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();

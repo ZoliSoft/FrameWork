@@ -94,6 +94,12 @@
     });
   }
   function renderScreens() {
+    if (desktopControls) {
+      switchSetting('Frame Integration', screensEnabled(), enabled =>
+        request('set_module_enabled', {module_id:'screens', enabled}),
+        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      if (!screensEnabled() || frameOffline) return;
+    }
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
     const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};

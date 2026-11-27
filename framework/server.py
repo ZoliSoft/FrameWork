@@ -69,7 +69,6 @@ def owned_movie(item):
             'managed': False, 'bytes': 0, 'image': item['image'],
             'steam_url': local or item['preview'],
             'file_url': (STEAM_CONFIG / local.lstrip('/')).as_uri() if local else item['preview']}
-JS = ROOT / 'modules' / 'dock_folders'
 TARGETS = {
     'main': 'valve.steam.gamepadui.main',
     'bar': 'valve.steam.gamepadui.bar'
@@ -94,7 +93,6 @@ class FrameWork(*MIXINS):
         # The user can restore originals immediately through consolidation settings.
         self.activation_attempts = set()
         self.verified_keys = set()
-        self.reports = 0
         self._library_sessions = {}
         self.started = time.monotonic()
         self._diagnostic_cpu = None
@@ -317,7 +315,7 @@ class FrameWork(*MIXINS):
                 pressed = kept
             else:
                 pressed = kept if now - kept_at <= CHORD_GRACE_SECONDS else set()
-            fired = self.visor_chord.update(pressed, now)
+            fired = self.visor_chord.update(set() if grip.chord_listener else pressed, now)
             if fired:
                 LOG.info('Visor chord completed')
                 await self.overlay.send({'type': 'visor_chord'})
@@ -1089,7 +1087,6 @@ class FrameWork(*MIXINS):
         sent_theme=None
         moving=False
         sharing=True
-        grip_needed=True
         control_request=None
         def sample_monitors(palette,controls):
             nonlocal sent_theme
@@ -1181,7 +1178,6 @@ class FrameWork(*MIXINS):
                                 await self.overlay.send({'type':'cue','kind':'tab' if panel_result['open'] else 'close'})
                                 dock=validate_dock(self.store.state['modules'].get('screens',{}).get('dock',{}))
                                 message.update(requested=bool(dock['screen']),selection=dock,side=dock['side'])
-                        grip_needed=any(t['visible'] for t in snapshot['targets'])
                         moving=any(t.get('dragging',False) for t in snapshot['targets'])
                         sharing=reply.get('streaming') is not False
                         if (remote.get('session'),remote.get('revision')) != (snapshot['runtime_session_id'],snapshot['space_revision']):
@@ -1216,7 +1212,6 @@ class FrameWork(*MIXINS):
                     except (OSError,RuntimeError,ValueError,LookupError,TimeoutError,TypeError) as exc:
                         # No answer (unpaired, unreachable, refused); a slow answer is still awaited.
                         if reply is None and not isinstance(exc,TimeoutError):idle=True
-                        grip_needed=False
                         control_request=None
                         self.monitor_alignment=RuntimeAlignment()
                         self.monitor_dock_status={'ready':False,'reason':str(exc) or 'Monitors unavailable.'}

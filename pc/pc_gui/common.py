@@ -141,9 +141,10 @@ DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_captur
 # (`tab_order`); TAB_ORDER is the order they start in. Settings has two tabs of its own.
 TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES = (
     'dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates')
-TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES)
+TAB_ABOUT = 'about'
+TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
 TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_TWEAKS: 'Tweaks',
-             TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates'}
+             TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates', TAB_ABOUT: 'About'}
 SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 
 

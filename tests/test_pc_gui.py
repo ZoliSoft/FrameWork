@@ -378,7 +378,7 @@ class PcGuiTests(unittest.TestCase):
                                       'update_banner': Widget(), 'update_channel': 'stable', 'latest_release_notes': 'notes',
                                       'frame_update_button': Widget(), 'pc_update_button': Widget(),
                                       'both_update_button': Widget(), 'notes_button': Widget(), 'message': Widget(),
-                                      'frame_version_label': Widget(), 'update_status_label': Widget(), **values})
+                                      'frame_version_label': Widget(), 'about_frame_version': Widget(), '_frame_online': True, 'update_status_label': Widget(), **values})
 
         for frame, pc, label in ((None, '1.0.12', 'PC companion'),
                                  ('1.0.12', '1.0.13', 'Frame'),
@@ -470,7 +470,7 @@ class PcGuiTests(unittest.TestCase):
                 parent = QWidget()
                 parent.status = {'steamvr': {'running': steamvr}}
                 dialog = FrameInstallDialog(parent, 'v1.0.19', {'pc'})
-                self.assertEqual(dialog.check_button.text(), 'Update PC Companion')
+                self.assertTrue(dialog.check_button.isHidden())
                 dialog.workdir = Path(root)
                 calls, timers = [], []
                 dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
@@ -512,7 +512,7 @@ class PcGuiTests(unittest.TestCase):
         parent = QWidget()
         parent.frame_host = 'steamos@frame'
         dialog = FrameInstallDialog(parent, 'v1.0.24', {'frame'})
-        self.assertEqual(dialog.check_button.text(), 'Update Frame')
+        self.assertTrue(dialog.check_button.isHidden())
         self.assertTrue(dialog.developer_mode.isChecked(), 'an update needs no Developer Mode confirmation')
         calls = []
         dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
@@ -564,7 +564,7 @@ class PcGuiTests(unittest.TestCase):
             parent.refresh_theme = parent.refresh_status = lambda: None
             parent._update_installed_target = lambda *_args: None
             dialog = FrameInstallDialog(parent, 'v1.0.29', {'frame', 'pc'})
-            self.assertEqual(dialog.check_button.text(), 'Update Both')
+            self.assertTrue(dialog.check_button.isHidden())
             self.assertEqual(dialog.progress.maximum(), 8)
             dialog.workdir = Path(root)
             calls = []

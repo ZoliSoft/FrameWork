@@ -18,6 +18,12 @@ class VisorActions:
         await self.publish()
         return self.state()
 
+    @rpc_action('visor_bind_chord')
+    async def _rpc_bind_chord(self, action, arg, which):
+        if not self.visor_on or not getattr(self, 'monitor_grip', None):
+            raise ValueError('Turn on the Visor and wake the Frame controllers first')
+        return await self.monitor_grip.capture_chord()
+
     @rpc_action('visor_calibrate', which=('main',))
     async def _rpc_visor_calibrate(self, action, arg, which):
         """Starts the eye tracking calibration in the headset (targets to look at in turn; the fit

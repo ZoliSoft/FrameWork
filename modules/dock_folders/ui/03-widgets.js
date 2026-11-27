@@ -21,7 +21,7 @@
   function markup(el) {
     if (el.matches?.(LIVE_PARTS) || el.querySelector?.(LIVE_PARTS)) return null;
     const html = el.outerHTML;
-    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph') : null;
+    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph').replace(/-fwi\d+/g, '-fwi') : null;
   }
   function adopt(kept, fresh, moved) {
     if (fresh.fwClick) kept.fwClick = fresh.fwClick;
@@ -96,12 +96,12 @@
     return el;
   }
   // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
-  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
-  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // drawn into `svg` with its role colours as CSS variables so each place themes it,
+  // and its ids made unique to this copy. (Kept the same in
   // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
   let iconCopies = 0;
   function drawIcon(svg, tree) {
-    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge', '#101c2b':'background'};
     const suffix = '-fwi' + (++iconCopies);
     const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
       roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
@@ -130,8 +130,12 @@
     if (kind !== 'trash' && !PLAIN_GLYPHS.has(kind)) svg.appendChild(svgNode('path',
       {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'var(--fw-surface)',
         stroke:`url(#${id})`,'stroke-width':'3'}));
-    // Module tab drawings fill the whole square; shrink them to sit inside the octagon.
-    const target = ['apps', 'fan', 'heartbeat', 'palette'].includes(kind)
+    const artwork = MODULE_ARTWORK[kind];
+    if (artwork) {
+      svg.appendChild(drawIcon(svgNode('g'), artwork));
+      return svg;
+    }
+    const target = kind === 'apps'
       ? svg.appendChild(svgNode('g', {transform:'translate(7.7 7.7) scale(0.76)'})) : svg;
     const paths = {
       lock:'M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5',
@@ -147,7 +151,6 @@
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
       pencil:'M18 46l3-11 19-19 8 8-19 19z M37 19l8 8 M21 35l8 8',
-      wrench:'M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z',
       bluetooth:'M22 23l20 18-10 9V14l10 9-20 18',
       keyboard:'M14 22h36v20H14z M20 28h2 M27 28h2 M34 28h2 M41 28h2 M22 36h20',
       mouse:'M22 26a10 10 0 0 1 20 0v12a10 10 0 0 1-20 0z M32 16v10',
@@ -156,7 +159,6 @@
       speaker:'M18 27h7l10-8v26l-10-8h-7z M41 25a10 10 0 0 1 0 14',
       phone:'M24 14h16v36H24z M30 45h4',
       computer:'M15 18h34v22H15z M26 46h12 M32 40v6',
-      monitor:'M14 17h36v25H14z M26 48h12 M32 42v6',
       search:'M39 28a11 11 0 1 1-22 0a11 11 0 1 1 22 0z M36 36l11 11',
       wifi:'M14 29a26 26 0 0 1 36 0 M20 36a17 17 0 0 1 24 0 M26 43a8 8 0 0 1 12 0 M32 49v.5',
       airplane:'M32 13c2 0 3 2 3 5v9l14 8v4l-14-4v8l5 4v3l-8-2-8 2v-3l5-4v-8l-14 4v-4l14-8v-9c0-3 1-5 3-5z',
@@ -197,29 +199,7 @@
       haptic_face:'M14 26h36v9a7 7 0 0 1-7 7H21a7 7 0 0 1-7-7z M21 34h2 M31 34h2 M41 34h2',
       haptic_glove:'M24 48V31l-5-8 M24 31V17 M30 30V13 M36 30V15 M42 32V21 M24 48h16l2-16 M24 42h18',
     };
-    if (kind === 'heartbeat') {
-      target.appendChild(svgNode('path', {d:'M7 33h10l6-11 8 22 7-16 4 5h15',fill:'none',
-        stroke:`url(#${id})`,'stroke-width':'4.5','stroke-linecap':'round','stroke-linejoin':'round'}));
-    } else if (kind === 'palette') {
-      target.appendChild(svgNode('path', {d:'M32 9C19 9 9 19 9 32s10 23 23 23h5c5 0 7-4 4-8-2-3 0-6 4-6h5c8 0 12-5 12-12C62 18 48 9 32 9Z',
-        fill:'none',stroke:`url(#${id})`,'stroke-width':'3.5','stroke-linejoin':'round'}));
-      for (const [cx,cy] of [[20,32],[26,20],[40,18],[50,29],[30,44]])
-        target.appendChild(svgNode('circle', {cx,cy,r:3,fill:`url(#${id})`}));
-    } else if (kind === 'dpad') {
-      // Controls: a D-pad, its outline at the other module drawings' weight, an arrow in each arm.
-      target.appendChild(svgNode('path', {d:'M25 13h14v12h12v14H39v12H25V39H13V25h12z',fill:'none',
-        stroke:`url(#${id})`,'stroke-width':'4','stroke-linejoin':'round'}));
-      target.appendChild(svgNode('path', {d:'M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z',
-        fill:`url(#${id})`}));
-    } else if (kind === 'fan') {
-      target.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
-        'stroke-width':'3'}));
-      for (const angle of [0, 120, 240]) target.appendChild(svgNode('path',
-        {d:'M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z',fill:`url(#${id})`,
-          transform:`rotate(${angle} 32 32)`}));
-      target.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
-        stroke:`url(#${id})`,'stroke-width':'2'}));
-    } else if (kind === 'gear') {
+    if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.
       svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
         fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3) scale(.84) translate(6 6)'}));
@@ -278,17 +258,17 @@
   }
   function batteryMeter(percent, charging, plugged) {
     const wrap = node('span', null, 'fw-battery-chip');
-    const low = percent <= 20 && !charging;
+    const low = percent != null && percent <= 20 && !charging;
     const meter = node('span', null, 'fw-battery-meter' + (low ? ' fw-low' : ''));
     meter.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 4; index++) {
       const slice = node('span', null, 'fw-battery-segment');
-      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, (percent - index * 25) * 4))}%`);
+      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, ((percent ?? 0) - index * 25) * 4))}%`);
       meter.appendChild(slice);
     }
     const mark = powerMark(charging, plugged);
     append(wrap, ...(mark ? [mark] : []), meter,
-      node('span', `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
+      node('span', percent == null ? '—' : `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
     return wrap;
   }
   // Collapsed cards are remembered on this device.

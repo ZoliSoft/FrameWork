@@ -635,7 +635,6 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
                 self.assertEqual(old_inode.read(), b'old helper inode')
             self.assertTrue(target.read_bytes().startswith(b'\x7fELF'))
             self.assertEqual((dest / 'screensctl.py').read_bytes(), (ROOT / 'pc/screensctl.py').read_bytes())
-            self.assertEqual((dest / 'screens_ui.py').read_bytes(), (ROOT / 'pc/screens_ui.py').read_bytes())
             self.assertEqual((dest / 'framework_gui.py').read_bytes(), (ROOT / 'pc/framework_gui.py').read_bytes())
             for source in ('pc/hostos.py', 'pc/selfsigned.py', 'pc/frame_install.py', 'framework/release_files.py'):
                 self.assertEqual((dest / Path(source).name).read_bytes(), (ROOT / source).read_bytes())

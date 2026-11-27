@@ -14,6 +14,7 @@ from frame_install import SOURCE_VERSION, version_tuple
 from . import common
 from .common import HERE, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
 from .connect import ConnectDialog
+from .offline import offline_frame
 from .frame_link import frame_link
 from .widgets import set_color, set_pill
 
@@ -371,7 +372,7 @@ class ServiceMixin:
     def use_frame(self, host):
         self.host_edit.setText(host)
         self.frame_host = host
-        self.frame_version = None
+        self.frame_version = offline_frame(self).known_version(host)
         self._refresh_update_offer()
         self._set_frame_status(False)
         self._save_settings()

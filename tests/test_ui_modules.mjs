@@ -248,7 +248,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   const calls=[],window={frameworkCall(raw){
     const req=JSON.parse(raw);calls.push(req);
     if(req.action==='set_controls')for(const [path,value]of req.arg.changes){let dest=conf;for(const key of path.slice(0,-1))dest=dest[key];dest[path.at(-1)]=value;}
-    const value=['controls_status','set_controls'].includes(req.action)?control:['tweaks_status','settings_status','set_vr_setting'].includes(req.action)?vr:state;
+    const value=req.action==='visor_bind_chord'?['left.trigger','right.a']:['controls_status','set_controls'].includes(req.action)?control:['tweaks_status','settings_status','set_vr_setting'].includes(req.action)?vr:state;
     queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
   }};
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
@@ -289,11 +289,11 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
     buttons:{left:['grip','trigger','thumbstick'],right:['grip','trigger','thumbstick','a']}};
   window.FrameWorkUI.receiveState(state);window.FrameWorkUI.openPage('manage');await flush();await flush();
   openTab(panel,'manage:visor');await flush();await flush();
-  assert.equal(byLabel('Left L3').getAttribute('aria-pressed'),'true');assert.equal(byLabel('Right R3').getAttribute('aria-pressed'),'true');
-  assert.ok(byLabel('Right A').disabled,'four buttons already');
+  assert.ok(!byLabel('Left L3'), 'physical binding replaces the button list');
   assert.equal(byLabel('Chord hold time').value,2);
-  byLabel('Left L3').fire('click');await flush();
-  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{buttons:['left.grip','right.grip','right.thumbstick']}}});
+  find(panel,e=>e.tag==='button' && e.textContent==='Bind').fire('click');await flush();await flush();
+  assert.ok(calls.some(c=>c.action==='visor_bind_chord'));
+  assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{buttons:['left.trigger','right.a']}}});
   const hold=byLabel('Chord hold time');hold.value='0';hold.fire('input');
   assert.ok(find(hold.parentElement||panel,e=>e.textContent==='Instant'),'no hold time');
   hold.fire('change');await flush();

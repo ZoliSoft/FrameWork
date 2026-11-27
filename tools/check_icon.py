@@ -17,22 +17,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'framework'))
 import app_icon  # noqa: E402
 
-# How each place colours the four roles (face, blue, accent, edge), with FrameWork's default theme.
+# How each place colours the roles (face, blue, accent, edge, background) in the default theme.
 VARIANTS = [
     ('As the file has it', None, '#0d1520'),
-    ("Steam's bar, off", ('#17283b', '#8793a2', '#8793a2', '#aab3bf'), '#1b2838'),
-    ("Steam's bar, on", ('#17283b', '#30b9ff', '#9d66ff', '#dfcaff'), '#1b2838'),
-    ('Panel and Bracer pages', ('#111e2c', '#a675ff', '#a675ff', '#a675ff'), '#111e2c'),
-    ('Monitor header (white mark)', ('#000000', '#ffffff', '#ffffff', '#ffffff'), '#3a4a5a'),
+    ("Steam's bar, off", ('#17283b', '#8793a2', '#8793a2', '#aab3bf', '#1a2e42'), '#1b2838'),
+    ("Steam's bar, on", ('#17283b', '#30b9ff', '#9d66ff', '#dfcaff', '#1a2e42'), '#1b2838'),
+    ('Panel and Bracer pages', ('#111e2c', '#30b9ff', '#a675ff', '#a675ff', '#1a2e42'), '#111e2c'),
+    ('Monitor header (white mark)', ('#000000', '#ffffff', '#ffffff', '#ffffff', '#000000'), '#3a4a5a'),
 ]
 MARK = VARIANTS[-1][0]   # drawn as the Monitors helper does: white, as opaque as it is bright
 SIZES = (128, 64, 32, 16)
 
 
 def recolour(svg, colours):
-    for role, colour in zip(app_icon.ROLE_COLOURS, colours):
-        svg = re.sub(re.escape(role), colour, svg, flags=re.IGNORECASE)
-    return svg
+    replacements = dict(zip(app_icon.ROLE_COLOURS, colours))
+    return re.sub('|'.join(replacements), lambda match: replacements[match[0].lower()], svg, flags=re.IGNORECASE)
 
 
 def preview(svg, out):
@@ -111,8 +110,8 @@ def main(argv=None):
     if not used & {'blue', 'accent'}:
         print('Note: no blue (#30b9ff) or accent (#9d66ff): it will not take the theme\'s colours, '
               'and Steam\'s bar cannot grey it out when off.')
-    if 'face' not in used:
-        print('Note: no face colour (#17283b): on the monitors\' header the whole icon shows as one white shape.')
+    if not used & {'face', 'background'}:
+        print('Note: no face or background swatch. On the monitors\' header, fixed colours show by brightness.')
     for note in notes:
         print('Left out (draws nothing): %s' % note)
     if args.preview and not preview(data.decode('utf-8'), args.preview):

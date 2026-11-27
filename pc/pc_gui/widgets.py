@@ -8,20 +8,21 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayo
 from customization import CLASSIC_COLORS
 
 
+ICON_COLOURS = ('blue', 'accent', 'surface-raised', 'text', 'surface')
+
+
 def themed_svg(template, colors):
     """Recolor the FrameWork mark with the same validated palette as the UI."""
-    for key in ('blue', 'accent', 'surface-raised', 'text'):
+    for key in ICON_COLOURS:
         if not isinstance(colors.get(key), str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', colors[key]):
             raise ValueError('Invalid icon palette')
     replacements = {'#30b9ff': colors['blue'], '#9d66ff': colors['accent'],
-                    '#17283b': colors['surface-raised'], '#dfcaff': colors['text']}
+                    '#17283b': colors['surface-raised'], '#dfcaff': colors['text'],
+                    '#101c2b': colors['surface']}
     # The icon's role colours (framework/app_icon.py): whichever of them the icon uses.
     if '<svg' not in template:
         raise ValueError('Unexpected icon template')
-    svg = template
-    for old, new in replacements.items():
-        svg = re.sub(re.escape(old), new, svg, flags=re.IGNORECASE)
-    return svg
+    return re.sub('|'.join(replacements), lambda match: replacements[match[0].lower()], template, flags=re.IGNORECASE)
 
 
 def render_icon(svg):

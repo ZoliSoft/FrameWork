@@ -16,6 +16,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from pc_gui.bridge import FrameBridge  # noqa: E402
 from pc_gui.frame_link import FrameLink  # noqa: E402
 from pc_gui.offline import OfflineFrame, OfflineSync, queueable  # noqa: E402
+from pc_gui.theme import ThemeMixin  # noqa: E402
+from customization import CLASSIC_COLORS, save_theme  # noqa: E402
 
 HOST = 'steamos@frame'
 
@@ -29,6 +31,34 @@ def frame_state():
 
 
 class OfflineStoreTests(unittest.TestCase):
+    def test_new_theme_survives_restart_and_syncs_with_an_older_frame(self):
+        store = OfflineFrame(self.path)
+        arg = {'name': 'Ocean dusk', 'colors': dict(CLASSIC_COLORS, accent='#804822')}
+        store.queue(HOST, 'save_theme', arg)
+        provisional = store.pending[0]['arg']['create_id']
+        # Saved, then chosen with Save theme choice: the choice names the provisional id.
+        store.queue(HOST, 'set_theme', {'theme': provisional})
+        self.assertEqual(store.shown(HOST, offline=True)['config']['modules']['customization']['theme'], provisional)
+        store = OfflineFrame(self.path)
+        confirmed = frame_state()
+        custom = confirmed['config']['modules']['customization'] = {'theme': 'classic'}
+        # A Frame running an earlier release allocates its own profile id.
+        actual = save_theme(custom, arg['name'], arg['colors'])
+        sync = SimpleNamespace(window=SimpleNamespace(_offline_frame=store, frame_host=HOST), start=Mock(), sent=0)
+        sync._answered = OfflineSync._answered.__get__(sync)
+        with patch('pc_gui.offline.frame_link') as link:
+            sync._answered(store.first(HOST), HOST, 0, {'ok': False, 'error': 'A theme already has that name'})
+            host, req, checked = link.return_value.call.call_args.args
+            self.assertEqual((host, req['action']), (HOST, 'get_state'))
+            checked(0, {'ok': True, 'value': confirmed})
+        self.assertEqual(store.pending, [{'action': 'set_theme', 'arg': {'theme': actual}}])
+        self.assertEqual(store.shown(HOST)['config']['modules']['customization']['theme'], actual)
+        custom['theme'] = actual
+        OfflineSync._answered(sync, store.first(HOST), HOST, 0, {'ok': True, 'value': confirmed})
+        again = OfflineFrame(self.path)
+        self.assertEqual(again.pending, [])
+        self.assertEqual(again.state['config']['modules']['customization'], custom)
+
     def test_the_status_checks_settings_reach_the_remembered_state(self):
         store = OfflineFrame(self.path)
         config = {'modules': {'dock_folders': {'icon_size': 'large'}, 'customization': {'theme': 'hev'}}}
@@ -162,7 +192,8 @@ class OfflineBridgeTests(unittest.TestCase):
         self.view.page.return_value = self.page
         self.window = SimpleNamespace(frame_host=HOST, _offline_frame=self.store, frame_view=self.view, preview_view=None,
                                       _frame_online=True, _set_frame_status=Mock(), _battery=None,
-                                      _theme_from_state=Mock(), message=Mock())
+                                      _apply_config_theme=Mock(), _theme_from_state=Mock(), message=Mock())
+        self.window._frame_state_changed = lambda serial, online: setattr(self.window, '_frame_online', online)
         self.bridge = SimpleNamespace(window=self.window, view=self.view, _state_loaded=False, _refresh_pending=False,
                                       pending=set(), _run=Mock())
         self.companion = {'vr': {'values': {'multilink': True, 'osc': False}, 'held': []}}
@@ -205,9 +236,9 @@ class OfflineBridgeTests(unittest.TestCase):
         self.assertEqual(self.store.pending, [{'action': 'set_icon_size', 'arg': {'size': 'small'}}])
         self.assertIn('FrameWorkUI.receive(9,', self.scripts()[0])
 
-    def ask(self, ident, action, **arg):
+    def ask(self, ident, rpc, **arg):
         self.page.reset_mock()
-        self.bridge.request(json.dumps({'id': ident, 'action': action, 'arg': arg}))
+        self.bridge.request(json.dumps({'id': ident, 'action': rpc, 'arg': arg}))
 
     def answer(self, ident):
         """The reply just delivered for `ident`."""
@@ -219,6 +250,30 @@ class OfflineBridgeTests(unittest.TestCase):
         self.bridge._finished(ident, code, {'ok': True, 'value': value} if code == 0 else None, action, {'id': ident, 'action': action, 'arg': arg})
 
     FRAME_VR = {'eye_tracking': True, 'dominant_eye': 1, 'foveated_sharpening': True}
+
+    def test_offline_theme_stays_applied_through_refresh_and_reconnection(self):
+        self.window._frame_online = False
+        self.ask(1, 'set_theme', theme='hev')
+        self.assertEqual(self.answer(1)['value']['config']['modules']['customization']['theme'], 'hev')
+        config = self.window._apply_config_theme.call_args.args[0]
+        self.assertEqual(config['modules']['customization']['theme'], 'hev')
+        state = frame_state()
+        state['config']['modules']['customization'] = {'theme': 'classic'}
+        self.bridge._deliver(2, {'ok': True, 'value': state})
+        self.assertEqual(self.window.frame_config['modules']['customization']['theme'], 'hev')
+        self.assertEqual(self.window._theme_from_state.call_args.args[0], self.answer(2)['value'])
+        win = Mock(frame_host=HOST, _offline_frame=self.store, frame_version='1.0.1')
+        status = {'ok': True, 'value': {**state, 'version':'1.0.1',
+                                       'battery': {'percent': 80, 'charging': False, 'plugged': False}}}
+        ThemeMixin._theme_finished(win, 0, status, HOST, self.store.revision)
+        self.assertEqual(win.apply_theme.call_args.args[0], 'HEV')
+        self.assertEqual(OfflineFrame(self.store.path).shown(HOST)['config']['modules']['customization']['theme'], 'hev')
+        # A status poll that started before the acknowledgement cannot restore classic.
+        self.store.revision += 1
+        with patch('pc_gui.theme.QTimer.singleShot') as retry:
+            ThemeMixin._theme_finished(win, 0, status, HOST, self.store.revision - 1)
+        retry.assert_called_once()
+        win.apply_theme.assert_called_once()
 
     def frame_tweaks(self, **more):
         # (The Frame cannot reach this PC while it is not streaming.)
@@ -257,6 +312,42 @@ class OfflineBridgeTests(unittest.TestCase):
         self.assertEqual(self.answer(7), {'ok': False, 'error': self.companion})
         self.from_frame(8, 'tweaks_status', self.frame_tweaks())
         self.assertEqual(self.answer(8)['value']['error'], self.companion)
+
+    def test_tweaks_offline_edits_survive_restart_and_keep_the_controls_reply_shape(self):
+        state = frame_state()
+        state['config']['modules']['controls'] = {'screenshots': {'folder': '~/Photos', 'to_pc': False}}
+        self.store.remember(HOST, state)
+        self.window._frame_online = False
+        self.ask(1, 'controls_status')
+        self.assertEqual(self.answer(1)['value']['settings']['screenshots']['folder'], '~/Photos')
+        self.ask(2, 'set_controls', changes=[[['screenshots', 'to_pc'], True]])
+        self.ask(3, 'set_controls', changes=[[['osc', 'host'], '192.0.2.1'], [['osc', 'port'], 9010]])
+        self.ask(4, 'set_controls', changes=[[['osc', 'port'], 9011]])
+        self.assertEqual(self.answer(4)['value']['settings']['osc']['port'], 9011)
+        self.ask(5, 'set_controls', changes=[[['osc', 'port'], -1]])
+        self.assertFalse(self.answer(5)['ok'])
+        again = OfflineFrame(self.store.path)
+        settings = again.controls_status(HOST)['settings']
+        self.assertEqual(settings['screenshots'], {'folder': '~/Photos', 'to_steam': True, 'to_pc': True})
+        self.assertEqual(settings['osc']['host'], '192.0.2.1')
+        self.assertEqual(again.pending[0]['arg']['changes'],
+                         [[['screenshots', 'to_pc'], True], [['osc', 'host'], '192.0.2.1'], [['osc', 'port'], 9011]])
+        self.bridge._run.assert_not_called()
+
+    def test_first_connection_bar_edits_and_legacy_version_cache(self):
+        self.window._frame_online = False
+        self.ask(1, 'get_state')
+        self.assertTrue(self.answer(1)['value']['bar_defaults'])
+        self.ask(2, 'set_strip_item', item='wifi', enabled=False)
+        self.assertFalse(self.answer(2)['value']['config']['modules']['control_strip']['items']['wifi'])
+        self.ask(3, 'panel_action', action='stripPlace', place=3)
+        self.assertEqual(self.answer(3)['value']['panel_state']['stripDock'], 3)
+        self.store.remember(HOST, {**frame_state(), 'version': '1.2.3'})
+        self.assertFalse(self.store.shown(HOST)['config']['modules']['control_strip']['items']['wifi'])
+        self.store.remember_version(HOST, '1.2.4')
+        again = OfflineFrame(self.store.path)
+        self.assertEqual(again.known_version(HOST), '1.2.4')
+        self.assertIsNone(again.known_version('steamos@other'))
 
     def test_steamvr_settings_can_be_changed_while_the_frame_is_away(self):
         self.store.remember(HOST, frame_state())
@@ -316,6 +407,9 @@ class OfflineSyncTests(unittest.TestCase):
         store.queue(HOST, 'set_icon_size', {'size': 'small'})
         store.queue(HOST, 'panel_action', {'action': 'wrist', 'side': 9})
         store.queue(HOST, 'set_hide_over_pc_tabs', {'enabled': False})
+        tweaks = {'changes': [[['screenshots', 'folder'], '~/VRShots'], [['osc', 'port'], 9012]]}
+        store.queue(HOST, 'set_controls', tweaks)
+        store.queue(HOST, 'set_strip_item', {'item': 'audio', 'enabled': False})
         # A stand-in for ssh: records each request; the Frame refuses the out-of-range Bracer change.
         log = root / 'sent.jsonl'
         fake = root / 'ssh'
@@ -343,9 +437,13 @@ class OfflineSyncTests(unittest.TestCase):
         sent = [json.loads(line) for line in log.read_text().splitlines()]
         self.assertEqual([(item['action'], item['arg']) for item in sent], [
             ('set_icon_size', {'size': 'small'}), ('panel_action', {'action': 'wrist', 'side': 9}),
-            ('set_hide_over_pc_tabs', {'enabled': False})])
+            ('set_hide_over_pc_tabs', {'enabled': False}), ('set_controls', tweaks),
+            ('set_strip_item', {'item': 'audio', 'enabled': False})])
+        saved = OfflineFrame(store.path)
+        self.assertEqual(saved.controls_status(HOST)['settings']['osc']['port'], 9012)
+        self.assertFalse(saved.state['config']['modules']['control_strip']['items']['audio'])
         self.assertEqual(store.pending, [])
-        self.assertIn('did not take 1 of 3 changes', window.message.setText.call_args.args[0])
+        self.assertIn('did not take 1 of 5 changes', window.message.setText.call_args.args[0])
         self.assertIn('Choose a place on the arm', window.message.setText.call_args.args[0])
         for bridge in bridges:
             bridge.refresh.assert_called_once()

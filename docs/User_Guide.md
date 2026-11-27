@@ -31,7 +31,7 @@ If you already use the PC Companion, its **Updates → Install FrameWork** actio
 
 ### Set up the PC Companion
 
-The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd desktop session, and OpenSSH for connecting to the Frame. It brings its own Python, Qt and prebuilt Monitors helper. For Monitors, the PC still needs a supported desktop portal, PipeWire, Vulkan and SteamVR. [Monitors design and requirements](MULTI_MONITOR_DESIGN.md)
+The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd desktop session, and OpenSSH for connecting to the Frame. It brings its own Python, Qt and prebuilt Monitors helper. For Monitors, the PC still needs a supported desktop portal, PipeWire, Vulkan and SteamVR. See [Monitors](#monitors).
 
 1. Download `FrameWork-PC.AppImage` and `SHA256SUMS` from the same release. From the download folder, verify and run the installer as your desktop user.
 
@@ -45,13 +45,18 @@ The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd deskto
 
 2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC Companion → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
 3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
-4. After connecting, use **Systems** to edit the Panel, Bar, Bracers or Visor. The VR Preview reflects the active Frame configuration. **Settings → FrameWork** contains shared settings. **Settings → PC Companion** contains connection, directories, backups, Monitors and other workstation controls.
+4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → FrameWork** contains shared settings. **Settings → PC Companion** contains connection, directories, backups and other workstation controls. **About** lists the versions, license and repository.
 
 ![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
 
 The Dashboard shows connection and battery status and can show more modules. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
 
 Under **Settings → PC Companion → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
+
+### Test the PC Companion on Windows
+
+Use the [Windows installation guide](WINDOWS_INSTALL.md) for the source-based test and the Windows
+installer checklist.
 
 ## Panel, apps and folders
 
@@ -91,7 +96,7 @@ Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC C
 
 Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, choose its modules, then set their placement, opacity and visibility. Visor content stays fixed in your field of view. **Move Modules** lets you arrange cards in the headset.
 
-- Set the **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
+- Choose **Bind** and press the controller buttons together, then release them. Hold this **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
 - Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and use the calibration controls before relying on gaze. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
 - The Visor’s FrameWork button can open its own Panel. The dashboard Panel and the wrist Panel are independent surfaces.
 
@@ -112,12 +117,13 @@ Enable modules in the Frame’s **Settings → General** or the PC app’s **Set
 | Tweaks | Exposes supported SteamVR options, including streaming and eye-tracking settings. Some headset-side settings apply only during streaming or to the next stream. |
 | Monitors | Manages streamed physical and virtual PC displays on supported Linux systems. |
 
-In **Customization**, preview a theme and apply it when ready. The PC app and FrameWork surfaces follow the active palette. **Apply System-Wide** extends a supported theme to more Steam surfaces. The **Keyboard** settings configure SteamVR’s keyboard styling. Select **Off** to return that keyboard to its usual appearance. Place custom startup WebM videos or splash PNGs in the applicable configured folders, then preview and select them in Customization.
+In **Customization**, selecting a theme previews it; the save button applies it. This works the same in the headset and on the PC. While the Frame is away, the PC keeps theme changes and sends them when the Frame reconnects. **Edit Theme** groups each theme’s colors by what they paint: FrameWork and SteamVR, FrameWork controls, the keyboard, and the Room View tint. The PC app and FrameWork surfaces follow the active palette. **Apply System-Wide** extends a supported theme to more Steam surfaces. The **Keyboard** settings configure SteamVR’s keyboard styling. Select **Off** to return that keyboard to its usual appearance. Place custom startup WebM videos or splash PNGs in the applicable configured folders, then preview and select them in Customization.
 
 ![Customization settings showing the active Frame theme](images/customization.png)
 
-The optional Cooling controller is installed separately and requires sudo. If you use it, select
-**Stock**, then restore Valve’s stock fan service before uninstalling FrameWork. [Cooling setup and checks](COOLING_FIRST_TEST.md)
+The optional Cooling controller is installed separately and requires sudo. Install it on the Frame with
+`sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh`. If you use it, select
+**Stock**, then restore Valve’s stock fan service before uninstalling FrameWork:
 
 ```sh
 sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh --restore-stock
@@ -133,9 +139,9 @@ In **Utilities**:
 
 ### Monitors
 
-With SteamVR closed, open **Settings → PC Companion → Monitors** and turn on **Start Monitors with SteamVR** and **PC Capture Service**. Enable **Frame Integration** in **Settings → FrameWork → Monitors**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+With SteamVR closed, open **Systems → Monitors → PC Capture** and turn on **Start Monitors with SteamVR** and **PC Capture Service**. Enable **Frame Integration** in **Systems → Monitors → Frame Integration**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
-Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. Virtual displays and controller input depend on the Linux compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources. [Monitors requirements and design](MULTI_MONITOR_DESIGN.md)
+Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. Virtual displays and controller input depend on the Linux compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
 
 ## Configuration and backups
 
@@ -188,4 +194,4 @@ To stop it temporarily, run `systemctl --user stop framework.service`. Select **
 
 ### Remove FrameWork from the Frame
 
-Download `uninstall.sh` and `SHA256SUMS` from the same release. Verify the download, then run `bash uninstall.sh` as `steamos`. This removes the user service and installed files and preserves your layout and pairing. If you installed the optional Cooling controller, restore Valve’s stock fan service first. [Release assets](https://github.com/ZoliSoft/FrameWork/releases) · [Cooling setup and recovery](COOLING_FIRST_TEST.md)
+Download `uninstall.sh` and `SHA256SUMS` from the same release. Verify the download, then run `bash uninstall.sh` as `steamos`. This removes the user service and installed files and preserves your layout and pairing. If you installed the optional Cooling controller, restore Valve’s stock fan service first. [Release assets](https://github.com/ZoliSoft/FrameWork/releases) · [Cooling controller](#modules-and-customization)

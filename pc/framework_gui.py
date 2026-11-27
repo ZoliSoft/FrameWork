@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import (SHARED_PAGE_TABS, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
                            TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
@@ -44,6 +44,7 @@ from pc_gui.widgets import (ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COL
                             set_pill, setting_row, settle_grid, themed_svg)  # noqa: F401
 from pc_gui.bridge import FrameBridge  # noqa: F401
 from pc_gui.install_dialog import FrameInstallDialog  # noqa: F401
+from pc_gui.offline import THEME_ACTIONS, offline_frame
 from pc_gui.saved_theme import saved_theme
 from pc_gui.placement import ensure_window_rule
 from pc_gui.dashboard import DashboardMixin
@@ -97,7 +98,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.latest_release_versions = None
         self.update_targets = frozenset()
         self.offered_targets = frozenset()
-        self.frame_version = None
+        self.frame_version = offline_frame(self).known_version(self.frame_host)
         self.pc_version = SOURCE_VERSION
         self.connect_dialog = None
         self.first_run = not GUI_FILE.exists()  # nothing was ever set up here: the guided connection opens
@@ -124,8 +125,12 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._frame_folder_pending = None
         self.frame_listing = None
         self._build()
+        self._refresh_update_offer()
         self._refresh_pc_files()
         self.apply_theme(self.theme_name, self.colors, save=saved is not None)
+        store = offline_frame(self)
+        if store.has_pending(self.frame_host) and any(item['action'] in THEME_ACTIONS for item in store.pending):
+            self._apply_config_theme(store.shown(self.frame_host, offline=True)['config'])
         self.status_timer = QTimer(self)
         self.status_timer.timeout.connect(self.refresh_status)
         self.status_timer.start(5000)
@@ -240,7 +245,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tweaks_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
-                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page()}
+                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
+                 TAB_ABOUT: self._about_page()}
         # In the user's order; dragging a tab moves it, and the order is kept for the next start.
         self.tab_pages = {}
         for key in self.tab_order:

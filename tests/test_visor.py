@@ -261,6 +261,24 @@ class RestingTest(unittest.IsolatedAsyncioTestCase):
 
 
 class VisorServiceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_bind_reads_overlapping_buttons_and_ignores_the_press_used_to_start(self):
+        grip = MonitorGripInput()
+        grip.connected = True
+        def feed(hand, button, down):
+            grip.ingest({'type': 'update_component_states', 'device': '/user/hand/' + hand,
+                         'components': {'/input/' + button + '/click': down}})
+        feed('right', 'trigger', True)
+        task = asyncio.create_task(grip.capture_chord())
+        await asyncio.sleep(0)
+        feed('right', 'trigger', False)
+        feed('left', 'grip', True)
+        feed('right', 'a', True)
+        feed('left', 'grip', False)
+        self.assertFalse(task.done())
+        feed('right', 'a', False)
+        self.assertEqual(await task, ['left.grip', 'right.a'])
+        self.assertIsNone(grip.chord_listener)
+
     async def test_rpc_and_chord(self):
         with tempfile.TemporaryDirectory() as directory:
             app = FrameWork(Store(Path(directory) / 'layout.json'))

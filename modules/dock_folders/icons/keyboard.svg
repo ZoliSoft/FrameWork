@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Keyboard</title>
+  <defs>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="1"
+      gradientTransform="matrix(36 0 0 20 14 22)">
+      <stop offset="0%" stop-color="#30b9ff"/>
+      <stop offset="100%" stop-color="#9d66ff"/>
+    </linearGradient>
+  </defs>
+  <g id="artwork" inkscape:groupmode="layer" inkscape:label="Module artwork">
+    <g id="keyboard" fill="none" stroke="url(#mark)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path id="case" d="M14 22h36v20H14z"/>
+      <path id="key-1" d="M20 28h2"/>
+      <path id="key-2" d="M27 28h2"/>
+      <path id="key-3" d="M34 28h2"/>
+      <path id="key-4" d="M41 28h2"/>
+      <path id="spacebar" d="M22 36h20"/>
+    </g>
+  </g>
+</svg>

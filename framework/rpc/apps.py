@@ -53,7 +53,6 @@ class AppsActions:
                                json.dumps(self.state(), ensure_ascii=False) + ')')
             await self.send_js('bar', self.bar_state_js())
             await self.overlay.send_state(self.state())
-        self.reports += 1
         return {'ok': True}
 
     @rpc_action('activate_member', which=('main',))

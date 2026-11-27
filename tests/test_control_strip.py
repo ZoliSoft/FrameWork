@@ -135,17 +135,17 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import patch
         from framework import stream_indicator
         self.assertEqual(stream_indicator.parse_hosts([
-            {'name': 'Veratus-PC', 'id': '5780172204865573184', 'status': 'Connected', 'vr': True},
+            {'name': 'Desk-PC', 'id': '5780172204865573184', 'status': 'Connected', 'vr': True},
             {'name': 'Laptop', 'id': '12', 'status': 'Offline', 'vr': True},
             {'name': 'Deck', 'id': '13', 'status': 'Connected', 'vr': False},
             {'name': 'Bad', 'id': '1; alert(1)', 'status': 'Connected', 'vr': True}]),
-            [{'name': 'Veratus-PC', 'id': '5780172204865573184', 'online': True},
+            [{'name': 'Desk-PC', 'id': '5780172204865573184', 'online': True},
              {'name': 'Laptop', 'id': '12', 'online': False}])
         async def hosts():
-            return [{'name': 'Veratus-PC', 'id': '57', 'online': True}]
+            return [{'name': 'Desk-PC', 'id': '57', 'online': True}]
         with patch('framework.server.read_hosts', hosts):
             status = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
-        self.assertEqual(status['stream']['hosts'], [{'name': 'Veratus-PC', 'id': '57', 'online': True}])
+        self.assertEqual(status['stream']['hosts'], [{'name': 'Desk-PC', 'id': '57', 'online': True}])
         self.assertFalse(status['stream']['active'])
         started = []
         async def start(client):
@@ -164,7 +164,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         async def evaluate(tab, expression):
             sent.append(expression)
             if expression == stream_indicator.HOSTS_EXPRESSION:
-                return [{'name': 'Veratus-PC', 'id': '57', 'status': 'Connected', 'vr': True},
+                return [{'name': 'Desk-PC', 'id': '57', 'status': 'Connected', 'vr': True},
                         {'name': 'Laptop', 'id': '12', 'status': 'Offline', 'vr': True}]
             return True
         async def shared():
@@ -173,7 +173,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
             for bad, message in (('abc', 'Choose a PC'), ('99', 'not paired'), ('12', 'not available')):
                 with self.assertRaisesRegex(ValueError, message):
                     await stream_indicator.start_stream(bad)
-            self.assertEqual((await stream_indicator.start_stream('57'))['name'], 'Veratus-PC')
+            self.assertEqual((await stream_indicator.start_stream('57'))['name'], 'Desk-PC')
         self.assertEqual(sent[-1], '(() => { SteamClient.Apps.StreamGame(250820, "57", -1); return true; })()')
 
     async def test_volume_actions_are_validated(self):

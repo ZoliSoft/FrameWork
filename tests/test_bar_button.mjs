@@ -80,10 +80,11 @@ test('drawIcon: one copy in bar.js and the panel; role colours as variables, ids
     ['defs', {}, [['linearGradient', {id:'fw'}, [['stop', {offset:'0', 'stop-color':'#30b9ff'}, []], ['stop', {offset:'1', 'stop-color':'#9d66ff'}, []]]]]],
     ['path', {d:'M0 0H64', fill:'#17283b', stroke:'url(#fw)'}, []],
     ['use', {href:'#fw'}, []],
-    ['path', {d:'M1 1', fill:'#ff8800', stroke:'#dfcaff'}, []]]];
+    ['path', {d:'M1 1', fill:'#ff8800', stroke:'#dfcaff'}, []],
+    ['path', {d:'M2 2H8', fill:'#101c2b'}, []]]];
   const first = drawIcon(make('svg'), tree), second = drawIcon(make('svg'), tree);
   assert.equal(first.attributes.get('fill'), 'none', 'what the root sets, its children inherit');
-  const [defs, ring, use, other] = first.children;
+  const [defs, ring, use, other, background] = first.children;
   const gradient = defs.children[0];
   assert.match(gradient.attributes.get('id'), /^fw-fwi\d+$/);
   assert.notEqual(gradient.attributes.get('id'), second.children[0].children[0].attributes.get('id'), 'each copy its own ids');
@@ -94,6 +95,7 @@ test('drawIcon: one copy in bar.js and the panel; role colours as variables, ids
   assert.equal(ring.attributes.get('fill'), 'var(--fw-icon-face,#17283b)');
   assert.equal(other.attributes.get('fill'), '#ff8800', 'other colours as drawn');
   assert.equal(other.attributes.get('stroke'), 'var(--fw-icon-edge,#dfcaff)');
+  assert.equal(background.attributes.get('fill'), 'var(--fw-icon-background,#101c2b)');
 });
 
 test('tray buttons are found by tooltip, hidden only with the menu mounted, and pressed in place', () => {
@@ -109,7 +111,7 @@ test('tray buttons are found by tooltip, hidden only with the menu mounted, and 
       style:{setProperty:(k, v) => style.set(k, v), removeProperty:k => style.delete(k), get display() { return style.get('display'); }}};
   };
   const room = makeButton('Toggle Room View', true), play = makeButton('Playspace Menu'),
-    stream = makeButton('Streaming from Veratus-PC'), launch = makeButton('Launch Program');
+    stream = makeButton('Streaming from Desk-PC'), launch = makeButton('Launch Program');
   let buttons = [launch, room, play, stream];
   const document = {querySelectorAll: () => buttons};
   const calls = [], hidden = new Map([[play, {value:'', priority:''}]]);
@@ -128,7 +130,7 @@ test('tray buttons are found by tooltip, hidden only with the menu mounted, and 
   api.reportTray(found);
   assert.deepEqual(calls[0], ['tray', {room_view:{present:true, active:true, label:'', icon:[]},
     playspace:{present:true, active:false, label:'', icon:[]},
-    streaming:{present:true, active:false, label:'Streaming from Veratus-PC', icon:[]}}]);
+    streaming:{present:true, active:false, label:'Streaming from Desk-PC', icon:[]}}]);
   api.reportTray(found);
   assert.equal(calls.length, 1, 'unchanged tray state is not re-sent');
   assert.equal(api.pressTray('playspace'), true);

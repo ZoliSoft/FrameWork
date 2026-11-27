@@ -19,7 +19,6 @@ OWNED_URL = re.compile(r'^/communityitemscache/startupmovies/[A-Za-z0-9_.-]+\.we
 ITEM_ID = re.compile(r'^[1-9][0-9]{0,19}$')
 ITEM_ASSET = re.compile(r'^(items/[A-Za-z0-9_./-]+|https://[a-z0-9.-]+\.steamstatic\.com/[A-Za-z0-9_./%-]+)$')
 CDN = re.compile(r'^https://[a-z0-9.-]+\.steamstatic\.com/[A-Za-z0-9_./-]*/$')
-ASSET_KIND = 'startupmovies'  # Steam's community item asset folder for startup movies
 
 # Locates Steam's customization store (and its CDN config) once per Steam session, by the
 # store's own unminified method names; only modules whose source names them are required.

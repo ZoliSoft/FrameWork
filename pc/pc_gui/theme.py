@@ -13,7 +13,7 @@ from .common import (BACKGROUND_POLL_SECONDS, ICON_TEMPLATE,
 from .frame_link import frame_link
 from .offline import offline_frame, offline_sync
 from .saved_theme import install_icon, save_theme
-from .widgets import action_icon, render_icon, themed_svg
+from .widgets import ICON_COLOURS, action_icon, render_icon, themed_svg
 
 
 
@@ -89,7 +89,7 @@ class ThemeMixin:
     """Part of the PC app's Window (framework_gui.py)."""
 
     def _apply_icon(self, colors, persist):
-        palette = tuple(colors[key] for key in ('blue', 'accent', 'surface-raised', 'text'))
+        palette = tuple(colors[key] for key in ICON_COLOURS)
         if palette != self._icon_palette:
             icon = render_icon(themed_svg(ICON_TEMPLATE.read_text('utf-8'), colors))
             self.setWindowIcon(icon)
@@ -278,10 +278,16 @@ class ThemeMixin:
         self._set_frame_status(self.connection_label.text() == 'Connected', self._battery)
         self._update_dashboard_widgets()
 
-    def _theme_from_state(self, state):
+    def _apply_config_theme(self, config):
         try:
-            name, colors = parse_frame_theme(json.dumps(state['config']).encode())
-            self.apply_theme(name, colors, save=True)
+            name, colors = parse_frame_theme(json.dumps(config).encode())
+        except (ValueError, KeyError, TypeError):
+            return
+        self.apply_theme(name, colors, save=True)
+
+    def _theme_from_state(self, state):
+        self._apply_config_theme(state['config'])
+        try:
             custom = state['config']['modules']['customization']
             folders_changed = False
             for kind, field in (('transfer', 'transfer_folder'), ('logs', 'logs_folder'),
@@ -314,12 +320,14 @@ class ThemeMixin:
             return
         self._theme_polled = now
         host = self.frame_host
+        revision = offline_frame(self).revision
         self.theme_request = frame_link(self).call(host, {'id': 1, 'action': 'desktop_status', 'arg': {}},
-                                                   lambda code, reply: self._theme_finished(code, reply, host), 5000)
+                                                   lambda code, reply: self._theme_finished(code, reply, host, revision), 5000)
 
-    def _theme_finished(self, code, reply, host):
+    def _theme_finished(self, code, reply, host, revision):
         self.theme_request = None
-        if host != self.frame_host:
+        store = offline_frame(self)
+        if host != self.frame_host or (code == 0 and revision != store.revision):
             QTimer.singleShot(0, self.refresh_theme)
             return
         try:
@@ -328,12 +336,19 @@ class ThemeMixin:
             config, name, colors, battery, version = parse_frame_status(reply)
             self._frame_state_changed(frame_state_serial(reply))
             first = self.frame_config is None
-            self.frame_config = config
-            offline_frame(self).remember_config(host, config)
+            if store.host != host or store.state is None:
+                store.remember(host, {'config': config, 'version': version})
+            else:
+                store.remember_config(host, config)
             if version != self.frame_version:
                 frame_link(self).updated(host)
-            self.frame_version = version
+            store.remember_version(host, version)
+            self.frame_version = store.known_version(host)
             self._refresh_update_offer()
+            self.frame_config = config
+            if store.has_pending(host):
+                self.frame_config = store.shown(host, {'config': config})['config']
+                name, colors = parse_frame_theme(json.dumps(self.frame_config).encode())
             self.apply_theme(name, colors, save=True)
             self._set_frame_status(True, battery)
             if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
@@ -344,10 +359,9 @@ class ThemeMixin:
                 # arrive, not at the next 15-second refresh.
                 self.refresh_dashboard_widgets()
         except (ValueError, KeyError, TypeError, RuntimeError):
-            self.frame_version = None
-            self._refresh_update_offer()
             self._set_frame_status(False)
             self._frame_state_changed(None, online=False)
+            self._refresh_update_offer()
 
     def _frame_state_changed(self, serial, online=True):
         """Keeps the embedded Frame Controls page in step with the headset: a changed state
@@ -362,7 +376,7 @@ class ThemeMixin:
         if not self.frame_view or not self._frame_view_ready:
             self._frame_serial = serial if online else None
             return
-        if was_online is not None and was_online != online:
+        if was_online != online:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.connection?.(' + json.dumps(online) + ')')
             if self.preview_view:
                 self.preview_view.page().runJavaScript('window.FrameWorkUI?.connection?.(' + json.dumps(online) + ')')

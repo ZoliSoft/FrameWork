@@ -494,7 +494,7 @@ remains open. It also carries everything from v1.0.22 to v1.0.28 below.
   the new tray not starting). The copy stays as `framework-pc.previous`.
 - Behind the scenes: tests run on GitHub for every push (CI), one command moves the version
   everywhere, static checks run with the tests, and the PC app names its tabs instead of numbering
-  them. [Roadmap v0.6](FrameWork_Master_Roadmap_v0.6.md) has the improvement plan.
+  them.
 
 # FrameWork v1.0.28 (development): The PC Bracer preview keeps facing the Bracer
 
@@ -572,15 +572,11 @@ from the app); hardware acceptance remains open.
   button's position on the arm, as in the 3D preview and the headset.
 - **Large files split** (no behaviour change): the service's RPC actions in `framework/rpc/`, the
   PC app in `pc/pc_gui/`, the panel script built from `modules/dock_folders/ui/`, and the native
-  panel's parts in `native/overlay/`. See
-  [the pass notes](history/DESKTOP_AND_BRACER_PASS_2026-11-20.md).
+  panel's parts in `native/overlay/`.
 - Also since 1.0.22's first notes: the Bracer settings overhaul (named rails, the layout grid, Add
   Buttons), Dashboard switches, and the PC app's idle CPU (about 19.5% → 0.1–0.3% of a core).
 
 # FrameWork v1.0.22 (development): Quiet networking, backups, passthrough and Chaperone
-
-November 12 review: deployed development source; hardware acceptance remains open.
-See the [roadmap of the time](history/FrameWork_Master_Roadmap_v0.5.md) and [state receipt](history/STATE_REVIEW_2026-11-12.md).
 
 - **Names: FrameWork Panel, FrameWork Bracer and FrameWork Command Bar.** The wrist menu is now
   the Bracer and the Control Bar the Command Bar everywhere they are named (settings, SteamVR's
@@ -747,7 +743,7 @@ See the [roadmap of the time](history/FrameWork_Master_Roadmap_v0.5.md) and [sta
   bar. Dashboard: Connections shows status pills; Desktop Capture and the Tweaks widget use the
   Frame's words (Ready, Starting, Running, Stuck); widget readings load as soon as the Frame
   answers instead of after 15 seconds; the widgets' remove button shows its ×.
-- **Wrist menu (D-027):** pressing the wrist button extends module buttons down the arm (Apps,
+- **Wrist menu:** pressing the wrist button extends module buttons down the arm (Apps,
   Cooling, Diagnostics and Settings by default; choose which and their order in Settings > Wrist
   Button > Arm Buttons). Touching one raises its module (Settings too) in a panel standing on the
   arm; touching it again, or the module's close button, lowers it back in. Panel Input chooses
@@ -797,7 +793,7 @@ See the [roadmap of the time](history/FrameWork_Master_Roadmap_v0.5.md) and [sta
 - **Dialogs stay on the panel:** confirmations such as Exit FrameWork are centred on the visible
   panel, not the whole page behind it (which can be wider or taller with the Control Bar).
 
-- **Wrist button (first step, D-026):** FrameWork's icon, in the current theme, on the back of
+- **Wrist button (first step):** FrameWork's icon, in the current theme, on the back of
   the left controller (the right in Settings). It shows only while its face is turned toward
   you, within a viewing angle set in Settings, and is pressed by touching it with the tip of
   the other controller: no laser, so a running game keeps its input. Touches count only while

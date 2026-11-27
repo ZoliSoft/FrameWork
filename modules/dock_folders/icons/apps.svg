@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Apps</title>
+  <defs>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="1"
+      gradientTransform="matrix(30 0 0 30 17 17)">
+      <stop offset="0%" stop-color="#30b9ff"/>
+      <stop offset="100%" stop-color="#9d66ff"/>
+    </linearGradient>
+  </defs>
+  <g id="artwork" inkscape:groupmode="layer" inkscape:label="Module artwork">
+    <g id="app-grid" transform="translate(7.7 7.7) scale(0.76)" fill="none" stroke="url(#mark)"
+      stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path id="tile-top-left" d="M17 17h12v12H17z"/>
+      <path id="tile-top-right" d="M35 17h12v12H35z"/>
+      <path id="tile-bottom-left" d="M17 35h12v12H17z"/>
+      <path id="tile-bottom-right" d="M35 35h12v12H35z"/>
+    </g>
+  </g>
+</svg>

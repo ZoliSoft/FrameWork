@@ -1,4 +1,4 @@
-// Built by tools/build_main_ui.py from modules/dock_folders/ui/. Edit those files, not this one.
+// Built by tools/build_main_ui.py from modules/dock_folders/ui/ and icons/.
   // ── ui/00-start.js ──
 /* FrameWork panel in Steam's main overlay. All nodes are owned by this module. */
 (() => {
@@ -7,6 +7,18 @@
   // Where this script was loaded from: the PC's Bracer preview runs a second copy of it.
   const SELF_SRC = document.currentScript?.src || '';
   const PANEL = '@panel';
+  const MODULE_ARTWORK = {
+    "module:home": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","gradientUnits":"userSpaceOnUse","x1":"0","y1":"0","x2":"1","y2":"1","gradientTransform":"matrix(30 0 0 30 17 17)"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"id":"app-grid","transform":"translate(7.7 7.7) scale(0.76)","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[["path",{"id":"tile-top-left","d":"M17 17h12v12H17z"},[]],["path",{"id":"tile-top-right","d":"M35 17h12v12H35z"},[]],["path",{"id":"tile-bottom-left","d":"M17 35h12v12H17z"},[]],["path",{"id":"tile-bottom-right","d":"M35 35h12v12H35z"},[]]]]]]]],
+    "module:cooling": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"transform":"translate(7.7 7.7) scale(0.76)"},[["circle",{"id":"fan-ring","cx":"32","cy":"32","r":"24","fill":"none","stroke":"url(#mark)","stroke-width":"3"},[]],["path",{"id":"blade-top","d":"M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z","fill":"url(#mark)"},[]],["path",{"id":"blade-right","d":"M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z","fill":"url(#mark)","transform":"rotate(120 32 32)"},[]],["path",{"id":"blade-left","d":"M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z","fill":"url(#mark)","transform":"rotate(240 32 32)"},[]],["circle",{"id":"fan-hub","cx":"32","cy":"32","r":"4","fill":"var(--fw-surface)","stroke":"url(#mark)","stroke-width":"2"},[]]]]]]]],
+    "module:diagnostics": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"transform":"translate(7.7 7.7) scale(0.76)"},[["path",{"id":"heartbeat-line","d":"M7 33h10l6-11 8 22 7-16 4 5h15","fill":"none","stroke":"url(#mark)","stroke-width":"4.5","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]]]],
+    "module:devices": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"bluetooth-mark","d":"M22 23l20 18-10 9V14l10 9-20 18","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]],
+    "module:controls": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"direction-pad","d":"M25 13h14v12h12v14H39v12H25V39H13V25h12z","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linejoin":"round"},[]],["path",{"id":"arrows","d":"M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z","fill":"url(#mark)"},[]]]]]],
+    "module:screens": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"screen-and-stand","d":"M14 17h36v25H14z M26 48h12 M32 42v6","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]],
+    "module:customization": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"transform":"translate(7.7 7.7) scale(0.76)"},[["path",{"id":"palette-outline","d":"M32 9C19 9 9 19 9 32s10 23 23 23h5c5 0 7-4 4-8-2-3 0-6 4-6h5c8 0 12-5 12-12C62 18 48 9 32 9Z","fill":"none","stroke":"url(#mark)","stroke-width":"3.5","stroke-linejoin":"round"},[]],["circle",{"id":"paint-well-left","cx":"20","cy":"32","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-upper-left","cx":"26","cy":"20","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-upper-right","cx":"40","cy":"18","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-right","cx":"50","cy":"29","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-lower","cx":"30","cy":"44","r":"3","fill":"url(#mark)"},[]]]]]]]],
+    "module:tweaks": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"wrench","d":"M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]],
+    "module:manage": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"gear-outline","d":"M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z","fill":"none","stroke":"url(#mark)","stroke-width":"2.5","stroke-linejoin":"round","transform":"translate(0 -3) scale(.84) translate(6 6)"},[]],["circle",{"id":"gear-center","cx":"32","cy":"32","r":"5.5","fill":"none","stroke":"url(#mark)","stroke-width":"2.5"},[]]]]]],
+    "module:accessibility": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","gradientUnits":"userSpaceOnUse","x1":"0","y1":"0","x2":"1","y2":"1","gradientTransform":"matrix(36 0 0 20 14 22)"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"id":"keyboard","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[["path",{"id":"case","d":"M14 22h36v20H14z"},[]],["path",{"id":"key-1","d":"M20 28h2"},[]],["path",{"id":"key-2","d":"M27 28h2"},[]],["path",{"id":"key-3","d":"M34 28h2"},[]],["path",{"id":"key-4","d":"M41 28h2"},[]],["path",{"id":"spacebar","d":"M22 36h20"},[]]]]]]]],
+  };
   // ── ui/01-styles.js ──
   const css = `
   #framework-main{--fw-accent:var(--fw-theme-accent,#a675ff);--fw-accent-soft:var(--fw-theme-accent-soft,#7050b8);
@@ -63,8 +75,8 @@
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
   /* FrameWork's icon (drawIcon): its role colours as the theme's surface and accent. */
-  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent);
-    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent)}
+  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent-blue);
+    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent);--fw-icon-background:var(--fw-surface-raised)}
   #framework-main .fw-chip .fw-symbol{width:var(--fw-chip-icon,20px);height:var(--fw-chip-icon,20px);flex:0 0 var(--fw-chip-icon,20px)}
   #framework-main button.fw-chip[aria-pressed=true]{background:var(--fw-accent-soft);border-color:var(--fw-accent)}
   #framework-main button.fw-chip:disabled{opacity:.5}
@@ -687,7 +699,6 @@
   #framework-main .fw-theme-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-theme-edited{flex:0 0 15px;width:15px;height:15px;color:var(--fw-accent)}
   #framework-main .fw-theme-swatches .fw-theme-tint{margin-left:5px;box-shadow:0 0 0 2px var(--fw-surface),0 0 0 3px #ffffff59}
-  #framework-main .fw-theme-color-tint{grid-column:1/-1}
   #framework-main .fw-group .fw-ignored-card{margin:0;border:0;border-radius:0;background:transparent}
   #framework-main .fw-arm-row .fw-compact{width:38px;min-width:38px;min-height:36px;padding:0}
   #framework-main .fw-size-choices{display:flex;gap:2px}
@@ -934,7 +945,7 @@
   function markup(el) {
     if (el.matches?.(LIVE_PARTS) || el.querySelector?.(LIVE_PARTS)) return null;
     const html = el.outerHTML;
-    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph') : null;
+    return typeof html === 'string' ? html.replace(/fw-glyph-\d+/g, 'fw-glyph').replace(/-fwi\d+/g, '-fwi') : null;
   }
   function adopt(kept, fresh, moved) {
     if (fresh.fwClick) kept.fwClick = fresh.fwClick;
@@ -1009,12 +1020,12 @@
     return el;
   }
   // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
-  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
-  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // drawn into `svg` with its role colours as CSS variables so each place themes it,
+  // and its ids made unique to this copy. (Kept the same in
   // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
   let iconCopies = 0;
   function drawIcon(svg, tree) {
-    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge', '#101c2b':'background'};
     const suffix = '-fwi' + (++iconCopies);
     const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
       roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
@@ -1043,8 +1054,12 @@
     if (kind !== 'trash' && !PLAIN_GLYPHS.has(kind)) svg.appendChild(svgNode('path',
       {d:'M20 3H44L61 20V44L44 61H20L3 44V20Z',fill:'var(--fw-surface)',
         stroke:`url(#${id})`,'stroke-width':'3'}));
-    // Module tab drawings fill the whole square; shrink them to sit inside the octagon.
-    const target = ['apps', 'fan', 'heartbeat', 'palette'].includes(kind)
+    const artwork = MODULE_ARTWORK[kind];
+    if (artwork) {
+      svg.appendChild(drawIcon(svgNode('g'), artwork));
+      return svg;
+    }
+    const target = kind === 'apps'
       ? svg.appendChild(svgNode('g', {transform:'translate(7.7 7.7) scale(0.76)'})) : svg;
     const paths = {
       lock:'M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5',
@@ -1060,7 +1075,6 @@
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
       pencil:'M18 46l3-11 19-19 8 8-19 19z M37 19l8 8 M21 35l8 8',
-      wrench:'M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z',
       bluetooth:'M22 23l20 18-10 9V14l10 9-20 18',
       keyboard:'M14 22h36v20H14z M20 28h2 M27 28h2 M34 28h2 M41 28h2 M22 36h20',
       mouse:'M22 26a10 10 0 0 1 20 0v12a10 10 0 0 1-20 0z M32 16v10',
@@ -1069,7 +1083,6 @@
       speaker:'M18 27h7l10-8v26l-10-8h-7z M41 25a10 10 0 0 1 0 14',
       phone:'M24 14h16v36H24z M30 45h4',
       computer:'M15 18h34v22H15z M26 46h12 M32 40v6',
-      monitor:'M14 17h36v25H14z M26 48h12 M32 42v6',
       search:'M39 28a11 11 0 1 1-22 0a11 11 0 1 1 22 0z M36 36l11 11',
       wifi:'M14 29a26 26 0 0 1 36 0 M20 36a17 17 0 0 1 24 0 M26 43a8 8 0 0 1 12 0 M32 49v.5',
       airplane:'M32 13c2 0 3 2 3 5v9l14 8v4l-14-4v8l5 4v3l-8-2-8 2v-3l5-4v-8l-14 4v-4l14-8v-9c0-3 1-5 3-5z',
@@ -1110,29 +1123,7 @@
       haptic_face:'M14 26h36v9a7 7 0 0 1-7 7H21a7 7 0 0 1-7-7z M21 34h2 M31 34h2 M41 34h2',
       haptic_glove:'M24 48V31l-5-8 M24 31V17 M30 30V13 M36 30V15 M42 32V21 M24 48h16l2-16 M24 42h18',
     };
-    if (kind === 'heartbeat') {
-      target.appendChild(svgNode('path', {d:'M7 33h10l6-11 8 22 7-16 4 5h15',fill:'none',
-        stroke:`url(#${id})`,'stroke-width':'4.5','stroke-linecap':'round','stroke-linejoin':'round'}));
-    } else if (kind === 'palette') {
-      target.appendChild(svgNode('path', {d:'M32 9C19 9 9 19 9 32s10 23 23 23h5c5 0 7-4 4-8-2-3 0-6 4-6h5c8 0 12-5 12-12C62 18 48 9 32 9Z',
-        fill:'none',stroke:`url(#${id})`,'stroke-width':'3.5','stroke-linejoin':'round'}));
-      for (const [cx,cy] of [[20,32],[26,20],[40,18],[50,29],[30,44]])
-        target.appendChild(svgNode('circle', {cx,cy,r:3,fill:`url(#${id})`}));
-    } else if (kind === 'dpad') {
-      // Controls: a D-pad, its outline at the other module drawings' weight, an arrow in each arm.
-      target.appendChild(svgNode('path', {d:'M25 13h14v12h12v14H39v12H25V39H13V25h12z',fill:'none',
-        stroke:`url(#${id})`,'stroke-width':'4','stroke-linejoin':'round'}));
-      target.appendChild(svgNode('path', {d:'M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z',
-        fill:`url(#${id})`}));
-    } else if (kind === 'fan') {
-      target.appendChild(svgNode('circle', {cx:32,cy:32,r:24,fill:'none',stroke:`url(#${id})`,
-        'stroke-width':'3'}));
-      for (const angle of [0, 120, 240]) target.appendChild(svgNode('path',
-        {d:'M30 28C22 27 19 19 23 15C29 10 38 17 36 29Z',fill:`url(#${id})`,
-          transform:`rotate(${angle} 32 32)`}));
-      target.appendChild(svgNode('circle', {cx:32,cy:32,r:4,fill:'var(--fw-surface)',
-        stroke:`url(#${id})`,'stroke-width':'2'}));
-    } else if (kind === 'gear') {
+    if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.
       svg.appendChild(svgNode('path', {d:'M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z',
         fill:'none',stroke:`url(#${id})`,'stroke-width':'2.5','stroke-linejoin':'round',transform:'translate(0 -3) scale(.84) translate(6 6)'}));
@@ -1191,17 +1182,17 @@
   }
   function batteryMeter(percent, charging, plugged) {
     const wrap = node('span', null, 'fw-battery-chip');
-    const low = percent <= 20 && !charging;
+    const low = percent != null && percent <= 20 && !charging;
     const meter = node('span', null, 'fw-battery-meter' + (low ? ' fw-low' : ''));
     meter.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 4; index++) {
       const slice = node('span', null, 'fw-battery-segment');
-      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, (percent - index * 25) * 4))}%`);
+      slice.style.setProperty('--fw-battery-fill', `${Math.max(0, Math.min(100, ((percent ?? 0) - index * 25) * 4))}%`);
       meter.appendChild(slice);
     }
     const mark = powerMark(charging, plugged);
     append(wrap, ...(mark ? [mark] : []), meter,
-      node('span', `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
+      node('span', percent == null ? '—' : `${percent}%`, 'fw-battery fw-battery-percent' + (low ? ' fw-low' : '')));
     return wrap;
   }
   // Collapsed cards are remembered on this device.
@@ -1714,7 +1705,7 @@
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   async function refreshStrip(fresh = false) {
-    if (stripLoading || !visible || !stripEnabled()) return;
+    if (stripLoading || !visible || !stripEnabled() || frameOffline) return;
     stripLoading = true;
     const reply = await call('strip_status', {fresh});
     stripLoading = false;
@@ -1761,7 +1752,7 @@
     if (target === 'manage') { if (!desktopControls) refreshMonitorService(); refreshTweaks(); }
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') refreshTweaks();
+    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
@@ -1789,7 +1780,7 @@
       stripArmed = ''; act();
     }, 'fw-strip-btn' + (on ? ' fw-on' : '') + (armed ? ' fw-armed' : ''));
     if (shapes?.length) btn.replaceChildren(glyph(kind, shapes, fill));
-    btn.disabled = disabled || stripBusy === kind;
+    btn.disabled = disabled || stripBusy === kind || (desktopPreview && frameOffline);
     if (on !== undefined) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     return btn;
   }
@@ -1833,7 +1824,7 @@
     // Usable to start a stream too, when Steam knows a PC that can stream VR here.
     const present = !!tray.streaming?.present || !!status.stream?.hosts?.length;
     const fill = !present ? 'var(--fw-inactive)' : links >= 2 ? 'var(--fw-accent)' : 'var(--fw-accent-blue)';
-    const label = !present ? 'Not streaming from a PC' :
+    const label = desktopPreview && frameOffline ? 'PC Streaming' : !present ? 'Not streaming from a PC' :
       `${tray.streaming?.label || 'PC streaming'}${links >= 2 ? ' · Multi-Link' : links === 1 ? ' · single link' : ''}`;
     const btn = stripButton('stream_pc', label, present && (streamLive(status) || stripCard === 'stream'),
       () => { toggleCard('stream'); stopArmed = false; updateStrip(); }, '', !present, tray.streaming?.icon, fill);
@@ -1994,7 +1985,7 @@
   }
   function notesButton(status) {
     const notes = status.notifications || {}, unread = notes.unread || 0;
-    const label = !notes.available ? 'Notifications are unavailable' :
+    const label = desktopPreview && frameOffline ? 'Notifications' : !notes.available ? 'Notifications are unavailable' :
       unread ? `Notifications: ${unread} unread` : 'Notifications';
     const open = stripCard === 'notes';
     const btn = stripButton('bell', label, open, () => {
@@ -2087,8 +2078,9 @@
   function panelControls(selected=true) {
     const native = window.frameworkPanel;
     if (native) return selected?selectedBracerHost(native):native;
-    const saved = snapshot?.panel_state;
-    if (!window.FrameWorkDesktop || !saved?.available) return null;
+    const saved = snapshot?.panel_state || {};
+    const barSetup = desktopPanelSetup === 'bar' && (frameOffline || snapshot?.bar_defaults);
+    if (!window.FrameWorkDesktop || (!saved.available && !barSetup)) return null;
     const host={remote:true, attached:!!saved.attached, stripDetached:!!saved.stripDetached,
       stripDock:Number.isInteger(saved.stripDock) ? saved.stripDock : -1, stripSized:!!saved.stripSized,
       zoomLevel:typeof saved.zoom === 'number' ? saved.zoom : 0,
@@ -2125,6 +2117,7 @@
     if (clockElement.textContent !== text) { clockElement.textContent = text; clockElement.parentElement?.setAttribute?.('aria-label', 'Time ' + text); }
   }
   function renderStrip() {
+    const preview = desktopPreview && frameOffline;
     const status = stripStatus || {};
     const strip = node('div', null, 'fw-strip');
     strip.dataset.fwComponent = 'framework.control_strip';
@@ -2142,57 +2135,57 @@
     // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
     const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
     const batteryScale = BATTERY_SIZES[batterySize()];
-    const batteryShown = stripItem('battery') && status.battery?.percent != null;
+    const batteryShown = stripItem('battery') && (preview || status.battery?.percent != null);
     const tabHeight = Math.ceil(Math.max(28, clockElement ? clockHeight : 0, batteryShown ? 28 * batteryScale : 0));
     strip.fwVars = {'--fw-clock-font':clockFont + 'px', '--fw-clock-h':clockHeight + 'px', '--fw-tab-h':tabHeight + 'px',
       '--fw-battery-scale':String(batteryScale)};
     for (const [name, value] of Object.entries(strip.fwVars)) strip.style.setProperty(name, value);
     if (window.frameworkPanel) setVar(document.documentElement, '--fw-tab-h', tabHeight + 'px');
-    const battery = status.battery;
-    const batteryChip = stripItem('battery') && battery?.percent != null ? (() => {
+    const battery = status.battery || {};
+    const batteryChip = batteryShown ? (() => {
       const power = batteryMeter(battery.percent, battery.charging, battery.plugged);
       power.className += ' fw-strip-tab';
       power.dataset.fwBatterySize = batterySize();
-      power.title = `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
+      power.title = preview ? 'Frame battery' : `Frame battery ${battery.percent}% · ${battery.state}`; power.setAttribute('aria-label', power.title);
       return power;
     })() : null;
     const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
-    const hasAudio=stripItem('audio')&&(audio||status.microphone?.available||status.audio_mirror?.available);
+    const hasAudio=stripItem('audio')&&(preview||audio||status.microphone?.available||status.audio_mirror?.available);
     {
       const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
       const airplane = radios.airplane === true;
-      if ('wifi' in radios && stripItem('wifi')) {
+      if ((preview || 'wifi' in radios) && stripItem('wifi')) {
         const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
         const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
-        const wifi = stripButton('wifi', !radios.wifi ? 'Wi-Fi off' : strength ?
+        const wifi = stripButton('wifi', preview ? 'Wi-Fi' : !radios.wifi ? 'Wi-Fi off' : strength ?
           `Wi-Fi on · ${strength} signal (${Math.round(status.wifi_signal)} dBm)` : 'Wi-Fi on', radios.wifi,
           () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
           radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
         if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
         strip.appendChild(wifi);
       }
-      if (bt?.available && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
-        `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt.enabled,
+      if ((preview ? devicesEnabled() : bt?.available) && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
+        preview ? 'Bluetooth' : `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt?.enabled,
         () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ('airplane' in radios && stripItem('airplane')) strip.appendChild(stripButton('airplane',
-        airplane ? 'Airplane mode on' : 'Airplane mode off',
+      if ((preview || 'airplane' in radios) && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        preview ? 'Airplane Mode' : airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
         airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
       if (hasAudio) {
         const speaker = stripButton(audio?.muted ? 'speaker_off' : 'speaker',
-          audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
+          preview?'Audio controls':audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
         speaker.replaceChildren(speakerGlyph(audio||{volume:0,muted:false}));
         speaker.dataset.fwVolumeLevel = audio?.muted ? 'muted' : String(volumeLevel(audio?.volume||0));
         strip.appendChild(speaker); speakerButton = speaker;
       }
-      if (tray.room_view?.present && stripItem('room_view')) strip.appendChild(stripButton('room_view',
-        tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view.active,
-        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view.icon));
-      if (tray.playspace?.present && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
-        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace.icon));
+      if ((preview || tray.room_view?.present) && stripItem('room_view')) strip.appendChild(stripButton('room_view',
+        preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
+        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon));
+      if ((preview || tray.playspace?.present) && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
+        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
-    if (status.pc_stuck) {
+    if (!preview && status.pc_stuck) {
       const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
@@ -2205,9 +2198,10 @@
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         loose, () => barHost.strip(!loose)));
     }
-    if (stripItem('notifications') && status.notifications) strip.appendChild(notesButton(status));
+    if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
+    if (preview) return strip;
     if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
     if (hasAudio && stripCard === 'volume' && status.audio_mirror?.available) strip.appendChild(mirrorRow(status.audio_mirror));
     if (hasAudio && stripCard === 'volume' && status.microphone?.available) strip.appendChild(micRow(status.microphone));
@@ -2265,6 +2259,10 @@
     const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    const controls = state.config.modules.controls;
+    if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
+      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
+    }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
     if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
     if (page === 'cooling' && !coolingEnabled()) page = firstPage();
@@ -2272,7 +2270,7 @@
     if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
     if (page === 'devices' && !devicesEnabled()) page = firstPage();
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !screensEnabled()) page = firstPage();
+    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
@@ -3274,6 +3272,12 @@
     });
   }
   function renderScreens() {
+    if (desktopControls) {
+      switchSetting('Frame Integration', screensEnabled(), enabled =>
+        request('set_module_enabled', {module_id:'screens', enabled}),
+        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      if (!screensEnabled() || frameOffline) return;
+    }
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
     const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};
@@ -3468,7 +3472,8 @@
     const others = [auxApp.running || auxApp.enabled ? 'Frame Aux Shortcuts' : '',
       knockApp.running || knockApp.registered ? 'KnockThru' : ''].filter(Boolean);
     const auxLive = live.aux || {};
-    if (!live.available) statusBanner('off', 'Controls is not built on this Frame',
+    if (status.offline) statusBanner('off', 'Frame disconnected');
+    else if (!live.available) statusBanner('off', 'Controls is not built on this Frame',
       'Reinstall FrameWork on the Frame: it builds Controls with the native panel.');
     else if (!live.running) statusBanner('off', 'Waiting for SteamVR', 'Controls starts with SteamVR.');
     else if (auxLive.conflict) statusBanner('warn', 'Frame Aux Shortcuts has the aux button',
@@ -3714,7 +3719,7 @@
   function renderControlIntegration(section) {
     // (Called for screenshots, then the integrations: one notice while their settings load.)
     if(!controlsStatus){if(!controlsLoading)refreshControls();if(section==='screenshots')statusBanner('off','Reading screenshot and integration settings…');return;}
-    if(controlsStatus.error){if(section==='screenshots')statusBanner('off','Screenshot and integration settings unavailable',controlsStatus.error);return;}
+    if(controlsStatus.error){if(section==='screenshots')statusBanner('off',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
     if(!conf?.screenshots)return;
     if(section==='screenshots')group('Screenshots',()=>{
@@ -3950,28 +3955,52 @@
       if (themeDraft.builtin) dialog.appendChild(node('p', saved?.edited ?
         'Built-in theme, edited. Reset to Default brings back its own colors.' :
         'Built-in theme. Your changes are kept apart, and Reset to Default undoes them.', 'fw-muted'));
-      const colors = node('div', null, 'fw-theme-colors');
+      const colorSections = [
+        ['FrameWork & SteamVR', ['accent', 'blue', 'surface', 'surface-raised', 'control-hover', 'selected', 'inactive']],
+        ['FrameWork controls', ['accent-soft', 'control', 'border', 'focus', 'scroll-thumb', 'text']],
+        ['Keyboard', Object.keys(KEYBOARD_COLORS).map(role => 'keyboard-' + role)],
+        ['Room View', ['passthrough']]
+      ];
       const gridSwatches = {};
-      for (const [key,label] of Object.entries(THEME_LABELS)) {
-        const color = action(null, () => { themeColorKey = themeColorKey === key ? '' : key; render(); },
-          'fw-theme-color' + (key === 'passthrough' ? ' fw-theme-color-tint' : ''));
-        color.setAttribute('aria-label', 'Pick ' + label + ' color');
-        color.setAttribute('aria-pressed', String(themeColorKey === key));
-        const swatch = gridSwatches[key] = node('span', null, 'fw-theme-swatch');
-        swatch.style.backgroundColor = themeDraft.colors[key];
-        append(color, swatch, node('span', key === 'passthrough' ? 'Passthrough tint' : label));
-        colors.appendChild(color);
+      let pickerSection;
+      const colorLabel = key => THEME_LABELS[key] || KEYBOARD_COLORS[key.slice('keyboard-'.length)][0];
+      const draftColor = key => key.startsWith('keyboard-')
+        ? keyboardColor({}, key.slice('keyboard-'.length), themeDraft.colors) : themeDraft.colors[key];
+      for (const [title, keys] of colorSections) {
+        const section = node('section');
+        section.setAttribute('aria-label', title);
+        section.appendChild(node('h3', title, 'fw-section'));
+        if (title === 'Keyboard' && Object.keys(keyboardSettings().colors).length) {
+          section.appendChild(node('p', 'Custom colors on the Keyboard tab override their matching theme colors.', 'fw-muted'));
+        }
+        const grid = node('div', null, 'fw-theme-colors');
+        for (const key of keys) {
+          const label = colorLabel(key);
+          const color = action(null, () => { themeColorKey = themeColorKey === key ? '' : key; render(); }, 'fw-theme-color');
+          color.setAttribute('aria-label', 'Pick ' + (title === 'Keyboard' ? 'keyboard ' + label.toLowerCase() : label) + ' color');
+          color.setAttribute('aria-pressed', String(themeColorKey === key));
+          const swatch = gridSwatches[key] = node('span', null, 'fw-theme-swatch');
+          swatch.style.backgroundColor = draftColor(key);
+          grid.appendChild(append(color, swatch, node('span', key === 'passthrough' ? 'Passthrough tint' : label)));
+        }
+        if (keys.includes(themeColorKey)) pickerSection = section;
+        dialog.appendChild(append(section, grid));
       }
-      dialog.appendChild(colors);
-      if (themeColorKey) {
+      if (pickerSection) {
         // The passthrough tint is a hue alone: SteamVR keeps no saturation or brightness for it.
         const key = themeColorKey, hueOnly = key === 'passthrough';
         const picker = node('div', null, 'fw-color-picker');
         const sample = node('span', null, 'fw-theme-swatch');
-        sample.style.backgroundColor = themeDraft.colors[key];
+        const current = draftColor(key);
+        sample.style.backgroundColor = current;
         picker.appendChild(append(node('div', null, 'fw-picker-head'),
-          append(node('strong', hueOnly ? 'Passthrough tint' : THEME_LABELS[key] + ' color'), sample),
+          append(node('strong', hueOnly ? 'Passthrough tint' : colorLabel(key) + ' color'), sample),
           action('Done', () => { themeColorKey = ''; render(); })));
+        if (key.startsWith('keyboard-') && themeDraft.colors[key]) {
+          const role = key.slice('keyboard-'.length);
+          const linked = KEYBOARD_FOLLOWS[role] ? KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0] : THEME_LABELS[KEYBOARD_COLORS[role][1]];
+          picker.appendChild(action('Follow ' + linked, () => { delete themeDraft.colors[key]; render(); }));
+        }
         if (hueOnly) picker.appendChild(node('p', 'The room view takes the hue alone.', 'fw-muted'));
         const presetGrid = node('div', null, 'fw-color-presets');
         const presets = hueOnly ? Array.from({length:12}, (_, index) => hslToHex(index * 30, 100, 50)) :
@@ -3982,11 +4011,11 @@
           const choice = action(null, () => { themeDraft.colors[key] = preset; render(); }, 'fw-color-choice');
           choice.style.backgroundColor = preset;
           choice.setAttribute('aria-label', 'Choose color ' + preset);
-          choice.setAttribute('aria-pressed', String(themeDraft.colors[key] === preset));
+          choice.setAttribute('aria-pressed', String(current === preset));
           presetGrid.appendChild(choice);
         }
         picker.appendChild(presetGrid);
-        const values = hueOnly ? [hexToHsl(themeDraft.colors[key])[0], 100, 50] : hexToHsl(themeDraft.colors[key]);
+        const values = hueOnly ? [hexToHsl(current)[0], 100, 50] : hexToHsl(current);
         const sliders = node('div', null, 'fw-color-sliders');
         const ranges = [[0,'Hue',360],[1,'Intensity',100],[2,'Brightness',100]];
         for (const [index,label,max] of hueOnly ? ranges.slice(0, 1) : ranges) {
@@ -3998,14 +4027,14 @@
             const next = hslToHex(...values);
             themeDraft.colors[key] = next;
             sample.style.backgroundColor = next;
-            gridSwatches[key].style.backgroundColor = next;
+            for (const [role, swatch] of Object.entries(gridSwatches)) swatch.style.backgroundColor = draftColor(role);
             applyTheme();
           });
           range.addEventListener('change', releaseRender);
           sliders.appendChild(append(node('label', null), node('span', label), range));
         }
         picker.appendChild(sliders);
-        dialog.appendChild(picker);
+        pickerSection.appendChild(picker);
       }
       const deleting = !!themeDraft.id && themeDeleteConfirm === themeDraft.id;
       const resetting = !!saved?.edited && themeResetConfirm === saved.id;
@@ -4031,7 +4060,7 @@
         const draft = themeDraft;
         const reply = await request('save_theme', {id:draft.id,name:draft.name.trim(),colors:draft.colors});
         if (!reply) return;
-        themePreview = draft.id || reply.themes?.at(-1)?.id || '';
+        themePreview = draft.id || reply.themes?.find(theme => theme.name === draft.name.trim())?.id || '';
         themeDraft = null; themeColorKey = ''; themeModalOpen = false; themeResetConfirm = ''; render();
         refreshAppearance();
       }, !themeDraft.name.trim())), ...[remove].filter(Boolean)));
@@ -4383,8 +4412,10 @@
         saveButton('Save theme choice', async () => {
           const theme = themePreview;
           if (!theme) return;
-          themePreview = '';
-          if (await request('set_theme', {theme})) refreshAppearance();
+          if (await request('set_theme', {theme})) {
+            if (themePreview === theme) themePreview = '';
+            render(); refreshAppearance();
+          }
         }, !previewing || !!themeDraft));
     }, previewing ? 'Previewing ' + (themes.find(theme => theme.id === themePreview)?.name || '') + ' · save to keep' : '');
     group('', () => {
@@ -4466,14 +4497,20 @@
     return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, ...saved,
       colors:{...(saved.colors || {})}};
   }
-  function keyboardColor(keyboard, role) {
-    if (KEYBOARD_FOLLOWS[role]) return keyboard.colors[role] || keyboardColor(keyboard, KEYBOARD_FOLLOWS[role]);
+  function keyboardColor(overrides, role, theme) {
+    const chosen = overrides[role] || theme['keyboard-' + role];
+    if (chosen) return chosen;
+    if (KEYBOARD_FOLLOWS[role]) return keyboardColor(overrides, KEYBOARD_FOLLOWS[role], theme);
+    const source = KEYBOARD_COLORS[role][1];
+    return theme[source] || THEME_DEFAULTS[source];
+  }
+  function activeKeyboardColor(keyboard, role) {
     const theme = snapshot.themes?.find(item => item.id === currentTheme())?.colors || {};
-    return keyboard.colors[role] || theme[KEYBOARD_COLORS[role][1]] || THEME_DEFAULTS[KEYBOARD_COLORS[role][1]];
+    return keyboardColor(keyboard.colors, role, theme);
   }
   // The preview's look, worked out as keyboard_theme.js does for Steam's keyboard.
   function keyboardLook(keyboard) {
-    const color = role => keyboardColor(keyboard, role);
+    const color = role => activeKeyboardColor(keyboard, role);
     const rgba = (hex, alpha) => `rgba(${[1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
     const lum = hex => { const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
     const hi = color('highlight'), label = color('label'), hover = color('hover'), pressed = color('pressed');
@@ -4536,8 +4573,10 @@
         pick.setAttribute('aria-label', 'Pick keyboard ' + label.toLowerCase() + ' color');
         pick.setAttribute('aria-pressed', String(keyboardColorKey === role));
         const swatch = swatches[role] = node('span', null, 'fw-theme-swatch');
-        swatch.style.backgroundColor = keyboardColor(keyboard, role);
-        const followed = keyboard.colors[role] ? 'Your color' : KEYBOARD_FOLLOWS[role] ?
+        swatch.style.backgroundColor = activeKeyboardColor(keyboard, role);
+        const theme = snapshot.themes?.find(item => item.id === currentTheme());
+        const followed = keyboard.colors[role] ? 'Your color' : theme?.colors?.['keyboard-' + role] ?
+          theme.name + ' theme' : KEYBOARD_FOLLOWS[role] ?
           'As ' + KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0].toLowerCase() : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase();
         append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label), node('span', followed, 'fw-muted')));
         grid.appendChild(pick);
@@ -4545,13 +4584,13 @@
       block(grid);
       const role = keyboardColorKey;
       if (!KEYBOARD_COLORS[role]) return;
-      const current = keyboardColor(keyboard, role);
+      const current = activeKeyboardColor(keyboard, role);
       const picker = node('div', null, 'fw-color-picker');
       const sample = node('span', null, 'fw-theme-swatch');
       sample.style.backgroundColor = current;
       picker.appendChild(append(node('div', null, 'fw-picker-head'),
         append(node('strong', KEYBOARD_COLORS[role][0] + ' color'), sample),
-        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] ? 'Use Highlight' : 'Use Theme Color',
+        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] && !snapshot.themes?.find(item => item.id === currentTheme())?.colors?.['keyboard-' + role] ? 'Use Highlight' : 'Use Theme Color',
           () => setKeyboard({colors:{[role]:null}})) : null,
           action('Done', () => { keyboardColorKey = ''; render(); })].filter(Boolean)));
       const presets = node('div', null, 'fw-color-presets');
@@ -4743,6 +4782,18 @@
     }
     return grid;
   }
+  let bindingChord = false;
+  async function bindVisorChord() {
+    if (bindingChord) return;
+    bindingChord = true; render();
+    const result = await call('visor_bind_chord', {}, 20000);
+    bindingChord = false;
+    if (!visible || page !== 'manage' || stopped ||
+        (desktopControls ? desktopPanelSetup : pageTabs.manage) !== 'visor') return;
+    if (!result.ok) { setError(/unknown action/i.test(result.error || '') ?
+      'Update FrameWork on the Frame to bind a controller chord.' : result.error || 'Could not read the controllers'); return; }
+    await setVisor({chord:{buttons:result.value}});
+  }
   function renderVisorSettings() {
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
@@ -4809,32 +4860,15 @@
         'How long it stays after you look away.');
     });
     group('Button Chord', () => {
-      const chosen = new Set(chord.buttons || []);
-      const toggleButton = id => {
-        const next = chosen.has(id) ? [...chosen].filter(b => b !== id) : [...chosen, id];
-        if (next.length >= 1 && next.length <= 4) setVisor({chord:{buttons:next}});
-      };
-      for (const hand of ['left', 'right']) {
-        const row = node('div', null, 'fw-visor-chord');
-        row.setAttribute('role', 'group'); row.setAttribute('aria-label', (hand === 'left' ? 'Left' : 'Right') + ' hand buttons');
-        for (const name of visor.buttons?.[hand] || []) {
-          const id = hand + '.' + name, on = chosen.has(id);
-          const full = !on && chosen.size >= 4, last = on && chosen.size === 1;
-          const btn = action(visorButtonName(id).replace(/^(Left|Right) /, ''), () => toggleButton(id), on ? 'fw-on' : '',
-            off || full || last);
-          btn.setAttribute('aria-label', visorButtonName(id)); btn.setAttribute('aria-pressed', String(on));
-          row.appendChild(btn);
-        }
-        setting(hand === 'left' ? 'Left Hand' : 'Right Hand', row, '', {stack:true});
-      }
+      setting('Buttons', action(bindingChord ? 'Listening…' : 'Bind', bindVisorChord, '', off || frameOffline || bindingChord),
+        bindingChord ? 'Press the controller buttons together, then release them.' :
+        (chord.buttons || []).map(visorButtonName).join(' + '));
       setting('Hold For', slideControl('Chord hold time', 0, 5, 0.1, (chord.hold_ms ?? 2000) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({chord:{hold_ms:Math.round(value * 10) * 100}}), off),
         'Instant: on as soon as every button is down.');
       setting('Turn Off After', slideControl('Turn interaction off after', 0, 120, 5, visor.idle_seconds ?? 20,
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
         'Unused this long, the controllers go back to the game.');
-      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons; the game still ' +
-        'sees them.', 'fw-muted'));
     }, 'Turns interaction on and off');
     // Every module as one row (its switch, and what it shows when on); its options open under it.
     group('Modules', () => {
@@ -5324,8 +5358,8 @@
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems; folders, backups and '+
-      'PC capture in Settings → PC Companion.','fw-muted'));
+    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
+      'Folders and backups are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -5405,11 +5439,10 @@
       ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
         {aria:`Enable ${label} module`}])));
       if(!pcSettings&&!monitorService&&!monitorServiceBusy)refreshMonitorService();
-      group('Monitors', () => {
+      if (!pcSettings) group('Monitors', () => {
         switchSetting('Frame Integration', screensEnabled(), enabled =>
           request('set_module_enabled', {module_id:'screens', enabled}),
           {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
-        if (pcSettings) return;  // the PC's own switch is in Settings → PC Companion → Monitors
         if (typeof monitorService?.enabled === 'boolean') {
           switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
             {disabled:monitorServiceBusy, hint:monitorService.note || ''});
@@ -5444,7 +5477,7 @@
           restore, backupConfirm ? action('Cancel', () => { backupConfirm = false; render(); }) : null);
       });
       }
-      group('About', () => {
+      if (!pcSettings) group('About', () => {
         const about = append(node('div', null, 'fw-about'), append(node('span', null, 'fw-set-text'),
           node('span', 'FrameWork ' + (snapshot.version || ''), 'fw-set-label'),
           node('span', window.FrameWorkDesktop ? 'Showing the Frame’s settings from this PC' : 'Running on this Frame', 'fw-set-hint')));
@@ -6163,7 +6196,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Return to Default',panel_toggle:'Toggle Panel'};
+    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','tweaks'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
@@ -6211,7 +6244,8 @@
   // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
   // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor'].includes(view)) return;
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
+    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
     if (view !== 'bracer' && desktopControls) {
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }
@@ -6512,42 +6546,42 @@
     renderedPage = page;
     const rail = node('nav', null, 'fw-rail');
     rail.setAttribute('aria-label', 'FrameWork sections');
-    const appsTab = appsEnabled() ? iconAction('apps', 'Apps', () => {
+    const appsTab = appsEnabled() ? iconAction('module:home', 'Apps', () => {
       if (collapseIfOpen(['home','add','edit','folder_edit'].includes(page))) return;
       leavePage(); page = 'home'; setModuleClosed(false); error = ''; appPickerOpen = false; locationOpen = false; render();
     }, 'fw-rail-tab' + (['home','add','edit','folder_edit'].includes(page) ? ' fw-active' : ''), 'tab') : null;
     appsTab?.setAttribute('aria-current', ['home','add','edit','folder_edit'].includes(page) ? 'page' : 'false');
-    const coolingTab = coolingEnabled() ? iconAction('fan', 'Cooling', () => {
+    const coolingTab = coolingEnabled() ? iconAction('module:cooling', 'Cooling', () => {
       if (collapseIfOpen(page === 'cooling')) return;
       leavePage(); page = 'cooling'; setModuleClosed(false); error = ''; render(); refreshCooling();
     }, 'fw-rail-tab' + (page === 'cooling' ? ' fw-active' : ''), 'tab') : null;
     coolingTab?.setAttribute('aria-current', page === 'cooling' ? 'page' : 'false');
-    const diagnosticsTab = diagnosticsEnabled() ? iconAction('heartbeat', 'Diagnostics', () => {
+    const diagnosticsTab = diagnosticsEnabled() ? iconAction('module:diagnostics', 'Diagnostics', () => {
       if (collapseIfOpen(page === 'diagnostics')) return;
       leavePage(); page = 'diagnostics'; setModuleClosed(false); error = ''; render(); refreshDiagnostics();
     }, 'fw-rail-tab' + (page === 'diagnostics' ? ' fw-active' : ''), 'tab') : null;
     diagnosticsTab?.setAttribute('aria-current', page === 'diagnostics' ? 'page' : 'false');
-    const devicesTab = devicesEnabled() ? iconAction('bluetooth', 'Devices', () => {
+    const devicesTab = devicesEnabled() ? iconAction('module:devices', 'Devices', () => {
       if (collapseIfOpen(page === 'devices')) return;
       leavePage(); page = 'devices'; setModuleClosed(false); error = ''; render(); refreshDevices();
     }, 'fw-rail-tab' + (page === 'devices' ? ' fw-active' : ''), 'tab') : null;
     devicesTab?.setAttribute('aria-current', page === 'devices' ? 'page' : 'false');
-    const controlsTab = controlsEnabled() ? iconAction('dpad', 'Controls', () => {
+    const controlsTab = controlsEnabled() ? iconAction('module:controls', 'Controls', () => {
       if (collapseIfOpen(page === 'controls')) return;
       leavePage(); page = 'controls'; setModuleClosed(false); error = ''; render(); refreshControls();
     }, 'fw-rail-tab' + (page === 'controls' ? ' fw-active' : ''), 'tab') : null;
     controlsTab?.setAttribute('aria-current', page === 'controls' ? 'page' : 'false');
-    const screensTab=screensEnabled()?iconAction('monitor','Monitors',()=>{
+    const screensTab=screensEnabled()?iconAction('module:screens','Monitors',()=>{
       if(collapseIfOpen(page==='screens'))return;
       openPage('screens');
     },'fw-rail-tab'+(page==='screens'?' fw-active':''),'tab'):null;
     screensTab?.setAttribute('aria-current',page==='screens'?'page':'false');
-    const customizationTab = customizationEnabled() ? iconAction('palette', 'Customization', () => {
+    const customizationTab = customizationEnabled() ? iconAction('module:customization', 'Customization', () => {
       if (collapseIfOpen(page === 'customization')) return;
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
-    const tweaksTab = tweaksEnabled() ? iconAction('wrench', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
+    const tweaksTab = tweaksEnabled() ? iconAction('module:tweaks', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
       if (collapseIfOpen(page === 'tweaks')) return;
       leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
@@ -6564,7 +6598,7 @@
         else await request('set_panel_attachment', {attached:!attached});
       }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
-    const settingsTab = iconAction('gear', 'FrameWork settings', () => {
+    const settingsTab = iconAction('module:manage', 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
     }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
@@ -6612,8 +6646,10 @@
     content.appendChild(header);
     updateDiagnosticsTime();
     content.appendChild(node('div', null, 'fw-home-divider'));
-    if (frameOffline) content.appendChild(node('p', 'The Frame is not answering. These are its last known settings. ' +
-      'Changes to them are kept on this PC and sent when it answers again.', 'fw-error fw-offline'));
+    if (snapshot?.bar_defaults) {
+      content.appendChild(node('p', 'Connect the Frame to read its settings. You can set up the Command Bar and theme now.', 'fw-muted'));
+      if (desktopPanelSetup !== 'bar' && page !== 'customization') return;
+    } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
     if (page === 'manage') renderSettings();
@@ -6798,13 +6834,17 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
+    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && online) refreshStrip(true);
     if (visible) render();
   }
   // The wrist's arm buttons: for each module asked for, whether it is enabled and its rail icon
   // as a standalone SVG in the theme's colours (its face left as FWSURFACE for the helper to
   // colour per look).
-  const WRIST_GLYPHS = {accessibility:'keyboard',home:'apps', cooling:'fan', diagnostics:'heartbeat', devices:'bluetooth', controls:'dpad',screens:'monitor',
-    customization:'palette', tweaks:'wrench', manage:'gear',bracer_lock:'lock',bracer_home:'reset',panel_toggle:'apps'};
+  const WRIST_GLYPHS = {
+    ...Object.fromEntries(Object.keys(MODULE_ARTWORK).map(kind => [kind.slice('module:'.length), kind])),
+    bracer_lock:'lock', bracer_home:'reset', panel_toggle:'apps',
+  };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
@@ -6813,7 +6853,8 @@
   function wristRail(pages) {
     const style = getComputedStyle(panel);
     const value = name => style.getPropertyValue(name).trim();
-    const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff'};
+    const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff',
+      '--fw-surface-raised':value('--fw-surface-raised') || '#101c2b'};
     const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
       Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
     if (key === wristRailKey) return wristRailJson;
@@ -6821,7 +6862,7 @@
     return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
       let svg = new XMLSerializer().serializeToString(glyph(WRIST_GLYPHS[target]));
       svg = svg.replace(/var\(--fw-surface\)/g, 'FWSURFACE')
-        .replace(/var\((--fw-accent-blue|--fw-accent)\)/g, (_, name) => colours[name]);
+        .replace(/var\((--fw-accent-blue|--fw-accent|--fw-surface-raised)\)/g, (_, name) => colours[name]);
       return {page:target, enabled:BRACER_QUICK[target]?true:WRIST_ENABLED[target](), svg};
     }));
   }

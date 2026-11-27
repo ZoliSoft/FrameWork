@@ -115,13 +115,17 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
+    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && online) refreshStrip(true);
     if (visible) render();
   }
   // The wrist's arm buttons: for each module asked for, whether it is enabled and its rail icon
   // as a standalone SVG in the theme's colours (its face left as FWSURFACE for the helper to
   // colour per look).
-  const WRIST_GLYPHS = {accessibility:'keyboard',home:'apps', cooling:'fan', diagnostics:'heartbeat', devices:'bluetooth', controls:'dpad',screens:'monitor',
-    customization:'palette', tweaks:'wrench', manage:'gear',bracer_lock:'lock',bracer_home:'reset',panel_toggle:'apps'};
+  const WRIST_GLYPHS = {
+    ...Object.fromEntries(Object.keys(MODULE_ARTWORK).map(kind => [kind.slice('module:'.length), kind])),
+    bracer_lock:'lock', bracer_home:'reset', panel_toggle:'apps',
+  };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
@@ -130,7 +134,8 @@
   function wristRail(pages) {
     const style = getComputedStyle(panel);
     const value = name => style.getPropertyValue(name).trim();
-    const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff'};
+    const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff',
+      '--fw-surface-raised':value('--fw-surface-raised') || '#101c2b'};
     const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
       Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
     if (key === wristRailKey) return wristRailJson;
@@ -138,7 +143,7 @@
     return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
       let svg = new XMLSerializer().serializeToString(glyph(WRIST_GLYPHS[target]));
       svg = svg.replace(/var\(--fw-surface\)/g, 'FWSURFACE')
-        .replace(/var\((--fw-accent-blue|--fw-accent)\)/g, (_, name) => colours[name]);
+        .replace(/var\((--fw-accent-blue|--fw-accent|--fw-surface-raised)\)/g, (_, name) => colours[name]);
       return {page:target, enabled:BRACER_QUICK[target]?true:WRIST_ENABLED[target](), svg};
     }));
   }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Controls</title>
+  <defs>
+    <linearGradient id="mark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#30b9ff"/>
+      <stop offset="100%" stop-color="#9d66ff"/>
+    </linearGradient>
+  </defs>
+  <g id="artwork" inkscape:groupmode="layer" inkscape:label="Module artwork">
+    <path id="direction-pad" d="M25 13h14v12h12v14H39v12H25V39H13V25h12z" fill="none"
+      stroke="url(#mark)" stroke-width="4" stroke-linejoin="round"/>
+    <path id="arrows" d="M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z"
+      fill="url(#mark)"/>
+  </g>
+</svg>

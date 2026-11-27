@@ -56,7 +56,7 @@
     .fw-bar-button:focus-visible{outline:2px solid var(--fw-puzzle-on)}
     /* The icon's role colours (framework/app_icon.py): grey when off, the theme's when on. */
     .fw-bar-button{--fw-icon-face:#17283b;--fw-icon-blue:var(--fw-puzzle-off);--fw-icon-accent:var(--fw-puzzle-off);
-      --fw-icon-edge:var(--fw-theme-inactive-edge,#aab3bf)}
+      --fw-icon-edge:var(--fw-theme-inactive-edge,#aab3bf);--fw-icon-background:var(--fw-theme-surface-raised,#101c2b)}
     .fw-bar-button[aria-pressed="true"]{--fw-icon-blue:var(--fw-theme-blue,#30b9ff);--fw-icon-accent:var(--fw-theme-accent,#9d66ff);
       --fw-icon-edge:var(--fw-theme-accent-edge,#dfcaff)}
     .fw-bar-button[aria-pressed="true"] .fw-bar-logo{filter:drop-shadow(0 0 5px var(--fw-puzzle-on))}
@@ -411,12 +411,12 @@
     render();
   }
   // FrameWork's icon (native/framework.svg) from the checked tree framework/app_icon.py makes:
-  // drawn into `svg` with its four role colours as CSS variables (--fw-icon-face, -blue, -accent,
-  // -edge) so each place themes it, and its ids made unique to this copy. (Kept the same in
+  // drawn into `svg` with its role colours as CSS variables so each place themes it,
+  // and its ids made unique to this copy. (Kept the same in
   // bar.js and ui/03-widgets.js: tests/test_bar_button.mjs compares them.)
   let iconCopies = 0;
   function drawIcon(svg, tree) {
-    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge'};
+    const roles = {'#17283b':'face', '#30b9ff':'blue', '#9d66ff':'accent', '#dfcaff':'edge', '#101c2b':'background'};
     const suffix = '-fwi' + (++iconCopies);
     const value = (name, text) => name === 'id' || name === 'href' ? text + suffix :
       roles[text] ? 'var(--fw-icon-' + roles[text] + ',' + text + ')' :
@@ -472,7 +472,7 @@
     return el;
   }
   function applyBarTheme(el) {
-    for (const name of ['accent', 'blue', 'inactive'])
+    for (const name of ['accent', 'blue', 'inactive', 'surface-raised'])
       el.style?.setProperty?.('--fw-theme-' + name, themeColors[name] || '');
   }
   function removeOwnedButtons() {

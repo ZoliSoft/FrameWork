@@ -1,7 +1,7 @@
 #pragma once
 // FrameWork's icon on the monitors' header: this PC's copy of native/framework.svg
 // (framework-template.svg, installed beside the helper's folder by install-pc.sh), rendered once
-// at start as a white mark. The face colour drops out, the other role colours are white, and any
+// at start as a white mark. The face and background drop out, the other role colours are white, and any
 // other colour shows by its brightness (framework/app_icon.py lists the roles).
 #include "screens_chrome.hpp"
 #include <QFile>
@@ -16,7 +16,8 @@ inline bool loadFrameworkIcon(const QString &path,float pixels) {
   if(!file.open(QIODevice::ReadOnly)){std::fprintf(stderr,"Screens: FrameWork icon %s is missing\n",qPrintable(path));return false;}
   QString svg=QString::fromUtf8(file.readAll());
   svg.replace("#17283b","#000000",Qt::CaseInsensitive).replace("#30b9ff","#ffffff",Qt::CaseInsensitive)
-     .replace("#9d66ff","#ffffff",Qt::CaseInsensitive).replace("#dfcaff","#ffffff",Qt::CaseInsensitive);
+     .replace("#9d66ff","#ffffff",Qt::CaseInsensitive).replace("#dfcaff","#ffffff",Qt::CaseInsensitive)
+     .replace("#101c2b","#000000",Qt::CaseInsensitive);
   QSvgRenderer renderer(svg.toUtf8());
   if(!renderer.isValid()){std::fprintf(stderr,"Screens: FrameWork icon %s is not valid SVG\n",qPrintable(path));return false;}
   screens_paint::IconMark mark;

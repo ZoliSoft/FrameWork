@@ -53,8 +53,8 @@
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
   /* FrameWork's icon (drawIcon): its role colours as the theme's surface and accent. */
-  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent);
-    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent)}
+  #framework-main .fw-framework-icon{--fw-icon-face:var(--fw-surface);--fw-icon-blue:var(--fw-accent-blue);
+    --fw-icon-accent:var(--fw-accent);--fw-icon-edge:var(--fw-accent);--fw-icon-background:var(--fw-surface-raised)}
   #framework-main .fw-chip .fw-symbol{width:var(--fw-chip-icon,20px);height:var(--fw-chip-icon,20px);flex:0 0 var(--fw-chip-icon,20px)}
   #framework-main button.fw-chip[aria-pressed=true]{background:var(--fw-accent-soft);border-color:var(--fw-accent)}
   #framework-main button.fw-chip:disabled{opacity:.5}
@@ -677,7 +677,6 @@
   #framework-main .fw-theme-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-theme-edited{flex:0 0 15px;width:15px;height:15px;color:var(--fw-accent)}
   #framework-main .fw-theme-swatches .fw-theme-tint{margin-left:5px;box-shadow:0 0 0 2px var(--fw-surface),0 0 0 3px #ffffff59}
-  #framework-main .fw-theme-color-tint{grid-column:1/-1}
   #framework-main .fw-group .fw-ignored-card{margin:0;border:0;border-radius:0;background:transparent}
   #framework-main .fw-arm-row .fw-compact{width:38px;min-width:38px;min-height:36px;padding:0}
   #framework-main .fw-size-choices{display:flex;gap:2px}

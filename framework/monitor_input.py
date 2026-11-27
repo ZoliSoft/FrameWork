@@ -22,6 +22,7 @@ import subprocess
 import time
 
 from .cdp import WebSocket
+from .visor import MAX_CHORD, pressed_buttons
 
 # The reader's mailbox at SteamVR's input server, the same for every connection and process.
 MAILBOX = 'framework_monitor_grip/frame'
@@ -40,6 +41,7 @@ class MonitorGripInput:
         self.wake = asyncio.Event()
         # Set by every controller update (the Visor's chord waits on it rather than polling).
         self.changed = asyncio.Event()
+        self.chord_listener = None
         # Connections in a row that heard nothing at all (the controllers asleep): each waits
         # twice as long before trying again, up to 16 s, instead of reconnecting every 3 s.
         self.quiet = 0
@@ -110,6 +112,44 @@ class MonitorGripInput:
                 self.hands.pop(role,None)
                 return
             hand['stick_' + axis]=value
+
+        if self.chord_listener:
+            self.chord_listener(pressed_buttons(self.hands))
+
+    async def capture_chord(self):
+        """Read one simultaneous chord, committing the largest held combination on release."""
+        if self.chord_listener:
+            raise ValueError('A chord is already being recorded')
+        if not self.connected or not self.hands:
+            raise ValueError('Wake the Frame controllers and try again')
+        result = asyncio.get_running_loop().create_future()
+        ready = not pressed_buttons(self.hands)
+        buttons = set()
+
+        def sample(held):
+            nonlocal ready, buttons
+            if result.done():
+                return
+            if held is None:
+                result.set_exception(ValueError('Controller connection lost. Try binding again.'))
+            elif not ready:
+                ready = not held
+            elif len(held) > MAX_CHORD:
+                result.set_exception(ValueError(f'Use up to {MAX_CHORD} buttons for a chord'))
+            elif not held and buttons:
+                result.set_result(sorted(buttons))
+            elif buttons <= held:
+                buttons = held
+            elif not held <= buttons:
+                result.set_exception(ValueError('Press the buttons together and release them'))
+
+        self.chord_listener = sample
+        try:
+            return await asyncio.wait_for(result, 15)
+        except TimeoutError:
+            raise ValueError('Binding timed out. Click Bind to try again.') from None
+        finally:
+            self.chord_listener = None
 
     def snapshot(self, tracked, pointer=False, distances=None):
         self.sequence += 1
@@ -237,6 +277,8 @@ class MonitorGripInput:
                     if receive:
                         receive.cancel()
                         await asyncio.gather(receive, return_exceptions=True)
+                    if self.chord_listener:
+                        self.chord_listener(None)
                     self.connected = False
                     self.hands.clear()
                     self.last_message = float('-inf')

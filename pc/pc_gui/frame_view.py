@@ -6,9 +6,9 @@ from PySide6.QtCore import QPoint, QRect, QTimer, QUrl, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QTabWidget, QVBoxLayout, QWidget
 from .bridge import FrameBridge
-from .common import HERE, SETTINGS_FRAMEWORK, SETTINGS_PC, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
 
 class FrameViewMixin:
@@ -18,12 +18,12 @@ class FrameViewMixin:
     FRAME_VIEWS = {'panel': ('Panel', 'The FrameWork Panel and its modules'),
                    'bar': ('Bar', 'The Command Bar: its items, sizes and docking'),
                    'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset'),
-                   'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view')}
+                   'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view'),
+                   'screens': ('Monitors', 'PC capture, monitor placement and Frame integration')}
 
     def _frame_panel(self):
         page = QWidget(objectName='framePage')
         layout = QVBoxLayout(page)
-        self.frame_page_layout = layout
         layout.setContentsMargins(0, 0, 0, 0)
         self.frame_view = None
         self.frame_bridge = None
@@ -46,6 +46,13 @@ class FrameViewMixin:
         self.frame_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         surface_layout.addWidget(self.frame_placeholder, 1)
         layout.addWidget(self.frame_surface, 1)
+        self.monitor_tabs = QTabWidget()
+        self.monitor_tabs.addTab(self._monitor_settings(), 'PC Capture')
+        self.monitor_frame_surface = QWidget()
+        self.monitor_tabs.addTab(self.monitor_frame_surface, 'Frame Integration')
+        self.monitor_tabs.currentChanged.connect(lambda _index: self._activate_shared_page())
+        layout.addWidget(self.monitor_tabs, 1)
+        self.monitor_tabs.hide()
         return page
 
     def _frame_view_name(self):
@@ -57,6 +64,8 @@ class FrameViewMixin:
     def _shared_surface(self):
         tab = self._current_tab()
         if tab == TAB_FRAME:
+            if self._frame_view_name() == 'screens':
+                return self.monitor_frame_surface if self.monitor_tabs.currentIndex() == 1 else None
             return self.frame_surface
         if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
@@ -76,14 +85,18 @@ class FrameViewMixin:
 
     def _activate_shared_page(self):
         tab = self._current_tab()
-        self.preview_area.setVisible(tab == TAB_FRAME)
+        monitors = tab == TAB_FRAME and self._frame_view_name() == 'screens'
+        self.monitor_tabs.setVisible(monitors)
+        self.frame_surface.setVisible(not monitors)
+        preview = tab == TAB_FRAME and not monitors
+        self.preview_area.setVisible(preview)
         if self.preview_view:
             self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
-                json.dumps(tab == TAB_FRAME) + ')')
+                json.dumps(preview) + ')')
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
-        if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_PC:
+        if monitors and self.monitor_tabs.currentIndex() == 0:
             self._refresh_monitor_service()
             self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
         if self._shared_surface() is None:
@@ -95,9 +108,10 @@ class FrameViewMixin:
         if tab == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
-            self._create_preview_view()
-            self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
-            self.preview_view.page().runJavaScript(command)
+            if preview:
+                self._create_preview_view()
+                self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
+                self.preview_view.page().runJavaScript(command)
         else:
             page = 'manage' if tab == TAB_SETTINGS else 'tweaks'
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
@@ -200,24 +214,6 @@ class FrameViewMixin:
                 QApplication.processEvents()
                 self.tabs.setCurrentIndex(selected)
             QTimer.singleShot(100, self._show_window)
-
-    def _dispose_frame_view(self):
-        if self.preview_view:
-            self.preview_bridge.stop()
-            self.preview_view.page().runJavaScript('window.FrameWorkUI?.dispose?.()')
-            self.preview_view.deleteLater()
-            self.preview_view = None
-            self.preview_bridge = None
-        if not self.frame_view:
-            return
-        self.frame_bridge.stop()
-        self.frame_view.page().runJavaScript('window.FrameWorkUI?.dispose?.()')
-        self.frame_view.deleteLater()
-        self.frame_view = None
-        self.frame_bridge = None
-        self._frame_view_ready = False
-        self.frame_placeholder.setText('Select this tab to configure the Frame.')
-        self.frame_placeholder.show()
 
     def open_frame_controls(self):
         self._activate_shared_page()

@@ -83,28 +83,52 @@
       if (themeDraft.builtin) dialog.appendChild(node('p', saved?.edited ?
         'Built-in theme, edited. Reset to Default brings back its own colors.' :
         'Built-in theme. Your changes are kept apart, and Reset to Default undoes them.', 'fw-muted'));
-      const colors = node('div', null, 'fw-theme-colors');
+      const colorSections = [
+        ['FrameWork & SteamVR', ['accent', 'blue', 'surface', 'surface-raised', 'control-hover', 'selected', 'inactive']],
+        ['FrameWork controls', ['accent-soft', 'control', 'border', 'focus', 'scroll-thumb', 'text']],
+        ['Keyboard', Object.keys(KEYBOARD_COLORS).map(role => 'keyboard-' + role)],
+        ['Room View', ['passthrough']]
+      ];
       const gridSwatches = {};
-      for (const [key,label] of Object.entries(THEME_LABELS)) {
-        const color = action(null, () => { themeColorKey = themeColorKey === key ? '' : key; render(); },
-          'fw-theme-color' + (key === 'passthrough' ? ' fw-theme-color-tint' : ''));
-        color.setAttribute('aria-label', 'Pick ' + label + ' color');
-        color.setAttribute('aria-pressed', String(themeColorKey === key));
-        const swatch = gridSwatches[key] = node('span', null, 'fw-theme-swatch');
-        swatch.style.backgroundColor = themeDraft.colors[key];
-        append(color, swatch, node('span', key === 'passthrough' ? 'Passthrough tint' : label));
-        colors.appendChild(color);
+      let pickerSection;
+      const colorLabel = key => THEME_LABELS[key] || KEYBOARD_COLORS[key.slice('keyboard-'.length)][0];
+      const draftColor = key => key.startsWith('keyboard-')
+        ? keyboardColor({}, key.slice('keyboard-'.length), themeDraft.colors) : themeDraft.colors[key];
+      for (const [title, keys] of colorSections) {
+        const section = node('section');
+        section.setAttribute('aria-label', title);
+        section.appendChild(node('h3', title, 'fw-section'));
+        if (title === 'Keyboard' && Object.keys(keyboardSettings().colors).length) {
+          section.appendChild(node('p', 'Custom colors on the Keyboard tab override their matching theme colors.', 'fw-muted'));
+        }
+        const grid = node('div', null, 'fw-theme-colors');
+        for (const key of keys) {
+          const label = colorLabel(key);
+          const color = action(null, () => { themeColorKey = themeColorKey === key ? '' : key; render(); }, 'fw-theme-color');
+          color.setAttribute('aria-label', 'Pick ' + (title === 'Keyboard' ? 'keyboard ' + label.toLowerCase() : label) + ' color');
+          color.setAttribute('aria-pressed', String(themeColorKey === key));
+          const swatch = gridSwatches[key] = node('span', null, 'fw-theme-swatch');
+          swatch.style.backgroundColor = draftColor(key);
+          grid.appendChild(append(color, swatch, node('span', key === 'passthrough' ? 'Passthrough tint' : label)));
+        }
+        if (keys.includes(themeColorKey)) pickerSection = section;
+        dialog.appendChild(append(section, grid));
       }
-      dialog.appendChild(colors);
-      if (themeColorKey) {
+      if (pickerSection) {
         // The passthrough tint is a hue alone: SteamVR keeps no saturation or brightness for it.
         const key = themeColorKey, hueOnly = key === 'passthrough';
         const picker = node('div', null, 'fw-color-picker');
         const sample = node('span', null, 'fw-theme-swatch');
-        sample.style.backgroundColor = themeDraft.colors[key];
+        const current = draftColor(key);
+        sample.style.backgroundColor = current;
         picker.appendChild(append(node('div', null, 'fw-picker-head'),
-          append(node('strong', hueOnly ? 'Passthrough tint' : THEME_LABELS[key] + ' color'), sample),
+          append(node('strong', hueOnly ? 'Passthrough tint' : colorLabel(key) + ' color'), sample),
           action('Done', () => { themeColorKey = ''; render(); })));
+        if (key.startsWith('keyboard-') && themeDraft.colors[key]) {
+          const role = key.slice('keyboard-'.length);
+          const linked = KEYBOARD_FOLLOWS[role] ? KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0] : THEME_LABELS[KEYBOARD_COLORS[role][1]];
+          picker.appendChild(action('Follow ' + linked, () => { delete themeDraft.colors[key]; render(); }));
+        }
         if (hueOnly) picker.appendChild(node('p', 'The room view takes the hue alone.', 'fw-muted'));
         const presetGrid = node('div', null, 'fw-color-presets');
         const presets = hueOnly ? Array.from({length:12}, (_, index) => hslToHex(index * 30, 100, 50)) :
@@ -115,11 +139,11 @@
           const choice = action(null, () => { themeDraft.colors[key] = preset; render(); }, 'fw-color-choice');
           choice.style.backgroundColor = preset;
           choice.setAttribute('aria-label', 'Choose color ' + preset);
-          choice.setAttribute('aria-pressed', String(themeDraft.colors[key] === preset));
+          choice.setAttribute('aria-pressed', String(current === preset));
           presetGrid.appendChild(choice);
         }
         picker.appendChild(presetGrid);
-        const values = hueOnly ? [hexToHsl(themeDraft.colors[key])[0], 100, 50] : hexToHsl(themeDraft.colors[key]);
+        const values = hueOnly ? [hexToHsl(current)[0], 100, 50] : hexToHsl(current);
         const sliders = node('div', null, 'fw-color-sliders');
         const ranges = [[0,'Hue',360],[1,'Intensity',100],[2,'Brightness',100]];
         for (const [index,label,max] of hueOnly ? ranges.slice(0, 1) : ranges) {
@@ -131,14 +155,14 @@
             const next = hslToHex(...values);
             themeDraft.colors[key] = next;
             sample.style.backgroundColor = next;
-            gridSwatches[key].style.backgroundColor = next;
+            for (const [role, swatch] of Object.entries(gridSwatches)) swatch.style.backgroundColor = draftColor(role);
             applyTheme();
           });
           range.addEventListener('change', releaseRender);
           sliders.appendChild(append(node('label', null), node('span', label), range));
         }
         picker.appendChild(sliders);
-        dialog.appendChild(picker);
+        pickerSection.appendChild(picker);
       }
       const deleting = !!themeDraft.id && themeDeleteConfirm === themeDraft.id;
       const resetting = !!saved?.edited && themeResetConfirm === saved.id;
@@ -164,7 +188,7 @@
         const draft = themeDraft;
         const reply = await request('save_theme', {id:draft.id,name:draft.name.trim(),colors:draft.colors});
         if (!reply) return;
-        themePreview = draft.id || reply.themes?.at(-1)?.id || '';
+        themePreview = draft.id || reply.themes?.find(theme => theme.name === draft.name.trim())?.id || '';
         themeDraft = null; themeColorKey = ''; themeModalOpen = false; themeResetConfirm = ''; render();
         refreshAppearance();
       }, !themeDraft.name.trim())), ...[remove].filter(Boolean)));
@@ -516,8 +540,10 @@
         saveButton('Save theme choice', async () => {
           const theme = themePreview;
           if (!theme) return;
-          themePreview = '';
-          if (await request('set_theme', {theme})) refreshAppearance();
+          if (await request('set_theme', {theme})) {
+            if (themePreview === theme) themePreview = '';
+            render(); refreshAppearance();
+          }
         }, !previewing || !!themeDraft));
     }, previewing ? 'Previewing ' + (themes.find(theme => theme.id === themePreview)?.name || '') + ' · save to keep' : '');
     group('', () => {
@@ -599,14 +625,20 @@
     return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, ...saved,
       colors:{...(saved.colors || {})}};
   }
-  function keyboardColor(keyboard, role) {
-    if (KEYBOARD_FOLLOWS[role]) return keyboard.colors[role] || keyboardColor(keyboard, KEYBOARD_FOLLOWS[role]);
+  function keyboardColor(overrides, role, theme) {
+    const chosen = overrides[role] || theme['keyboard-' + role];
+    if (chosen) return chosen;
+    if (KEYBOARD_FOLLOWS[role]) return keyboardColor(overrides, KEYBOARD_FOLLOWS[role], theme);
+    const source = KEYBOARD_COLORS[role][1];
+    return theme[source] || THEME_DEFAULTS[source];
+  }
+  function activeKeyboardColor(keyboard, role) {
     const theme = snapshot.themes?.find(item => item.id === currentTheme())?.colors || {};
-    return keyboard.colors[role] || theme[KEYBOARD_COLORS[role][1]] || THEME_DEFAULTS[KEYBOARD_COLORS[role][1]];
+    return keyboardColor(keyboard.colors, role, theme);
   }
   // The preview's look, worked out as keyboard_theme.js does for Steam's keyboard.
   function keyboardLook(keyboard) {
-    const color = role => keyboardColor(keyboard, role);
+    const color = role => activeKeyboardColor(keyboard, role);
     const rgba = (hex, alpha) => `rgba(${[1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
     const lum = hex => { const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
     const hi = color('highlight'), label = color('label'), hover = color('hover'), pressed = color('pressed');
@@ -669,8 +701,10 @@
         pick.setAttribute('aria-label', 'Pick keyboard ' + label.toLowerCase() + ' color');
         pick.setAttribute('aria-pressed', String(keyboardColorKey === role));
         const swatch = swatches[role] = node('span', null, 'fw-theme-swatch');
-        swatch.style.backgroundColor = keyboardColor(keyboard, role);
-        const followed = keyboard.colors[role] ? 'Your color' : KEYBOARD_FOLLOWS[role] ?
+        swatch.style.backgroundColor = activeKeyboardColor(keyboard, role);
+        const theme = snapshot.themes?.find(item => item.id === currentTheme());
+        const followed = keyboard.colors[role] ? 'Your color' : theme?.colors?.['keyboard-' + role] ?
+          theme.name + ' theme' : KEYBOARD_FOLLOWS[role] ?
           'As ' + KEYBOARD_COLORS[KEYBOARD_FOLLOWS[role]][0].toLowerCase() : 'Theme ' + (THEME_LABELS[follows] || follows).toLowerCase();
         append(pick, swatch, append(node('span', null, 'fw-kb-color-name'), node('span', label), node('span', followed, 'fw-muted')));
         grid.appendChild(pick);
@@ -678,13 +712,13 @@
       block(grid);
       const role = keyboardColorKey;
       if (!KEYBOARD_COLORS[role]) return;
-      const current = keyboardColor(keyboard, role);
+      const current = activeKeyboardColor(keyboard, role);
       const picker = node('div', null, 'fw-color-picker');
       const sample = node('span', null, 'fw-theme-swatch');
       sample.style.backgroundColor = current;
       picker.appendChild(append(node('div', null, 'fw-picker-head'),
         append(node('strong', KEYBOARD_COLORS[role][0] + ' color'), sample),
-        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] ? 'Use Highlight' : 'Use Theme Color',
+        ...[keyboard.colors[role] ? action(KEYBOARD_FOLLOWS[role] && !snapshot.themes?.find(item => item.id === currentTheme())?.colors?.['keyboard-' + role] ? 'Use Highlight' : 'Use Theme Color',
           () => setKeyboard({colors:{[role]:null}})) : null,
           action('Done', () => { keyboardColorKey = ''; render(); })].filter(Boolean)));
       const presets = node('div', null, 'fw-color-presets');

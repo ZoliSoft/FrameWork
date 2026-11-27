@@ -131,6 +131,18 @@
     }
     return grid;
   }
+  let bindingChord = false;
+  async function bindVisorChord() {
+    if (bindingChord) return;
+    bindingChord = true; render();
+    const result = await call('visor_bind_chord', {}, 20000);
+    bindingChord = false;
+    if (!visible || page !== 'manage' || stopped ||
+        (desktopControls ? desktopPanelSetup : pageTabs.manage) !== 'visor') return;
+    if (!result.ok) { setError(/unknown action/i.test(result.error || '') ?
+      'Update FrameWork on the Frame to bind a controller chord.' : result.error || 'Could not read the controllers'); return; }
+    await setVisor({chord:{buttons:result.value}});
+  }
   function renderVisorSettings() {
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
@@ -197,32 +209,15 @@
         'How long it stays after you look away.');
     });
     group('Button Chord', () => {
-      const chosen = new Set(chord.buttons || []);
-      const toggleButton = id => {
-        const next = chosen.has(id) ? [...chosen].filter(b => b !== id) : [...chosen, id];
-        if (next.length >= 1 && next.length <= 4) setVisor({chord:{buttons:next}});
-      };
-      for (const hand of ['left', 'right']) {
-        const row = node('div', null, 'fw-visor-chord');
-        row.setAttribute('role', 'group'); row.setAttribute('aria-label', (hand === 'left' ? 'Left' : 'Right') + ' hand buttons');
-        for (const name of visor.buttons?.[hand] || []) {
-          const id = hand + '.' + name, on = chosen.has(id);
-          const full = !on && chosen.size >= 4, last = on && chosen.size === 1;
-          const btn = action(visorButtonName(id).replace(/^(Left|Right) /, ''), () => toggleButton(id), on ? 'fw-on' : '',
-            off || full || last);
-          btn.setAttribute('aria-label', visorButtonName(id)); btn.setAttribute('aria-pressed', String(on));
-          row.appendChild(btn);
-        }
-        setting(hand === 'left' ? 'Left Hand' : 'Right Hand', row, '', {stack:true});
-      }
+      setting('Buttons', action(bindingChord ? 'Listening…' : 'Bind', bindVisorChord, '', off || frameOffline || bindingChord),
+        bindingChord ? 'Press the controller buttons together, then release them.' :
+        (chord.buttons || []).map(visorButtonName).join(' + '));
       setting('Hold For', slideControl('Chord hold time', 0, 5, 0.1, (chord.hold_ms ?? 2000) / 1000,
         value => value === 0 ? 'Instant' : value.toFixed(1) + ' s', value => setVisor({chord:{hold_ms:Math.round(value * 10) * 100}}), off),
         'Instant: on as soon as every button is down.');
       setting('Turn Off After', slideControl('Turn interaction off after', 0, 120, 5, visor.idle_seconds ?? 20,
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
         'Unused this long, the controllers go back to the game.');
-      block(node('p', 'Chord: ' + [...chosen].map(visorButtonName).join(' + ') + '. Up to four buttons; the game still ' +
-        'sees them.', 'fw-muted'));
     }, 'Turns interaction on and off');
     // Every module as one row (its switch, and what it shows when on); its options open under it.
     group('Modules', () => {
@@ -712,8 +707,8 @@
     // and About (once General and System). The PC app shows only it, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems; folders, backups and '+
-      'PC capture in Settings → PC Companion.','fw-muted'));
+    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
+      'Folders and backups are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -793,11 +788,10 @@
       ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
         {aria:`Enable ${label} module`}])));
       if(!pcSettings&&!monitorService&&!monitorServiceBusy)refreshMonitorService();
-      group('Monitors', () => {
+      if (!pcSettings) group('Monitors', () => {
         switchSetting('Frame Integration', screensEnabled(), enabled =>
           request('set_module_enabled', {module_id:'screens', enabled}),
           {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
-        if (pcSettings) return;  // the PC's own switch is in Settings → PC Companion → Monitors
         if (typeof monitorService?.enabled === 'boolean') {
           switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
             {disabled:monitorServiceBusy, hint:monitorService.note || ''});
@@ -832,7 +826,7 @@
           restore, backupConfirm ? action('Cancel', () => { backupConfirm = false; render(); }) : null);
       });
       }
-      group('About', () => {
+      if (!pcSettings) group('About', () => {
         const about = append(node('div', null, 'fw-about'), append(node('span', null, 'fw-set-text'),
           node('span', 'FrameWork ' + (snapshot.version || ''), 'fw-set-label'),
           node('span', window.FrameWorkDesktop ? 'Showing the Frame’s settings from this PC' : 'Running on this Frame', 'fw-set-hint')));

@@ -103,7 +103,8 @@ install -m 644 "$here/screensctl.py" "$dest/screensctl.py"
 install -m 644 "$here"/hostos.py "$here"/selfsigned.py "$here"/winproc.py "$here"/steam_windows.py "$dest/"
 install -m 644 "$here/stream_budget.py" "$dest/stream_budget.py"
 install -m 644 "$here/../framework/cdp.py" "$dest/cdp.py"
-install -m 644 "$here/screens_ui.py" "$dest/screens_ui.py"
+# The old Qt Monitors controls, replaced by the shared Monitors page.
+rm -f "$dest/screens_ui.py"
 # The Monitors helper. SteamVR starts it, so it is only replaced on disk here (never registered,
 # started or connected to SteamVR) and the new one runs from the next SteamVR start. It is built
 # when Monitors is installed (or FRAMEWORK_PC_BUILD_SCREENS=1) and what it is built from changed:
@@ -148,6 +149,7 @@ for part in "$dest"/pc_gui/*.py; do [[ -e "$here/pc_gui/${part##*/}" ]] || rm -f
 install -m 644 "$here"/pc_gui/*.py "$dest/pc_gui/"
 install -m 644 "$here/frame_panel.html" "$dest/frame_panel.html"
 install -m 644 "$here/../modules/dock_folders/main_ui.js" "$dest/main_ui.js"
+install -m 644 "$here/../framework/controls.py" "$dest/controls.py"
 install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
 install -m 644 "$here/../framework/desktop_utilities.py" "$dest/desktop_utilities.py"
 install -m 644 "$here/frame_install.py" "$dest/frame_install.py"
@@ -157,6 +159,7 @@ install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"
+install -m 644 "$here/../framework/icon_artwork.py" "$dest/icon_artwork.py"
 install -m 644 "$here/../framework/app_icon.py" "$dest/app_icon.py"
 # Write the real XDG install path and interpreter into the service templates.
 "$python" -I - "$here" "$dest" "$units" <<'PY'
@@ -177,7 +180,7 @@ for name in ('framework-pc.service', 'framework-pc-gui.service'):
                   unit, flags=re.M)
     (units / name).write_text(unit)
 PY
-"$python" -I -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/release_files.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screens_ui.py" "$dest/screen_docking.py" "$dest/app_icon.py"
+"$python" -I -m py_compile "$dest/framework_pc.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/customization.py" "$dest/desktop_utilities.py" "$dest/frame_install.py" "$dest/release_files.py" "$dest/screens_probe.py" "$dest/screensctl.py" "$dest/hostos.py" "$dest/selfsigned.py" "$dest/screen_docking.py" "$dest/app_icon.py" "$dest/icon_artwork.py"
 if [[ ! -s "$state/token" ]]; then
   ( umask 077; "$python" -I -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token" )
 fi

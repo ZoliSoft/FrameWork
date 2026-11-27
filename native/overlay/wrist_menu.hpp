@@ -93,9 +93,10 @@ class WristMenu {
   bool handsHidden() const { return hidden; }
   // Theme colours: the button's face, its edge (gradient from `blue` to `accent`), and the
   // face when touched or open.
-  void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
-    if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
+  void setColors(QColor face, QColor accent, QColor blue, QColor soft, QColor background) {
+    if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3] && background == iconBackground) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft;
+    iconBackground = background;
     drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1; tipMarkDrawn = -1;
     shellDirty=true;
     for (Item &item : items) item.drawn = -1;
@@ -833,10 +834,8 @@ class WristMenu {
   void draw(int look) {
     drawn = look;
     if (icon.isEmpty()) return;
-    QString svg = icon;
     const QColor face = look >= 3 ? colors[3] : look == 2 ? colors[0].lighter(160) : colors[0];
-    svg.replace("#17283b", face.name(), Qt::CaseInsensitive).replace("#30b9ff", colors[2].name(), Qt::CaseInsensitive)
-       .replace("#9d66ff", colors[1].name(), Qt::CaseInsensitive);   // the icon's role colours (framework/app_icon.py)
+    const QString svg = themedIcon(icon, face, colors[2], colors[1], iconBackground);
     picture(handle, svg, 192, settings.size*settings.bracerScale);
   }
   // Looks: 0 at rest, 1 the tip near, 2 its module open, 3 just pressed.
@@ -1241,6 +1240,7 @@ class WristMenu {
   vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid, panel = vr::k_ulOverlayHandleInvalid;
   QString icon;
   QColor colors[4] = {QColor("#17283b"), QColor("#9d66ff"), QColor("#30b9ff"), QColor("#7050b8")};
+  QColor iconBackground{"#101c2b"};
   vr::TrackedDeviceIndex_t hand = vr::k_unTrackedDeviceIndexInvalid, other = vr::k_unTrackedDeviceIndexInvalid,
                            placedDevice = vr::k_unTrackedDeviceIndexInvalid;
   vr::HmdMatrix34_t placedOffset{};

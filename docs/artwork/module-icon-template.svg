@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  width="4096" height="4096" viewBox="0 0 64 64">
+  <title>FrameWork blank module octagon</title>
+  <g id="octagon-guide" inkscape:groupmode="layer" inkscape:label="Octagon guide">
+    <path d="M20 3H44L61 20V44L44 61H20L3 44V20Z"
+      fill="none" stroke="#77818f" stroke-width="3"/>
+  </g>
+</svg>

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from framework.config import Store, default, validate
-from framework.customization import CLASSIC_COLORS, THEMES, theme_colors
+from framework.customization import CLASSIC_COLORS, THEMES, save_theme, theme_colors
 from framework.keyboard_theme import (COLOR_ROLES, KeyboardTheme, change_keyboard, keyboard_config,
                                       keyboard_pages, resolved_colors, keyboard_settings)
 from framework.server import FrameWork
@@ -50,6 +50,16 @@ class KeyboardSettingsTest(unittest.TestCase):
         self.assertNotEqual(keyboard_config(conf, theme_colors(conf))['hash'], first)
         self.assertEqual(set(COLOR_ROLES), {'background', 'key', 'label', 'special', 'highlight', 'active',
                                             'hover', 'pressed'})
+
+    def test_a_theme_can_set_keyboard_colours_and_the_keyboard_tab_still_wins(self):
+        conf = {'theme': 'ember', 'keyboard': {'enabled': True}}
+        save_theme(conf, 'Ember', {'keyboard-highlight': '#00ff00', 'keyboard-key': '#222222'}, 'ember')
+        colors = resolved_colors(keyboard_settings(conf), theme_colors(conf))
+        self.assertEqual((colors['highlight'], colors['key'], colors['hover'], colors['pressed']),
+                         ('#00ff00', '#222222', '#00ff00', '#00ff00'), 'pointed-at and pressed follow it')
+        self.assertEqual(colors['background'], THEMES['ember']['colors']['surface'])
+        change_keyboard(conf, {'colors': {'highlight': '#ff0000'}})
+        self.assertEqual(resolved_colors(keyboard_settings(conf), theme_colors(conf))['highlight'], '#ff0000')
 
     def test_invalid_changes_are_refused_and_change_nothing(self):
         conf = {'keyboard': {'enabled': True, 'roundness': 4}}

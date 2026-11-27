@@ -8,6 +8,9 @@ from PySide6.QtCore import QProcess, QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prerelease,
                            parse_release_manifest, release_notes, version_tuple)
+import hostos
+from release_files import REPO
+from .offline import offline_frame
 from .common import HERE
 from .install_dialog import FrameInstallDialog, restart_framework_pc
 from .widgets import SettingsGroup, setting_row
@@ -15,6 +18,30 @@ from .widgets import SettingsGroup, setting_row
 
 class UpdatesMixin:
     """Part of the PC app's Window (framework_gui.py)."""
+
+    def _about_page(self):
+        page, layout = self._settings_column()
+        group = SettingsGroup('FrameWork')
+        group.add(setting_row('PC Companion', SOURCE_VERSION))
+        self.about_frame_version = QLabel(objectName='rowHint')
+        exit_button = QPushButton('Exit on Frame')
+        exit_button.clicked.connect(self._exit_on_frame)
+        group.add(setting_row('Frame', 'Installed FrameWork version', self.about_frame_version, exit_button))
+        repo = f'https://github.com/{REPO}'
+        def link(label, url):
+            widget = QLabel(f'<a href="{url}">{label}</a>')
+            widget.setOpenExternalLinks(True)
+            return widget
+        group.add(setting_row('License', 'GNU General Public License, version 3 or later.',
+                              link('License text', repo + '/blob/HEAD/LICENSE'),
+                              link('Third-party notices', repo + '/blob/HEAD/THIRD_PARTY_NOTICES.md')))
+        group.add(setting_row('GitHub', 'Source code and releases', link(REPO, repo)))
+        layout.addWidget(group)
+        return page
+
+    def _exit_on_frame(self):
+        if self._ask('Exit on Frame', 'Close FrameWork on the Frame until the next login or manual start?'):
+            self._frame_rpc('exit_framework', {})
 
     def _updates_page(self):
         page, layout = self._settings_column()
@@ -68,8 +95,6 @@ class UpdatesMixin:
         install.clicked.connect(self.show_installation)
         group.add(setting_row('Install on the Frame', 'Installs FrameWork on the Frame over SSH, or installs it again '
                               'over a damaged one. Your settings are kept.', install))
-        group.add(setting_row('Without this PC', 'The Frame can also check for and install updates on its own, '
-                              'in its Panel under Settings → Updates.'))
         layout.addWidget(group)
         return page
 
@@ -114,6 +139,8 @@ class UpdatesMixin:
         self.install_dialog = FrameInstallDialog(self, tag, {'frame'})
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
+        if tag:
+            self.install_dialog.check()
 
     def show_updates(self, target):
         """Updates the Frame, the PC companion, or 'both' (the Frame first, the PC's restart last)."""
@@ -166,13 +193,18 @@ class UpdatesMixin:
         if host != self.frame_host:
             return
         version = state.get('version') if isinstance(state, dict) else None
-        self.frame_version = version if version_tuple(version) else None
+        store = offline_frame(self)
+        if version_tuple(version):
+            if store.host != host or store.state is None:
+                store.remember(host, state)
+            store.remember_version(host, version)
+        self.frame_version = store.known_version(host)
         self._refresh_update_offer(manual=manual and self.update_process is None)
 
     def _frame_version_unavailable(self, host, manual):
         if host != self.frame_host:
             return
-        self.frame_version = None
+        self.frame_version = offline_frame(self).known_version(host)
         self._refresh_update_offer(manual=manual and self.update_process is None)
 
     def _release_checked(self, process, code, manual):
@@ -205,10 +237,15 @@ class UpdatesMixin:
 
     def _refresh_update_offer(self, manual=False):
         tag = self.latest_release
-        self.update_targets = (available_updates(tag, self.frame_version, self.pc_version,
+        online = getattr(self, '_frame_online', None)
+        self.update_targets = (available_updates(tag, self.frame_version if online is not False else None, self.pc_version,
                                                  self.latest_release_versions)
                                if not tag or version_tuple(tag) < (1, 0, 19) or self.latest_release_versions
                                else frozenset())
+        # Windows currently ships a source-test build without an installable PC update.
+        windows_pc_update = hostos.WINDOWS and 'pc' in self.update_targets
+        if windows_pc_update:
+            self.update_targets = self.update_targets - {'pc'}
         offered = self.update_targets - {name for name in self.update_targets
                                          if self.dismissed_update.get(name) == tag}
         self.offered_targets = frozenset(offered)
@@ -226,11 +263,19 @@ class UpdatesMixin:
         self.frame_update_button.setVisible('frame' in self.update_targets and not all_targets)
         self.pc_update_button.setVisible('pc' in self.update_targets and not all_targets)
         self.notes_button.setVisible(bool(self.update_targets and self.latest_release_notes))
-        self.frame_version_label.setText(self.frame_version or 'Unknown (the Frame is not connected)')
+        version_text = self.frame_version or 'Connect the Frame to read its version'
+        if self.frame_version and online is not True:
+            version_text += ' (last known)'
+        self.frame_version_label.setText(version_text)
+        self.about_frame_version.setText(version_text)
         if self.update_targets:
             names = ('the Frame and this PC' if len(self.update_targets) == 2 else
                      'the Frame' if 'frame' in self.update_targets else 'this PC')
             self.update_status_label.setText(f'FrameWork {tag}{channel} is available for {names}.')
+        elif windows_pc_update:
+            self.update_status_label.setText('A newer PC version exists. Packaged Windows updates are not available yet.')
+        elif tag and self.latest_release_versions is not None and online is False:
+            self.update_status_label.setText(f'This PC is up to date with {tag}. Connect the Frame to check it.')
         elif tag and self.latest_release_versions is not None:
             self.update_status_label.setText(f'Up to date with {tag}{channel}, the newest on the '
                                              f'{"Beta" if self.update_channel == "beta" else "Stable"} channel.')
@@ -239,6 +284,8 @@ class UpdatesMixin:
                 names = 'Frame and PC companion' if len(self.update_targets) == 2 else (
                     'Frame' if 'frame' in self.update_targets else 'PC companion')
                 self.message.setText(names + ' update ' + tag + ' available. Choose the corresponding Update button.')
+            elif windows_pc_update or online is False:
+                self.message.setText(self.update_status_label.text())
             elif self.frame_version is None:
                 self.message.setText('No PC update is available. Could not determine the Frame version; check its connection.')
             else:
@@ -248,6 +295,7 @@ class UpdatesMixin:
         version = (self.latest_release_versions or {}).get(target, tag) if tag == self.latest_release else tag
         if target == 'frame':
             self.frame_version = version
+            offline_frame(self).remember_version(self.frame_host, version)
         elif target == 'pc':
             self.pc_version = version
         self._refresh_update_offer()
@@ -258,6 +306,7 @@ class UpdatesMixin:
         version = (tag or '').lstrip('v')
         self.pc_version_label.setText(SOURCE_VERSION + (f' (FrameWork {version} is installed: restart to use it)'
                                                         if version else ' (an update is installed: restart to use it)'))
+        self._update_installed_target('pc', tag)
         self.restart_pc_button.show()
         self.update_status_label.setText('The update is installed. Choose Restart FrameWork to start it.')
 

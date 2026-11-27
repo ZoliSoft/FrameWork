@@ -56,7 +56,6 @@ ACTIONS = {
 }
 NOTIFICATION_ID = re.compile(r'^\d{1,20}$')
 STEAM_ID = re.compile(r'^\d{17}$')
-APP_ID = re.compile(r'^\d{1,10}$')
 STORE, COMMUNITY = 'https://store.steampowered.com/', 'https://steamcommunity.com/'
 # Pages a notification may open: Steam's own sites only.
 SAFE_LINK = re.compile(r'^https://(store\.steampowered\.com|steamcommunity\.com|help\.steampowered\.com)/[^\s"\'<>\\]*$')

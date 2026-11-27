@@ -62,9 +62,12 @@ THEMES = {
 
 MAX_SOURCE_BYTES = 80 * 1024 * 1024
 MAX_DURATION = 120
+KEYBOARD_COLOR_SOURCES = {'background': 'surface', 'key': 'surface-raised', 'label': 'text',
+                          'special': 'control', 'highlight': 'accent', 'active': 'selected',
+                          'hover': 'accent', 'pressed': 'accent'}
 THEME_COLORS = ('accent', 'accent-soft', 'blue', 'surface', 'surface-raised',
                 'control', 'control-hover', 'border', 'focus', 'selected',
-                'scroll-thumb', 'text', 'inactive', 'passthrough')
+                'scroll-thumb', 'text', 'inactive', 'passthrough', *('keyboard-' + role for role in KEYBOARD_COLOR_SOURCES))
 CLASSIC_COLORS = {
     'accent': '#a675ff', 'accent-soft': '#7050b8', 'blue': '#30b9ff',
     'surface': '#111e2c', 'surface-raised': '#1a2e42', 'control': '#29445e',
@@ -135,12 +138,12 @@ def validate_theme_profile(profile):
     validate_theme_colors(profile['colors'])
 
 
-def save_theme(customization, name, colors, theme_id=None):
+def save_theme(customization, name, colors, theme_id=None, create_id=None):
     if theme_id in THEMES:
         # A built-in theme keeps its name; only the colours that differ from its own are stored.
         validate_theme_colors(colors)
         base = {**CLASSIC_COLORS, **THEMES[theme_id]['colors']}
-        changed = {key: color.lower() for key, color in colors.items() if color.lower() != base[key].lower()}
+        changed = {key: color.lower() for key, color in colors.items() if color.lower() != base.get(key, '').lower()}
         overrides = customization.setdefault('overrides', {})
         if changed:
             overrides[theme_id] = changed
@@ -149,9 +152,12 @@ def save_theme(customization, name, colors, theme_id=None):
         return theme_id
     profiles = customization.setdefault('profiles', [])
     if theme_id is None:
-        if len(profiles) >= MAX_USER_THEMES:
+        # A desktop can create a theme offline and select it before sending either change.
+        if create_id is not None and (not isinstance(create_id, str) or not re.fullmatch(r'user_[0-9a-f]{32}', create_id)):
+            raise ValueError('Invalid custom theme ID')
+        if len(profiles) >= MAX_USER_THEMES and not any(p['id'] == create_id for p in profiles):
             raise ValueError('Theme limit reached (20)')
-        theme_id = 'user_' + uuid.uuid4().hex
+        theme_id = create_id or 'user_' + uuid.uuid4().hex
     elif not any(profile['id'] == theme_id for profile in profiles):
         raise ValueError('Unknown custom theme')
     if not isinstance(name, str) or not isinstance(colors, dict):
