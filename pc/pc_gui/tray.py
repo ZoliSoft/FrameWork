@@ -25,6 +25,7 @@ from .common import ICON, PORT, take_reopen
 from .saved_theme import install_icon, saved_theme
 
 GUI = Path(__file__).resolve().parent.parent / 'framework_gui.py'
+APP_ID = 'FrameWork.PCCompanion'  # the Start menu shortcut's, so the taskbar shows FrameWork's icon
 # The window's exit status for "end FrameWork PC": Keep Running in the Tray is off, or there is no
 # tray to keep running in. Any other exit leaves the tray running.
 QUIT_ALL = 43
@@ -50,6 +51,21 @@ def send(name, message, wait_ms=500):
     socket.flush()
     socket.waitForBytesWritten(500)
     return True
+
+
+def take_over(name, seconds=10):
+    """Asks the FrameWork PC that is running (an older version, after an update) to quit, and
+    waits until its socket is free."""
+    if not send(name, b'quit'):
+        return
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        probe = QLocalSocket()
+        probe.connectToServer(name)
+        if not probe.waitForConnected(100):
+            return
+        probe.abort()
+        time.sleep(0.1)
 
 
 def show_running(name, wait_ms=500):
@@ -279,12 +295,30 @@ def restore_icon():
         print('Could not update the FrameWork icon:', exc, file=sys.stderr)
 
 
+def replaced_companion(replace):
+    """Windows: the companion runs from this version. After an update (`replace`) the old one is
+    restarted from here and the versions nothing runs any more are removed a little later."""
+    try:
+        if not replace:
+            hostos.ensure_companion()
+            return
+        hostos.restart_companion()
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return
+    if hostos.windows_install() is not None:
+        setup = GUI.with_name('windows_setup.py')
+        QTimer.singleShot(8000, lambda: hostos.start_detached([sys.executable, '-I', str(setup), 'cleanup']))
+
+
 def application():
     app = QApplication(sys.argv[:1])
     app.setApplicationName('FrameWork PC')
     app.setDesktopFileName('org.framework.PCCompanion')
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(str(ICON)))
+    if hostos.WINDOWS:
+        import winproc
+        winproc.set_app_id(APP_ID)
     return app
 
 
@@ -292,20 +326,28 @@ def run(argv):
     """The tray process (framework_gui.py without --window). Returns the exit status."""
     parser = argparse.ArgumentParser(description='FrameWork PC companion tray')
     parser.add_argument('--tray', action='store_true', help='start hidden in the system tray')
+    parser.add_argument('--login', action='store_true', help='started at sign-in (Windows; systemd sets '
+                        'FRAMEWORK_PC_TRAY_SERVICE): Start Minimized decides whether the window opens')
+    parser.add_argument('--replace', action='store_true', help='take over from the running version (Windows, '
+                        'after an update): it quits, and the companion restarts from this version')
     args = parser.parse_args(argv)
-    return main(application(), args.tray)
+    return main(application(), args.tray, login=args.login, replace=args.replace)
 
 
-def main(app, tray_start):
+def main(app, tray_start, login=False, replace=False):
     server = QLocalServer(app)
     name = socket_name()
+    if replace:
+        take_over(name)
+    if hostos.WINDOWS:
+        replaced_companion(replace)
     if not server.listen(name):
         if show_running(name):
             return 0
         QLocalServer.removeServer(name)
         if not server.listen(name):
             raise RuntimeError('Cannot start the FrameWork GUI socket')
-    service_start = os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') == '1'
+    service_start = login or os.environ.get('FRAMEWORK_PC_TRAY_SERVICE') == '1'
     if not tray_start and not service_start:
         # Opened from the app menu with nothing running: start the tray service with its window
         # open, so the tray outlives this launch as usual.

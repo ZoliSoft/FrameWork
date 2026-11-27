@@ -142,6 +142,18 @@ class ReleaseFilesTests(unittest.TestCase):
         for what in ([], ['windows']):
             self.assertRaises(ValueError, frame_install.download_release, 'v1.2.0', self.work, what, self.releases)
 
+    def test_an_installed_windows_pc_updates_from_its_setup_program(self):
+        frame, setup = packed({'install.sh': b'f'}), b'MZ setup'
+        self.github.add('v1.2.0', {frame_package('v1.2.0'): frame, release_files.PC_WINDOWS_SETUP: setup,
+                                   pc_package('v1.2.0'): packed({'pc/install-pc.sh': b'p'})})
+        with patch('frame_install.hostos.windows_install', return_value={'version': '1.1.0'}):
+            frame_install.download_release('v1.2.0', self.work, ['frame', 'pc'], self.releases)
+            self.assertEqual((self.work / release_files.PC_WINDOWS_SETUP).read_bytes(), setup)
+            self.assertFalse((self.work / 'source').exists(), 'no source tree: the setup program installs it')
+            self.github.private = True
+            with self.assertRaisesRegex(RuntimeError, 'Download FrameWork-PC-Setup.exe from the GitHub release page'):
+                frame_install.download_release('v1.2.0', self.work, ['pc'], self.releases)
+
     def test_a_private_repository_is_read_through_git(self):
         self.github.private = True
         calls = []

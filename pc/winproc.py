@@ -127,15 +127,58 @@ def close_windows(pids):
     user32.EnumWindows(each, 0)
 
 
+def python_running(script):
+    """This user's Python processes (other than this one) that run `script`."""
+    return [pid for pid, name in processes()
+            if name.lower() in ('python.exe', 'pythonw.exe') and pid != os.getpid() and
+            any(Path(part).name.lower() == script.lower() for part in command(pid)[1:])]
+
+
+def _end(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)  # TerminateProcess
+        except OSError:
+            pass
+
+
 def stop_python(script):
     """Ends this user's Python processes that run `script` (FrameWork's own services)."""
-    for pid, name in processes():
-        if name.lower() in ('python.exe', 'pythonw.exe') and pid != os.getpid():
-            if any(Path(part).name.lower() == script.lower() for part in command(pid)[1:]):
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except OSError:
-                    pass
+    _end(python_running(script))
+
+
+def stop_under(folder):
+    """Ends this user's processes whose program is inside `folder` (an install being removed)."""
+    root = os.path.normcase(str(Path(folder).resolve())) + os.sep
+    _end([pid for pid, _name in processes() if pid != os.getpid() and
+          os.path.normcase(image(pid)).startswith(root)])
+
+
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+
+
+def run_entry(name):
+    """A program started at sign-in (HKCU Run), or None."""
+    value = registry(RUN_KEY, name)
+    return value if isinstance(value, str) else None
+
+
+def set_run_entry(name, command_line):
+    """Starts `command_line` at sign-in; None removes the entry."""
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as handle:
+        if command_line is None:
+            try:
+                winreg.DeleteValue(handle, name)
+            except FileNotFoundError:
+                pass
+        else:
+            winreg.SetValueEx(handle, name, 0, winreg.REG_SZ, command_line)
+
+
+def set_app_id(app_id):
+    """Groups this process's windows under the Start menu shortcut's taskbar icon."""
+    shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [wintypes.LPCWSTR]
+    shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
 
 
 def registry(key, name, root=winreg.HKEY_CURRENT_USER):

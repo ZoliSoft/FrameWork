@@ -1,5 +1,5 @@
-# A pushed tag's release files (tools/build_release.py), attached to its GitHub release: updates
-# download them. A beta is published at once; a stable release waits as a draft to be published.
+# A pushed tag's release files (tools/build_release.py, the Linux AppImage and the Windows installer),
+# attached to its GitHub release: updates download them. A beta is published at once; a stable release waits as a draft to be published.
 name: Release
 
 on:
@@ -10,7 +10,28 @@ permissions:
   contents: write
 
 jobs:
+  # FrameWork-PC-Setup.exe, checked the way the Tests workflow checks it.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Build FrameWork-PC-Setup.exe
+        run: python tools/build_windows.py out
+      - name: Install, run, update and uninstall
+        shell: pwsh
+        run: ./tools/windows/smoke-test.ps1 out/FrameWork-PC-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: out/FrameWork-PC-Setup.exe
+          retention-days: 7
+
   release:
+    needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -26,6 +47,11 @@ jobs:
           test "$built" = "$TAG" || { echo "release.json says $built, the tag is $TAG"; exit 1; }
           (cd out && sha256sum -c SHA256SUMS)
           bash out/FrameWork-Frame.run --check
+      - name: Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: out
       - name: Linux AppImage
         run: |
           mkdir -p "$RUNNER_TEMP/framework-appimage"

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QL
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
-from frame_install import (PC_APPIMAGE, SOURCE_VERSION, install_archive_name, installation_script, newer_release,
+from frame_install import (PC_APPIMAGE, PC_WINDOWS_SETUP, SOURCE_VERSION, install_archive_name, installation_script, newer_release,
                            preflight_script, version_tuple)
 from . import common
 from .common import HERE, INSTALL_BUNDLE, SSH_SHARED, request_reopen
@@ -33,8 +33,8 @@ class FrameInstallDialog(QDialog):
         self.update_tag = update_tag
         self.release_tag = update_tag
         self.targets = set(targets or ('frame',))
-        if hostos.WINDOWS and 'pc' in self.targets:
-            raise ValueError('Packaged Windows PC updates are not available yet')
+        if hostos.WINDOWS and 'pc' in self.targets and hostos.windows_install() is None:
+            raise ValueError('This copy runs from source: install FrameWork-PC-Setup.exe to update it')
         if not self.targets or not self.targets <= {'frame', 'pc'} or (len(self.targets) == 2 and not update_tag):
             raise ValueError('Choose what to update')
         self.frame_target = 'frame' in self.targets
@@ -403,7 +403,12 @@ class FrameInstallDialog(QDialog):
     def update_pc(self):
         appimage = self.workdir / PC_APPIMAGE if self.workdir else None
         source = self.workdir / 'source/pc/install-pc.sh' if self.workdir else None
-        if appimage and appimage.is_file():
+        setup = self.workdir / PC_WINDOWS_SETUP if self.workdir else None
+        if hostos.WINDOWS and setup and setup.is_file():
+            # Installs beside the running version, which keeps running until Restart FrameWork.
+            command, args = str(setup), ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1']
+            env = {}
+        elif appimage and appimage.is_file():
             command, args = str(appimage), ['--install', '--defer-restart']
             env = {'APPIMAGE_EXTRACT_AND_RUN': '1'}
         elif source and source.is_file():
@@ -480,6 +485,10 @@ class FrameInstallDialog(QDialog):
 def restart_framework_pc():
     """Restarts the PC companion service and its window (which opens again), two seconds from now
     so this process can end first. Returns why it could not, or ''."""
+    if hostos.WINDOWS:
+        # The updated version starts, asks this one to quit and restarts the companion.
+        request_reopen()
+        return hostos.start_installed_version()
     try:
         request_reopen()
         unit = 'framework-pc-update-restart-' + uuid.uuid4().hex[:12]

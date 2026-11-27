@@ -9,3 +9,4 @@ native/frame_overlay
 pc/native/framework_screens
 tests/data/knocks/
 /dist/
+/.cache/

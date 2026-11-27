@@ -56,3 +56,28 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           python -c "import sys; sys.path.insert(0, 'pc'); import framework_gui; from PySide6.QtWidgets import QApplication; app = QApplication([]); w = framework_gui.Window(start_polling=False); print('ok')"
+
+  # The Windows installer: built, installed silently, run, updated over itself and uninstalled.
+  # Its FrameWork-PC-Setup.exe stays with the run (Actions → the run → Artifacts) for testing.
+  windows-installer:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/cache@v4
+        with:
+          path: .cache/windows
+          key: windows-build-${{ hashFiles('tools/build_windows.py') }}
+      - name: Build FrameWork-PC-Setup.exe
+        run: python tools/build_windows.py out
+      - name: Install, run, update and uninstall
+        shell: pwsh
+        run: ./tools/windows/smoke-test.ps1 out/FrameWork-PC-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameWork-PC-Setup
+          path: out/FrameWork-PC-Setup.exe
+          retention-days: 30

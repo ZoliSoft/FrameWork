@@ -29,6 +29,7 @@ NOTE_HEADING = re.compile(r'^# FrameWork v([^\s:]+)', re.MULTILINE)
 MAX_NOTES = 512 * 1024
 MAX_PACKAGE = 1024 * 1024 * 1024
 PC_APPIMAGE = 'FrameWork-PC.AppImage'
+PC_WINDOWS_SETUP = 'FrameWork-PC-Setup.exe'
 MANIFEST, NOTES, SUMS = 'release.json', 'RELEASE_NOTES.md', 'SHA256SUMS'
 
 

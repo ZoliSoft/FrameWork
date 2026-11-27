@@ -35,9 +35,18 @@ class CompanionMixin:
         def failed(_error):
             switch.finish_change(not enabled)
             self._refresh_login_start()
-            self.login_start_note.setText('Could not change startup. Check that the desktop user service is available.')
+            self.login_start_note.setText('Could not change startup.' + ('' if hostos.WINDOWS else
+                                          ' Check that the desktop user service is available.'))
             return True
 
+        if hostos.WINDOWS:
+            try:
+                hostos.set_login_start(enabled)
+            except (OSError, RuntimeError):
+                failed(None)
+            else:
+                done('')
+            return
         self._run_utility('systemctl', ['--user', 'enable' if enabled else 'disable', hostos.PC_GUI_UNIT],
                           done, timeout=5000, on_error=failed)
 
@@ -126,7 +135,7 @@ class CompanionMixin:
         layout.addWidget(group)
 
         group = SettingsGroup('This App')
-        if not hostos.WINDOWS:
+        if not hostos.WINDOWS or hostos.login_start_available():
             self.start_on_login_switch = ThemedSwitch('', progress=True)
             self.start_on_login_switch.setAccessibleName('Start on Login')
             self.start_on_login_switch.toggled.connect(self._set_start_on_login)

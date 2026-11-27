@@ -242,8 +242,8 @@ class UpdatesMixin:
                                                  self.latest_release_versions)
                                if not tag or version_tuple(tag) < (1, 0, 19) or self.latest_release_versions
                                else frozenset())
-        # Windows currently ships a source-test build without an installable PC update.
-        windows_pc_update = hostos.WINDOWS and 'pc' in self.update_targets
+        # A Windows copy run from source has no setup program to update it with.
+        windows_pc_update = hostos.WINDOWS and hostos.windows_install() is None and 'pc' in self.update_targets
         if windows_pc_update:
             self.update_targets = self.update_targets - {'pc'}
         offered = self.update_targets - {name for name in self.update_targets
@@ -273,7 +273,8 @@ class UpdatesMixin:
                      'the Frame' if 'frame' in self.update_targets else 'this PC')
             self.update_status_label.setText(f'FrameWork {tag}{channel} is available for {names}.')
         elif windows_pc_update:
-            self.update_status_label.setText('A newer PC version exists. Packaged Windows updates are not available yet.')
+            self.update_status_label.setText('A newer PC version exists. This copy runs from source: install '
+                                             'FrameWork-PC-Setup.exe to update it.')
         elif tag and self.latest_release_versions is not None and online is False:
             self.update_status_label.setText(f'This PC is up to date with {tag}. Connect the Frame to check it.')
         elif tag and self.latest_release_versions is not None:

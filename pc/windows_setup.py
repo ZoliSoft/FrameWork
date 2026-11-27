@@ -1,0 +1,105 @@
+"""The Windows installer's steps that run with the bundled Python (tools/windows/framework-pc.iss).
+
+    windows_setup.py register --login on|off|keep   after installing: make this version current
+    windows_setup.py uninstall                       before removing files: stop and unregister
+    windows_setup.py cleanup                         remove versions and runtimes nothing uses
+
+`register` writes ROOT/current.json, points the companion's sign-in entry at this version, sets the
+tray's (on: start it at sign-in, off: do not, keep: follow the user's choice in the app) and removes
+older versions that are not running. The running app keeps its own folder until it restarts.
+"""
+import argparse
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import hostos
+
+
+def _winproc():
+    import winproc
+    return winproc
+
+
+def register(install, login, system=None):
+    system = system or _winproc()
+    current = {'version': install['version'], 'app': str(install['app']),
+               'python': str(install['python']), 'pythonw': str(install['pythonw'])}
+    path = install['root'] / hostos.CURRENT_FILE
+    part = path.with_suffix('.part')
+    part.write_text(json.dumps(current, indent=1) + '\n', 'utf-8')
+    os.replace(part, path)
+    system.set_run_entry(hostos.RUN_COMPANION, hostos.install_command(install, 'framework_pc.py'))
+    tray = hostos.install_command(install, 'framework_gui.py', '--login')
+    if login == 'on' or (login == 'keep' and system.run_entry(hostos.RUN_TRAY) is not None):
+        system.set_run_entry(hostos.RUN_TRAY, tray)
+    elif login == 'off':
+        system.set_run_entry(hostos.RUN_TRAY, None)
+    cleanup(install, system)
+
+
+def _inside(path, folder):
+    try:
+        Path(path).resolve().relative_to(folder.resolve())
+    except (ValueError, OSError):
+        return False
+    return True
+
+
+def in_use(folder, system=None):
+    """Whether a process runs a program in `folder` or a script from it."""
+    system = system or _winproc()
+    for pid, _name in system.processes():
+        if pid == os.getpid():
+            continue
+        program = system.image(pid)
+        if program and _inside(program, folder):
+            return True
+        if any(_inside(part, folder) for part in system.command(pid)[1:] if part.lower().endswith('.py')):
+            return True
+    return False
+
+
+def cleanup(install, system=None):
+    """Removes the versions and runtimes other than this one's that nothing is running from."""
+    system = system or _winproc()
+    keep = {install['root'] / 'versions' / install['version'], install['root'] / 'runtimes' / install['runtime']}
+    for kind in ('versions', 'runtimes'):
+        folder = install['root'] / kind
+        for item in sorted(folder.iterdir()) if folder.is_dir() else ():
+            if item.is_dir() and item not in keep and not in_use(item, system):
+                shutil.rmtree(item, ignore_errors=True)
+
+
+def uninstall(install, system=None):
+    system = system or _winproc()
+    system.stop_under(install['root'])
+    for name in (hostos.RUN_TRAY, hostos.RUN_COMPANION):
+        system.set_run_entry(name, None)
+    (install['root'] / hostos.CURRENT_FILE).unlink(missing_ok=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest='step', required=True)
+    sub.add_parser('register').add_argument('--login', choices=('on', 'off', 'keep'), required=True)
+    sub.add_parser('uninstall')
+    sub.add_parser('cleanup')
+    args = parser.parse_args(argv)
+    install = hostos.windows_install(Path(__file__).resolve().parent)
+    if install is None:
+        print('windows_setup.py runs from an installed FrameWork PC only', file=sys.stderr)
+        return 2
+    if args.step == 'register':
+        register(install, args.login)
+    elif args.step == 'uninstall':
+        uninstall(install)
+    else:
+        cleanup(install)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

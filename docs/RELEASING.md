@@ -35,6 +35,14 @@ newer than the installed version, so every release needs its section there.
 
 A tag is never moved or reused once pushed: a mistake gets the next number.
 
+## Windows installer
+
+The release workflow builds `FrameWork-PC-Setup.exe` on Windows (`tools/build_windows.py`), installs,
+runs, updates and uninstalls it there (`tools/windows/smoke-test.ps1`), and attaches it to the release
+with its `SHA256SUMS` entry. The Tests workflow does the same for every push and keeps the setup
+program as the run's `FrameWork-PC-Setup` artifact. Its version is `release.json`'s `pc_version`; the
+pinned Python, PySide6 and Inno Setup downloads are in `tools/build_windows.py`.
+
 ## Steam Frame installer
 
 The release workflow uploads `FrameWork-Frame.run` and its entry in `SHA256SUMS` alongside the

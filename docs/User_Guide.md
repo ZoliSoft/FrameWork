@@ -53,10 +53,14 @@ The Dashboard shows connection and battery status and can show more modules. Use
 
 Under **Settings → PC Companion → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
 
-### Test the PC Companion on Windows
+### Set up the PC Companion on Windows
 
-Use the [Windows installation guide](WINDOWS_INSTALL.md) for the source-based test and the Windows
-installer checklist.
+On Windows 10 (1809 or newer) or 11, x64, download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the
+same release, verify the file and run it. It installs for your account without administrator rights,
+brings its own Python and Qt, and can add a firewall rule so the Frame can reach the companion. Then
+pair as in steps 2 and 3 above. Monitors is not yet available on Windows. The
+[Windows installation guide](WINDOWS_INSTALL.md) covers each option, updates, uninstalling and
+troubleshooting.
 
 ## Panel, apps and folders
 
