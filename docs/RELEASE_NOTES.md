@@ -1,3 +1,21 @@
+# FrameWork v1.1.1-beta.7 (beta) · FrameWork PC for Windows
+
+- **Windows installer.** `FrameWork-PC-Setup.exe` installs FrameWork PC for your Windows account,
+  with its own Python and Qt and without administrator rights. It can add a firewall rule so the
+  Frame can reach the PC. Updates install beside the running version, and uninstalling offers to
+  keep your settings and pairing. [Windows installation](https://github.com/ZoliSoft/FrameWork/blob/v1.1.1-beta.7/docs/WINDOWS_INSTALL.md)
+- **Monitors on Windows.** Your PC's displays appear in the headset while SteamVR runs, with
+  pointer and keyboard control and resolution changes, as on Linux. Windows asks no sharing
+  questions. **Restore Removed Monitors** brings back any display you removed.
+- **Virtual monitors on Windows.** The installer's **Install virtual monitor support** option, off
+  unless you tick it, adds Virtual Display Driver after one administrator approval. **Add Virtual
+  Monitor** can then make monitors that exist only in VR.
+- **Themes.** Theme colours are grouped into sections, and the theme **Save** button is back.
+
+To test on Windows, download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from this release, check
+the file as the Windows installation guide shows, and run it. The guide's "Validating a build"
+table lists what to check.
+
 # FrameWork v1.1.1-beta.6 (beta) · First Linux AppImage
 
 - **Linux installation.** `FrameWork-PC.AppImage` brings Python, Qt and the prebuilt Monitors
