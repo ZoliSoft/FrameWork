@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.1-beta.8
+**Current branch** · v1.1.1-beta.9
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems that I found available online where single applications that solved one problem, but I didnt want to run mutliple apps to get things how I wanted, and I found the built in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -41,7 +41,7 @@ The optional **PC Companion** gives you a larger view of your setup. Open **Syst
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later. FrameWork verifies the file with SHA-256 before replacing the destination. Use **Pull Logs** to collect PC and Frame diagnostics, or **Back Up Configuration** in PC Companion settings to save a copy of your setup.
 
-If you stream from a supported Linux PC, **Monitors** lets you bring physical or virtual displays into VR, move them around, curve them, or link them together. With SteamVR closed, turn on **Start Monitors with SteamVR** and **PC Capture Service** in the PC Companion’s Monitors settings. Enable **Frame Integration**, start streaming, then open Monitors and approve the desktop sharing prompts. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](docs/User_Guide.md#monitors)
+If you stream from a supported Linux PC, **Monitors** lets you bring physical or virtual displays into VR, move them around, curve them, or link them together. With SteamVR closed, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR** in the PC app's **Systems → Monitors**, start streaming, then open Monitors and approve the desktop sharing prompts. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](docs/User_Guide.md#monitors)
 
 I’ll be working over time to bring these systems to Windows. I’ve tested the PC Companion with a connected Frame on CachyOS and checked the installer on Ubuntu 22.04. I’ll use feedback from other Linux setups to see what needs work.
 

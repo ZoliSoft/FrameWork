@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, QRect, QTimer, QUrl, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
 from .bridge import FrameBridge
 from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
@@ -46,13 +46,6 @@ class FrameViewMixin:
         self.frame_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         surface_layout.addWidget(self.frame_placeholder, 1)
         layout.addWidget(self.frame_surface, 1)
-        self.monitor_tabs = QTabWidget()
-        self.monitor_tabs.addTab(self._monitor_settings(), 'PC Capture')
-        self.monitor_frame_surface = QWidget()
-        self.monitor_tabs.addTab(self.monitor_frame_surface, 'Frame Integration')
-        self.monitor_tabs.currentChanged.connect(lambda _index: self._activate_shared_page())
-        layout.addWidget(self.monitor_tabs, 1)
-        self.monitor_tabs.hide()
         return page
 
     def _frame_view_name(self):
@@ -64,8 +57,6 @@ class FrameViewMixin:
     def _shared_surface(self):
         tab = self._current_tab()
         if tab == TAB_FRAME:
-            if self._frame_view_name() == 'screens':
-                return self.monitor_frame_surface if self.monitor_tabs.currentIndex() == 1 else None
             return self.frame_surface
         if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
@@ -85,9 +76,8 @@ class FrameViewMixin:
 
     def _activate_shared_page(self):
         tab = self._current_tab()
+        # Monitors is one page, its PC setup included (12-monitors.js); it has no VR preview.
         monitors = tab == TAB_FRAME and self._frame_view_name() == 'screens'
-        self.monitor_tabs.setVisible(monitors)
-        self.frame_surface.setVisible(not monitors)
         preview = tab == TAB_FRAME and not monitors
         self.preview_area.setVisible(preview)
         if self.preview_view:
@@ -96,9 +86,6 @@ class FrameViewMixin:
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
-        if monitors and self.monitor_tabs.currentIndex() == 0:
-            self._refresh_monitor_service()
-            self._request('GET', '/screens/controls', callback=self._show_monitor_rates)
         if self._shared_surface() is None:
             if self.frame_view:
                 self.frame_view.lower()

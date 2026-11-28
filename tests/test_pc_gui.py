@@ -80,41 +80,40 @@ class PcGuiTests(unittest.TestCase):
         Window._frame_state_changed(fake,8)
         self.assertEqual(bridge._run.call_count,3)
 
-    def test_monitor_rate_refresh_is_read_only_and_changes_target_one_monitor(self):
-        from unittest.mock import Mock
-        from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton
-        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-        app = QApplication.instance() or QApplication([])
-        fake = SimpleNamespace(monitor_rate_target=QComboBox(), monitor_rate_picker=QComboBox(),
-            monitor_secondary_limit=QComboBox(), monitor_primary_button=QPushButton(),
-            monitor_rate_note=QLabel(), monitor_secondary_note=QLabel(), _request=Mock())
-        for n in (0,15,30,60,90,120,144):fake.monitor_rate_picker.addItem(str(n),n)
-        for n in (15,30,45,60):fake.monitor_secondary_limit.addItem(str(n),n)
-        fake._monitor_rate_selected=lambda *args: Window._monitor_rate_selected(fake,*args)
-        fake._show_monitor_rates=lambda data: Window._show_monitor_rates(fake,data)
-        fake.monitor_rate_target.currentIndexChanged.connect(fake._monitor_rate_selected)
-        fake.monitor_rate_picker.currentIndexChanged.connect(lambda n: fake._request('unexpected write'))
-        fake.monitor_secondary_limit.currentIndexChanged.connect(lambda n: fake._request('unexpected write'))
-        data={'settings':{'fps':30,'secondary_fps':30,'primary_screen':'monitor-0',
-             'screens':[{'id':'monitor-0','source_id':'DP-3','fps':120},{'id':'monitor-1','fps':15}]},
-             'status':{'connected':True,'features':{'per_monitor_fps':True,'monitor_budget':True},
-             'screens':[{'id':'monitor-0','fps_cap':120,'source_fps':120,'observed_upload_fps':118.5}]}}
-        Window._show_monitor_rates(fake,data)
-        fake._request.assert_not_called()
-        self.assertEqual(fake.monitor_rate_picker.currentData(),120)
-        self.assertEqual(fake.monitor_rate_note.text(),'Cap 120 FPS · source 120 · sending 118.5', 'one short line')
-        self.assertIn('MP/s shared',fake.monitor_secondary_note.text())
-        self.assertFalse(fake.monitor_primary_button.isEnabled())
-        fake.monitor_rate_target.setCurrentIndex(1)
-        fake._request.assert_not_called()
-        self.assertEqual(fake.monitor_rate_picker.currentData(),15)
-        Window._set_monitor_rate(fake,fake.monitor_rate_picker.findData(60))
-        self.assertEqual(fake._request.call_args.args[:3],('POST','/screens/control',
-            {'action':'set','screen':'monitor-1','settings':{'fps':60}}))
-        data['status']['features']={}
-        Window._show_monitor_rates(fake,data)
-        self.assertFalse(fake.monitor_rate_picker.isEnabled())
-        self.assertFalse(fake.monitor_secondary_limit.isEnabled())
+    def test_monitor_setup_is_answered_on_this_pc(self):
+        """Systems → Monitors' setup group (12-monitors.js), through FrameBridge to this PC."""
+        import screensctl
+        from unittest.mock import patch
+        posted, replies = [], []
+
+        def companion(method, path, body, done):
+            posted.append((method, path, body))
+            done({'enabled': True, 'running': None, 'note': 'Enabled for the next SteamVR session.'}, None)
+
+        fake = SimpleNamespace(companion=companion, MONITOR_RATES=Window.MONITOR_RATES)
+        fake._monitor_autostart = lambda note='': Window._monitor_autostart(fake, note)
+        reply = lambda value, error: replies.append((value, error))  # noqa: E731
+        with tempfile.TemporaryDirectory() as folder, patch.object(screensctl, 'state_dir', return_value=Path(folder)), \
+                patch.object(screensctl, 'autostart_enabled', return_value=True), \
+                patch.object(screensctl, 'helper_binary', return_value=Path(__file__)):
+            Window.monitor_setup(fake, 'pc_monitors_status', None, reply)
+            value, error = replies[-1]
+            self.assertIsNone(error)
+            self.assertEqual(value['service']['enabled'], True)
+            self.assertEqual(value['autostart']['enabled'], True)
+            self.assertEqual(value['default_fps'], screensctl.DEFAULTS['fps'])
+            Window.monitor_setup(fake, 'pc_monitors_set', {'default_fps': 60}, reply)
+            self.assertEqual(posted[-2], ('POST', '/screens/control', {'action': 'set', 'settings': {'fps': 60}}))
+            Window.monitor_setup(fake, 'pc_monitors_set', {'service': False}, reply)
+            self.assertEqual(posted[-2], ('POST', '/screens/service', {'enabled': False}))
+            with patch.object(screensctl, 'set_autostart', side_effect=ValueError('Stop SteamVR before changing Monitors autostart.')):
+                Window.monitor_setup(fake, 'pc_monitors_set', {'autostart': False}, reply)
+            self.assertIn('Stop SteamVR', replies[-1][0]['autostart']['note'], 'the reason is shown on the switch')
+            count = len(posted)
+            for change in ({'default_fps': 61}, {'default_fps': True}, {'service': 1}, {'service': True, 'autostart': True}, None):
+                Window.monitor_setup(fake, 'pc_monitors_set', change, reply)
+                self.assertEqual(replies[-1], (None, 'Invalid monitor setup change'), change)
+            self.assertEqual(len(posted), count, 'nothing invalid reaches the companion')
 
     def test_dropdowns_and_menus_are_rounded_and_drop_below_their_button(self):
         from PySide6.QtCore import QPoint, Qt
@@ -649,7 +648,7 @@ class PcGuiTests(unittest.TestCase):
                 else:
                     self.assertEqual(window.call_args, expected)
 
-    def test_monitor_autostart_shows_pending_and_reverts_on_failure(self):
+    def test_a_slow_switch_shows_pending_and_reverts_on_failure(self):
         from unittest.mock import Mock
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtTest import QTest
@@ -663,9 +662,17 @@ class PcGuiTests(unittest.TestCase):
         row.resize(450, 80)
         row.show()
         app.processEvents()
-        window = SimpleNamespace(monitor_autostart_switch=switch, monitor_autostart_note=note,
-                                 _run_utility=Mock(), _refresh_monitor_autostart=Mock())
-        switch.toggled.connect(lambda enabled: Window._set_monitor_autostart(window, enabled))
+        window = SimpleNamespace(_run_utility=Mock())
+
+        def change(enabled):  # as Start on Login does: a utility process, then its answer
+            switch.begin_change(enabled)
+
+            def failed(error):
+                switch.finish_change(not enabled)
+                note.setText(str(error))
+                return True
+            window._run_utility('true', [], lambda _output: switch.finish_change(enabled), on_error=failed)
+        switch.toggled.connect(change)
         QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=QPoint(40, 20))
         self.assertTrue(switch.isChecked())
         self.assertFalse(switch.isEnabled())

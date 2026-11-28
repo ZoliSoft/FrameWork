@@ -48,7 +48,8 @@ support. Everything in the PC app works on Windows, Monitors included.
 ## Monitors
 
 Monitors shows your PC's displays in the headset while SteamVR runs. With SteamVR closed, turn on
-**Start Monitors with SteamVR** and **PC Capture Service** in **Systems → Monitors → PC Capture**. Windows asks no sharing
+**Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR** under **Setup** in
+**Systems → Monitors**. Windows asks no sharing
 questions: every display is shown, and **Restore Removed Monitors** brings back any you removed.
 Virtual monitors join the desktop while Monitors shows them and leave again when SteamVR quits.
 Windows keeps them off the desktop otherwise. Controller pointer and keyboard input reach every

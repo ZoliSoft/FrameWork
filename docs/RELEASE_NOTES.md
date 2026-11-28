@@ -1,3 +1,14 @@
+# FrameWork v1.1.1-beta.9 (beta) · One Monitors page
+
+- **Monitors settings in one place.** In the PC app, **Systems → Monitors** is a single page. Its
+  **Setup** group at the top holds **Frame Integration**, **PC Capture Service**, **Start Monitors
+  with SteamVR** and **Default Frame Rate**. Below it are the controls for each monitor, as in the
+  headset's Monitors module. The separate PC Capture and Frame Integration tabs are gone, along
+  with their duplicate frame-rate controls.
+- **Start Monitors with SteamVR on Windows.** The switch is now on Windows too, so SteamVR can
+  start Monitors there.
+- The PC's own Monitors settings still work while the Frame is away or not streaming.
+
 # FrameWork v1.1.1-beta.8 (beta) · FrameWork PC for Windows
 
 This is beta.7, whose release did not finish publishing.

@@ -79,6 +79,8 @@ def steps(win, js, preview_js):
     tour.append(('frame-bracer-secondary', [frame('bracer'),
                                             lambda: preview_js("window.FrameWorkUI?.selectBracer?.('secondary')"),
                                             lambda: js("window.FrameWorkUI?.selectBracer?.('secondary')")]))
+    # Monitors: one page, its PC setup on top.
+    tour.append(('frame-monitors', [frame('screens')]))
     tour.append(('frame-visor', [frame('visor')]))
     tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
     # Settings → FrameWork and Tweaks are single panes: their top and their end.

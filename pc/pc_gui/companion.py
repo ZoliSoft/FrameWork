@@ -1,9 +1,8 @@
-"""Settings → PC Companion: pairing, startup, monitors, folders, and backups."""
-import sys
+"""Settings → PC Companion: pairing, startup, folders and backups; and Monitors' PC setup."""
 import hostos
 import screensctl
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 from pathlib import Path
 from . import common
@@ -53,38 +52,6 @@ class CompanionMixin:
     def _set_start_minimized(self, enabled):
         self.start_minimized = enabled
         self._save_settings()
-
-    def _refresh_monitor_autostart(self):
-        installed = screensctl.helper_binary(common.HERE).is_file()
-        try:
-            enabled = installed and screensctl.autostart_enabled(common.HERE, screensctl.steam_config())
-        except (OSError, ValueError):
-            enabled = False
-            self.monitor_autostart_note.setText('Could not read SteamVR’s Monitors startup setting.')
-        else:
-            self.monitor_autostart_note.setText('Launch Monitors with SteamVR. Close SteamVR before changing this.'
-                                               if installed else 'Install the Monitors helper to use this setting.')
-        with QSignalBlocker(self.monitor_autostart_switch):
-            self.monitor_autostart_switch.setChecked(enabled)
-        self.monitor_autostart_switch.setEnabled(installed)
-
-    def _set_monitor_autostart(self, enabled):
-        switch = self.monitor_autostart_switch
-        switch.begin_change(enabled)
-
-        def done(_output):
-            switch.finish_change(enabled)
-            self._refresh_monitor_autostart()
-
-        def failed(error):
-            switch.finish_change(not enabled)
-            self._refresh_monitor_autostart()
-            self.monitor_autostart_note.setText(str(error)[:250])
-            return True
-
-        self._run_utility(sys.executable, ['-I', str(common.HERE / 'screensctl.py'),
-                                         'autostart', 'on' if enabled else 'off'],
-                          done, timeout=15000, on_error=failed, failure='Could not save the SteamVR startup setting.')
 
     def _settings(self):
         self.settings_tabs = QTabWidget()
@@ -214,160 +181,51 @@ class CompanionMixin:
         layout.addWidget(group)
         return page
 
-    def _monitor_settings(self):
-        page, layout = self._settings_column()
-        group = SettingsGroup('Monitors')
-        if not hostos.WINDOWS:
-            self.monitor_autostart_switch = ThemedSwitch('', progress=True)
-            self.monitor_autostart_switch.setAccessibleName('Start Monitors with SteamVR')
-            self.monitor_autostart_switch.toggled.connect(self._set_monitor_autostart)
-            self.monitor_autostart_note = QLabel(objectName='rowHint')
-            self.monitor_autostart_note.setWordWrap(True)
-            group.add(setting_row('Start Monitors with SteamVR', self.monitor_autostart_note, self.monitor_autostart_switch))
-            self._refresh_monitor_autostart()
-        self.monitor_service_switch = ThemedSwitch('', progress=True)  # the row already names it
-        self._monitor_service_revision = 0
-        self.monitor_service_switch.setAccessibleName('PC Capture Service')
-        self.monitor_service_switch.setEnabled(False)
-        self.monitor_service_switch.toggled.connect(self._set_monitor_service)
-        self.monitor_service_note = QLabel('Checking PC capture service…', objectName='rowHint')
-        self.monitor_service_note.setWordWrap(True)
-        group.add(setting_row('PC Capture Service', self.monitor_service_note, self.monitor_service_switch))
-        self.monitor_rate_state = None
-        self.monitor_rate_target = QComboBox()
-        self.monitor_rate_target.setAccessibleName('Monitor for frame rate')
-        self.monitor_rate_target.currentIndexChanged.connect(self._monitor_rate_selected)
-        self.monitor_rate_picker = QComboBox()
-        self.monitor_rate_picker.setAccessibleName('Monitor frame rate')
-        for value in (0, 15, 30, 45, 60, 72, 90, 120, 144):
-            self.monitor_rate_picker.addItem('Use default' if value == 0 else str(value) + ' FPS', value)
-        self.monitor_rate_picker.setEnabled(False)
-        self.monitor_rate_picker.activated.connect(self._set_monitor_rate)
-        self.monitor_rate_note = QLabel('', objectName='rowHint')
-        self.monitor_rate_note.setWordWrap(True)
-        group.add(setting_row('Monitor', 'Choose a monitor or the default for monitors without their own cap.', self.monitor_rate_target))
-        self.monitor_primary_button = QPushButton('Use as Primary')
-        self.monitor_primary_button.clicked.connect(self._set_primary_monitor)
-        group.add(setting_row('Frame Rate', self.monitor_rate_note, self.monitor_rate_picker, self.monitor_primary_button))
-        self.monitor_secondary_limit = QComboBox()
-        self.monitor_secondary_limit.setAccessibleName('Secondary monitor FPS limit')
-        for fps in (15, 30, 45, 60):
-            self.monitor_secondary_limit.addItem(str(fps) + ' FPS', fps)
-        self.monitor_secondary_limit.setEnabled(False)
-        self.monitor_secondary_limit.activated.connect(self._set_secondary_limit)
-        # Its hint: the shared budget and the measured connection, kept up to date.
-        self.monitor_secondary_note = QLabel('Most for each monitor after the primary.', objectName='rowHint')
-        self.monitor_secondary_note.setWordWrap(True)
-        group.add(setting_row('Secondary Limit', self.monitor_secondary_note, self.monitor_secondary_limit))
-        layout.addWidget(group)
-        return page
+    # Systems → Monitors' setup group, on the shared page (12-monitors.js) through FrameBridge:
+    # this PC's capture service, SteamVR startup and default frame rate. Answered here, so they
+    # work while the Frame is away or not streaming.
+    MONITOR_RATES = (15, 30, 45, 60, 72, 90, 120, 144)
 
-    def _show_monitor_rates(self, data):
-        previous = self.monitor_rate_target.currentData()
-        self.monitor_rate_state = data
-        settings = data.get('settings', {})
-        with QSignalBlocker(self.monitor_rate_target):
-            self.monitor_rate_target.clear()
-            for monitor in settings.get('screens', []):
-                self.monitor_rate_target.addItem(monitor.get('source_id') or monitor['id'], monitor['id'])
-            self.monitor_rate_target.addItem('Default frame rate', None)
-            found = self.monitor_rate_target.findData(previous) if previous else 0
-            self.monitor_rate_target.setCurrentIndex(max(0, found))
-        with QSignalBlocker(self.monitor_secondary_limit):
-            self.monitor_secondary_limit.setCurrentIndex(self.monitor_secondary_limit.findData(settings.get('secondary_fps', 30)))
-        live = data.get('status', {})
-        self.monitor_secondary_limit.setEnabled(not live.get('connected') or bool(live.get('features', {}).get('monitor_budget')))
-        self._monitor_rate_selected()
+    def monitor_setup(self, action, arg, reply):
+        """`pc_monitors_status`, or `pc_monitors_set` with one of service, autostart or default_fps."""
+        def status(note=''):
+            def done(service, error):
+                reply({'service': {'error': error} if error else service, 'autostart': self._monitor_autostart(note),
+                       'default_fps': screensctl.read_config()['fps']}, None)
+            self.companion('GET', '/screens/service', None, done)
 
-    def _set_secondary_limit(self, index):
-        value = self.monitor_secondary_limit.itemData(index)
-        self._request('POST', '/screens/control', {'action': 'budget', 'settings': {'secondary_fps': value}}, self._show_monitor_rates)
-
-    def _monitor_rate_selected(self, _index=0):
-        if not self.monitor_rate_state:
-            return
-        identity = self.monitor_rate_target.currentData()
-        settings = self.monitor_rate_state.get('settings', {})
-        live = self.monitor_rate_state.get('status', {})
-        saved = next((m for m in settings.get('screens', []) if m['id'] == identity), {})
-        value = saved.get('fps', 0) if identity else settings.get('fps', 30)
-        with QSignalBlocker(self.monitor_rate_picker):
-            self.monitor_rate_picker.setCurrentIndex(self.monitor_rate_picker.findData(value))
-        compatible = not live.get('connected') or live.get('features', {}).get('per_monitor_fps')
-        self.monitor_rate_picker.setEnabled(bool(compatible))
-        report = next((m for m in live.get('screens', []) if m['id'] == identity), {})
-        # One short line: what this monitor is capped at and running at (the headset and Steam
-        # streaming can lower what is shown).
-        if not compatible:
-            note = 'Restart SteamVR to load per-monitor frame rates.'
-        elif report:
-            rates = [f"Cap {report.get('fps_cap', '—')} FPS", f"source {report.get('source_fps') or 'pending'}"]
-            if isinstance(report.get('observed_upload_fps'), (int, float)):
-                rates.append(f"sending {report['observed_upload_fps']:.1f}")
-            note = ' · '.join(rates)
-        else:
-            note = 'This monitor only.' if identity else 'For monitors without their own cap.'
-        primary = settings.get('primary_screen') or next((m['id'] for m in settings.get('screens', [])), None)
-        self.monitor_primary_button.setEnabled(bool(identity) and identity != primary and bool(compatible))
-        budget = live.get('rate_budget', {})
-        transport = budget.get('transport') or self.monitor_rate_state.get('budget', {})
-        shared = [f"Now {budget.get('secondary_fps_cap', 15)} FPS", f"{budget.get('pixel_budget_mpps', 800)} MP/s shared"]
-        shared.append(f"{transport['measured_mbps']} Mbit/s measured" if transport.get('measured') else 'connection not measured yet')
-        self.monitor_rate_note.setText(note)
-        self.monitor_secondary_note.setText(' · '.join(shared))
-
-    def _set_primary_monitor(self):
-        identity = self.monitor_rate_target.currentData()
-        if identity:
-            self._request('POST', '/screens/control', {'action': 'primary', 'screen': identity}, self._show_monitor_rates)
-
-    def _set_monitor_rate(self, index):
-        identity = self.monitor_rate_target.currentData()
-        fps = self.monitor_rate_picker.itemData(index)
-        if fps == 0 and identity is None:
-            self._monitor_rate_selected()
-            return
-        self.monitor_rate_picker.setEnabled(False)
-        payload = {'action': 'set', 'settings': {'fps': fps}}
-        if identity:
-            payload['screen'] = identity
-        self._request('POST', '/screens/control', payload, self._show_monitor_rates)
-
-    def _set_monitor_service(self, enabled):
-        switch = self.monitor_service_switch
-        self._monitor_service_revision += 1
-        switch.begin_change(enabled)
-
-        def done(data, error):
-            if error:
-                switch.finish_change(not enabled)
-                self.monitor_service_note.setText(error)
+        try:
+            if action == 'pc_monitors_status':
+                return status()
+            if not isinstance(arg, dict) or len(arg) != 1:
+                raise ValueError('Invalid monitor setup change')
+            (name, value), = arg.items()
+            if name == 'autostart' and type(value) is bool:
+                try:
+                    screensctl.set_autostart(value, common.HERE, screensctl.steam_config())
+                except (OSError, ValueError) as exc:
+                    return status(str(exc)[:250])
+                return status()
+            if name == 'service' and type(value) is bool:
+                path, body = '/screens/service', {'enabled': value}
+            elif name == 'default_fps' and value in self.MONITOR_RATES and type(value) is int:
+                path, body = '/screens/control', {'action': 'set', 'settings': {'fps': value}}
             else:
-                switch.finish_change(data.get('enabled') is True)
-                self._show_monitor_service(data)
+                raise ValueError('Invalid monitor setup change')
+            self.companion('POST', path, body, lambda _data, error: reply(None, error) if error else status())
+        except (OSError, ValueError) as exc:
+            reply(None, str(exc)[:250])
 
-        self.companion('POST', '/screens/service', {'enabled': enabled}, done)
-
-    def _refresh_monitor_service(self):
-        if self.monitor_service_switch.change_pending:
-            return
-        revision = self._monitor_service_revision
-
-        def done(data, error):
-            if revision != self._monitor_service_revision:
-                return
-            if error:
-                self.monitor_service_note.setText(error)
-            else:
-                self._show_monitor_service(data)
-
-        self.companion('GET', '/screens/service', None, done)
-
-    def _show_monitor_service(self, data):
-        with QSignalBlocker(self.monitor_service_switch):
-            self.monitor_service_switch.setChecked(data.get('enabled') is True)
-        self.monitor_service_switch.setEnabled(True)
-        self.monitor_service_note.setText(data.get('error') or data.get('note', ''))
+    def _monitor_autostart(self, note=''):
+        """Whether SteamVR starts Monitors: {available, enabled, note}."""
+        installed = screensctl.helper_binary(common.HERE).is_file()
+        try:
+            enabled = installed and screensctl.autostart_enabled(common.HERE, screensctl.steam_config())
+        except (OSError, ValueError):
+            enabled, note = False, note or 'Could not read SteamVR’s Monitors startup setting.'
+        return {'available': installed, 'enabled': enabled, 'note': note or (
+            'Launch Monitors with SteamVR. Close SteamVR before changing this.' if installed else
+            'Install the Monitors helper to use this setting.')}
 
     def backup_configuration(self):
         """One zip with the Frame's settings (when reachable) and this app's settings."""

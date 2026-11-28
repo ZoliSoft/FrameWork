@@ -143,7 +143,7 @@ In **Utilities**:
 
 ### Monitors
 
-With SteamVR closed, open **Systems → Monitors → PC Capture** and turn on **Start Monitors with SteamVR** and **PC Capture Service**. Enable **Frame Integration** in **Systems → Monitors → Frame Integration**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+With SteamVR closed, open **Systems → Monitors** in the PC app and, under **Setup**, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR**. **Default Frame Rate** there applies to monitors set to Auto. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
 Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
 

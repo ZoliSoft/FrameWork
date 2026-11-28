@@ -93,11 +93,44 @@
       actions(...[['Backspace','Backspace'],['Enter','Enter'],['Tab','Tab'],['Escape','Escape'],['←','Left'],['↑','Up'],['↓','Down'],['→','Right']].map(([label,key])=>action(label,()=>call('desktop_key',{key}))));
     });
   }
-  function renderScreens() {
-    if (desktopControls) {
+  // The PC app's Monitors setup: this PC's capture service, SteamVR startup and default frame rate.
+  // FrameBridge answers these on the PC (companion.py monitor_setup), so they work with the Frame away.
+  let pcMonitors=null,pcMonitorsBusy=false,pcMonitorsAt=0;
+  async function refreshPcMonitors(){
+    if(pcMonitorsBusy)return;pcMonitorsBusy=true;pcMonitorsAt=Date.now();
+    const reply=await call('pc_monitors_status');pcMonitorsBusy=false;
+    pcMonitors=reply.ok?reply.value:{error:reply.error||'The PC companion is unavailable'};
+    if(visible&&page==='screens')render();
+  }
+  async function changePcMonitors(change){
+    if(pcMonitorsBusy)return;pcMonitorsBusy=true;render();
+    const reply=await call('pc_monitors_set',change);pcMonitorsBusy=false;pcMonitorsAt=Date.now();
+    if(reply.ok){pcMonitors=reply.value;error='';render();}
+    else setError(reply.error||'The monitor setting could not be changed');
+  }
+  function renderMonitorSetup(){
+    if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
+    group('Setup',()=>{
       switchSetting('Frame Integration', screensEnabled(), enabled =>
         request('set_module_enabled', {module_id:'screens', enabled}),
         {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      const service=pcMonitors?.service,start=pcMonitors?.autostart;
+      if(typeof service?.enabled==='boolean')switchSetting('PC Capture Service',service.enabled,on=>changePcMonitors({service:on}),
+        {disabled:pcMonitorsBusy,hint:service.error||service.note||''});
+      else setting('PC Capture Service',action(pcMonitorsBusy?'Checking…':'Check PC',refreshPcMonitors,'',pcMonitorsBusy),
+        service?.error||pcMonitors?.error||'Reading this PC’s capture service…');
+      if(start)switchSetting('Start Monitors with SteamVR',!!start.enabled,on=>changePcMonitors({autostart:on}),
+        {disabled:pcMonitorsBusy||!start.available,hint:start.note||''});
+      if(typeof pcMonitors?.default_fps==='number')setting('Default Frame Rate',segmented('Default monitor frame rate',
+        [15,30,45,60,72,90,120,144].map(fps=>[fps,String(fps),fps+' FPS']),pcMonitors.default_fps,
+        default_fps=>changePcMonitors({default_fps}),pcMonitorsBusy,true),
+        'For monitors set to Auto. The headset and Steam streaming can lower it.',{stack:true});
+      block(node('p','Turn Frame Integration and PC Capture Service both off to turn Monitors off completely; quit SteamVR to free their resources.','fw-muted'));
+    });
+  }
+  function renderScreens() {
+    if (desktopControls) {
+      renderMonitorSetup();
       if (!screensEnabled() || frameOffline) return;
     }
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
