@@ -89,6 +89,12 @@
   #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail{display:none}
   #framework-main .fw-visor-map{display:block;width:100%;height:auto;margin:2px 0 6px}
   #framework-main .fw-visor-map text{font-family:inherit}
+  #framework-main .fw-desk-map{display:block;width:100%;height:auto;max-height:340px;margin:6px 0 2px;touch-action:none;user-select:none}
+  #framework-main .fw-desk-map text{font-family:inherit;pointer-events:none}
+  #framework-main .fw-desk-display:focus{outline:none}
+  #framework-main .fw-desk-display:focus-visible rect{stroke:var(--fw-focus,var(--fw-accent))}
+  #framework-main .fw-desk-display:hover rect{filter:brightness(1.12)}
+  #framework-main .fw-desk-info .fw-set-label{font-size:14.5px;font-variant-numeric:tabular-nums}
   #framework-main .fw-bracer-stage{position:relative;margin:4px auto 0;overflow:hidden}
   #framework-main .fw-bracer-stage>*{position:absolute;box-sizing:border-box}
   #framework-main .fw-bracer-window{overflow:hidden;border-radius:12px}
@@ -116,8 +122,9 @@
   #framework-main .fw-cuff-tray{display:flex;flex-wrap:wrap;gap:6px}
   #framework-main .fw-cuff-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px}
   #framework-main .fw-cuff-chip .fw-symbol{width:26px;height:26px}
-  #framework-main .fw-cuff-view{display:flex;align-items:center;gap:8px;margin-top:8px}
-  #framework-main .fw-cuff-view .fw-cuff-facing{min-width:12em;text-align:center}
+  #framework-main .fw-cuff-view{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:2px 0 0}
+  #framework-main .fw-cuff-view .fw-cuff-facing{min-width:11em;text-align:center}
+  #framework-main .fw-cuff-view .fw-cuff-reset{margin-left:8px}
   #framework-main .fw-cuff-rail-label{font-weight:600;pointer-events:none}
   #framework-main .fw-cuff-target{fill:transparent;stroke:#5aeba4;stroke-width:2}
   #framework-main .fw-cuff-target.fw-swap{stroke:var(--fw-accent-blue)}
@@ -599,12 +606,12 @@
   #framework-main .fw-set-hint{font-size:13px;line-height:1.3;color:var(--fw-inactive)}
   #framework-main .fw-set-why{color:var(--fw-text);margin-top:2px}
   #framework-main .fw-visor-module .fw-set-control{gap:10px}
-  #framework-main button.fw-disclose{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 10px 4px 12px;
-    font-size:13.5px;border-radius:9px}
-  #framework-main button.fw-disclose::after{content:'';width:7px;height:7px;margin:-3px 2px 0;border:solid currentColor;
-    border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s ease,margin .15s ease}
-  #framework-main button.fw-disclose.fw-open{border-color:var(--fw-accent)}
-  #framework-main button.fw-disclose.fw-open::after{transform:rotate(-135deg);margin-top:3px}
+  #framework-main .fw-fold{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:28px;
+    margin:0 -4px 0 -6px;padding:0;min-width:0;min-height:0;border:0;border-radius:6px;background:transparent;color:var(--fw-accent)}
+  #framework-main button.fw-fold:hover{background:var(--fw-control-hover)}
+  #framework-main button.fw-fold .fw-chevron{width:8px;height:8px;margin:0 2px 0 0;opacity:1}
+  #framework-main button.fw-fold .fw-chevron.fw-open{margin:-4px 0 0}
+  #framework-main .fw-fold-text{cursor:pointer}
   #framework-main .fw-subsettings{background:color-mix(in srgb,var(--fw-surface) 70%,transparent);
     box-shadow:inset 3px 0 0 var(--fw-accent-soft)}
   #framework-main .fw-subsettings>*+*{border-top:1px solid #ffffff10}

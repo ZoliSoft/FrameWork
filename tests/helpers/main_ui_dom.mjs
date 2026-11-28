@@ -78,7 +78,8 @@ export function openTab(root, tab) {
   if (page === 'tweaks') return;
   if (page === 'manage-general' || page === 'manage-system' || tab === 'manage:system') {
     if (!find(root, el => el.dataset?.fwTab?.startsWith('manage:'))) return;  // the PC's single pane
-    return openTab(root, 'manage:general');
+    // The modules are switched under Panel, and About has its own tab.
+    return openTab(root, tab === 'manage-system:modules' ? 'manage:panel' : tab === 'manage-system:about' ? 'manage:about' : 'manage:general');
   }
   const button = find(root, el => el.dataset?.fwTab === tab);
   assert.ok(button, 'there is a ' + tab + ' tab');

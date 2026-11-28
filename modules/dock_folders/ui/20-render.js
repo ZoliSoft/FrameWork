@@ -162,9 +162,11 @@
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
       ...(appPage ? [layoutLockButton(), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
-    content.appendChild(header);
-    updateDiagnosticsTime();
-    content.appendChild(node('div', null, 'fw-home-divider'));
+    if (!systemsPane()) {
+      content.appendChild(header);
+      updateDiagnosticsTime();
+      content.appendChild(node('div', null, 'fw-home-divider'));
+    }
     if (snapshot?.bar_defaults) {
       content.appendChild(node('p', 'Connect the Frame to read its settings. You can set up the Command Bar and theme now.', 'fw-muted'));
       if (desktopPanelSetup !== 'bar' && page !== 'customization') return;

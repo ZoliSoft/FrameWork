@@ -95,8 +95,9 @@
     if (!['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage','accessibility'].includes(target)) return;
     desktopPanelSetup = false;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
-    // The PC app's Settings shows the PC capture switch in its own PC Companion tab instead.
-    if (target === 'manage') { if (!desktopControls) refreshMonitorService(); refreshTweaks(); }
+    if (target === 'manage') refreshTweaks();
+    // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
+    if (target === 'screens' && !desktopControls) refreshMonitorService();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
     if (target === 'tweaks') { refreshTweaks(); refreshControls(); }

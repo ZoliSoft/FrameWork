@@ -98,7 +98,9 @@ Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC C
 
 ## Visor
 
-Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, choose its modules, then set their placement, opacity and visibility. Visor content stays fixed in your field of view. **Move Modules** lets you arrange cards in the headset.
+Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, choose its modules, then set their placement, opacity and visibility. A module you turn on opens its options under its row; the chevron beside its name folds them away. Visor content stays fixed in your field of view. **Move Modules** lets you arrange cards in the headset.
+
+On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as the headset shows it (the clock's time, the battery, the Command Bar, the Panel's button) where the headset puts it. Drag a module to place it, or drag the side of a Look module's shaded zone to resize the zone. A module's outline is solid when it always shows, dashed when it shows while interacting, and dotted when it shows on a look.
 
 - Choose **Bind** and press the controller buttons together, then release them. Hold this **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
 - Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and use the calibration controls before relying on gaze. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
@@ -108,7 +110,7 @@ Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. E
 
 ## Modules and customization
 
-Enable modules in the Frame’s **Settings → General** or the PC app’s **Settings → FrameWork**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported.
+Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** shows the installed version and can exit FrameWork.
 
 | Module | What it does |
 | --- | --- |
@@ -143,7 +145,9 @@ In **Utilities**:
 
 ### Monitors
 
-With SteamVR closed, open **Systems → Monitors** in the PC app and, under **Setup**, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR**. **Default Frame Rate** there applies to monitors set to Auto. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+With SteamVR closed, open **Systems → Monitors** in the PC app. At the top of the page, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR**. **Default Frame Rate** there applies to monitors set to Auto. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. In the headset, the Monitors module's **Setup** group has the same two switches. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+
+**Arrangement** shows the PC’s displays as KDE Plasma’s or Windows’ display settings place them, virtual monitors included. Drag a display beside another, for example your monitor in the middle with a virtual monitor on each side. Displays snap to each other’s edges and middles and never overlap. Where you let go over another display, the dashed outline shows where it will land. The pointer crosses from one display to the next where they meet. **Undo** puts back the last change. Click a display to choose it; for a monitor FrameWork shows, that also chooses it in the settings below. This works with SteamVR closed and the Frame away. On other Linux desktops, arrange displays in the desktop’s own settings.
 
 Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
 

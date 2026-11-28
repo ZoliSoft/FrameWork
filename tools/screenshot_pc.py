@@ -61,7 +61,7 @@ def steps(win, js, preview_js):
                  'getComputedStyle(e).overflowY !== "visible") e.scrollTop = e.scrollHeight;')
     tour = [('dashboard', [tab(TAB_DASHBOARD)]), ('utilities', [tab(TAB_UTILITIES)]),
             ('frame-panel-home', [frame('panel'), page('home')])]
-    for name in ('cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization'):
+    for name in ('cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'manage'):
         tour.append((f'frame-panel-{name}', [frame('panel'), page(name)]))
     tour.append(('frame-panel-customization-keyboard', [frame('panel'), page('customization'),
                                                         click('[data-fw-tab="customization:keyboard"]')]))
@@ -81,6 +81,8 @@ def steps(win, js, preview_js):
                                             lambda: js("window.FrameWorkUI?.selectBracer?.('secondary')")]))
     # Monitors: one page, its PC setup on top.
     tour.append(('frame-monitors', [frame('screens')]))
+    tour.append(('frame-monitors-arrangement', [frame('screens'), lambda: js(
+        'document.querySelector(\'[data-fw-group="Arrangement"]\')?.scrollIntoView()')]))
     tour.append(('frame-visor', [frame('visor')]))
     tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
     # Settings → FrameWork and Tweaks are single panes: their top and their end.

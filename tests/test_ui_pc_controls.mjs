@@ -31,10 +31,20 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   for(const name of ['Docking','Apps'])assert.ok(find(panel,e=>e.dataset?.fwGroup===name),name+' is in the same pane');
   assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage-panel')),'no Panel section tabs');
   assert.doesNotMatch(panel.textContent,/NavBar Side/);
+  // Systems tabs start with their first card: no title (the tab names it), and the first group's
+  // title, which repeated it, left off; the groups after it keep theirs.
+  const titles=()=>descendants(panel).filter(e=>e.className==='fw-group-title').map(e=>e.textContent);
+  assert.ok(!find(panel,e=>e.className==='fw-head-title'),'no Settings title');
+  assert.ok(!titles().includes('Panel Appearance'));
+  assert.ok(titles().includes('Docking'));
+  window.FrameWorkUI.setView('bracer');await flush();
+  assert.ok(!find(panel,e=>e.className==='fw-head-title'),'no Bracers title');
+  window.FrameWorkUI.setView('panel');await flush();
   // Frame Controls → Command Bar: the bar's own settings, with no Settings tabs around them.
   window.FrameWorkUI.setView('bar');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage')));
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Enable Command Bar module'));
+  assert.ok(!titles().includes('Command Bar'),'no Command Bar subheader');
   window.FrameWorkUI.setView('panel');await flush();
   assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
   assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
@@ -271,10 +281,8 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
-  // A module's options open under its row.
-  for (const name of ['Clock', 'Battery'])
-    find(pane, e => e.attributes?.get('aria-label') === name + ' options').click();
-  await flush();
+  // A module that is on has its options open under its row.
+  assert.equal(find(pane, e => e.attributes?.get('aria-label') === 'Clock options').getAttribute('aria-expanded'), 'true');
   // A Look module's zone: one slider for every side.
   const zoneSlider = find(pane, e => e.attributes?.get('aria-label') === 'Clock look zone');
   assert.ok(zoneSlider, 'the clock is on a look: its zone');
@@ -287,9 +295,9 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(lastSet().clock.place, 'free');
   assert.ok(clockAt.x < -38 && clockAt.x > -45 && clockAt.y > 20 && clockAt.y < 25, 'top left, inside the edges');
   // The Command Bar's and the Panel's slots have Free too.
-  assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'its options closed');
-  find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
   assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
+  find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
+  assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'folded away');
   // The PC's Settings → FrameWork no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
   assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), []);
@@ -346,9 +354,16 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.ok(near(D(-(at(zone, 'y') + at(zone, 'height')) / 100), D(extent(s.clock, 1, Math.min)) - 6, 0.02));
   assert.ok(!descendants(map).some(e => e.dataset?.fwVisorZone === 'battery'), 'no zone unless on a look');
   assert.match(view.textContent, /Clock · Battery/);
-  assert.match(view.textContent, /Top left · Look · zone 6° · 90%/);
-  assert.match(view.textContent, /Left Grip \+ Right Grip, held 2\.0 s/);
-  assert.match(view.textContent, /Waiting/);
+  // Under the map nothing more: what each module shows is its own picture on the map, as the headset draws it.
+  assert.doesNotMatch(view.textContent, /In View|How It Behaves|Drag a module/);
+  assert.ok(!find(view, e => e.className === 'fw-head-title'), 'no title: the preview is named by its tab');
+  const faces = Object.fromEntries(descendants(map).filter(e => e.dataset?.fwVisorFace).map(e => [e.dataset.fwVisorFace, e]));
+  assert.deepEqual(Object.keys(faces).sort(), ['battery', 'clock', 'panel']);
+  // The clock card shows the time; its picture lies on the clock's surface (its top left corner on the outline's).
+  assert.match(faces.clock.textContent, /^\d{1,2}:\d{2}$/);
+  const matrix = faces.clock.attributes.get('transform').match(/-?[\d.]+/g).map(Number);
+  assert.ok(near(matrix[4] / 100, s.clock[3][0], 1e-3) && near(-matrix[5] / 100, s.clock[3][1], 1e-3), String(matrix));
+  assert.equal(faces.clock.attributes.get('opacity'), '0.9');
   // Pointer at a plane point (1 px a unit).
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
   const px = (x, y) => ({clientX:x * 100 - vx, clientY:-y * 100 - vy, pointerId:7});
@@ -387,7 +402,6 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.ok(near(mid(s.clock, 0), T(-10), 0.003) && near(mid(s.clock, 1), T(5), 0.003));
   const freeZone = descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map')).find(e => e.dataset?.fwVisorZone === 'clock');
   assert.ok(at(freeZone, 'x') / 100 < extent(s.clock, 0, Math.min) && (at(freeZone, 'x') + at(freeZone, 'width')) / 100 > extent(s.clock, 0, Math.max));
-  assert.match(view.textContent, /Free \(-10°, 5°\)/);
   // Set to open right and up, the map shows it so.
   preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items,
     panel:{...visor.items.panel, expand:{x:'right', y:'up'}}}}}); await flush();
@@ -399,7 +413,6 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.deepEqual(Object.keys(s).sort(), ['bar', 'panel']);
   assert.ok(near(extent(s.bar, 0, Math.max) - extent(s.bar, 0, Math.min), 0.5 / Math.cos(Math.atan(T(25))) ** 0, 0.03));
   assert.ok(near(D(extent(s.bar, 1, Math.max)), 25, 0.02), 'its top on the top edge, corners included');
-  assert.match(view.textContent, /In the Command Bar/);
   // The Diagnostics card, on at the top left, stands there on the map at the headset's size (and
   // stays when the Command Bar is on: only the clock and battery ride in it).
   const card = {on:true, place:'top-left', show:'always', opacity:90, zone:{left:6, right:6, up:6, down:6}};

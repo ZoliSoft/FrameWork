@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.1-beta.9
+**Current branch** · v1.1.1-beta.10
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems that I found available online where single applications that solved one problem, but I didnt want to run mutliple apps to get things how I wanted, and I found the built in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -33,7 +33,7 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 - **Cooling** Gives granular fan controls - **Stock** uses Valve’s fan control, and there are a few fan curves built in. Custom fan profiles use the separately installed Cooling controller.
 - **Tweaks.** Find supported SteamVR, streaming, and eye-tracking settings in one place. Some stream settings apply when you start the next stream.
 
-Enable the modules you want in **Settings → General** on the Frame. On the PC, use **Settings → FrameWork**.
+Enable the modules you want in **Settings → Panel** on the Frame. On the PC, use **Systems → Panel**.
 
 ## The PC Companion and Monitors
 

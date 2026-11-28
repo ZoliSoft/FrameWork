@@ -106,8 +106,9 @@
   // name is written at its elbow end. Pressing a button uses it as in the headset; dragging one
   // onto a slot moves it there (onto another button swaps the two).
   function renderCuffStage(wrist,native) {
+    // Its view controls at the top, centred; the model under them, as tall as it can turn to be.
     if(!bracerStage){bracerStage=append(node('section',null,'fw-group fw-bracer-box'),
-      append(node('div',null,'fw-group-title'),node('span','Octagonal Bracer')),node('div',null,'fw-bracer-stage fw-cuff-stage'));bracerStage.dataset.fwGroup='Preview';}
+      node('div',null,'fw-cuff-view'),node('div',null,'fw-bracer-stage fw-cuff-stage'));bracerStage.dataset.fwGroup='Preview';}
     const stage=bracerStage.children[1];stage._cuffWrist=wrist;stage._native=native;
     stage.setAttribute('aria-label','Rotate Bracer preview');stage.setAttribute('role','group');stage.tabIndex=0;
     stage.style.touchAction='none';stage.style.cursor=stage._orbitDrag?'grabbing':'grab';
@@ -171,7 +172,9 @@
     };
     const radius=along=>(shape.radius+shape.flare*along/shape.length)/Math.cos(Math.PI/8);
     const k=Math.min((width-150)/(shape.length*shape.scale+.04),330/(2*Math.hypot(shape.length*.5,shape.radius+shape.flare)*shape.scale+.06),1600);
-    const panelW=(wrist.panelWidth||.22)*k,panelH=bracerModule?(wrist.panelHeight||.16)*k:0,top=panelH+(bracerModule?35:0),height=top+400;
+    // The model turns freely about its middle: it stays within this far of it (its rails' names just past it).
+    const reach=Math.ceil((Math.hypot(shape.length*.5,shape.radius+shape.flare)*shape.scale+.012)*k+24);
+    const panelW=(wrist.panelWidth||.22)*k,panelH=bracerModule?(wrist.panelHeight||.16)*k:0,top=panelH+(bracerModule?35:0),height=top+2*reach;
     stage.style.width=width+'px';stage.style.height=height+'px';stage.classList.toggle('fw-arm-out',bracerArmOut);
     const svg=svgNode('svg',{viewBox:`0 0 ${width} ${height}`,class:'fw-cuff-wire'});svg.style.height=height+'px';stage.insertBefore(svg,bracerWindow);
     const surfaces=[];
@@ -225,7 +228,7 @@
     }
     stage._paintCamera=()=>{
       let [x,y,z]=getBase();[x,z]=turn(x,z,20+orbit.yaw);[y,z]=turn(y,z,orbit.pitch);[x,y]=turn(x,y,orbit.roll);
-      const project=world=>{const local=sub(world,centre);return [width/2+dot(local,x)*k,top+195-dot(local,y)*k];};
+      const project=world=>{const local=sub(world,centre);return [width/2+dot(local,x)*k,top+reach-dot(local,y)*k];};
       stage._project=project;stage._view=z;
       for(const surface of [...surfaces].sort((a,b)=>dot(sub(a.centre,b.centre),z))){
         surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
@@ -237,7 +240,8 @@
         surface.label.setAttribute('opacity',facing>-.15?String(Math.min(1,.35+facing)):'0');
         surface.label.setAttribute('fill',surface.face===viewFace?'var(--fw-accent)':'var(--fw-inactive)');
       }
-      const handAt=project([0,0,0]);hand.setAttribute('cx',handAt[0]);hand.setAttribute('cy',handAt[1]);
+      // The controller (it can stand past the model): kept at the stage's edge then.
+      const handAt=project([0,0,0]);hand.setAttribute('cx',Math.max(8,Math.min(width-8,handAt[0])));hand.setAttribute('cy',Math.max(top+8,Math.min(height-8,handAt[1])));
       originLabel.setAttribute('x',Math.max(40,Math.min(width-40,handAt[0])));originLabel.setAttribute('y',Math.max(top+18,Math.min(height-8,handAt[1]+24)));
       for(const {key,button,frame,size,enabled,retracted} of buttons){
         const facing=dot(frame.face,z)>=Math.cos(Math.min(85,(wrist.angle??45)+(key==='framework'?0:10))*Math.PI/180);
@@ -264,8 +268,7 @@
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
     const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
-    bracerStage.appendChild(append(node('div',null,'fw-cuff-view'),previous,facing,next,node('span',null,'fw-spacer'),
-      action('Reset View',()=>resetCamera(null))));
+    bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
     const notice=node('p','Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Press a button to use it as in the headset.','fw-muted');
     notice.setAttribute('aria-live','polite');stage._notice=notice;bracerStage.appendChild(notice);
   }

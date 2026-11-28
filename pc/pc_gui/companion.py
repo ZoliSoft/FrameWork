@@ -1,13 +1,36 @@
 """Settings → PC Companion: pairing, startup, folders and backups; and Monitors' PC setup."""
+import desktop_layout
 import hostos
 import screensctl
-from PySide6.QtCore import QSignalBlocker, Qt
+import threading
+from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 from pathlib import Path
 from . import common
 from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
 from .widgets import SettingsGroup, ThemedSwitch, row, setting_row
+
+
+class Results(QObject):
+    """A blocking step run in a thread; `done(value, error)` back in the window's thread."""
+    landed = Signal(object, object, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.landed.connect(lambda done, value, error: done(value, error), Qt.ConnectionType.QueuedConnection)
+
+    def run(self, step, done):
+        def work():
+            try:
+                value, error = step(), None
+            except (OSError, ValueError) as exc:
+                value, error = None, str(exc)[:250] or type(exc).__name__
+            try:
+                self.landed.emit(done, value, error)
+            except RuntimeError:
+                pass  # the window is gone
+        threading.Thread(target=work, daemon=True).start()
 
 
 class CompanionMixin:
@@ -215,6 +238,14 @@ class CompanionMixin:
             self.companion('POST', path, body, lambda _data, error: reply(None, error) if error else status())
         except (OSError, ValueError) as exc:
             reply(None, str(exc)[:250])
+
+    def desktop_arrangement(self, action, arg, reply):
+        """`pc_desktop_layout`, or `pc_desktop_arrange` with {'displays': [{id, x, y}, …]}: the PC's
+        display arrangement (desktop_layout.py), read and changed off the window's thread."""
+        if not hasattr(self, '_layout_steps'):
+            self._layout_steps = Results(self)
+        step = desktop_layout.read if action == 'pc_desktop_layout' else lambda: desktop_layout.arrange(arg)
+        self._layout_steps.run(step, reply)
 
     def _monitor_autostart(self, note=''):
         """Whether SteamVR starts Monitors: {available, enabled, note}."""

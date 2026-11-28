@@ -6,8 +6,7 @@
     finally { content = outer; }
     return content.appendChild(grid);
   }
-  // Settings: General (interface sounds, streaming, eye tracking), Panel (appearance, Command
-  // Bar, docking, apps), Bracers, and System (modules, monitors, storage, backup, version).
+  // The paired PC's monitor capture service, asked through the Frame (Monitors' setup in the headset).
   let monitorService = null, monitorServiceBusy = false;
   async function refreshMonitorService() {
     if (monitorServiceBusy) return;
@@ -15,7 +14,7 @@
     const reply = await call('screens_service_status');
     monitorServiceBusy = false;
     monitorService = reply.ok ? reply.value : {error:reply.error || 'PC unavailable'};
-    if (visible && page === 'manage') render();
+    if (visible && page === 'screens') render();
   }
   async function setMonitorService(enabled) {
     if (monitorServiceBusy) return;
@@ -35,7 +34,7 @@
   // The Command Bar: its own feature (Settings → Command Bar in the headset; Frame Controls →
   // Command Bar on the PC): on or off, its sizes and items, and where it docks.
   function renderBarSettings(panelHost) {
-    group('Command Bar', () => {
+    leadGroup('Command Bar', () => {
       switchSetting('Command Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
         {aria:'Enable Command Bar module', hint:'Status and quick controls above the panel.'});
       if (!stripEnabled()) return;
@@ -147,7 +146,7 @@
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
     const off = !visor.enabled, chord = visor.chord || {buttons:[], hold_ms:2000};
-    group('Visor', () => {
+    leadGroup('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
         hint:'FrameWork held in view. Hold the button chord below to use it.'});
       if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
@@ -219,23 +218,32 @@
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
         'Unused this long, the controllers go back to the game.');
     }, 'Turns interaction on and off');
-    // Every module as one row (its switch, and what it shows when on); its options open under it.
+    // Every module as one row (its switch, and what it shows when on); while on, its options open
+    // under it, folded away with the chevron left of its name (as the Dashboard's cards fold).
     group('Modules', () => {
       for (const [item, label, hint, slots] of VISOR_ITEMS) {
         // (An older FrameWork on the Frame has no such card.)
         if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
-        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && visorOpen.has(item);
+        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && !visorClosed.has(item);
         const toggle = switchInput(on, 'Show ' + label + ' on the Visor');
         toggle.disabled = off;
-        toggle.addEventListener('change', () => { toggle.disabled = true; setVisor({items:{[item]:{on:toggle.checked}}}); });
-        let more = null;
-        if (on) {
-          more = action('Options', () => { if (!visorOpen.delete(item)) visorOpen.add(item); render(); },
-            'fw-disclose' + (open ? ' fw-open' : ''));
-          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
-        }
-        const row = setting(label, [more, toggle], on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
+        toggle.addEventListener('change', () => {
+          toggle.disabled = true;
+          if (toggle.checked) visorClosed.delete(item);
+          setVisor({items:{[item]:{on:toggle.checked}}});
+        });
+        const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
+        const fold = () => { if (!visorClosed.delete(item)) visorClosed.add(item); render(); };
+        const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
+        if (on) {
+          more.appendChild(chevron(open, 'fw-chevron-side'));
+          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
+          // The name folds them too.
+          row.children[0].classList.add('fw-fold-text');
+          row.children[0].addEventListener('click', fold);
+        }
+        row.insertBefore(more, row.children[0]);
         if (open) {
           const sub = node('div', null, 'fw-subsettings'), outer = content;
           content.appendChild(sub); content = sub;
@@ -427,6 +435,105 @@
     const round = v => Math.round(v * 10) / 10 || 0;
     return box ? {x:round(box.at[0]), y:round(box.at[1])} : {x:0, y:0};
   }
+  // A module's picture as native/overlay/visor.hpp draws it, in its own pixels (2000 a metre, as
+  // the headset's cards are drawn): readings this page has (the time, the headset's battery) as
+  // they are, the others as the headset shows them before its first reading.
+  const VISOR_PX = 2000;
+  function visorFaceMatrix(corners, w, h) {
+    // The picture's corners onto the surface's (top left, top right, bottom left) on the map.
+    const U = VISOR_UNIT, [bl, , tr, tl] = corners.map(([x, y]) => [x * U, -y * U]);
+    const pw = w * VISOR_PX, ph = h * VISOR_PX, f = v => v.toFixed(4);
+    return `matrix(${f((tr[0] - tl[0]) / pw)} ${f((tr[1] - tl[1]) / pw)} ${f((bl[0] - tl[0]) / ph)} ${f((bl[1] - tl[1]) / ph)} ${f(tl[0])} ${f(tl[1])})`;
+  }
+  function visorFace(item, w, h) {
+    const pw = w * VISOR_PX, ph = h * VISOR_PX, g = svgNode('g', {class:'fw-visor-face'});
+    const text = (x, y, value, size, attributes = {}) => {
+      const t = svgNode('text', {x, y, 'font-size':size, 'font-weight':700, fill:'var(--fw-text)',
+        'dominant-baseline':'central', ...attributes});
+      t.textContent = value;
+      return g.appendChild(t);
+    };
+    const dim = {'fill-opacity':0.67}, none = '–';
+    const battery = (x, y, bw, bh, percent) => {
+      const line = bh > 30 ? 4 : 3, gap = line + 1;
+      append(g, svgNode('rect', {x, y, width:bw, height:bh, rx:bh / 6, fill:'none', stroke:'var(--fw-text)', 'stroke-width':line}),
+        svgNode('rect', {x:x + bw + 2, y:y + bh / 2 - bh / 5, width:bh / 6, height:bh * 2 / 5, fill:'var(--fw-text)'}));
+      if (percent >= 0) g.appendChild(svgNode('rect', {x:x + gap, y:y + gap, width:(bw - 2 * gap) * Math.min(100, percent) / 100,
+        height:bh - 2 * gap, rx:3, fill:percent < 20 ? '#ffb020' : 'var(--fw-accent-blue)'}));
+    };
+    const card = () => g.appendChild(svgNode('rect', {x:3, y:3, width:pw - 6, height:ph - 6, rx:Math.min(ph * 0.32, 30),
+      fill:'var(--fw-surface)', 'fill-opacity':0.92, stroke:'var(--fw-border)', 'stroke-width':2}));
+    const nested = (svg, x, y, size) => {
+      for (const [key, value] of Object.entries({x, y, width:size, height:size})) svg.setAttribute(key, String(value));
+      return g.appendChild(svg);
+    };
+    const charge = stripStatus?.battery?.percent;
+    const percent = typeof charge === 'number' ? Math.round(charge) : -1;
+    if (item === 'panel') {
+      // The FrameWork button: FrameWork's icon, as on the Bracer.
+      nested(frameworkGlyph(), pw * 0.06, ph * 0.06, pw * 0.88);
+    } else if (item === 'bar') {
+      // The Command Bar: its clock, its buttons and the battery, as the panel's bar shows them.
+      card();
+      const time = stripItem('clock') ? clockText() : '';
+      if (time) text(ph * 0.4, ph / 2, time, ph * 0.42, {fill:'var(--fw-accent)'});
+      const right = stripItem('battery') ? pw - ph * 0.4 : pw - ph * 0.3;
+      if (stripItem('battery')) {
+        text(right, ph / 2, percent >= 0 ? percent + '%' : none, ph * 0.36, {'text-anchor':'end', fill:'var(--fw-accent)'});
+        battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
+      }
+      const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
+        ['room_view','room_view'], ['playspace','playspace'], ['notifications','bell']].filter(([key]) => stripItem(key)).map(([, kind]) => kind);
+      const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
+      const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
+      const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
+      const start = from + (room - shown.length * size * 1.12) / 2;
+      shown.forEach((kind, n) => nested(glyph(kind), start + n * size * 1.12, (ph - size) / 2, size));
+    } else if (item === 'clock') {
+      card();
+      text(pw / 2, ph / 2, clockText().replace(/\s*[AP]\.?M\.?$/i, ''), 48, {'text-anchor':'middle'});
+    } else if (item === 'battery') {
+      card();
+      battery(26, 30, 56, 36, percent);
+      text(96, ph / 2, percent >= 0 ? percent + '%' : none, 38);
+    } else if (item === 'controllers') {
+      card();
+      [['L', 22], ['R', 162]].forEach(([hand, x]) => {
+        text(x, ph / 2, hand, 28, dim);
+        battery(x + 28, 36, 40, 24, -1);
+        text(x + 76, ph / 2, none, 28);
+      });
+    } else if (item === 'network') {
+      card();
+      for (let b = 0; b < 4; ++b) g.appendChild(svgNode('rect', {x:24 + b * 14, y:70 - (b + 1) * 12, width:9, height:(b + 1) * 12,
+        rx:2, fill:'var(--fw-text)', 'fill-opacity':0.24}));
+      text(96, 30, none + ' dBm', 28);
+      text(24, 92, 'Wi-Fi and PC streaming', 24, {...dim, 'font-weight':400});
+    } else if (item === 'system') {
+      card();
+      [['CPU', 34], ['GPU', 74], ['RAM', 114]].forEach(([name, y]) => {
+        text(24, y, name, 26, dim);
+        text(100, y, none, 30);
+        if (name !== 'RAM') text(320, y, none, 30, {'text-anchor':'end'});
+      });
+    } else if (item === 'diagnostics') {
+      card();
+      text(24, 36, none, 40);
+      text(24, 66, 'fps', 22, dim);
+      [['CPU', 27], ['GPU', 57]].forEach(([name, y]) => { text(196, y, name, 24, dim); text(pw - 24, y, none + ' ms', 24, {'text-anchor':'end'}); });
+      [108, 180].forEach((top, n) => {
+        append(g, svgNode('rect', {x:24, y:top, width:pw - 48, height:66, fill:'var(--fw-text)', 'fill-opacity':0.1}),
+          svgNode('line', {x1:24, y1:top + 33, x2:pw - 24, y2:top + 33, stroke:'var(--fw-text)', 'stroke-opacity':0.55,
+            'stroke-width':1.5, 'stroke-dasharray':'6 4'}));
+        text(28, top + 11, n ? 'GPU' : 'CPU', 16, dim);
+      });
+    } else if (item === 'notifications') {
+      card();
+      text(24, 34, 'Latest notification', 28);
+      text(24, 84, 'Steam’s newest, for 10 seconds', 24, {...dim, 'font-weight':400});
+    }
+    return g;
+  }
   function renderVisorMap() {
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
@@ -520,14 +627,21 @@
     }
     for (const box of boxes) {
       const current = items[box.item] || {}, show = current.show || 'always';
-      const shape = svgNode('polygon', {points:points(box.corners), fill:'var(--fw-accent-soft)',
-        'fill-opacity':Math.max(0.25, (current.opacity ?? 100) / 100), stroke:'var(--fw-accent)', 'stroke-width':0.7,
-        'stroke-linejoin':'round'});
+      // What the headset shows there (its card, the Command Bar, the Panel's button), laid onto the
+      // surface as the eye sees it; the outline over it says when it shows, and takes the drags.
+      const face = visorFace(box.item, box.w, box.h);
+      face.setAttribute('opacity', String(Math.max(0.25, (current.opacity ?? 100) / 100)));
+      face.setAttribute('transform', visorFaceMatrix(box.corners, box.w, box.h));
+      face.setAttribute('pointer-events', 'none');
+      face.dataset.fwVisorFace = box.item;
+      const shape = svgNode('polygon', {points:points(box.corners), fill:'transparent', stroke:'var(--fw-accent)',
+        'stroke-width':0.7, 'stroke-linejoin':'round'});
       if (show !== 'always') shape.setAttribute('stroke-dasharray', show === 'look' ? '1.2 1.2' : '3.5 2');
       shape.dataset.fwVisorItem = box.item;
+      shape.appendChild(svgNode('title')).textContent = names[box.item];
       shape.style.cursor = 'grab';
-      shape.addEventListener('pointerdown', event => start(event, {kind:'module', item:box.item, box, shape}));
-      svg.appendChild(shape);
+      shape.addEventListener('pointerdown', event => start(event, {kind:'module', item:box.item, box, shape, face}));
+      append(svg, face, shape);
       if (box.item === 'panel') {
         // It opens from its button as set (expand), as the headset places it: Auto is toward the
         // middle across, and up when the button is below the middle of the view.
@@ -554,7 +668,9 @@
         const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
         drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
         const [x, y] = visorFit(...visorFreeCentre(drag.item, box.w, box.h, drag.to), box.w, box.h, 0, 0, tans);
-        drag.shape.setAttribute('points', points(visorCorners(x, y, box.w, box.h)));
+        const corners = visorCorners(x, y, box.w, box.h);
+        drag.shape.setAttribute('points', points(corners));
+        drag.face.setAttribute('transform', visorFaceMatrix(corners, box.w, box.h));
         return;
       }
       const [x0, x1, y0, y1] = box.box;
@@ -591,43 +707,28 @@
     svg.addEventListener('pointercancel', event => finish(event, true));
     svg.addEventListener('lostpointercapture', event => finish(event, true));
     // One label a place, under the row (over it at the bottom); free modules each have their own.
+    // A label that would lie over another module's picture (or another label) goes to the row's
+    // other side, or is left off: the picture says what it is, and hovering names it.
     const labelKey = box => box.place === 'free' ? 'free:' + box.item : box.place;
+    const taken = boxes.map(b => [b.box[0] * U, -b.box[3] * U, b.box[1] * U, -b.box[2] * U, b.item]);
+    const size = 4.8;
     for (const key of new Set(boxes.map(labelKey))) {
-      const row = boxes.filter(box => labelKey(box) === key), place = row[0].place;
+      const row = boxes.filter(box => labelKey(box) === key), place = row[0].place, own = new Set(row.map(b => b.item));
       const below = place === 'free' ? row[0].y >= 0 || row[0].box[2] > -tans.bottom + 0.15 : !place.startsWith('bottom');
       const left = Math.min(...row.map(b => b.box[0])) * U, right = Math.max(...row.map(b => b.box[1])) * U;
-      const y = below ? -Math.min(...row.map(b => b.box[2])) * U + 5 : -Math.max(...row.map(b => b.box[3])) * U - 5;
+      const under = -Math.min(...row.map(b => b.box[2])) * U + 5, over = -Math.max(...row.map(b => b.box[3])) * U - 5;
       const [x, anchor] = place.endsWith('right') ? [right, 'end'] : place.endsWith('left') ? [left, 'start'] : [(left + right) / 2, 'middle'];
-      svg.appendChild(text(x, y, row.map(box => names[box.item]).join(' · '), {'font-size':5.5, 'text-anchor':anchor}));
+      const words = row.map(box => names[box.item]).join(' · '), wide = words.length * size * 0.56;
+      const x0 = anchor === 'end' ? x - wide : anchor === 'middle' ? x - wide / 2 : x;
+      const clear = y => taken.every(([l, t, r, b, item]) => own.has(item) || r <= x0 || l >= x0 + wide || b <= y - size / 2 || t >= y + size / 2);
+      const y = [below ? under : over, below ? over : under].find(clear);
+      if (y == null) continue;
+      taken.push([x0, y - size / 2, x0 + wide, y + size / 2, '']);
+      // (Haloed: it stays readable over the grid and the edges.)
+      svg.appendChild(text(x, y, words, {'font-size':size, 'text-anchor':anchor,
+        stroke:'var(--fw-surface-raised)', 'stroke-width':1.6, 'stroke-linejoin':'round', 'paint-order':'stroke'}));
     }
     block(svg);
-    block(node('p', 'Drag a module to place it; drag a shaded zone’s side to resize it. Outlines: solid always, ' +
-      'dashed while interacting, dotted on a look.', 'fw-muted'));
-    group('In View', () => {
-      for (const [item, label] of VISOR_ITEMS) {
-        const current = items[item] || {};
-        const place = current.place === 'free' ? `Free (${visorDegrees(current.at?.x)}°, ${visorDegrees(current.at?.y)}°)` :
-          VISOR_PLACES.find(p => p?.[0] === current.place)?.[2] || current.place;
-        const zone = current.zone || {}, sides = ['left', 'right', 'up', 'down'].map(s => zone[s] ?? 6);
-        const look = current.show === 'look' ? ' · zone ' + (new Set(sides).size === 1 ? sides[0] + '°' : sides.map(v => v + '°').join('/')) : '';
-        const where = current.on === false ? 'Off' : (item === 'clock' || item === 'battery') && items.bar?.on !== false ?
-          'In the Command Bar' : place + ' · ' + (VISOR_SHOW_NAMES[current.show] || 'Always') + look + ' · ' + (current.opacity ?? 100) + '%';
-        setting(label, node('span', where, 'fw-muted'));
-      }
-    });
-    group('How It Behaves', () => {
-      const chord = visor.chord || {buttons:[], hold_ms:2000}, hold = (chord.hold_ms ?? 2000) / 1000;
-      setting('Visor', node('span', visor.enabled ? (visor.unlocked ? 'On · unlocked' : 'On') : 'Off', 'fw-muted'));
-      setting('Distance', node('span', Number(visor.distance ?? 1).toFixed(1) + ' m', 'fw-muted'));
-      setting('Interaction', node('span', visor.armed ? 'On now' : 'Off now', 'fw-muted'),
-        (chord.buttons || []).map(visorButtonName).join(' + ') + (hold ? ', held ' + hold.toFixed(1) + ' s' : ', instant') +
-        (visor.idle_seconds ? '; off after ' + visor.idle_seconds + ' s unused' : ''));
-      const looks = VISOR_ITEMS.some(([item]) => items[item]?.on !== false && items[item]?.show === 'look');
-      setting('Eye Tracking', node('span', !looks ? 'Not used' : {tracking:'Working', waiting:'Waiting',
-        unavailable:'Not available', off:'Starting'}[visor.gaze] || 'Waiting', visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'),
-        looks ? 'Look for ' + ((visor.look?.dwell_ms ?? 300) / 1000).toFixed(1) + ' s, stays ' + ((visor.look?.linger_ms ?? 1500) / 1000).toFixed(1) + ' s; ' +
-          (visor.look?.calibration ? 'calibrated' : 'not calibrated') : '');
-    });
   }
   // Settings → Updates (in the headset): FrameWork updating itself from GitHub, with no PC needed
   // (framework/frame_updates.py). Its steps run on the Frame; this asks how they are going every two
@@ -703,11 +804,12 @@
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC Companion.
     const pcSettings=desktopControls&&!desktopPanelSetup;
-    // General is one pane: the interface, streaming and eye tracking, the modules, monitors, storage, backups
-    // and About (once General and System). The PC app shows only it, with no tabs.
+    // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
+    // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
+    // and About has its own tab. The PC app shows only General, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
-      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates']]));
-    if(pcSettings)block(node('p','The Panel, Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
+      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
+    if(pcSettings)block(node('p','The Panel (with the modules it offers), Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
       'Folders and backups are in Settings → PC Companion.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
@@ -718,7 +820,7 @@
       renderVrSettings();
     }else if(tab==='panel'){
       // One pane, like the Command Bar's and the Bracers': how the panel looks, how it docks, its apps.
-      group('Panel Appearance', () => {
+      leadGroup('Panel Appearance', () => {
         setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
           'fwIconSize'), '', {group:'Icon Size'});
         if (panelHost) {
@@ -769,6 +871,15 @@
           }
         }
       });
+      // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
+      // only there while it is on).
+      group('Modules', () => switchGrid([
+        ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
+        ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
+        ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
+        ['customization', 'Customization', customizationEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
+      ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+        {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`}])));
     }else if(tab==='bar'){
       renderBarSettings(panelHost);
     }else if(tab==='visor'){
@@ -780,27 +891,6 @@
       renderFrameUpdates();
     }
     if(tab==='general'){
-      group('Modules', () => switchGrid([
-        ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
-        ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-        ['controls', 'Controls', controlsEnabled()],
-        ['customization', 'Customization', customizationEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-      ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-        {aria:`Enable ${label} module`}])));
-      if(!pcSettings&&!monitorService&&!monitorServiceBusy)refreshMonitorService();
-      if (!pcSettings) group('Monitors', () => {
-        switchSetting('Frame Integration', screensEnabled(), enabled =>
-          request('set_module_enabled', {module_id:'screens', enabled}),
-          {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
-        if (typeof monitorService?.enabled === 'boolean') {
-          switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
-            {disabled:monitorServiceBusy, hint:monitorService.note || ''});
-        } else {
-          setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
-            monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
-        }
-        block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
-      });
       if(!pcSettings){
       group('Storage', () => {
         if (customizationEnabled()) {
@@ -826,7 +916,9 @@
           restore, backupConfirm ? action('Cancel', () => { backupConfirm = false; render(); }) : null);
       });
       }
-      if (!pcSettings) group('About', () => {
+    }
+    if (tab === 'about') {
+      group('About', () => {
         const about = append(node('div', null, 'fw-about'), append(node('span', null, 'fw-set-text'),
           node('span', 'FrameWork ' + (snapshot.version || ''), 'fw-set-label'),
           node('span', window.FrameWorkDesktop ? 'Showing the Frame’s settings from this PC' : 'Running on this Frame', 'fw-set-hint')));

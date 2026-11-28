@@ -1,3 +1,26 @@
+# FrameWork v1.1.1-beta.10 (beta) · Arrange your displays
+
+- **Monitor arrangement.** In the PC app, **Systems → Monitors → Arrangement** shows the PC's
+  displays as KDE Plasma's or Windows' display settings place them, virtual monitors included.
+  Drag a display beside another, for example your monitor in the middle with a virtual monitor on
+  each side. Displays snap to each other's edges and middles and never overlap. The pointer crosses
+  between displays where they meet. **Undo** puts back the last change. It works with SteamVR closed
+  and the Frame away.
+- **Visor preview.** The Visor's map now draws each module as the headset shows it: the clock's
+  time, the battery, the controllers' batteries, the Command Bar and the Panel's button. The
+  summaries under the map are gone.
+- **Visor modules.** A module you turn on opens its options under its row. A chevron beside its
+  name folds them away, as the Dashboard's cards fold, in place of the **Options** button.
+- **Bracer preview.** **Facing** and **Reset View** sit at the top of the preview, and the preview
+  takes less space. The "Octagonal Bracer" title is gone.
+- **Cleaner pages.** The PC app's Systems tabs, Tweaks, and Settings → FrameWork no longer repeat
+  their tab's name as a heading.
+- **Settings moved.**
+  - **Modules** moved to **Settings → Panel** on the Frame and **Systems → Panel** on the PC.
+    Monitors is now one of the modules.
+  - The Monitors switches moved from Settings → General into the Monitors module's **Setup**.
+  - **About** has its own tab in the Frame's Settings.
+
 # FrameWork v1.1.1-beta.9 (beta) · One Monitors page
 
 - **Monitors settings in one place.** In the PC app, **Systems → Monitors** is a single page. Its

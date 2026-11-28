@@ -102,6 +102,7 @@ install -m 644 "$here/screens_probe.py" "$dest/screens_probe.py"
 install -m 644 "$here/screensctl.py" "$dest/screensctl.py"
 install -m 644 "$here"/hostos.py "$here"/selfsigned.py "$here"/winproc.py "$here"/steam_windows.py "$dest/"
 install -m 644 "$here/stream_budget.py" "$dest/stream_budget.py"
+install -m 644 "$here/desktop_layout.py" "$dest/desktop_layout.py"
 install -m 644 "$here/../framework/cdp.py" "$dest/cdp.py"
 # The old Qt Monitors controls, replaced by the shared Monitors page.
 rm -f "$dest/screens_ui.py"

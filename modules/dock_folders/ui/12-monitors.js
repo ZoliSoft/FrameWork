@@ -110,7 +110,7 @@
   }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
-    group('Setup',()=>{
+    leadGroup('Setup',()=>{
       switchSetting('Frame Integration', screensEnabled(), enabled =>
         request('set_module_enabled', {module_id:'screens', enabled}),
         {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
@@ -128,11 +128,182 @@
       block(node('p','Turn Frame Integration and PC Capture Service both off to turn Monitors off completely; quit SteamVR to free their resources.','fw-muted'));
     });
   }
+  // ---- The PC's display arrangement (pc/desktop_layout.py), as KDE's and Windows' display settings
+  // arrange it: drag a display beside another; it snaps to their edges and middles, and where it is
+  // let go it lands touching one (never over one), as the outline shows while dragging. FrameBridge
+  // answers on the PC, so it works with the Frame away. ----
+  let desktopLayout=null,desktopLayoutBusy=false,desktopLayoutAt=0,desktopUndo=null,desktopSelected='',desktopDrag=null;
+  async function refreshDesktopLayout(){
+    if(desktopLayoutBusy)return;desktopLayoutBusy=true;desktopLayoutAt=Date.now();
+    const reply=await call('pc_desktop_layout',{},10000);desktopLayoutBusy=false;
+    desktopLayout=reply.ok?reply.value:{available:false,note:reply.error||'This PC’s displays could not be read',displays:[]};
+    if(visible&&page==='screens')render();
+  }
+  async function arrangeDesktop(positions,undo){
+    desktopLayoutBusy=true;
+    // Shown where it was put at once; the reply is the arrangement as the system made it.
+    for(const d of desktopLayout.displays){const p=positions.find(q=>q.id===d.id);if(p){d.x=p.x;d.y=p.y;}}
+    render();
+    const reply=await call('pc_desktop_arrange',{displays:positions},20000);
+    desktopLayoutBusy=false;desktopLayoutAt=Date.now();
+    if(reply.ok){desktopLayout=reply.value;desktopUndo=undo;error='';render();}
+    else{setError(reply.error||'The displays could not be arranged');desktopLayoutAt=0;refreshDesktopLayout();}
+  }
+  // Rectangles [x0, y0, x1, y1]: over one another, or sharing part of an edge.
+  const deskOverlap=(a,b)=>Math.min(a[2],b[2])>Math.max(a[0],b[0])&&Math.min(a[3],b[3])>Math.max(a[1],b[1]);
+  const deskTouch=(a,b)=>((a[2]===b[0]||b[2]===a[0])&&Math.min(a[3],b[3])>Math.max(a[1],b[1]))||
+    ((a[3]===b[1]||b[3]===a[1])&&Math.min(a[2],b[2])>Math.max(a[0],b[0]));
+  function deskValid(rects){
+    for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++)if(deskOverlap(rects[i],rects[j]))return false;
+    const joined=new Set([0]),todo=[0];
+    while(todo.length){const a=todo.pop();rects.forEach((r,b)=>{if(!joined.has(b)&&deskTouch(rects[a],r)){joined.add(b);todo.push(b);}});}
+    return joined.size===rects.length;
+  }
+  // Where a display dragged to (x, y) lands: there, snapped to the others' edges and middles within
+  // `snap`; and if that is over another or touches none, the nearest place touching one that is not.
+  function deskPlace(displays,id,x,y,snap){
+    const self=displays.find(d=>d.id===id),w=self.width,h=self.height,others=displays.filter(d=>d.id!==id);
+    const rect=(d,px=d.x,py=d.y)=>[px,py,px+d.width,py+d.height];
+    const snapTo=(value,targets)=>{let best=value,gap=snap;for(const t of targets){const g=Math.abs(t-value);if(g<gap){gap=g;best=t;}}return best;};
+    const xs=others.flatMap(o=>[o.x+o.width,o.x-w,o.x,o.x+o.width-w,Math.round(o.x+o.width/2-w/2)]);
+    const ys=others.flatMap(o=>[o.y+o.height,o.y-h,o.y,o.y+o.height-h,Math.round(o.y+o.height/2-h/2)]);
+    const fits=(px,py)=>deskValid([rect(self,px,py),...others.map(o=>rect(o))]);
+    const sx=Math.round(snapTo(x,xs)),sy=Math.round(snapTo(y,ys));
+    const free=[sx,sy];
+    if(fits(...free))return {at:free,free};
+    let best=null,bestGap=Infinity;
+    const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    for(const o of others){
+      const ay=Math.round(clamp(snapTo(y,ys),o.y-h+1,o.y+o.height-1)),ax=Math.round(clamp(snapTo(x,xs),o.x-w+1,o.x+o.width-1));
+      for(const [px,py] of [[o.x+o.width,ay],[o.x-w,ay],[ax,o.y+o.height],[ax,o.y-h]]){
+        const gap=Math.hypot(px-x,py-y);
+        if(gap<bestGap&&fits(px,py)){best=[px,py];bestGap=gap;}
+      }
+    }
+    return {at:best||[self.x,self.y],free};
+  }
+  function renderArrangement(){
+    if(!desktopLayoutBusy&&!desktopDrag&&Date.now()-desktopLayoutAt>5000)refreshDesktopLayout();
+    group('Arrangement',()=>{
+      if(!desktopLayout){block(node('p','Reading this PC’s displays…','fw-muted'));return;}
+      if(!desktopLayout.available||!desktopLayout.displays?.length){block(node('p',desktopLayout.note||'No displays found.','fw-muted'));return;}
+      const displays=desktopLayout.displays.map(d=>({...d}));
+      // FrameWork's names for the displays it shows (matched by where they are on the desktop).
+      const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],named=new Map();
+      for(const kind of ['physical','virtual']){
+        let n=0;
+        for(const saved of conf){
+          const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
+          n++;if(Array.isArray(item.desktop_position))named.set(item.desktop_position.join(','),{id:saved.id,name:(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n});
+        }
+      }
+      const known=d=>named.get(d.x+','+d.y);
+      // Virtual displays FrameWork has not named (SteamVR off): numbered left to right.
+      const virtuals=displays.filter(d=>d.kind==='virtual').sort((a,b)=>a.x-b.x||a.y-b.y).map(d=>d.id);
+      const fallback=d=>d.kind==='virtual'?'Virtual display'+(virtuals.length>1?' '+(virtuals.indexOf(d.id)+1):''):d.name;
+      if(!displays.some(d=>d.id===desktopSelected))desktopSelected=(displays.find(d=>known(d)?.id===screensSelected)||displays.find(d=>d.primary)||displays[0]).id;
+      // The view: every display and room round them to drag into, at least a third as tall as wide.
+      let x0=Math.min(...displays.map(d=>d.x)),y0=Math.min(...displays.map(d=>d.y));
+      let x1=Math.max(...displays.map(d=>d.x+d.width)),y1=Math.max(...displays.map(d=>d.y+d.height));
+      const widest=Math.max(...displays.map(d=>d.width)),tallest=Math.max(...displays.map(d=>d.height));
+      x0-=widest*0.45;x1+=widest*0.45;y0-=tallest*0.3;y1+=tallest*0.3;
+      if((y1-y0)<(x1-x0)*0.25){const grow=((x1-x0)*0.25-(y1-y0))/2;y0-=grow;y1+=grow;}
+      if((y1-y0)>(x1-x0)*0.45){const grow=((y1-y0)/0.45-(x1-x0))/2;x0-=grow;x1+=grow;}
+      const vw=x1-x0,vh=y1-y0,u=vw/640;   // u: about a pixel of the drawing
+      const svg=svgNode('svg',{viewBox:`${x0} ${y0} ${vw} ${vh}`,class:'fw-desk-map',role:'group',
+        'aria-label':'Display arrangement: drag a display to move it'});
+      svg.dataset.fwTouchDrag='';
+      append(svg,svgNode('rect',{x:x0,y:y0,width:vw,height:vh,rx:10*u,fill:'var(--fw-surface-raised)'}));
+      const ghost=svgNode('rect',{fill:'none',stroke:'var(--fw-accent)','stroke-width':2*u,'stroke-dasharray':`${6*u} ${4*u}`,rx:5*u,visibility:'hidden'});
+      ghost.dataset.fwDeskGhost='';
+      const pointerAt=event=>{const r=svg.getBoundingClientRect(),w=r.right-r.left,h=r.bottom-r.top;
+        return w>0&&h>0?[x0+(event.clientX-r.left)/w*vw,y0+(event.clientY-r.top)/h*vh]:null;};
+      const shapes=new Map();
+      for(const d of displays){
+        const label=known(d)?.name||fallback(d),selected=d.id===desktopSelected;
+        const g=svgNode('g',{class:'fw-desk-display'+(selected?' fw-on':''),tabindex:'0',role:'button',
+          'aria-label':`${label}, ${d.pixels[0]} × ${d.pixels[1]}`+(d.primary?', primary':'')+(selected?', selected':'')});
+        g.dataset.fwDeskDisplay=d.id;g.style.cursor=desktopLayout.displays.length>1?'grab':'default';
+        const box=svgNode('rect',{x:d.x+2*u,y:d.y+2*u,width:d.width-4*u,height:d.height-4*u,rx:6*u,
+          fill:d.kind==='virtual'?'var(--fw-accent-soft)':'var(--fw-control)',
+          stroke:selected?'var(--fw-accent)':'var(--fw-border)','stroke-width':(selected?2.5:1.2)*u});
+        const size=Math.min(15*u,d.height*0.16,d.width/Math.max(6,label.length*0.62));
+        const text=(dy,value,attributes)=>{const t=svgNode('text',{x:d.x+d.width/2,y:d.y+d.height/2+dy,'text-anchor':'middle',
+          'dominant-baseline':'central',fill:'var(--fw-text)',...attributes});t.textContent=value;return t;};
+        append(g,box,text(-size*0.55,label,{'font-size':size,'font-weight':700}),
+          text(size*0.75,`${d.pixels[0]} × ${d.pixels[1]}`+(d.kind==='physical'&&known(d)?' · '+d.name:''),{'font-size':size*0.72,fill:'var(--fw-inactive)'}));
+        if(d.primary)g.appendChild(text(d.height/2-size*0.95,'Primary',{'font-size':size*0.66,fill:'var(--fw-accent)','font-weight':700}));
+        const choose=()=>{desktopSelected=d.id;const id=known(d)?.id;if(id&&id!==screensSelected){screensSelected=id;screensPickerOpen=false;}render();};
+        g.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault?.();choose();}});
+        g.addEventListener('pointerdown',event=>{
+          const at=pointerAt(event);if(event.button!==0||!at||desktopDrag||desktopLayoutBusy)return;
+          desktopDrag={id:event.pointerId,display:d.id,x:event.clientX,y:event.clientY,from:at,moved:false,g,choose};
+          svg.setPointerCapture?.(event.pointerId);event.stopPropagation?.();
+        });
+        shapes.set(d.id,g);svg.appendChild(g);
+      }
+      svg.appendChild(ghost);
+      svg.addEventListener('pointermove',event=>{
+        const drag=desktopDrag;if(!drag||event.pointerId!==drag.id)return;
+        if(!drag.moved){if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4||displays.length<2)return;drag.moved=true;holdRender();drag.g.style.cursor='grabbing';}
+        const at=pointerAt(event);if(!at)return;
+        const d=displays.find(e=>e.id===drag.display),r=svg.getBoundingClientRect(),perPx=vw/Math.max(1,r.right-r.left);
+        const place=deskPlace(displays,d.id,d.x+at[0]-drag.from[0],d.y+at[1]-drag.from[1],14*perPx);
+        drag.to=place.at;
+        drag.g.setAttribute('transform',`translate(${place.free[0]-d.x} ${place.free[1]-d.y})`);
+        const landed=place.at[0]===place.free[0]&&place.at[1]===place.free[1];
+        for(const [key,value] of Object.entries({x:place.at[0]+u,y:place.at[1]+u,width:d.width-2*u,height:d.height-2*u}))ghost.setAttribute(key,String(value));
+        ghost.setAttribute('visibility',landed?'hidden':'visible');
+      });
+      const finish=(event,cancel)=>{
+        const drag=desktopDrag;if(!drag||(event.pointerId!=null&&event.pointerId!==drag.id))return;
+        desktopDrag=null;svg.releasePointerCapture?.(drag.id);
+        if(!drag.moved){if(!cancel)drag.choose();return;}
+        const d=displays.find(e=>e.id===drag.display);desktopSelected=d.id;
+        if(!cancel&&drag.to&&(drag.to[0]!==d.x||drag.to[1]!==d.y)){
+          const undo=displays.map(e=>({id:e.id,x:e.x,y:e.y}));
+          const next=displays.map(e=>({id:e.id,x:e.id===d.id?drag.to[0]:e.x,y:e.id===d.id?drag.to[1]:e.y}));
+          renderPending=false;releaseRender();arrangeDesktop(next,undo);return;
+        }
+        renderPending=true;releaseRender();
+      };
+      svg.addEventListener('pointerup',event=>finish(event,false));
+      svg.addEventListener('pointercancel',event=>finish(event,true));
+      svg.addEventListener('lostpointercapture',event=>finish(event,true));
+      block(svg);
+      const chosen=displays.find(d=>d.id===desktopSelected);
+      const line=chosen?[known(chosen)?.name||fallback(chosen),chosen.kind==='virtual'?'virtual':'',`${chosen.pixels[0]} × ${chosen.pixels[1]}`,
+        chosen.primary?'primary':'',`at ${chosen.x}, ${chosen.y}`].filter(Boolean).join(' · '):'';
+      const undo=desktopUndo&&action('Undo',()=>{const back=desktopUndo;arrangeDesktop(back,null);},'',desktopLayoutBusy);
+      setting(line,undo,desktopLayoutBusy?'Arranging…':displays.length<2?'Add a virtual monitor to arrange it beside this one.':
+        'Drag a display beside another: the pointer crosses where they meet.',{cls:'fw-desk-info'});
+    },'Drag to arrange');
+  }
+  // The headset's Monitors setup (once in Settings → General): the Frame's side, and the paired PC's
+  // capture service through the Frame. Turned off here, the module (and this page) goes from the rail;
+  // Settings → Panel → Modules turns it on again.
+  function renderFrameMonitorSetup() {
+    if (!monitorService && !monitorServiceBusy) refreshMonitorService();
+    group('Setup', () => {
+      switchSetting('Frame Integration', screensEnabled(), enabled =>
+        request('set_module_enabled', {module_id:'screens', enabled}),
+        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      if (typeof monitorService?.enabled === 'boolean') {
+        switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
+          {disabled:monitorServiceBusy, hint:monitorService.note || ''});
+      } else {
+        setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
+          monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
+      }
+      block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
+    });
+  }
   function renderScreens() {
     if (desktopControls) {
       renderMonitorSetup();
+      renderArrangement();
       if (!screensEnabled() || frameOffline) return;
-    }
+    } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
     const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};

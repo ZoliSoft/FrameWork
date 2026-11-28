@@ -91,6 +91,10 @@ class FrameBridge(QObject):
     def _on_this_pc(self, ident, request):
         """Answers from this PC's companion service what it owns; True when it did."""
         action, arg = request.get('action'), request.get('arg')
+        if action in ('pc_desktop_layout', 'pc_desktop_arrange'):
+            self.window.desktop_arrangement(action, arg, lambda value, error: self._deliver(
+                ident, {'ok': False, 'error': error} if error else {'ok': True, 'value': value}))
+            return True
         if action in ('pc_monitors_status', 'pc_monitors_set'):
             self.window.monitor_setup(action, arg, lambda value, error: self._deliver(
                 ident, {'ok': False, 'error': error} if error else {'ok': True, 'value': value}))

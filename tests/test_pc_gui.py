@@ -115,6 +115,41 @@ class PcGuiTests(unittest.TestCase):
                 self.assertEqual(replies[-1], (None, 'Invalid monitor setup change'), change)
             self.assertEqual(len(posted), count, 'nothing invalid reaches the companion')
 
+    def test_the_display_arrangement_is_answered_on_this_pc_off_the_window_thread(self):
+        """Systems → Monitors → Arrangement (12-monitors.js) reads and moves this PC's displays."""
+        import threading
+        import time
+        import desktop_layout
+        from unittest.mock import patch
+        from PySide6.QtCore import QCoreApplication, QObject
+        app = QCoreApplication.instance() or QCoreApplication([])
+        main, threads, replies = threading.get_ident(), [], []
+        fake = QObject()   # the window
+
+        def wait():
+            deadline = time.monotonic() + 5
+            while len(replies) < len(threads) and time.monotonic() < deadline:
+                app.processEvents()
+            self.assertEqual(len(replies), len(threads))
+
+        def read():
+            threads.append(threading.get_ident())
+            return {'available': True, 'displays': []}
+
+        def arrange(change):
+            threads.append(threading.get_ident())
+            raise ValueError('Displays cannot overlap')
+        reply = lambda value, error: replies.append((value, error, threading.get_ident()))  # noqa: E731
+        with patch.object(desktop_layout, 'read', side_effect=read), patch.object(desktop_layout, 'arrange', side_effect=arrange):
+            Window.desktop_arrangement(fake, 'pc_desktop_layout', {}, reply)
+            wait()
+            Window.desktop_arrangement(fake, 'pc_desktop_arrange', {'displays': []}, reply)
+            wait()
+        self.assertEqual(replies[0][:2], ({'available': True, 'displays': []}, None))
+        self.assertEqual(replies[1][:2], (None, 'Displays cannot overlap'))
+        self.assertNotIn(main, threads, 'the work runs off the window thread')
+        self.assertEqual({r[2] for r in replies}, {main}, 'the reply comes back on it')
+
     def test_dropdowns_and_menus_are_rounded_and_drop_below_their_button(self):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QWidget

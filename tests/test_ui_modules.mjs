@@ -116,7 +116,7 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   // Nothing on More brings the replaced apps back.
   openTab(panel, 'controls:more');
   assert.ok(!button('Bring back'));
-  // The module switch in Settings.
+  // The module switch in Settings → Panel.
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:general');
   openTab(panel,'manage-system:modules');
   assert.ok(byLabel('Enable Controls module'));
@@ -254,7 +254,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bar','Bracers','Visor','Updates']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bar','Bracers','Visor','Updates','About']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
@@ -298,10 +298,18 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(find(hold.parentElement||panel,e=>e.textContent==='Instant'),'no hold time');
   hold.fire('change');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{hold_ms:0}}});
-  // Each module is one row until its options are opened: its summary, then its options under it.
-  assert.ok(!byLabel('Visor place for clock'),'closed: one row');
+  // A module that is on has its options open under its row (its summary first); the chevron left
+  // of its name folds them away, and opens them again.
   assert.ok(find(panel,e=>e.textContent==='Top right · Always · 90%'),'the clock row says where it is');
-  for(const name of ['Clock','Command Bar','Panel']){byLabel(name+' options').fire('click');await flush();}
+  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
+  assert.ok(byLabel('Visor place for clock'),'on: its options are open');
+  const clockRow=find(panel,e=>e.dataset?.fwVisorModule==='clock');
+  assert.equal(clockRow.children[0],byLabel('Clock options'),'the chevron is left of the name');
+  assert.ok(find(byLabel('Clock options'),e=>e.classList?.contains('fw-chevron')));
+  byLabel('Clock options').fire('click');await flush();
+  assert.ok(!byLabel('Visor place for clock'),'folded: one row');
+  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'false');
+  byLabel('Clock options').fire('click');await flush();
   assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
   find(byLabel('Visor place for clock'),e=>e.getAttribute('aria-label')==='Bottom left').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{place:'bottom-left'}}}});
