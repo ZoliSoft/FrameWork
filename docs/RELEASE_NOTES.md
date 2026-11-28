@@ -13,6 +13,8 @@ This is beta.7, whose release did not finish publishing.
   unless you tick it, adds Virtual Display Driver after one administrator approval. **Add Virtual
   Monitor** can then make monitors that exist only in VR.
 - **Themes.** Theme colours are grouped into sections, and the theme **Save** button is back.
+- **Transfers.** Sending a file to the Frame no longer sometimes leaves an empty
+  `.framework-partial` folder behind.
 
 To test on Windows, download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from this release, check
 the file as the Windows installation guide shows, and run it. The guide's "Validating a build"

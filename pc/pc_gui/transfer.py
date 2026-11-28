@@ -57,13 +57,14 @@ def put(folder, name, signature, size):
     decision = src.readline()
     if decision == b'keep\n':
         os.replace(part, os.path.join(folder, name))
-        say(done=True)
     elif decision == b'drop\n':
         os.unlink(part)
-    try:
+    try:  # before answering: the PC ends the connection once it hears done
         os.rmdir(hidden)
     except OSError:
         pass
+    if decision == b'keep\n':
+        say(done=True)
 def get(path, rate):
     with open(path, 'rb') as f:
         info, rate = os.fstat(f.fileno()), int(rate)
