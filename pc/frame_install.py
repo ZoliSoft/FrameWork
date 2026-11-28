@@ -24,7 +24,7 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, N
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.1-beta.7'
+SOURCE_VERSION = '1.1.1-beta.8'
 
 def newer_release(tag, current=SOURCE_VERSION):
     version = version_tuple(tag)
