@@ -60,9 +60,10 @@ if ($LASTEXITCODE) { throw 'The window did not open' }
 Remove-Item Env:\QT_QPA_PLATFORM, Env:\XDG_CONFIG_HOME
 
 Step 'Monitors helper'
-# Started by anything but SteamVR it exits with 2 at once; a missing DLL fails before that.
+# Not started by SteamVR (or with Monitors off) it exits at once with 0 or 2; a missing DLL
+# fails before that, with a Windows status code.
 $helper = Start-Process -FilePath (Join-Path $app 'native\framework_screens.exe') -PassThru -Wait -WindowStyle Hidden
-if ($helper.ExitCode -ne 2) { throw "The Monitors helper did not start (exit $($helper.ExitCode))" }
+if ($helper.ExitCode -notin 0, 2) { throw "The Monitors helper did not start (exit $($helper.ExitCode))" }
 
 Step 'Update over the installed version (as the app updater runs it)'
 Install '/UPDATE=1'

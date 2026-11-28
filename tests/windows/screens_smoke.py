@@ -83,6 +83,7 @@ def main(native):
         base = Path(folder)
         helper_dir = base / 'native'
         shutil.copytree(native, helper_dir)
+        shutil.copyfile(ROOT / 'native/framework.svg', base / 'framework-template.svg')  # as the app folder has it
         build_fake(helper_dir / 'openvr_api.dll', base)
         log, quit_file = base / 'vr.log', base / 'quit'
         os.environ.update({'XDG_CONFIG_HOME': str(base / 'config'), 'FRAMEWORK_TEST_VR_LOG': str(log),
@@ -150,6 +151,8 @@ def main(native):
             say(f'helper exit {process.returncode}; stderr: {err.strip()[-2000:]}')
         events = lines()
         say('fake runtime log: ' + ', '.join(line for line in events if not line.startswith('texture-')))
+        if 'floor-reflections-disabled' not in events:
+            raise SystemExit('screens_smoke: SteamVR floor reflections were not turned off before sharing')
         if process.returncode != 0 or events.count('init') != 1 or events[-1] != 'shutdown' or 'ack' not in events \
                 or events.index('quit') > events.index('ack'):
             raise SystemExit('screens_smoke: the helper did not quit the way SteamVR asks')

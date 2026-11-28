@@ -81,13 +81,18 @@ static vr::EVROverlayError texture(void *, vr::VROverlayHandle_t h, const vr::Te
   if (seen.insert(line).second) log(line);
   return vr::VROverlayError_None;
 }
-static bool getSetting(void *, const char *, const char *, vr::EVRSettingsError *error) {
+// SteamVR's floor reflections, which the helper turns off and reads back (screens_compositor_guard.hpp).
+static bool floorReflections = true;
+static bool getSetting(void *, const char *section, const char *key, vr::EVRSettingsError *error) {
+  if (std::strcmp(section, "dashboard") || std::strcmp(key, "enableLTCReflections")) std::abort();
   if (error) *error = vr::VRSettingsError_None;
-  return true;
+  return floorReflections;
 }
 static void setSetting(void *, const char *section, const char *key, bool value, vr::EVRSettingsError *error) {
+  if (std::strcmp(section, "dashboard") || std::strcmp(key, "enableLTCReflections") || value) std::abort();
+  floorReflections = value;
   if (error) *error = vr::VRSettingsError_None;
-  log(std::string("setting-") + section + "." + key + "=" + (value ? "true" : "false"));
+  log("floor-reflections-disabled");
 }
 static float getFloat(void *, const char *, const char *, vr::EVRSettingsError *error) {
   if (error) *error = vr::VRSettingsError_None;

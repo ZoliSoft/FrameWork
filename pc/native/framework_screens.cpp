@@ -145,7 +145,6 @@ int main(int argc,char **argv) {
 #endif
   QCoreApplication app(argc,argv);
 #ifdef _WIN32
-  // The installer's step after installing the Virtual Display Driver: none of its monitors on the desktop.
   // Uninstall: FrameWork's own virtual monitors off the desktop. The installer, after adding the
   // driver, takes off the monitor Windows attaches for it a few seconds later (--detach-virtual-all).
   if(app.arguments().contains("--detach-virtual"))return windows_capture::detachVirtual(false)?0:1;
