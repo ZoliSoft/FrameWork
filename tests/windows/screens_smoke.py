@@ -59,9 +59,10 @@ def build_fake(target, work):
                       for table, interface, method, function in SLOTS)
     source = Path(work) / 'fake_openvr.cpp'
     source.write_text((ROOT / 'tests/windows/screens_fake_openvr.cpp').read_text('utf-8').replace('  SETUP', setup), 'utf-8')
-    subprocess.run(['cl', '/nologo', '/std:c++17', '/EHsc', '/O1', '/MD', '/LD', '/utf-8', '/DNOMINMAX',
-                    '/DWIN32_LEAN_AND_MEAN', '/I' + str(HEADER.parent), str(source), '/Fe' + str(target),
-                    '/link', 'user32.lib'], check=True, cwd=work, env=build_windows.msvc_environment())
+    env = build_windows.msvc_environment()
+    subprocess.run([build_windows.msvc_tool(env, 'cl'), '/nologo', '/std:c++17', '/EHsc', '/O1', '/MD', '/LD', '/utf-8',
+                    '/DNOMINMAX', '/DWIN32_LEAN_AND_MEAN', '/I' + str(HEADER.parent), str(source), '/Fe' + str(target),
+                    '/link', 'user32.lib'], check=True, cwd=work, env=env)
 
 
 def wait(what, check, timeout, process=None):

@@ -289,6 +289,16 @@ def msvc_environment():
     return env
 
 
+def msvc_tool(env, name):
+    """A Visual Studio tool's full path. Windows finds a program on the parent process's PATH,
+    not on the PATH of the environment the child is given, so it is looked up there first."""
+    search = next((value for key, value in env.items() if key.upper() == 'PATH'), '')
+    found = shutil.which(name, path=search)
+    if not found:
+        raise SystemExit(f'build_windows: {name} is not in the Visual Studio environment')
+    return found
+
+
 def crt_dlls(env):
     redist = Path(env['VCToolsRedistDir']) / 'x64'
     folders = sorted(redist.glob('Microsoft.VC*.CRT'))
@@ -297,10 +307,10 @@ def crt_dlls(env):
     return [folders[-1] / name for name in CRT_DLLS]
 
 
-def screens_command(qt, openvr_lib, output, objects):
+def screens_command(qt, openvr_lib, output, objects, cl='cl'):
     """The cl command line that builds framework_screens.exe."""
     include = [ROOT / 'pc/native/openvr', qt / 'include', *(qt / 'include' / module.replace('6', '') for module in QT_MODULES)]
-    return ['cl', '/nologo', '/std:c++17', '/EHsc', '/O2', '/MD', '/W3', '/permissive-', '/Zc:__cplusplus', '/utf-8',
+    return [cl, '/nologo', '/std:c++17', '/EHsc', '/O2', '/MD', '/W3', '/permissive-', '/Zc:__cplusplus', '/utf-8',
             *('/D' + name for name in SCREENS_DEFINES), *('/I' + str(path) for path in include),
             '/Fo' + str(objects) + os.sep, str(ROOT / 'pc/native/framework_screens.cpp'), '/Fe' + str(output),
             '/link', '/SUBSYSTEM:WINDOWS', '/ENTRY:mainCRTStartup', '/LIBPATH:' + str(qt / 'lib'),
@@ -315,8 +325,8 @@ def build_screens(app, cache):
     env = msvc_environment()
     with tempfile.TemporaryDirectory(prefix='framework-screens-') as objects:
         say('compiling the Monitors helper')
-        subprocess.run(screens_command(qt, fetch(cache, OPENVR_LIB), native / 'framework_screens.exe', objects),
-                       check=True, env=env, cwd=objects)
+        subprocess.run(screens_command(qt, fetch(cache, OPENVR_LIB), native / 'framework_screens.exe', objects,
+                                       msvc_tool(env, 'cl')), check=True, env=env, cwd=objects)
     for module in QT_MODULES:
         shutil.copyfile(qt / 'bin' / (module + '.dll'), native / (module + '.dll'))
     shutil.copyfile(fetch(cache, OPENVR_DLL), native / 'openvr_api.dll')
