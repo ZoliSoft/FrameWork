@@ -131,7 +131,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.1-beta.11'
+VERSION='v1.1.1-beta.12'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -222,8 +222,11 @@ cp "$SOURCE_DIR/frameworkd.py" "$SOURCE_DIR/frameworkctl.py" "$STAGE/"
 # Compile every runtime module so a syntax error fails the install, not the service.
 stage 'Checking the service code'
 python3 -m compileall -q "$STAGE/framework" >/dev/null
-# About shows these copies (Settings → About → License).
-cp "$SOURCE_DIR/LICENSE" "$SOURCE_DIR/docs/THIRD_PARTY_NOTICES.md" "$STAGE/"
+# About shows these copies (Settings → About → License). A bundle without them (from a PC app
+# older than v1.1.1-beta.12) still installs; About then says they are missing.
+for legal in LICENSE docs/THIRD_PARTY_NOTICES.md; do
+  if [[ -f "$SOURCE_DIR/$legal" ]]; then cp -- "$SOURCE_DIR/$legal" "$STAGE/"; fi
+done
 python3 -m py_compile "$STAGE/frameworkd.py" "$STAGE/frameworkctl.py"
 chmod -R u+rwX,go-rwx "$STAGE"
 mv -- "$STAGE" "$RELEASE"

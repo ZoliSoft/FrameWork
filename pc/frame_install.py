@@ -24,7 +24,7 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, N
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.1-beta.11'
+SOURCE_VERSION = '1.1.1-beta.12'
 
 def newer_release(tag, current=SOURCE_VERSION):
     version = version_tuple(tag)
@@ -33,7 +33,8 @@ def newer_release(tag, current=SOURCE_VERSION):
 
 
 # What the Frame's install needs from the source (as tools/build_release.py packages it).
-FRAME_SOURCES = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh')
+FRAME_SOURCES = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh',
+                 'LICENSE', 'docs/THIRD_PARTY_NOTICES.md')
 
 
 def git(*arguments, timeout, check=True):

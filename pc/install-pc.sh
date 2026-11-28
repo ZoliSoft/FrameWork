@@ -157,7 +157,9 @@ install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
 install -m 644 "$here/../framework/desktop_utilities.py" "$dest/desktop_utilities.py"
 install -m 644 "$here/frame_install.py" "$dest/frame_install.py"
 install -m 644 "$here/../framework/release_files.py" "$dest/release_files.py"
-tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh
+# What the Frame's install needs (frame_install.FRAME_SOURCES).
+tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh \
+  LICENSE docs/THIRD_PARTY_NOTICES.md
 install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"

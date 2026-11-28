@@ -231,6 +231,21 @@ class ReleaseFilesTests(unittest.TestCase):
         # What the app asks of the source when it packs one itself is what the package holds.
         self.assertTrue(set(frame_install.FRAME_SOURCES) <= set(build_release.FRAME))
 
+    def test_every_bundle_sent_to_the_frame_holds_what_its_installer_copies(self):
+        # v1.1.1-beta.11's install.sh copied LICENSE and the notices, but the bundles the PC app
+        # sends left them out, so installs from the PC failed.
+        import re
+        import build_windows
+        root = Path(__file__).resolve().parents[1]
+        copied = set(re.findall(r'"\$SOURCE_DIR/([^"$*]+?)"', (root / 'install.sh').read_text()))
+        copied |= {'LICENSE', 'docs/THIRD_PARTY_NOTICES.md'}   # copied in a loop
+        script = (root / 'pc/install-pc.sh').read_text().replace('\\\n', ' ')
+        tar = re.search(r'tar -czf "\$dest/frame-install\.tar\.gz" -C "\$here/\.\." (.+)', script).group(1).split()
+        for sources in (frame_install.FRAME_SOURCES, build_windows.FRAME_SOURCES, tar, build_release.FRAME):
+            for name in copied:
+                self.assertTrue(any(name == source or name.startswith(source.rstrip('/') + '/') for source in sources),
+                                (name, sources))
+
     def test_standalone_frame_installer_verifies_runs_and_cleans_up_its_archive(self):
         archive = self.work / 'payload.tar.gz'
         archive.write_bytes(packed({

@@ -1,3 +1,10 @@
+# FrameWork v1.1.1-beta.12 (beta) · Installing from the PC works again
+
+- **Fixed: installing or updating the Frame from the PC app failed** in v1.1.1-beta.11 with
+  "cannot stat … LICENSE". The Frame's installer copies the license and third-party notices for
+  **Settings → About**, but the PC app's bundle for the Frame left them out. It now includes them,
+  and the installer no longer fails when they are missing. Update the PC app first, then the Frame.
+
 # FrameWork v1.1.1-beta.11 (beta) · Monitors beside their arrangement
 
 - **Monitors beside their arrangement.** **Systems → Monitors** now looks like the other Systems

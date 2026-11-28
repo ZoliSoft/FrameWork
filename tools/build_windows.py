@@ -94,7 +94,8 @@ APP_FILES = (
     ('native/framework.svg', 'framework-template.svg'),
 )
 # What the Frame's install needs (pc/frame_install.py FRAME_SOURCES).
-FRAME_SOURCES = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh')
+FRAME_SOURCES = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh',
+                 'LICENSE', 'docs/THIRD_PARTY_NOTICES.md')
 
 
 def say(text):
