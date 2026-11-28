@@ -164,6 +164,73 @@ class ConfigTests(unittest.TestCase):
             self.assertTrue(screens.autostart_enabled(install, config))
             self.assertEqual(screens.read_object(config / 'appconfig.json'), value)
 
+    def test_windows_registration_survives_updates_and_uninstall(self):
+        import hostos
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'FrameWork PC'
+            config = Path(tmp) / 'Program Files (x86)/Steam/config'; config.mkdir(parents=True)
+            screens.atomic_json(config / 'appconfig.json', {'manifest_paths': ['C:/other.vrmanifest']})
+
+            def version(name):
+                app = root / 'versions' / name / 'app'; (app / 'native').mkdir(parents=True)
+                (app / hostos.INSTALL_MARKER).write_text(json.dumps({'version': name, 'runtime': 'rt'}))
+                (app / 'native/framework_screens.exe').write_text('fake')
+                return app
+
+            old = version('1.2.0-beta.1')
+            with patch.object(hostos, 'WINDOWS', True), patch.object(screens, 'steamvr_running', return_value=False):
+                screens.register(old, config)  # Steam's configuration need not be under the home folder
+                manifest = root / 'framework_screens.vrmanifest'
+                self.assertEqual(screens.manifest_path(old), manifest, 'at the install root, not in a version folder')
+                app = json.loads(manifest.read_text())['applications'][0]
+                self.assertEqual(app['binary_path_windows'], str(old / 'native/framework_screens.exe'))
+                self.assertNotIn('binary_path_linux', app)
+                new = version('1.2.0-beta.2')
+                self.assertTrue(screens.autostart_enabled(new, config), 'an update keeps the registration')
+                screens.repoint_manifest(new)
+                app = json.loads(manifest.read_text())['applications'][0]
+                self.assertEqual(app['binary_path_windows'], str(new / 'native/framework_screens.exe'))
+                screens.unregister(new, config)
+            self.assertEqual(screens.read_object(config / 'appconfig.json')['manifest_paths'], ['C:/other.vrmanifest'])
+            self.assertFalse(manifest.exists())
+            with patch.object(hostos, 'WINDOWS', True):
+                screens.repoint_manifest(new)
+            self.assertFalse(manifest.exists(), 'an update never registers a helper the user did not')
+
+    def test_windows_pipe_client_reads_one_line_and_times_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = Path(tmp) / 'pipe'; os.mkfifo(fifo)
+            # A FIFO opened for reading and writing hands the request back: the reply is read up
+            # to its newline.
+            self.assertEqual(screens.exchange_pipe(b'{"ok":true}\n', str(fifo)), b'{"ok":true}\n')
+            with self.assertRaisesRegex(ValueError, 'did not answer'):
+                screens.exchange_pipe(b'no newline', str(fifo), timeout=0.3)
+            with self.assertRaises(FileNotFoundError):
+                screens.exchange_pipe(b'x\n', str(Path(tmp) / 'missing'))
+
+    def test_windows_resolutions_come_from_the_helper(self):
+        import hostos
+        report = {'ok': True, 'features': {'resolution': True}, 'screens': [
+            {'id': 'monitor-0', 'kind': 'physical', 'width': 2560, 'height': 1440,
+             'display_modes': [[1920, 1080], [2560, 1440], 'bad', [0, 5]]},
+            {'id': 'monitor-1', 'kind': 'virtual', 'width': 1920, 'height': 1080,
+             'display_modes': [[1280, 720], [1920, 1080], [2560, 1440]]},
+            {'id': 'monitor-2', 'kind': 'virtual', 'width': 1920, 'height': 1080}]}
+        sent = []
+        with patch.object(hostos, 'WINDOWS', True), patch.object(screens, 'status', return_value=report), \
+                patch.object(screens, 'request', side_effect=lambda payload: sent.append(payload) or {'ok': True}), \
+                patch.object(screens, 'read_config', return_value={}):
+            shown = screens.resolution_status(json.loads(json.dumps(report)))['screens']
+            self.assertEqual([m['id'] for m in shown[0]['resolution_modes']], ['1920x1080', '2560x1440'])
+            self.assertEqual(shown[0]['resolution_current'], '2560x1440')
+            self.assertEqual([m['id'] for m in shown[1]['resolution_modes']], ['1280x720', '1920x1080', '2560x1440'],
+                             'FrameWork\'s sizes the driver offers')
+            self.assertEqual(len(shown[2]['resolution_modes']), len(screens.VIRTUAL_MODES))
+            screens.set_resolution('monitor-0', '1920x1080')
+            with self.assertRaisesRegex(ValueError, 'refresh the list'):
+                screens.set_resolution('monitor-1', '3840x2160')
+        self.assertEqual(sent, [{'action': 'resolution', 'screen': 'monitor-0', 'size': [1920, 1080]}])
+
     def test_registration_while_steamvr_runs_changes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screens, 'steamvr_running', return_value=True):
             path = Path(tmp)

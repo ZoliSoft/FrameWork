@@ -58,7 +58,7 @@ Under **Settings → PC Companion → This App**, turn **Start on Login** on to 
 On Windows 10 (1809 or newer) or 11, x64, download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the
 same release, verify the file and run it. It installs for your account without administrator rights,
 brings its own Python and Qt, and can add a firewall rule so the Frame can reach the companion. Then
-pair as in steps 2 and 3 above. Monitors is not yet available on Windows. The
+pair as in steps 2 and 3 above. For virtual monitors in **Monitors**, tick **Install virtual monitor support**. The
 [Windows installation guide](WINDOWS_INSTALL.md) covers each option, updates, uninstalling and
 troubleshooting.
 
@@ -145,7 +145,9 @@ In **Utilities**:
 
 With SteamVR closed, open **Systems → Monitors → PC Capture** and turn on **Start Monitors with SteamVR** and **PC Capture Service**. Enable **Frame Integration** in **Systems → Monitors → Frame Integration**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
-Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. Virtual displays and controller input depend on the Linux compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
+Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
+
+On Windows there is no sharing prompt: Monitors shows every display when SteamVR starts. A display you remove stays away until **Restore Removed Monitors**. **Add Virtual Monitor** needs the installer's **Install virtual monitor support**. Each virtual monitor joins your desktop while Monitors shows it and leaves when SteamVR quits. Pointer and keyboard input can't reach windows that run as administrator (Windows blocks this), so use the PC for those.
 
 ## Configuration and backups
 

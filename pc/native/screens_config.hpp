@@ -16,8 +16,15 @@
 #include <vector>
 
 constexpr size_t kMaxActiveScreens = 8, kMaxSavedScreens = 32;
+// pc/hostos.py config_home(): XDG_CONFIG_HOME when set, else ~/.config, or %LOCALAPPDATA% on Windows.
 inline QString stateDir() {
-  return qEnvironmentVariable("XDG_CONFIG_HOME", QDir::homePath() + "/.config") + "/framework-pc";
+#ifdef _WIN32
+  const QString fallback = qEnvironmentVariable("LOCALAPPDATA", QDir::homePath() + "/AppData/Local");
+#else
+  const QString fallback = QDir::homePath() + "/.config";
+#endif
+  const QString base = qEnvironmentVariable("XDG_CONFIG_HOME");
+  return QDir::fromNativeSeparators(base.isEmpty() ? fallback : base) + "/framework-pc";
 }
 struct ScreenConfig {
   QString id = "monitor-0", sourceId;

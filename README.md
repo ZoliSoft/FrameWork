@@ -58,7 +58,7 @@ bash FrameWork-Frame.run
 
 **On Linux.** Download `FrameWork-PC.AppImage` and `SHA256SUMS` from the release page. Verify the file, make it executable, and run it as your desktop user. It installs the companion and Monitors helper in your home folder. Open **FrameWork PC**, go to **Settings → PC Companion → Frame Connection**, and approve the pairing request on the headset. [PC requirements and pairing steps](docs/User_Guide.md#set-up-the-pc-companion)
 
-**On Windows.** Download `FrameWork-PC-Setup.exe` and `SHA256SUMS`, verify the file and run it. It installs FrameWork PC for your account with its own Python and Qt, and can add a firewall rule for the Frame. Monitors is not yet available on Windows. [Windows installation](docs/WINDOWS_INSTALL.md)
+**On Windows.** Download `FrameWork-PC-Setup.exe` and `SHA256SUMS`, verify the file and run it. It installs FrameWork PC for your account with its own Python and Qt, and can add a firewall rule for the Frame and virtual monitor support for Monitors. [Windows installation](docs/WINDOWS_INSTALL.md)
 
 Use **Updates** in the PC app or **Settings → Updates** on the Frame to choose **Stable** or **Beta**. Your setup lives separately from the installed app, so you can keep it when updating or reinstalling. The User Guide has the backup, recovery, and uninstall steps. [User Guide](docs/User_Guide.md)
 

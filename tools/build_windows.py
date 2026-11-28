@@ -3,10 +3,11 @@
 
     python tools/build_windows.py OUT_DIR [--cache DIR] [--iscc PATH\\ISCC.exe]
     python tools/build_windows.py --stage-app DIR    (the app's files only, on any system: for tests)
+    python tools/build_windows.py --screens DIR      (only the Monitors helper, into DIR\\native)
 
 It stages Python (python-build-standalone, the build the Linux AppImage uses) with PySide6, the
-app's files as pc/install-pc.sh installs them on Linux, the Frame's install archive and the icon,
-then compiles tools/windows/framework-pc.iss with Inno Setup 6 (installed into the cache when
+app's files as pc/install-pc.sh installs them on Linux, the Frame's install archive, the Monitors
+helper (built with Visual Studio's C++ tools against Qt's MSVC build) and the icon, then compiles tools/windows/framework-pc.iss with Inno Setup 6 (installed into the cache when
 --iscc is not given). Every download is pinned to its SHA-256.
 """
 import argparse
@@ -20,6 +21,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,10 +45,42 @@ MAX_PATH, MAX_ROOT = 259, 100
 UNUSED_RUNTIME = ('include', 'Lib/test', 'Lib/site-packages/PySide6/qml', 'Lib/site-packages/PySide6/include',
                   'Lib/site-packages/PySide6/typesystems', 'Lib/site-packages/PySide6/glue')
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+# The Monitors helper (pc/native/framework_screens.cpp), built with MSVC against Qt's own MSVC
+# build and Valve's OpenVR loader, which it ships beside (SteamVR provides no Windows loader to
+# link against; Linux uses SteamVR's libopenvr_api.so).
+OPENVR = 'https://raw.githubusercontent.com/ValveSoftware/openvr/v2.15.6/'
+OPENVR_LIB = ('openvr_api-2.15.6.lib', 'a0bf57c5920f569e8d21ab3e5bc95bac4b73e2016217f8b5b93495a2a7197bbb',
+              OPENVR + 'lib/win64/openvr_api.lib')
+OPENVR_DLL = ('openvr_api-2.15.6.dll', 'bab8ac6ef64e68a9ca53315b0014d131088584b2efdfa6db511d67ec03cfcb4a',
+              OPENVR + 'bin/win64/openvr_api.dll')
+QT_SDK_URL = ('https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/'
+              'qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346')
+QT_SDK_SUFFIX = '-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+QT_SDK = tuple((f'qt-6.12.0-msvc2022_64-{module}.7z', digest, f'{QT_SDK_URL}{module}{QT_SDK_SUFFIX}')
+               for module, digest in (('qtbase', '219d1b86def3be418e31d704572bc4acc91b2ec373c65595c9fb12b42bf098dc'),
+                                      ('qtsvg', 'dfcad02224b71724e3314d0bc3ffc0b862dfa6e02bc4aadd39f1738f6c364c79')))
+QT_MODULES = ('Qt6Core', 'Qt6Gui', 'Qt6Svg', 'Qt6Network')
+SYSTEM_LIBS = ('d3d11', 'dxgi', 'user32', 'advapi32', 'shell32', 'ole32')
+# The Visual C++ runtime DLLs the helper and Qt load, shipped app-locally beside them.
+CRT_DLLS = ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+# Virtual monitor support, installed only when its setup task is ticked (tools/windows/install-vdd.ps1):
+# Virtual Display Driver's signed driver (release 25.7.23 carries driver 24.12.24) and nefcon,
+# which adds its device. Both MIT; their licences are installed beside the scripts.
+VDD_DRIVER = ('VirtualDisplayDriver-25.7.23.zip', 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a',
+              'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/'
+              'VirtualDisplayDriver-x86.Driver.Only.zip')
+VDD_LICENSE = ('VDD-LICENSE-25.7.23.txt', 'c2285c867ddc9b88f43b4f8fa2c77a9eec66207166c1217b37353a2ccd62ac03',
+               'https://raw.githubusercontent.com/VirtualDrivers/Virtual-Display-Driver/25.7.23/LICENSE')
+NEFCON = ('nefcon_v1.21.1.zip', '28292f4b1417484db6ad23c47ffc18ea99d3de3bdb3bbbe60c8ed11703a3780a',
+          'https://github.com/nefarius/nefcon/releases/download/v1.21.1/nefcon_v1.21.1.zip')
+NEFCON_LICENSE = ('NEFCON-LICENSE-1.21.1.txt', '6e07dc26b416c292d55516d33f0e6fbd4567c250c65d11095b85199d98fb8e23',
+                  'https://raw.githubusercontent.com/nefarius/nefcon/v1.21.1/LICENSE')
+SCREENS_DEFINES = ('NOMINMAX', 'UNICODE', '_UNICODE', 'WIN32_LEAN_AND_MEAN', 'QT_NO_KEYWORDS', '_WIN32_WINNT=0x0A00',
+                   'WINVER=0x0A00')
 
 # The app's files, (source in the repository, name in the app folder): what install-pc.sh installs
-# on Linux, less the Linux-only Monitors helper and runtime marker (tests/test_windows_package.py
-# compares the two), plus the installer's own helper.
+# on Linux, less the runtime marker and the Monitors helper (built separately, by build_screens),
+# plus the installer's own helper (tests/test_windows_package.py compares the two).
 APP_FILES = (
     *((f'pc/{name}', name) for name in (
         'framework_pc.py', 'framework_gui.py', 'frame_panel.html', 'frame_install.py', 'screens_probe.py',
@@ -207,6 +241,109 @@ def make_icon(python, target):
         Path(target).write_bytes(ico([(size, (Path(folder) / f'{size}.png').read_bytes()) for size in ICON_SIZES]))
 
 
+def qt_sdk(cache):
+    """Qt 6.12.0's MSVC 2022 x64 build (qtbase and qtsvg), unpacked once into the cache."""
+    folder = Path(cache) / 'qt-6.12.0-msvc2022_64'
+    marker = folder / 'unpacked'
+    wanted = ' '.join(pin[1] for pin in QT_SDK)
+    if marker.is_file() and marker.read_text('ascii').strip() == wanted:
+        return folder
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for pin in QT_SDK:
+        say('unpacking ' + pin[0])
+        subprocess.run([seven_zip(), 'x', '-y', '-bso0', '-bsp0', '-o' + str(folder), str(fetch(cache, pin))], check=True)
+    marker.write_text(wanted + '\n', 'ascii')
+    return folder
+
+
+def seven_zip():
+    for candidate in (shutil.which('7z'), shutil.which('7za'),
+                      os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), '7-Zip', '7z.exe')):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    raise SystemExit('build_windows: 7-Zip (7z.exe) is needed to unpack Qt')
+
+
+def msvc_environment():
+    """The environment vcvars64.bat sets up for the newest Visual Studio with the C++ x64 tools."""
+    if os.environ.get('VCToolsRedistDir') and shutil.which('cl'):
+        return dict(os.environ)
+    program_files = os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')
+    vswhere = Path(program_files) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if not vswhere.is_file():
+        raise SystemExit('build_windows: Visual Studio (C++ x64 build tools) is needed to build the Monitors helper')
+    found = subprocess.run([str(vswhere), '-latest', '-products', '*', '-requires',
+                            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
+                           capture_output=True, text=True, check=True).stdout.strip().splitlines()
+    if not found:
+        raise SystemExit('build_windows: no Visual Studio with the C++ x64 build tools')
+    vcvars = Path(found[0]) / 'VC/Auxiliary/Build/vcvars64.bat'
+    out = subprocess.run(f'cmd /d /s /c ""{vcvars}" >nul && set"', capture_output=True, text=True,
+                         check=True).stdout
+    env = {}
+    for line in out.splitlines():
+        name, sep, value = line.partition('=')
+        if sep and name:
+            env[name] = value
+    return env
+
+
+def crt_dlls(env):
+    redist = Path(env['VCToolsRedistDir']) / 'x64'
+    folders = sorted(redist.glob('Microsoft.VC*.CRT'))
+    if not folders:
+        raise SystemExit(f'build_windows: no Visual C++ runtime under {redist}')
+    return [folders[-1] / name for name in CRT_DLLS]
+
+
+def screens_command(qt, openvr_lib, output, objects):
+    """The cl command line that builds framework_screens.exe."""
+    include = [ROOT / 'pc/native/openvr', qt / 'include', *(qt / 'include' / module.replace('6', '') for module in QT_MODULES)]
+    return ['cl', '/nologo', '/std:c++17', '/EHsc', '/O2', '/MD', '/W3', '/permissive-', '/Zc:__cplusplus', '/utf-8',
+            *('/D' + name for name in SCREENS_DEFINES), *('/I' + str(path) for path in include),
+            '/Fo' + str(objects) + os.sep, str(ROOT / 'pc/native/framework_screens.cpp'), '/Fe' + str(output),
+            '/link', '/SUBSYSTEM:WINDOWS', '/ENTRY:mainCRTStartup', '/LIBPATH:' + str(qt / 'lib'),
+            *(module + '.lib' for module in QT_MODULES), str(openvr_lib), *(name + '.lib' for name in SYSTEM_LIBS)]
+
+
+def build_screens(app, cache):
+    """framework_screens.exe in app\\native, with the libraries and input files it loads."""
+    native = Path(app) / 'native'
+    (native / 'input-r18').mkdir(parents=True, exist_ok=True)
+    qt = qt_sdk(cache)
+    env = msvc_environment()
+    with tempfile.TemporaryDirectory(prefix='framework-screens-') as objects:
+        say('compiling the Monitors helper')
+        subprocess.run(screens_command(qt, fetch(cache, OPENVR_LIB), native / 'framework_screens.exe', objects),
+                       check=True, env=env, cwd=objects)
+    for module in QT_MODULES:
+        shutil.copyfile(qt / 'bin' / (module + '.dll'), native / (module + '.dll'))
+    shutil.copyfile(fetch(cache, OPENVR_DLL), native / 'openvr_api.dll')
+    for dll in crt_dlls(env):
+        shutil.copyfile(dll, native / dll.name)
+    for source in sorted((ROOT / 'pc/input').glob('*.json')):
+        shutil.copyfile(source, native / 'input-r18' / source.name)
+    shutil.copyfile(ROOT / 'pc/native/openvr/LICENSE', native / 'OPENVR-LICENSE.txt')
+    return native / 'framework_screens.exe'
+
+
+def stage_virtual_monitors(stage, cache):
+    """virtual-monitors\\ (installed always: the scripts and licences, for a later uninstall) and
+    vdd-setup\\ (the driver and nefconw, unpacked to the setup's temporary folder when ticked)."""
+    scripts, setup = Path(stage) / 'virtual-monitors', Path(stage) / 'vdd-setup'
+    (scripts / 'licenses').mkdir(parents=True, exist_ok=True)
+    setup.mkdir(parents=True, exist_ok=True)
+    for name in ('install-vdd.ps1', 'remove-vdd.ps1'):
+        shutil.copyfile(ROOT / 'tools/windows' / name, scripts / name)
+    shutil.copyfile(fetch(cache, VDD_LICENSE), scripts / 'licenses/Virtual-Display-Driver-LICENSE.txt')
+    shutil.copyfile(fetch(cache, NEFCON_LICENSE), scripts / 'licenses/nefcon-LICENSE.txt')
+    shutil.copyfile(fetch(cache, VDD_DRIVER), setup / 'VirtualDisplayDriver.zip')
+    with zipfile.ZipFile(fetch(cache, NEFCON)) as archive:
+        (setup / 'nefconw.exe').write_bytes(archive.read('x64/nefconw.exe'))
+    return scripts
+
+
 def inno_compiler(cache, given):
     if given:
         return Path(given)
@@ -247,6 +384,8 @@ def build(out, cache, iscc=None):
         stage = Path(folder)
         python = stage_runtime(stage / 'runtime', cache)
         stage_app(stage / 'app', app_version)
+        build_screens(stage / 'app', cache)
+        stage_virtual_monitors(stage, cache)
         make_icon(python, stage / 'framework.ico')
         check_path_lengths(stage, app_version)
         say('compiling the installer')
@@ -264,14 +403,19 @@ def main(argv=None):
     parser.add_argument('--cache', type=Path, default=ROOT / '.cache/windows', help='downloads, kept between builds')
     parser.add_argument('--iscc', help='Inno Setup 6 ISCC.exe to use instead of installing one into the cache')
     parser.add_argument('--stage-app', type=Path, metavar='DIR', help='only stage the app folder in DIR')
+    parser.add_argument('--screens', type=Path, metavar='DIR', help='only build the Monitors helper, into DIR\\native')
     args = parser.parse_args(argv)
     if args.stage_app:
         stage_app(args.stage_app)
         return 0
-    if not args.out:
-        parser.error('give OUT_DIR, or --stage-app DIR')
+    if not args.out and not args.screens:
+        parser.error('give OUT_DIR, --screens DIR or --stage-app DIR')
     if os.name != 'nt':
         parser.error('the installer is built on Windows (the app folder alone: --stage-app DIR)')
+    if args.screens:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        say(str(build_screens(args.screens, args.cache.resolve())))
+        return 0
     build(args.out, args.cache, args.iscc)
     return 0
 

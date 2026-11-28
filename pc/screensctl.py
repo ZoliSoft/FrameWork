@@ -29,6 +29,22 @@ def socket_path():
     return Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{hostos.user_tag()}')) / 'framework-pc/screens.sock'
 
 
+def pipe_name():
+    """The Windows helper's control pipe (screens_platform.hpp controlServerName), open to this user only."""
+    return r'\\.\pipe\framework-pc-screens-' + hostos.user_tag()
+
+
+def helper_binary(install_dir):
+    return Path(install_dir) / ('native/framework_screens.exe' if hostos.WINDOWS else 'native/framework_screens')
+
+
+def manifest_path(install_dir):
+    """Where SteamVR finds the helper's manifest. A Windows install keeps it at its root, which
+    stays put while each update gets its own version folder (windows_setup.py re-points it)."""
+    install = hostos.windows_install(install_dir) if hostos.WINDOWS else None
+    return (install['root'] if install else Path(install_dir).resolve()) / 'framework_screens.vrmanifest'
+
+
 def validate(value):
     if not isinstance(value, dict) or set(value) - DEFAULTS.keys():
         raise ValueError('Invalid Screens settings or unknown setting')
@@ -159,23 +175,20 @@ def register(install_dir, config_dir):
         raise ValueError('Stop SteamVR before changing Monitors autostart.')
     install_dir, config_dir = Path(install_dir).resolve(), Path(config_dir).resolve()
     home = Path.home().resolve()
-    if not install_dir.is_relative_to(home) or not config_dir.is_relative_to(home):
+    # Windows keeps Steam's configuration beside Steam, usually in Program Files.
+    if not hostos.WINDOWS and (not install_dir.is_relative_to(home) or not config_dir.is_relative_to(home)):
         raise ValueError('Screens installation and SteamVR configuration must be under your home directory')
-    binary = install_dir / 'native/framework_screens'
-    if not binary.is_file() or not os.access(binary, os.X_OK):
+    binary = helper_binary(install_dir)
+    if not binary.is_file() or not (hostos.WINDOWS or os.access(binary, os.X_OK)):
         raise ValueError('Build and install the native Screens helper first')
-    manifest_path = install_dir / 'framework_screens.vrmanifest'
-    manifest = {'source': 'FrameWork', 'applications': [{
-        'app_key': APP_KEY, 'launch_type': 'binary', 'binary_path_linux': str(binary),
-        'arguments': '--steamvr', 'is_dashboard_overlay': True,
-        'strings': {'en_us': {'name': 'FrameWork Screens', 'description': 'PC monitors in VR'}}}]}
+    manifest_file = manifest_path(install_dir)
     app_path = config_dir / 'appconfig.json'
     auto_path = config_dir / 'vrappconfig' / (APP_KEY + '.vrappconfig')
     appconfig, autoconfig = read_object(app_path), read_object(auto_path)
     manifests = appconfig.get('manifest_paths', [])
     if not isinstance(manifests, list) or any(not isinstance(item, str) for item in manifests):
         raise ValueError('Invalid SteamVR manifest_paths; registration not changed')
-    appconfig['manifest_paths'] = list(dict.fromkeys([*manifests, str(manifest_path)]))
+    appconfig['manifest_paths'] = list(dict.fromkeys([*manifests, str(manifest_file)]))
     autoconfig['autolaunch'] = True
     # Read and validate all inputs before changing any file. Preserve pre-change files
     # beside their originals for manual recovery from the internal file interface.
@@ -184,14 +197,43 @@ def register(install_dir, config_dir):
             backup = path.with_name(path.name + '.framework-before-screens')
             if not backup.exists():
                 atomic_json(backup, read_object(path))
-    atomic_json(manifest_path, manifest)
+    atomic_json(manifest_file, helper_manifest(binary))
     atomic_json(auto_path, autoconfig)
     # Register last, once the executable, manifest and autolaunch file are ready.
     atomic_json(app_path, appconfig)
 
 
+def helper_manifest(binary):
+    return {'source': 'FrameWork', 'applications': [{
+        'app_key': APP_KEY, 'launch_type': 'binary',
+        'binary_path_windows' if hostos.WINDOWS else 'binary_path_linux': str(binary),
+        'arguments': '--steamvr', 'is_dashboard_overlay': True,
+        'strings': {'en_us': {'name': 'FrameWork Screens', 'description': 'PC monitors in VR'}}}]}
+
+
+def repoint_manifest(install_dir):
+    """After a Windows update: the registered manifest names this version's helper. SteamVR reads
+    it when it next starts the helper; nothing else in its configuration changes."""
+    manifest_file, binary = manifest_path(install_dir), helper_binary(install_dir)
+    if manifest_file.is_file() and not manifest_file.is_symlink() and binary.is_file():
+        atomic_json(manifest_file, helper_manifest(binary))
+
+
+def unregister(install_dir, config_dir):
+    """Uninstall: SteamVR forgets the helper (its saved autolaunch choice is left, as SteamVR keeps
+    those for removed apps too)."""
+    manifest_file = manifest_path(install_dir)
+    app_path = Path(config_dir) / 'appconfig.json'
+    appconfig = read_object(app_path)
+    paths = appconfig.get('manifest_paths')
+    if isinstance(paths, list) and str(manifest_file) in paths:
+        appconfig['manifest_paths'] = [item for item in paths if item != str(manifest_file)]
+        atomic_json(app_path, appconfig)
+    manifest_file.unlink(missing_ok=True)
+
+
 def autostart_enabled(install_dir, config_dir):
-    manifest = Path(install_dir).resolve() / 'framework_screens.vrmanifest'
+    manifest = manifest_path(install_dir)
     config_dir = Path(config_dir)
     paths = read_object(config_dir / 'appconfig.json').get('manifest_paths', [])
     if not isinstance(paths, list) or any(not isinstance(item, str) for item in paths):
@@ -208,7 +250,7 @@ def set_autostart(enabled, install_dir, config_dir):
     if steamvr_running():
         raise ValueError('Stop SteamVR before changing Monitors autostart.')
     config_dir = Path(config_dir).resolve()
-    if not config_dir.is_relative_to(Path.home().resolve()):
+    if not hostos.WINDOWS and not config_dir.is_relative_to(Path.home().resolve()):
         raise ValueError('SteamVR configuration must be under your home directory.')
     if autostart_enabled(install_dir, config_dir):
         auto_path = config_dir / 'vrappconfig' / (APP_KEY + '.vrappconfig')
@@ -217,25 +259,74 @@ def set_autostart(enabled, install_dir, config_dir):
         atomic_json(auto_path, config)
 
 
-def request(payload):
+REPLY_LIMIT = 262144
+
+
+def exchange_socket(data):
     path = socket_path()
-    try:
-        if hostos.WINDOWS:
-            raise FileNotFoundError  # the Windows helper is not there yet (roadmap phase 7)
-        info = path.lstat()
-        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
-            raise ValueError('Invalid Screens control socket')
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
-            stream.settimeout(2)
-            stream.connect(str(path))
-            stream.sendall(json.dumps(payload,allow_nan=False).encode()+b'\n')
-            reply = bytearray()
-            while b'\n' not in reply and len(reply) < 262144:
-                chunk = stream.recv(4096)
-                if not chunk:
+    info = path.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError('Invalid Screens control socket')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+        stream.settimeout(2)
+        stream.connect(str(path))
+        stream.sendall(data)
+        reply = bytearray()
+        while b'\n' not in reply and len(reply) < REPLY_LIMIT:
+            chunk = stream.recv(4096)
+            if not chunk:
+                break
+            reply.extend(chunk)
+    return bytes(reply)
+
+
+def exchange_pipe(data, name=None, timeout=2):
+    """One request over the Windows helper's named pipe. A missing pipe raises FileNotFoundError,
+    as a missing socket does; a helper that does not answer in time is an error."""
+    import threading
+    import time
+    outcome = {}
+
+    def talk():
+        try:
+            for attempt in range(40):
+                try:
+                    pipe = open(name or pipe_name(), 'r+b', buffering=0)
                     break
-                reply.extend(chunk)
-        if b'\n' not in reply or len(reply) > 262144:
+                except OSError as exc:
+                    if getattr(exc, 'winerror', None) != 231 or attempt == 39:  # ERROR_PIPE_BUSY
+                        raise
+                    time.sleep(0.025)
+            reply = bytearray()
+            with pipe:
+                pipe.write(data)
+                while b'\n' not in reply and len(reply) < REPLY_LIMIT:
+                    try:
+                        chunk = pipe.read(65536)
+                    except BrokenPipeError:
+                        break
+                    if not chunk:
+                        break
+                    reply.extend(chunk)
+            outcome['reply'] = bytes(reply)
+        except Exception as exc:  # handed to the caller's thread
+            outcome['error'] = exc
+
+    worker = threading.Thread(target=talk, name='screens-pipe', daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise ValueError('Monitors did not answer')
+    if 'error' in outcome:
+        raise outcome['error']
+    return outcome['reply']
+
+
+def request(payload):
+    try:
+        data = json.dumps(payload, allow_nan=False).encode() + b'\n'
+        reply = exchange_pipe(data) if hostos.WINDOWS else exchange_socket(data)
+        if b'\n' not in reply or len(reply) > REPLY_LIMIT:
             raise ValueError('Invalid Screens status response')
         result = json.loads(reply.split(b'\n', 1)[0])
         if not isinstance(result, dict):
@@ -302,15 +393,34 @@ def desktop_outputs():
     except (OSError,ValueError,subprocess.SubprocessError):
         return []
 
+def mode_choice(size):
+    w,h=size
+    return {'id':f'{w}x{h}','label':f'{w} × {h}','size':[w,h]}
+
+def reported_modes(screen):
+    """The sizes the Windows helper read from the display ([[w, h], …]), valid ones only."""
+    modes=screen.get('display_modes')
+    return [tuple(m) for m in modes if isinstance(m,list) and len(m)==2 and all(type(v) is int and 0<v<=16384 for v in m)] if isinstance(modes,list) else []
+
+def windows_modes(screen):
+    """Virtual monitors offer FrameWork's sizes the driver has; PC displays their own."""
+    found=reported_modes(screen)
+    return [size for size in VIRTUAL_MODES if not found or size in found] if screen.get('kind')=='virtual' else found
+
 def resolution_status(report):
     if not report.get('features',{}).get('resolution'):return report
+    if hostos.WINDOWS:
+        for screen in report.get('screens',[]):
+            screen['resolution_modes']=[mode_choice(size) for size in windows_modes(screen)]
+            screen['resolution_current']=f"{screen.get('width',0)}x{screen.get('height',0)}"
+        return report
     outputs=desktop_outputs()
     for screen in report.get('screens',[]):
         position=screen.get('desktop_position')
         matches=[o for o in outputs if position==[o.get('pos',{}).get('x'),o.get('pos',{}).get('y')]] if position else []
         screen['resolution_modes']=[]
         if screen.get('kind')=='virtual':
-            screen['resolution_modes']=[{'id':f'{w}x{h}','label':f'{w} × {h}','size':[w,h]} for w,h in VIRTUAL_MODES]
+            screen['resolution_modes']=[mode_choice(size) for size in VIRTUAL_MODES]
             screen['resolution_current']=f"{screen.get('width',0)}x{screen.get('height',0)}"
         elif len(matches)==1:
             output=matches[0]
@@ -327,7 +437,12 @@ def set_resolution(screen,mode):
     if not report.get('features',{}).get('resolution'):raise ValueError('Restart SteamVR to load resolution controls')
     target=next((s for s in report.get('screens',[]) if s.get('id')==screen),None)
     if target is None:raise ValueError('Monitor unavailable')
-    if target.get('kind')=='virtual':
+    if hostos.WINDOWS:
+        # The helper changes the display itself (screens_windows_display.hpp setMode).
+        supported={f'{w}x{h}':[w,h] for w,h in windows_modes(target)}
+        if mode not in supported:raise ValueError('Monitor or resolution changed; refresh the list')
+        request({'action':'resolution','screen':screen,'size':supported[mode]})
+    elif target.get('kind')=='virtual':
         supported={f'{w}x{h}':[w,h] for w,h in VIRTUAL_MODES}
         if mode not in supported:raise ValueError('Unsupported virtual monitor resolution')
         request({'action':'resolution','screen':screen,'size':supported[mode]})

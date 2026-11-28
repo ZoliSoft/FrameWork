@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ for folder in (ROOT / 'pc', ROOT / 'tools'):
     sys.path.insert(0, str(folder))
 import build_windows  # noqa: E402
 import hostos  # noqa: E402
+import screensctl  # noqa: E402
 import windows_setup  # noqa: E402
 
 ISS = (ROOT / 'tools/windows/framework-pc.iss').read_text('utf-8')
@@ -71,6 +73,26 @@ class StagedAppTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30, check=False)
             self.assertEqual((helper.returncode, helper.stderr.strip()),
                              (2, 'windows_setup.py runs from an installed FrameWork PC only'))
+
+    def test_the_monitors_helper_build(self):
+        qt = Path('/qt')
+        command = build_windows.screens_command(qt, Path('/cache/openvr_api.lib'), Path('/app/native/framework_screens.exe'),
+                                                Path('/objects'))
+        self.assertEqual(command[0], 'cl')
+        source = Path(next(part for part in command if part.endswith('framework_screens.cpp')))
+        self.assertTrue(source.is_file())
+        includes = [Path(part[2:]) for part in command if part.startswith('/I')]
+        self.assertTrue((includes[0] / 'openvr.h').is_file())
+        self.assertEqual(includes[1:], [qt / 'include', *(qt / 'include' / name for name in ('QtCore', 'QtGui', 'QtSvg', 'QtNetwork'))])
+        linked = command[command.index('/link'):]
+        for name in ('Qt6Core.lib', 'Qt6Gui.lib', 'Qt6Svg.lib', 'Qt6Network.lib', 'd3d11.lib', 'dxgi.lib', 'user32.lib'):
+            self.assertIn(name, linked)
+        self.assertIn('/SUBSYSTEM:WINDOWS', linked, 'no console window')
+        # The helper finds its input files where install-screens-input.sh puts them on Linux.
+        self.assertIn('"/input-r18/actions.json"', (ROOT / 'pc/native/framework_screens.cpp').read_text('utf-8'))
+        for pin in (build_windows.OPENVR_LIB, build_windows.OPENVR_DLL, *build_windows.QT_SDK):
+            self.assertRegex(pin[1], '^[0-9a-f]{64}$')
+            self.assertTrue(pin[2].startswith('https://'))
 
     def test_installed_paths_fit_windows_path_limit(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -192,8 +214,18 @@ class InstallLayoutTests(unittest.TestCase):
         system = FakeWindows()
         install = self.version('1.2.0')
         windows_setup.register(install, 'on', system)
-        windows_setup.uninstall(install, system)
+        native = install['app'] / 'native'; native.mkdir()
+        (native / 'framework_screens.exe').write_text('fake')
+        steam = self.root / 'Steam/config'; steam.mkdir(parents=True)
+        (self.root / 'framework_screens.vrmanifest').write_text('{}')
+        (steam / 'appconfig.json').write_text(json.dumps({'manifest_paths': [str(self.root / 'framework_screens.vrmanifest'), 'x']}))
+        ran = []
+        with unittest.mock.patch.object(hostos, 'WINDOWS', True):
+            windows_setup.uninstall(install, system, run=lambda command, **_: ran.append(command), steam_config=steam)
         self.assertEqual((system.run, system.stopped), ({}, [self.root]))
+        self.assertEqual(ran, [[str(native / 'framework_screens.exe'), '--detach-virtual']], 'after the helper stopped')
+        self.assertEqual(json.loads((steam / 'appconfig.json').read_text())['manifest_paths'], ['x'])
+        self.assertFalse((self.root / 'framework_screens.vrmanifest').exists())
         self.assertIsNone(hostos.current_install(self.root))
 
 
@@ -234,6 +266,30 @@ class InnoScriptTests(unittest.TestCase):
         self.assertIn('Result := not IsAppUpdate and not FirewallRuleExists;', ISS)
         self.assertIn('Check: ShowFirewallTask', ISS)
         self.assertIn('Flags: postinstall nowait skipifsilent', ISS)
+        self.assertIn('Result := not IsAppUpdate and not VddInstalled;', ISS)
+        task = next(line for line in ISS.splitlines() if line.startswith('Name: virtualmonitors;'))
+        self.assertIn('Flags: unchecked; Check: ShowVddTask', task)
+
+    def test_virtual_monitor_support(self):
+        install = (ROOT / 'tools/windows/install-vdd.ps1').read_text('utf-8')
+        modes = [tuple(map(int, pair)) for pair in re.findall(r'@\((\d+), (\d+)\)', install.split('$modes =', 1)[1].split('\n', 1)[0])]
+        self.assertEqual(modes, [tuple(mode) for mode in screensctl.VIRTUAL_MODES], 'the sizes Monitors offers')
+        # What the helper looks for (screens_windows_display.hpp) is what the scripts install and remove.
+        helper = (ROOT / 'pc/native/screens_windows_display.hpp').read_text('utf-8')
+        self.assertIn('MTTVirtualDisplayPipe', helper)
+        for script in ('install-vdd.ps1', 'remove-vdd.ps1'):
+            text = (ROOT / 'tools/windows' / script).read_text('utf-8')
+            self.assertIn(r"'Root\MttVDD'", text, script)
+            self.assertIn(r"'HKLM:\SOFTWARE\FrameWork PC\VirtualMonitors'", text, script)
+            self.assertIn("RunPowerShellElevated('" + script, ISS)
+        self.assertIn(r'#define VddRecord "SOFTWARE\FrameWork PC\VirtualMonitors"', ISS)
+        self.assertIn('$store.Remove($trusted)', install, 'the publisher is trusted only while the driver installs')
+        self.assertIn("'--detach-virtual-all'", ISS)
+        source = (ROOT / 'pc/native/framework_screens.cpp').read_text('utf-8')
+        self.assertIn('"--detach-virtual-all"', source)
+        self.assertIn('"--detach-virtual"', source)
+        for pin in (build_windows.VDD_DRIVER, build_windows.VDD_LICENSE, build_windows.NEFCON, build_windows.NEFCON_LICENSE):
+            self.assertRegex(pin[1], '^[0-9a-f]{64}$')
 
 
 if __name__ == '__main__':

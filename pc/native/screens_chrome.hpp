@@ -37,12 +37,12 @@ struct Canvas {
     for(int y=-r;y<mark.size+r;++y)for(int x=-r;x<mark.size+r;++x) {
       const int X=ox+x,Y=oy+y;
       if(X<0||Y<0||X>=w||Y>=h)continue;
-      float near=0;
+      float nearby=0;
       for(int dy=-r;dy<=r;++dy)for(int dx=-r;dx<=r;++dx)
-        if(float(dx*dx+dy*dy)<=outline*outline)near=std::max(near,cover(x+dx,y+dy));
+        if(float(dx*dx+dy*dy)<=outline*outline)nearby=std::max(nearby,cover(x+dx,y+dy));
       const size_t i=size_t(Y*w+X);
       fill[i]=std::max(fill[i],cover(x,y));
-      rim[i]=std::max(rim[i],near);
+      rim[i]=std::max(rim[i],nearby);
     }
   }
   // RGBA, premultiplied-looking: the rim is a dark translucent edge, the mark white.

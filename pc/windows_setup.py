@@ -5,19 +5,23 @@
     windows_setup.py cleanup                         remove versions and runtimes nothing uses
 
 `register` writes ROOT/current.json, points the companion's sign-in entry at this version, sets the
-tray's (on: start it at sign-in, off: do not, keep: follow the user's choice in the app) and removes
-older versions that are not running. The running app keeps its own folder until it restarts.
+tray's (on: start it at sign-in, off: do not, keep: follow the user's choice in the app), points
+SteamVR's Monitors manifest (when registered) at this version's helper and removes older versions
+that are not running. The running app keeps its own folder until it restarts. `uninstall` also
+returns any virtual monitor Monitors added to Windows and removes the helper from SteamVR.
 """
 import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 # The installer runs this with `python -I`, which leaves this file's own folder off sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostos  # noqa: E402
+import screensctl  # noqa: E402
 
 
 def _winproc():
@@ -39,6 +43,10 @@ def register(install, login, system=None):
         system.set_run_entry(hostos.RUN_TRAY, tray)
     elif login == 'off':
         system.set_run_entry(hostos.RUN_TRAY, None)
+    try:
+        screensctl.repoint_manifest(install['app'])
+    except (OSError, ValueError) as exc:
+        print(f'windows_setup: Monitors manifest not updated: {exc}', file=sys.stderr)
     cleanup(install, system)
 
 
@@ -75,11 +83,26 @@ def cleanup(install, system=None):
                 shutil.rmtree(item, ignore_errors=True)
 
 
-def uninstall(install, system=None):
+def detach_virtual(install, run=subprocess.run):
+    """Returns the virtual monitors Monitors added to the desktop (the helper's claims) to Windows."""
+    helper = screensctl.helper_binary(install['app'])
+    if helper.is_file():
+        try:
+            run([str(helper), '--detach-virtual'], timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f'windows_setup: virtual monitors not detached: {exc}', file=sys.stderr)
+
+
+def uninstall(install, system=None, run=subprocess.run, steam_config=None):
     system = system or _winproc()
     system.stop_under(install['root'])
+    detach_virtual(install, run)
     for name in (hostos.RUN_TRAY, hostos.RUN_COMPANION):
         system.set_run_entry(name, None)
+    try:
+        screensctl.unregister(install['app'], steam_config or screensctl.steam_config())
+    except (OSError, ValueError) as exc:
+        print(f'windows_setup: Monitors not removed from SteamVR: {exc}', file=sys.stderr)
     (install['root'] / hostos.CURRENT_FILE).unlink(missing_ok=True)
 
 

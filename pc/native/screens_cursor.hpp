@@ -7,6 +7,8 @@
 #include <xcb/xcb.h>
 #include <xcb/xcbext.h>
 #include <cstdlib>
+#elif defined(_WIN32)
+#include <windows.h>
 #endif
 // Read-only observation of the host cursor. Never captures or disables a device.
 class ScreensCursor {
@@ -35,6 +37,13 @@ class ScreensCursor {
 
     }
     if(now-lastQuery>=20){pending=xcb_query_pointer(connection,root).sequence;xcb_flush(connection);lastQuery=now;}
+#elif defined(_WIN32)
+    // Desktop pixels: the helper is per-monitor DPI aware, as its SendInput positions are.
+    if(now-lastQuery<20)return;
+    lastQuery=now;POINT point{};
+    if(!GetCursorPos(&point))return; // The secure desktop (UAC, lock screen) has no readable cursor.
+    const bool buttons=(GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON)|GetAsyncKeyState(VK_MBUTTON))&0x8000;
+    observe(point.x,point.y,buttons,now);
 #else
     (void)now;
 #endif

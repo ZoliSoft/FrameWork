@@ -3282,6 +3282,7 @@
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
     const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};
     const streaming=conf.enabled&&live.streaming!==false;
+    const windows=live.platform==='windows';   // the helper's own system: Windows capture asks no approval
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
     const monitors=(conf.screens||[]).filter(s=>current.has(s.id));
     if(!monitors.some(s=>s.id===screensSelected))screensSelected=monitors[0]?.id||null;
@@ -3292,7 +3293,7 @@
     const sharingStopped=String(live.error||'').includes('permission revoked');
     statusBanner(live.connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':live.connected?
       monitors.length+' '+(monitors.length===1?'monitor':'monitors'):'Waiting for SteamVR',
-      sharingStopped?'Restart SteamVR on your PC, then approve screen sharing and mouse control.':
+      sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
         live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Start SteamVR on your PC to show your monitors.':''));
     if(monitors.length>1)dropdownSetting('Monitor','Choose a monitor',name(screensSelected),screensPickerOpen,
       ()=>{screensPickerOpen=!screensPickerOpen;render();},options=>{
@@ -3305,14 +3306,15 @@
       });
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
     const docked=screensStatus.dock||{screen:null,side:'right',bar:'across'};
-    const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor'].includes(s.phase));
+    const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||!live.connected||!features.multiple_virtual||
       !streaming||Math.max(conf.virtual_count||0,(live.screens||[]).filter(s=>s.kind==='virtual').length)>=8||monitors.length>=8),
       action(streaming?'Stop Desktop Sharing':'Resume Desktop Sharing',()=>screenAction(streaming?'pause':'resume'),streaming?'':'fw-on',screensBusy||!live.connected||!features.stream_pause),
       // Monitors keep their place in the playspace; after a new playspace or a reset they come
       // into view on their own, and this brings them there on demand.
       action('Bring In Front of Me',()=>screenAction('center_view'),'',screensBusy||!live.connected||!features.center_view||!monitors.length));
-    if(pending)statusBanner('warn','Approve the new monitor','Confirm the sharing dialog on your PC.');
+    if(pending)statusBanner('warn',windows?'Adding the new monitor':'Approve the new monitor',
+      windows?'Windows is adding a virtual monitor to your desktop.':'Confirm the sharing dialog on your PC.');
     for(const session of live.virtual_sessions||[])if(session.error)block(node('p',session.error,'fw-error'));
     if(saved)group(name(saved.id),()=>{
       if(features.monitor_budget){
@@ -3394,7 +3396,7 @@
         value=>screenAction('vertical_curve',{screen:saved.id,value}),screensBusy||locked),'Brings the outer top and bottom edges inward around the center of the stack.',{stack:true});
       if(item.error)block(node('p',item.error,'fw-error'));
       if(live.input?.desktop_control)block(node('p','Trigger to click · joystick to scroll.','fw-muted'));
-      else block(node('p','Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
+      else block(node('p',windows?'Desktop control starts with the monitor’s capture.':'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
     });
     if(saved)group('Docking',()=>{
       block(node('p','Drag the Panel or Command Bar toward a monitor or Steam Dashboard. Release when the docking outline appears. The Panel also docks at either side.','fw-muted'));
@@ -3419,8 +3421,8 @@
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
       actions(action('Lock All',()=>screenAction('lock',{value:true}),'',screensBusy),
-        action('Choose Monitors…',()=>screenAction('select'),'',screensBusy));
-      if(live.selection_pending)block(node('p','The new selection opens next time SteamVR starts.','fw-muted'));
+        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
+      if(live.selection_pending)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'The new selection opens next time SteamVR starts.','fw-muted'));
     });
   }
   // ── ui/13-controls-tweaks.js ──

@@ -30,6 +30,7 @@ class ScreensUploader {
     vr::Texture_t textures[2]{};
   };
  public:
+  static constexpr const char *kind = "vulkan-shm";
   // One context per OpenVR client. SteamVR's Vulkan bridge caches the submitting
   // device for the process; alternating devices rebuilds its renderer each frame.
   std::mutex mutex;

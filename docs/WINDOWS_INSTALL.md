@@ -2,8 +2,8 @@
 
 `FrameWork-PC-Setup.exe` installs the FrameWork PC companion on Windows 10 (version 1809 or newer)
 and Windows 11, x64. It brings its own Python and Qt, installs for your Windows account only, and
-needs no administrator rights except for the optional firewall rule. Monitors is not yet available
-on Windows; everything else in the PC app is.
+needs no administrator rights except for two optional steps: the firewall rule and virtual monitor
+support. Everything in the PC app works on Windows, Monitors included.
 
 ## Requirements
 
@@ -35,7 +35,24 @@ on Windows; everything else in the PC app is.
      it the PC app still works, but the Frame cannot reach the companion (screenshots sent to the
      PC, clipboard and file pushes from the headset). If Windows later asks whether to allow
      **Python** through the firewall, allow it on **Private networks** only.
+   - **Install virtual monitor support** (off unless you tick it). This installs
+     [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 24.12.24
+     after Windows asks for administrator approval, so **Add Virtual Monitor** in Monitors can make
+     monitors that exist only in VR. The driver is signed by SignPath Foundation. Windows installs
+     drivers without asking only from publishers it trusts, so the setup adds that one certificate
+     to the computer's Trusted Publishers while the driver installs and removes it afterwards. The
+     driver's settings go in `C:\VirtualDisplayDriver`. This option is hidden when the driver is
+     already installed. Without it, Monitors shows your PC's own displays.
 4. Leave **Start FrameWork PC** ticked on the last page, then pair as below.
+
+## Monitors
+
+Monitors shows your PC's displays in the headset while SteamVR runs. With SteamVR closed, turn on
+**Start Monitors with SteamVR** and **PC Capture Service** in **Systems → Monitors → PC Capture**. Windows asks no sharing
+questions: every display is shown, and **Restore Removed Monitors** brings back any you removed.
+Virtual monitors join the desktop while Monitors shows them and leave again when SteamVR quits.
+Windows keeps them off the desktop otherwise. Controller pointer and keyboard input reach every
+window except those running as administrator, which Windows protects from other apps.
 
 FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC` and adds **FrameWork PC** to the
 Start menu. Its companion service starts when you sign in. Settings, the pairing and logs are in
@@ -66,8 +83,10 @@ updates the same way.
 
 Open **Settings → Apps → Installed apps**, find **FrameWork PC** and choose **Uninstall**. It stops
 FrameWork PC and removes its files, Start menu entry, sign-in entries and, after approval, the
-firewall rule. It then asks whether to remove your settings and pairing as well (kept unless you
-choose **Yes**). `Documents\FrameWork` is always kept.
+firewall rule. It also removes Monitors from SteamVR's startup and takes any virtual monitor off the
+desktop. If it installed virtual monitor support, it offers to remove that driver, after approval.
+It then asks whether to remove your settings and pairing as well (kept unless you choose **Yes**).
+`Documents\FrameWork` is always kept.
 
 ## Troubleshooting
 
@@ -80,6 +99,11 @@ choose **Yes**). `Documents\FrameWork` is always kept.
 - **"Choose a shorter folder":** the installer takes install folders of up to 100 characters, so
   every file stays within Windows' 260-character path limit. Keep the suggested folder, or pick a
   shorter one.
+- **Add Virtual Monitor does nothing or reports an error:** check that **Device Manager → Display
+  adapters** lists **Virtual Display Driver**. If it doesn't, run the setup again with **Install virtual
+  monitor support** ticked.
+- **A virtual monitor stays on the desktop** after SteamVR crashed: the next SteamVR session removes
+  it. You can also turn it off in **Settings → System → Display**.
 - **Logs:** **Utilities → Pull Logs** collects the PC and Frame logs into a ZIP.
   The installer writes its own log to `%TEMP%\Setup Log *.txt`.
 
@@ -102,6 +126,8 @@ the build and the result:
 | Pair and install | Pairing succeeds from a fresh install; **Updates → Install FrameWork** installs on the Frame; the Dashboard, Systems pages, Tweaks and transfers in both directions work. |
 | Frame to PC | With the firewall rule, a screenshot taken on the Frame arrives in `Documents\FrameWork\Screenshots`. |
 | Update | Installing a newer build while FrameWork PC runs keeps it running; **Restart FrameWork** (or **Start FrameWork PC** at the end of setup) brings up the new version with its settings and pairing; the old version's folder is gone after the restart. |
+| Monitors | With **Start Monitors with SteamVR** on, starting SteamVR shows every display in the headset; the pointer clicks and scrolls, and the keyboard types into the PC. Changing a display's resolution in Monitors changes it in Windows. |
+| Virtual monitors | With virtual monitor support installed, **Add Virtual Monitor** adds a monitor in **Settings → System → Display** and in the headset; its resolution changes from Monitors; quitting SteamVR takes it off the desktop again. No virtual monitor is on the desktop right after setup. |
 | Uninstall | Uninstall removes the app, Start menu entry, sign-in entries and firewall rule; answering **No** keeps `%LOCALAPPDATA%\framework-pc`, **Yes** removes it. A reinstall afterwards finds the kept pairing. |
 
 ## Running from source
@@ -109,5 +135,8 @@ the build and the result:
 For development, the companion also runs from a source checkout with Python 3.14 and
 `PySide6==6.12.*`: `python -I pc\framework_pc.py` for the service and `python pc\framework_gui.py`
 for the app. A source run has no sign-in entries, firewall rule or updates. `python
-tools\build_windows.py OUT_DIR` builds the installer on Windows (it downloads its pinned Python,
-PySide6 and Inno Setup into `.cache\windows`).
+tools\build_windows.py OUT_DIR` builds the installer on Windows. It needs Visual Studio 2022 or newer
+with the C++ x64 tools, and 7-Zip, to build the Monitors helper. It downloads its pinned Python,
+PySide6, Qt, OpenVR, Virtual Display Driver, nefcon and Inno Setup into `.cache\windows`.
+`--screens DIR` builds only the helper, and `python tests\windows\screens_smoke.py DIR\native` runs it
+against a fake OpenVR runtime.

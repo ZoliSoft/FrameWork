@@ -27,7 +27,7 @@ Install ''
 $current = Get-Content -LiteralPath (Join-Path $dir 'current.json') -Raw | ConvertFrom-Json
 $python = $current.python
 $app = $current.app
-foreach ($path in $python, $current.pythonw, (Join-Path $app 'framework_gui.py'), (Join-Path $app 'frame-install.tar.gz'), $shortcut) {
+foreach ($path in $python, $current.pythonw, (Join-Path $app 'framework_gui.py'), (Join-Path $app 'frame-install.tar.gz'), (Join-Path $app 'native\framework_screens.exe'), (Join-Path $app 'native\openvr_api.dll'), (Join-Path $app 'native\input-r18\actions.json'), $shortcut) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing after install: $path" }
 }
 if (-not (RunValue 'FrameWork PC companion')) { throw 'The companion is not started at sign-in' }
@@ -58,6 +58,11 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 & $python -I -c "import sys; sys.path.insert(0, sys.argv[1]); import framework_gui; from PySide6.QtWidgets import QApplication; app = QApplication([]); w = framework_gui.Window(start_polling=False); print('window ok')" $app
 if ($LASTEXITCODE) { throw 'The window did not open' }
 Remove-Item Env:\QT_QPA_PLATFORM, Env:\XDG_CONFIG_HOME
+
+Step 'Monitors helper'
+# Started by anything but SteamVR it exits with 2 at once; a missing DLL fails before that.
+$helper = Start-Process -FilePath (Join-Path $app 'native\framework_screens.exe') -PassThru -Wait -WindowStyle Hidden
+if ($helper.ExitCode -ne 2) { throw "The Monitors helper did not start (exit $($helper.ExitCode))" }
 
 Step 'Update over the installed version (as the app updater runs it)'
 Install '/UPDATE=1'

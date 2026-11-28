@@ -57,6 +57,24 @@ jobs:
         run: |
           python -c "import sys; sys.path.insert(0, 'pc'); import framework_gui; from PySide6.QtWidgets import QApplication; app = QApplication([]); w = framework_gui.Window(start_polling=False); print('ok')"
 
+  # The Monitors helper, built with MSVC and run against a fake OpenVR on the runner's desktop.
+  windows-monitors:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/cache@v4
+        with:
+          path: .cache/windows
+          key: windows-screens-${{ hashFiles('tools/build_windows.py') }}
+      - name: Build framework_screens.exe
+        run: python tools/build_windows.py --screens build
+      - name: Run it against a fake OpenVR
+        run: python tests/windows/screens_smoke.py build/native
+
   # The Windows installer: built, installed silently, run, updated over itself and uninstalled.
   # Its FrameWork-PC-Setup.exe stays with the run (Actions → the run → Artifacts) for testing.
   windows-installer:

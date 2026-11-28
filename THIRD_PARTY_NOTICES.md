@@ -5,20 +5,31 @@ FrameWork itself is licensed under the GNU General Public License, version 3 or 
 
 ## Also used
 
-- **OpenVR 2.15.6** (Valve, BSD-3-Clause): the header and Linux loader used by Monitors.
+- **OpenVR 2.15.6** (Valve, BSD-3-Clause): the header used by Monitors, and on Windows its loader
+  `openvr_api.dll`, installed beside the helper with the licence (`native\OPENVR-LICENSE.txt`).
   [Licence](pc/native/openvr/LICENSE) · [Source](https://github.com/ValveSoftware/openvr/tree/v2.15.6)
 - **Qt 6.12.0 and PySide6 6.12.0** (LGPL-3.0): the PC app and Monitors use them as separate libraries.
   Qt WebEngine and Qt PDF are included through the 6.12.0.140 wheels.
   [Qt source](https://github.com/qt/qt5/tree/v6.12.0) · [PySide6 source](https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.0-src/) · [WebEngine source and Chromium notices](https://code.qt.io/cgit/qt/qtwebengine.git/tree/?h=v6.12.0)
 - **CPython 3.14.10** (Python Software Foundation License):
   [Build and source](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124). Installed with its licence.
+- **Virtual Display Driver 24.12.24** (release 25.7.23; MIT): Windows' virtual monitors, installed only
+  when the setup's "Install virtual monitor support" is ticked. Signed by SignPath Foundation.
+  [Source and licence](https://github.com/VirtualDrivers/Virtual-Display-Driver/tree/25.7.23)
+- **nefcon 1.21.1** (Nefarius Software Solutions, MIT): adds that driver's device during setup.
+  [Source and licence](https://github.com/nefarius/nefcon/tree/v1.21.1)
+  Both licences are installed in `virtual-monitors\licenses`.
+- **Microsoft Visual C++ runtime** (msvcp140*.dll, vcruntime140*.dll): installed beside the Windows
+  Monitors helper, as Visual Studio's redistribution terms allow.
 - **libei 1.6.0** (MIT): optional portal input for Monitors.
   [Source and licence](https://gitlab.freedesktop.org/libinput/libei/-/tree/1.6.0)
 - **AppImage Type 2 runtime** (MIT):
   [Source and licence](https://github.com/AppImage/type2-runtime/tree/20251108)
 
-On Linux, the Qt libraries are in the companion's `runtime` directory. You can substitute
-compatible Qt libraries there. The LGPL text and FrameWork's GPL licence are in `runtime/*/licenses`.
+On Linux, the Qt libraries are in the companion's `runtime` directory. On Windows, the companion's are
+in `runtimes\<id>\Lib\site-packages\PySide6` and the Monitors helper's (Qt 6.12.0, MSVC 2022 x64)
+beside it in `versions\<version>\app\native`. You can substitute compatible Qt libraries there.
+The LGPL text and FrameWork's GPL licence are in `runtime/*/licenses` (Windows: `runtimes\<id>\licenses`).
 
 FrameWork's Controls module (native/gestures.hpp, native/framework_input.cpp) ports code and
 thresholds from two MIT-licensed projects. Their licences follow.

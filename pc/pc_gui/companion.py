@@ -55,7 +55,7 @@ class CompanionMixin:
         self._save_settings()
 
     def _refresh_monitor_autostart(self):
-        installed = (common.HERE / 'native/framework_screens').is_file()
+        installed = screensctl.helper_binary(common.HERE).is_file()
         try:
             enabled = installed and screensctl.autostart_enabled(common.HERE, screensctl.steam_config())
         except (OSError, ValueError):
