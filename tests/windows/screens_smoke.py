@@ -92,14 +92,13 @@ def main(native):
         lines = lambda: log.read_text().splitlines() if log.exists() else []  # noqa: E731
         exe = helper_dir / 'framework_screens.exe'
 
-        # Started by anything but SteamVR, it never connects to OpenVR.
-        done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=20)
-        say(f'manual launch: exit {done.returncode}')
-        if 'init' in lines():
-            raise SystemExit('screens_smoke: a manual launch connected to OpenVR')
-
         screensctl.configure('enable')
         say('saved settings: ' + json.dumps(screensctl.read_config()))
+        # Enabled, but started by anything but SteamVR: it never connects to OpenVR.
+        done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=20)
+        say(f'manual launch: exit {done.returncode}')
+        if done.returncode != 2 or 'init' in lines():
+            raise SystemExit('screens_smoke: a manual launch connected to OpenVR')
         process = subprocess.Popen([str(exe), '--steamvr'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             report = wait('the control pipe', lambda: (lambda r: r if r.get('connected') else None)(screensctl.status()),
