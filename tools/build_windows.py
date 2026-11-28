@@ -319,7 +319,7 @@ def screens_command(qt, openvr_lib, output, objects, cl='cl'):
 
 def build_screens(app, cache):
     """framework_screens.exe in app\\native, with the libraries and input files it loads."""
-    native = Path(app) / 'native'
+    native = Path(app).resolve() / 'native'  # cl runs in its objects folder
     (native / 'input-r18').mkdir(parents=True, exist_ok=True)
     qt = qt_sdk(cache)
     env = msvc_environment()

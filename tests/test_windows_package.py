@@ -270,6 +270,13 @@ class InnoScriptTests(unittest.TestCase):
         task = next(line for line in ISS.splitlines() if line.startswith('Name: virtualmonitors;'))
         self.assertIn('Flags: unchecked; Check: ShowVddTask', task)
 
+    def test_code_comments_hold_no_braces(self):
+        # Pascal's { } comments do not nest: a constant such as {app} in one ends it early.
+        for number, line in enumerate(ISS.split('[Code]', 1)[1].splitlines(), 1):
+            comment = line.strip()
+            if comment.startswith('{'):
+                self.assertNotIn('{', comment[1:comment.index('}')] if '}' in comment else comment[1:], f'[Code] line {number}')
+
     def test_virtual_monitor_support(self):
         install = (ROOT / 'tools/windows/install-vdd.ps1').read_text('utf-8')
         modes = [tuple(map(int, pair)) for pair in re.findall(r'@\((\d+), (\d+)\)', install.split('$modes =', 1)[1].split('\n', 1)[0])]

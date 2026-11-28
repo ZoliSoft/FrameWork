@@ -263,7 +263,7 @@ begin
     RunHelper('uninstall');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#RunTray}');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#RunCompanion}');
-    { Only a driver this setup installed (install-vdd.ps1 records it); its script goes with {app}. }
+    { Only a driver this setup installed (install-vdd.ps1 records it); the script is removed with the app folder. }
     if not UninstallSilent and RegKeyExists(HKLM, '{#VddRecord}') and
        (MsgBox('Also remove virtual monitor support (Virtual Display Driver), which FrameWork PC installed?' + #13#10#13#10 +
                'Windows asks for administrator approval to remove the driver.', mbConfirmation, MB_YESNO) = IDYES) and
