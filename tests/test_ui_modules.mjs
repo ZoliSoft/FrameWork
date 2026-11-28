@@ -189,8 +189,7 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'resolution',screen:'monitor-0',value:'1440'}]);
     control('Linked row inward bend').value=30;control('Linked row inward bend').fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'vertical_curve',screen:'monitor-0',value:30}]);
-    assert.equal(control('Monitor width'),undefined,'precise controls are tucked away');
-    button('Fine Adjustments').fire('click');await flush();
+    assert.equal(find(panel,el=>el.tag==='button'&&el.textContent==='Fine Adjustments'),undefined,'size and shape show with the rest');
     control('Monitor width').value=1.6;control('Monitor width').fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{width:1.6}}]);
     control('Monitor curvature').value=5;control('Monitor curvature').fire('change');await flush();await flush();
@@ -235,6 +234,62 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.deepEqual(calls.findLast(c=>c[0]==='desktop_key'),['desktop_key',{key:'Enter'}]);
     window.FrameWorkUI.dispose();
   }
+});
+
+test('Monitors with SteamVR closed: every saved monitor, changed for its next start', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
+    addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
+  // What the PC's service reports with the helper not running: the saved monitors and their links
+  // (one of the PC's displays and a virtual one, with one more virtual monitor still to be made).
+  const receipt={settings:{enabled:true,visible:true,fps:30,virtual_count:2,secondary_fps:30,screens:[
+      {id:'monitor-0',source_id:'DP-1',visible:true,locked:true,width:2,curvature:0,pitch:0,fps:120},
+      {id:'monitor-1',source_id:'managed-virtual:1',visible:false,locked:true,width:1.5,curvature:0,pitch:0}]},
+    status:{connected:false},links:[['monitor-0','monitor-1']]};
+  const calls=[];
+  const window={frameworkCall(payload){
+    const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+    queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:req.action==='get_state'?state:receipt}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('screens');await flush();await flush();
+  const panel=body.children.find(el=>el.id==='framework-main');
+  const button=label=>find(panel,el=>el.tag==='button' && el.textContent===label);
+  const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);
+  const last=()=>calls.findLast(c=>c[0]==='screens_action');
+  assert.match(panel.textContent,/SteamVR is closed/);
+  assert.match(panel.textContent,/Changes here apply when SteamVR next starts/);
+  assert.match(panel.textContent,/1 new virtual monitor is made when SteamVR starts/);
+  // Both saved monitors, named as when SteamVR runs; the first chosen.
+  assert.ok(find(panel,el=>el.dataset?.fwGroup==='Monitor 1'));
+  control('Choose a monitor').fire('click');await flush();
+  assert.ok(button('Virtual Monitor 1'));
+  // Its frame rate, visibility, size, shape and priority: saved for the next session.
+  control('Monitor frame rate').children.find(el=>el.textContent==='45').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{fps:45}}]);
+  control('Monitor width').value=2.5;control('Monitor width').fire('change');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{width:2.5}}]);
+  control('Monitor curvature').value=10;control('Monitor curvature').fire('change');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.1}}]);
+  assert.match(panel.textContent,/Primary monitor/,'the first is primary until another is chosen');
+  const visible=find(panel,el=>el.tag==='input'&&el.attributes.get('aria-label')==='Visible');
+  visible.checked=false;visible.fire('change');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'hide',screen:'monitor-0'}]);
+  // Unlinking forgets the saved link; linking and resolution wait for SteamVR, as does moving in VR.
+  button('Unlink Monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'unlink',screen:'monitor-0'}]);
+  assert.match(panel.textContent,/While SteamVR runs/);
+  assert.equal(control('Lock placement'),undefined);
+  assert.equal(button('Lock All'),undefined,'placement locks are for VR');
+  assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking needs the Frame');
+  // Adding a virtual monitor and removing one are saved for the next session too.
+  button('Add Virtual Monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'virtual_add'}]);
+  button('Remove Monitor').fire('click');await flush();
+  button('Confirm Remove Monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'remove',screen:'monitor-0',value:true}]);
+  window.FrameWorkUI.dispose();
 });
 
 test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{

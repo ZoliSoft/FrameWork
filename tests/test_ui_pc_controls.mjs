@@ -248,10 +248,8 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.ok(!find(pane, e => e.dataset?.fwTab?.startsWith('manage')));
   for (const name of ['Visor', 'Visor Edges', 'Look', 'Button Chord', 'Modules'])
     assert.ok(find(pane, e => e.dataset?.fwGroup === name), name + ' settings');
-  // Move Modules unlocks the Visor in the headset.
-  const unlock = find(pane, e => e.attributes?.get('aria-label') === 'Unlock the Visor');
-  unlock.checked = true; unlock.fire('change'); await flush();
-  assert.deepEqual(calls.findLast(([name]) => name === 'visor_unlock'), ['visor_unlock', {on:true}]);
+  // Move Modules is the headset's: on the PC the lock sits in the VR Preview's header.
+  assert.doesNotMatch(pane.textContent, /Move Modules/);
   // Eye tracking calibration: started in the headset; while it runs, Cancel and its progress.
   assert.match(pane.textContent, /Not calibrated/);
   find(pane, e => e.attributes?.get('aria-label') === 'Calibrate eye tracking').click(); await flush();
@@ -315,7 +313,11 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(find(view, e => e.className === 'fw-head-title')?.textContent, 'Cooling');
   preview.FrameWorkUI.setView('visor'); await flush();
   assert.match(view.className, /fw-visor-view/, 'no rail');
-  let map = find(view, e => e.attributes?.get('class') === 'fw-visor-map');
+  // Locked until the header's lock opens it: the map shows, nothing moves.
+  assert.match(find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || '')).attributes.get('class'), /fw-map-locked/);
+  preview.FrameWorkUI.toggleEditLock(); await flush();
+  assert.deepEqual(calls.findLast(([name]) => name === 'visor_unlock'), ['visor_unlock', {on:true}]);
+  let map = find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || ''));
   assert.ok(map, 'the map is drawn');
   assert.match(map.attributes.get('aria-label'), /45° to the sides, 25° up, 15° down/);
   const at = (e, key) => Number(e.attributes.get(key));
@@ -324,7 +326,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const frame = descendants(map).find(e => e.tag === 'rect' && e.attributes.get('stroke-dasharray') === '6 4');
   assert.ok(near(at(frame, 'x'), -100) && near(at(frame, 'width'), 200));
   assert.ok(near(at(frame, 'y'), -T(25) * 100) && near(at(frame, 'height'), (T(25) + T(15)) * 100));
-  const shapes = () => Object.fromEntries(descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map'))
+  const shapes = () => Object.fromEntries(descendants(find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || '')))
     .filter(e => e.dataset?.fwVisorItem).map(e => [e.dataset.fwVisorItem,
       e.attributes.get('points').split(' ').map(p => p.split(',').map(Number)).map(([x, y]) => [x / 100, -y / 100])]));
   const extent = (points, i, f) => f(...points.map(p => p[i]));
@@ -341,7 +343,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(dash('panel'), '3.5 2', 'interacting: dashed');
   assert.equal(dash('clock'), '1.2 1.2', 'look: dotted');
   // The Panel's button on the right, level with the middle: it opens left and down (Auto).
-  const opens = () => descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map'))
+  const opens = () => descendants(find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || '')))
     .find(e => e.dataset?.fwVisorOpens)?.dataset.fwVisorOpens;
   assert.equal(opens(), 'left down');
   // The map is the edges and a little round them.
@@ -375,7 +377,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   map.fire('pointerup', {pointerId:7}); await flush();
   assert.deepEqual(lastSet(), {clock:{zone:{right:10}}});
   // Dragging the clock 10 degrees right and 5 down places it freely there.
-  map = find(view, e => e.attributes?.get('class') === 'fw-visor-map');
+  map = find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || ''));
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
   const clockShape = descendants(map).find(e => e.dataset?.fwVisorItem === 'clock');
   const from = [T(clockAt.x), T(clockAt.y)];
@@ -400,7 +402,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   s = shapes();
   const mid = (points, i) => (extent(points, i, Math.min) + extent(points, i, Math.max)) / 2;
   assert.ok(near(mid(s.clock, 0), T(-10), 0.003) && near(mid(s.clock, 1), T(5), 0.003));
-  const freeZone = descendants(find(view, e => e.attributes?.get('class') === 'fw-visor-map')).find(e => e.dataset?.fwVisorZone === 'clock');
+  const freeZone = descendants(find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || ''))).find(e => e.dataset?.fwVisorZone === 'clock');
   assert.ok(at(freeZone, 'x') / 100 < extent(s.clock, 0, Math.min) && (at(freeZone, 'x') + at(freeZone, 'width')) / 100 > extent(s.clock, 0, Math.max));
   // Set to open right and up, the map shows it so.
   preview.FrameWorkUI.receiveState({...state, visor:{...visor, items:{...visor.items,

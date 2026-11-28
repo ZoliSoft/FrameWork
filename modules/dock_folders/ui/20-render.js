@@ -8,6 +8,7 @@
 
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
+    reportEditLock();
     applyTheme();
     applyIconSize();
     if (previewVideo && (!visible || page !== 'customization' || previewVideo.id !== moviePreviewId)) {

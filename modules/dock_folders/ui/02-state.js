@@ -92,6 +92,9 @@
   const bracerCameras={primary:{yaw:0,pitch:0,roll:0},secondary:{yaw:0,pitch:0,roll:0}};
   // The PC app's Frame Controls → Panel or Command Bar: the settings of that part only ("panel", "bar").
   let desktopPanelSetup = false;
+  // The edit locks: what can be moved is locked until its lock is opened. The PC preview's view
+  // ('panel', 'bar', 'bracer', 'visor', 'screens'), whose lock the PC app shows in the preview's header.
+  let previewView = '', desktopUnlocked = false, visorMapUnlocked = false, editLockSent = '';
   const desktopControls = window.FrameWorkDesktopRole === 'controls';
   const desktopPreview = window.FrameWorkDesktopRole === 'preview';
   // The Bracer preview: what is open on it (`bracerModule`, its arm out: `bracerOpen`), whether it
@@ -193,7 +196,7 @@
   const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   let screensRemoveArmed=null,screensRemoveTimer=null;
-  let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false, screensPrecise=false;
+  let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false;
   const screensPoll=setInterval(()=>{if(visible && page==='screens')refreshScreens();},2000);
   // Every 1.2 s, and every 0.4 s during a calibration so each knock's verdict shows as it lands.
   let controlsTicks = 0;

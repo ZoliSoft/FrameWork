@@ -8,6 +8,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
 from .bridge import FrameBridge
+from .widgets import action_icon
 from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
 
@@ -97,6 +98,7 @@ class FrameViewMixin:
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
             if preview:
                 self._create_preview_view()
+                self.preview_lock.hide()   # until this view's page says what its lock is
                 self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
                                            self.FRAME_VIEWS[view][0] + ' · VR Preview')
                 self.preview_view.page().runJavaScript(command)
@@ -108,6 +110,24 @@ class FrameViewMixin:
         self._position_frame_view()
         self.frame_view.raise_()
         QTimer.singleShot(0, self._position_frame_view)
+
+    def _edit_lock(self, view, unlocked, label):
+        """The preview page's lock for `view` (None: it has none): shown in the preview's header."""
+        if view is None or view != self._frame_view_name():
+            self.preview_lock.hide()
+            return
+        kind = 'unlock' if unlocked else 'lock'
+        tip = ('Lock ' if unlocked else 'Unlock ') + label
+        self.preview_lock.setToolTip(tip)
+        self.preview_lock.setAccessibleName(tip)
+        self.preview_lock.setIcon(action_icon(kind, self.colors['text' if unlocked else 'accent']))
+        self._symbol_buttons = [(button, kind if button is self.preview_lock else old)
+                                for button, old in self._symbol_buttons]
+        self.preview_lock.show()
+
+    def _toggle_edit_lock(self):
+        if self.preview_view:
+            self.preview_view.page().runJavaScript('window.FrameWorkUI?.toggleEditLock?.()')
 
     def _create_preview_view(self):
         if self.preview_view:

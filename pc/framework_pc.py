@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.1-beta.12'
+VERSION = '1.1.1-beta.13'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -905,13 +905,13 @@ class Service:
             # private socket, with no OpenVR connection or process launch here.
             return screensctl.status()
         if method == 'GET' and path == '/screens/controls':
-            return {'settings':screensctl.read_config(),'status':screensctl.resolution_status(screensctl.status()),'budget':self.monitor_budget()}
+            return {'settings':screensctl.read_config(),'status':screensctl.resolution_status(screensctl.status()),'budget':self.monitor_budget(),'links':screensctl.saved_links()}
         if method == 'POST' and path == '/screens/control':
             if (not isinstance(body,dict) or set(body)-{'action','screen','value','settings'} or
                     body.get('action') not in ('show','hide','lock','scale','set','select','virtual_add','link','unlink','pause','resume','resolution','vertical_curve','remove','primary','budget','center_view')):
                 raise ValueError('Invalid monitor control')
             settings=screensctl.configure(body['action'],screen=body.get('screen'),value=body.get('value'),settings=body.get('settings'))
-            return {'settings':settings,'status':screensctl.resolution_status(screensctl.status())}
+            return {'settings':settings,'status':screensctl.resolution_status(screensctl.status()),'links':screensctl.saved_links()}
         if method=='POST' and path=='/screens/keyboard':
             if not isinstance(body,dict) or set(body) not in ({'text'},{'key'}):raise ValueError('Invalid desktop key')
             if 'text' in body and (not isinstance(body['text'],str) or not 0<len(body['text'])<=32):raise ValueError('Invalid desktop text')

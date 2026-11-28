@@ -47,6 +47,9 @@ ACTION_PATHS = {
                   '<path d="M16 14v9m-4.5-4.5h9"/>',
     'trash': '<path d="M7 9h18M11 9V6h10v3m-12 0 1 17h12l1-17M14 14v8m4-8v8"/>',
     'search': '<circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/>',
+    # The shared UI's lock and unlock (ui/03-widgets.js, drawn in 64 units), at the same size here.
+    'lock': '<g transform="translate(-9.6 -8.6) scale(.8)"><path d="M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5"/></g>',
+    'unlock': '<g transform="translate(-9.6 -8.6) scale(.8)"><path d="M24 29V24a8 8 0 0 1 15-4 M22 29h20v17H22z M32 36v5"/></g>',
 }
 
 

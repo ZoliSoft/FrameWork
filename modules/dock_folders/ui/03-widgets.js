@@ -231,6 +231,13 @@
     btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
     return btn;
   }
+  // The app's lock button: open (unlocked) while something can be moved, closed otherwise.
+  function editLock(unlocked, label, toggle, disabled = false) {
+    const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
+      'fw-state fw-edit-lock' + (unlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!unlocked)); lock.disabled = !!disabled;
+    return lock;
+  }
   // App-wide icon buttons: a floppy disk saves or applies, a trash can removes, an eye previews.
   // `armed` shows a remove button waiting for its confirming second tap.
   function saveButton(label, click, disabled = false) {

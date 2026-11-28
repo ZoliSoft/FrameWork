@@ -155,7 +155,8 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
       wrist:{on:true,hand:'left',rail:['home','cooling','manage'],bracerRadius:.065},
       bracer:{on:true,tracked:true,shown:true,open:true,module:'',panel:false}}};
   const calls = [], shared = [];
-  const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkShareMonitors:m=>shared.push(JSON.parse(m)),frameworkCall(raw) {
+  const locks = [];
+  const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkShareMonitors:m=>shared.push(JSON.parse(m)),frameworkEditLock:m=>locks.push(JSON.parse(m)),frameworkCall(raw) {
     const req=JSON.parse(raw);calls.push(req);
     let value=state;
     if(req.action==='screens_service_status')value={enabled:true,running:true,note:'Enabled'};
@@ -266,9 +267,19 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     const [vx,vy,vw,vh]=map.attributes.get('viewBox').split(' ').map(Number);
     map.getBoundingClientRect=()=>({left:0,top:0,right:vw,bottom:vh});   // a unit a pixel
     const px=(x,y)=>({clientX:x-vx,clientY:y-vy,pointerId:3});
-    const virtual=find(map,el=>el.dataset?.fwDeskDisplay==='2');
+    let virtual=find(map,el=>el.dataset?.fwDeskDisplay==='2');
     assert.match(virtual.attributes.get('aria-label'),/1920 × 1080/);
     assert.match(find(map,el=>el.dataset?.fwDeskDisplay==='1').textContent,/Primary/);
+    // Locked to begin with (the PC app shows the lock in the preview's header): a drag moves nothing.
+    assert.deepEqual(locks.at(-1),{view:'screens',unlocked:false,label:'the display arrangement'});
+    const before=calls.filter(req=>req.action==='pc_desktop_arrange').length;
+    virtual.fire('pointerdown',px(4400,540));map.fire('pointermove',px(-1000,700));map.fire('pointerup',{pointerId:3});await flush();
+    assert.equal(calls.filter(req=>req.action==='pc_desktop_arrange').length,before,'locked: nothing moves');
+    window.FrameWorkUI.toggleEditLock();await flush();
+    assert.deepEqual(locks.at(-1),{view:'screens',unlocked:true,label:'the display arrangement'});
+    map=find(panel,el=>el.attributes.get('class')==='fw-desk-map');
+    map.getBoundingClientRect=()=>({left:0,top:0,right:vw,bottom:vh});
+    virtual=find(map,el=>el.dataset?.fwDeskDisplay==='2');
     // To the wide monitor's left, a little off: it snaps to its edge and its middle.
     virtual.fire('pointerdown',px(4400,540));
     map.fire('pointermove',px(4400-5355,540+183));
@@ -310,6 +321,14 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     // Chosen in the settings, it is chosen on the map.
     window.FrameWorkUI.shareMonitors(JSON.stringify({names:[[[-1920,180],'virtual-1','Virtual Monitor 1'],[[0,0],'monitor-0','Monitor 1']],selected:'monitor-0'}));await flush();
     assert.match(panel.textContent,/Monitor 1 · 3440 × 1440 · primary/);
+    // The Panel's preview: its lock (the same place) opens the rail to reordering.
+    window.FrameWorkUI.setView('panel');await flush();await flush();
+    assert.deepEqual(locks.at(-1),{view:'panel',unlocked:false,label:'module order'});
+    window.FrameWorkUI.toggleEditLock();await flush();
+    assert.deepEqual(locks.at(-1),{view:'panel',unlocked:true,label:'module order'});
+    assert.ok(find(panel,el=>el.dataset?.fwPanelModule&&String(el.className).includes('fw-module-unlocked')),'rail modules can be dragged');
+    window.FrameWorkUI.toggleEditLock();await flush();
+    assert.deepEqual(locks.at(-1),{view:'panel',unlocked:false,label:'module order'});
   }
   window.FrameWorkUI.dispose();
 });
@@ -370,7 +389,8 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
-  const editing=byLabel('Edit Bracer');assert.equal(editing.checked,false);editing.checked=true;editing.fire('change');
+  // Editing by hand is the lock: closed, then opened.
+  const editing=byLabel('Unlock the Bracer');assert.equal(editing.getAttribute('aria-pressed'),'true');editing.fire('click');
   assert.equal(calls.at(-1).locked,false);
   window.FrameWorkUI.dispose();
 });

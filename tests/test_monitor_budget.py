@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,6 +48,38 @@ class MonitorBudgetTests(unittest.TestCase):
             self.assertEqual(connect.call_args.kwargs['port'], 8087)
             self.assertIn('network_tested_bandwidth', socket.send.call_args.args[0]['params']['expression'])
             socket.close.assert_awaited_once()
+
+    def test_with_steamvr_off_monitors_are_added_removed_and_paced_for_the_next_session(self):
+        # The PC app sets these with SteamVR closed; the helper picks them up when it starts.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(screensctl, 'state_dir', return_value=Path(tmp)), \
+                patch.object(screensctl, 'status', return_value={'connected': False}):
+            state = Path(tmp)
+            screensctl.atomic_json(state / 'screens.json', {**screensctl.DEFAULTS, 'enabled': True, 'virtual_count': 1, 'screens': [
+                {'id': 'monitor-0', 'source_id': 'DP-3'}, {'id': 'monitor-1', 'source_id': 'managed-virtual:1'},
+                {'id': 'monitor-2', 'source_id': 'HDMI-1'}]})
+            screensctl.atomic_json(state / 'screens_links.json', {'schema_version': 1, 'edges': [['monitor-0', 'monitor-2'], ['monitor-1', 'monitor-0']]})
+            self.assertEqual(screensctl.configure('set', screen='monitor-2', settings={'fps': 60})['screens'][2]['fps'], 60)
+            # Shown and sized for the next session; unlinked, though linking needs the monitors in view.
+            self.assertFalse(screensctl.configure('hide', screen='monitor-2')['screens'][2]['visible'])
+            self.assertEqual(screensctl.configure('set', screen='monitor-2', settings={'width': 2.5, 'curvature': 0.1})['screens'][2]['width'], 2.5)
+            self.assertEqual(screensctl.saved_links(), [['monitor-0', 'monitor-2'], ['monitor-1', 'monitor-0']])
+            screensctl.configure('unlink', screen='monitor-1')
+            self.assertEqual(screensctl.saved_links(), [['monitor-0', 'monitor-2']])
+            with self.assertRaisesRegex(ValueError, 'Start SteamVR'):
+                screensctl.configure('link', screen='monitor-1')
+            self.assertEqual(screensctl.configure('virtual_add')['virtual_count'], 2)
+            after = screensctl.configure('remove', screen='monitor-1', value=True)
+            self.assertEqual(after['virtual_count'], 1, 'one virtual monitor fewer is made')
+            self.assertEqual([s['id'] for s in after['screens']], ['monitor-0', 'monitor-2'])
+            after = screensctl.configure('remove', screen='monitor-2', value=True)
+            self.assertEqual(json.loads((state / 'screens_removed.json').read_text()), ['HDMI-1'], 'the display is left out')
+            self.assertEqual(json.loads((state / 'screens_links.json').read_text())['edges'], [], 'and unlinked')
+            self.assertEqual(after['selection_revision'], 1)
+            self.assertEqual(screensctl.read_config()['screens'][0]['id'], 'monitor-0')
+            with self.assertRaises(ValueError):
+                screensctl.configure('remove', screen='monitor-9', value=True)
+            with self.assertRaises(ValueError):
+                screensctl.configure('remove', screen='monitor-0')   # not confirmed
 
     def test_independent_120fps_persistence_and_primary_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screensctl, 'state_dir', return_value=Path(tmp)):

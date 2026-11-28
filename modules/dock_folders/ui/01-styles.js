@@ -91,6 +91,8 @@
   #framework-main .fw-visor-map text{font-family:inherit}
   #framework-main .fw-desk-map{display:block;width:100%;height:auto;max-height:340px;margin:6px 0 2px;touch-action:none;user-select:none}
   #framework-main.fw-arrangement-view .fw-desk-map{max-height:none;margin-top:0}
+  #framework-main.fw-arrangement-view .fw-content{overflow:hidden;padding-bottom:16px}
+  #framework-main .fw-map-locked,#framework-main .fw-map-locked *{cursor:default!important}
   #framework-main .fw-desk-map text{font-family:inherit;pointer-events:none}
   #framework-main .fw-desk-display:focus{outline:none}
   #framework-main .fw-desk-display:focus-visible rect{stroke:var(--fw-focus,var(--fw-accent))}

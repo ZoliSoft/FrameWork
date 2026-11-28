@@ -48,6 +48,22 @@ class FrameBridge(QObject):
                 view.page().runJavaScript('window.FrameWorkUI?.selectBracer?.(' + json.dumps(which) + ')')
 
     @Slot(str)
+    def editLock(self, message):
+        """The preview's lock for its view: {view, unlocked, label}, or {view: null} for none."""
+        if self.view is not self.window.preview_view or len(message) > 512:
+            return
+        try:
+            value = json.loads(message)
+        except ValueError:
+            return
+        view = value.get('view') if isinstance(value, dict) else None
+        if view not in ('panel', 'bracer', 'visor', 'screens'):
+            self.window._edit_lock(None, False, '')
+            return
+        label = value.get('label') if isinstance(value.get('label'), str) else ''
+        self.window._edit_lock(view, value.get('unlocked') is True, label[:60])
+
+    @Slot(str)
     def shareMonitors(self, message):
         """Monitors' names and chosen monitor, between the settings pane and the arrangement beside it."""
         if len(message) > 16384:
@@ -110,6 +126,14 @@ class FrameBridge(QObject):
         if action in ('pc_desktop_layout', 'pc_desktop_arrange'):
             self.window.desktop_arrangement(action, arg, lambda value, error: self._deliver(
                 ident, {'ok': False, 'error': error} if error else {'ok': True, 'value': value}))
+            return True
+        if action in ('screens_status', 'screens_action'):
+            # Monitors belong to this PC: the Frame only passes them on, and only while it streams
+            # from it, so they are set here, with the Frame away or idle too. (Docking is the Frame's:
+            # the page reads it from the Frame's settings.)
+            method, path = ('GET', '/screens/controls') if action == 'screens_status' else ('POST', '/screens/control')
+            self.window.companion(method, path, None if method == 'GET' else arg, lambda data, error: self._deliver(
+                ident, {'ok': False, 'error': error} if error else {'ok': True, 'value': data}))
             return True
         if action in ('pc_monitors_status', 'pc_monitors_set'):
             self.window.monitor_setup(action, arg, lambda value, error: self._deliver(

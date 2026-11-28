@@ -265,7 +265,7 @@ class ThemeMixin:
         for item in self.overview_board.cards:
             item.resize_handle.update()
         for button, kind in self._symbol_buttons:
-            button.setIcon(action_icon(kind, colors['accent'] if kind == 'refresh' else colors['text']))
+            button.setIcon(action_icon(kind, colors['accent'] if kind in ('refresh', 'lock') else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
         if save:
             self._saved_theme = applied

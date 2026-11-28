@@ -462,6 +462,7 @@ def configure(action, *, screen=None, value=None, settings=None):
         import re
         if not isinstance(screen,str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])',screen) or value is not True or settings not in (None,{}):raise ValueError('Confirm monitor removal first')
         live=status()
+        if not live.get('connected'):return remove_saved(screen)   # SteamVR is off: for the next session
         if not live.get('features',{}).get('monitor_remove'):raise ValueError('Restart SteamVR normally to load monitor removal')
         request({'action':'remove','screen':screen,'confirm':True})
         return read_config()
@@ -489,6 +490,10 @@ def configure(action, *, screen=None, value=None, settings=None):
     if action in ('link','unlink'):
         if value is not None or settings not in (None,{}):raise ValueError('Invalid monitor link action')
         live=status()
+        if not live.get('connected'):
+            # SteamVR is off: unlinking only forgets the saved links; linking needs the monitors in view.
+            if action=='link':raise ValueError('Start SteamVR to link monitors: their edges must meet')
+            return unlink_saved(screen)
         if not live.get('features',{}).get('monitor_linking'):
             raise ValueError('Restart SteamVR normally to load monitor linking')
         request({'action':action,'screen':screen})
@@ -579,9 +584,16 @@ def configure(action, *, screen=None, value=None, settings=None):
                 else:
                     target[key] = number
                     if target.get('id') == 'monitor-0' and key != 'pinned': config[key] = number
+    elif action=='virtual_add' and not status().get('connected'):
+        # SteamVR is off: one more virtual monitor for the helper to create when it next starts.
+        saved_virtual=sum(is_virtual(item) for item in config['screens'])
+        desired=max(config['virtual_count'],saved_virtual)+1
+        if desired>8 or desired+sum(not is_virtual(item) for item in config['screens'])>8:
+            raise ValueError('Monitors supports eight displays in total')
+        config['virtual_count']=desired
     elif action=='virtual_add':
         live=status()
-        if not live.get('connected') or not live.get('features',{}).get('multiple_virtual'):
+        if not live.get('features',{}).get('multiple_virtual'):
             raise ValueError('Start the updated Screens helper in SteamVR before adding a virtual monitor')
         if live.get('error') or not config['enabled']:
             raise ValueError('Enable Screens and resolve the capture error before adding a virtual monitor')
@@ -615,6 +627,13 @@ def configure(action, *, screen=None, value=None, settings=None):
                 scale=target['width']/before[identity]['width']
                 if any(not 0.3<=before[n]['width']*scale<=8 for n in group if n in before):
                     raise ValueError('The linked group has reached its size limit; unlink a monitor to resize it separately')
+    save_config(clean)
+    if action=='select':atomic_json(state_dir()/'screens_removed.json',[])
+    return clean
+
+
+def save_config(clean):
+    """Writes validated settings to screens.json, leaving out what is at its default."""
     saved = copy.deepcopy(clean)
     for key in ('primary_screen', 'secondary_fps', 'pixel_budget_mpps'):
         if saved.get(key) == DEFAULTS[key]: saved.pop(key, None)
@@ -630,8 +649,91 @@ def configure(action, *, screen=None, value=None, settings=None):
         for key in ('pitch','roll'):
             if not item[key]:item.pop(key)
     atomic_json(state_dir() / 'screens.json', saved)
-    if action=='select':atomic_json(state_dir()/'screens_removed.json',[])
+
+
+def is_virtual(item):
+    """A saved monitor FrameWork created (a managed virtual display), not one of the PC's own."""
+    return str(item.get('source_id', '')).startswith('managed-virtual:')
+
+
+def remove_saved(screen):
+    """Removes a saved monitor while the helper is not running, as the helper's own Remove does: a
+    virtual one is no longer created, one of the PC's displays is left out from the next session
+    (until Choose Monitors), and its links go."""
+    config = read_config()
+    target = next((item for item in config['screens'] if item['id'] == screen), None)
+    if target is None:
+        raise ValueError('Unknown monitor; use screensctl list to see saved monitor IDs')
+    removed_path, links_path = state_dir() / 'screens_removed.json', state_dir() / 'screens_links.json'
+    if is_virtual(target):
+        config['virtual_count'] = max(0, max(config['virtual_count'], sum(is_virtual(i) for i in config['screens'])) - 1)
+        removed = None
+    else:
+        if not target.get('source_id'):
+            raise ValueError('Start Monitors in SteamVR once before removing this monitor')
+        removed = read_json_list(removed_path)
+        if target['source_id'] not in removed:
+            removed.append(target['source_id'])
+        if len(removed) > 32:
+            raise ValueError('Too many removed monitors; use Choose Monitors to start again')
+        config['selection_revision'] = min(1000000, config['selection_revision'] + 1)
+    config['screens'] = [item for item in config['screens'] if item['id'] != screen]
+    if config['primary_screen'] == screen:
+        config['primary_screen'] = ''
+    clean = validate(config)
+    links = read_links(links_path)
+    if links is not None:
+        links['edges'] = [edge for edge in links['edges'] if screen not in edge[:2]]
+        atomic_json(links_path, links)
+    if removed is not None:
+        atomic_json(removed_path, removed)
+    save_config(clean)
     return clean
+
+
+def read_json_list(path):
+    if not path.exists():
+        return []
+    if path.is_symlink() or path.stat().st_size > 16384:
+        raise ValueError('Invalid removed monitor sources')
+    value = json.loads(path.read_text())
+    if not isinstance(value, list) or not all(isinstance(item, str) and 0 < len(item) <= 256 for item in value):
+        raise ValueError('Invalid removed monitor sources')
+    return value
+
+
+def saved_links():
+    """The saved links between monitors, [[a, b], …]: the ones the helper restores next session."""
+    try:
+        links = read_links(state_dir() / 'screens_links.json')
+    except (OSError, ValueError):
+        return []
+    return [edge[:2] for edge in (links or {}).get('edges', [])
+            if isinstance(edge, list) and len(edge) >= 2 and all(isinstance(n, str) for n in edge[:2])]
+
+
+def unlink_saved(screen):
+    """Unlinks a saved monitor from the others while the helper is not running."""
+    config = read_config()
+    if not any(item['id'] == screen for item in config['screens']):
+        raise ValueError('Unknown monitor; use screensctl list to see saved monitor IDs')
+    path = state_dir() / 'screens_links.json'
+    links = read_links(path)
+    if links is not None:
+        links['edges'] = [edge for edge in links['edges'] if screen not in edge[:2]]
+        atomic_json(path, links)
+    return config
+
+
+def read_links(path):
+    if not path.exists():
+        return None
+    if path.is_symlink() or path.stat().st_size > 8192:
+        raise ValueError('Invalid monitor links file')
+    value = json.loads(path.read_text())
+    if not isinstance(value, dict) or value.get('schema_version') != 1 or not isinstance(value.get('edges'), list):
+        raise ValueError('Invalid monitor links')
+    return value
 
 
 def main(argv=None):

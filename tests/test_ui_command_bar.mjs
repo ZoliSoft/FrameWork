@@ -300,12 +300,12 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   find(wristGroup('Button Input'), el => el.tag === 'button' && el.textContent === 'Both').fire('click');
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {buttonInput:'both'}]));
   // Edit Bracer: arranging by hand in the headset, locked by default.
-  assert.equal(byLabel('Edit Bracer').checked, false);
-  byLabel('Edit Bracer').checked = true; byLabel('Edit Bracer').fire('change');
+  assert.equal(byLabel('Unlock the Bracer').attributes.get('aria-pressed'), 'true');
+  byLabel('Unlock the Bracer').click();
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {locked:false}]));
   native.wristSettings = {...native.wristSettings, locked:false};
   window.handlers['fw-panel-state'](); await flush();
-  assert.equal(byLabel('Edit Bracer').checked, true);
+  assert.equal(byLabel('Lock the Bracer').attributes.get('aria-pressed'), 'false');
   assert.match(panel.textContent, /four-arrow handle/);
   // Fit: the body, its place, the handle and the saved position on one page.
   openTab(panel, 'bracer-primary:fit');

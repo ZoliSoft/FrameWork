@@ -1,3 +1,29 @@
+# FrameWork v1.1.1-beta.13 (beta) · Every monitor setting, anytime
+
+- **Monitors are fully configurable from the PC app.** Choose a monitor to set its visibility,
+  priority, resolution, frame rate, size, curvature, tilt, links and removal. You can also add
+  virtual monitors and re-pick the PC's displays (**Choose Monitors…**, or **Restore Removed
+  Monitors** on Windows). The PC app now answers these itself, so they work with the Frame away or
+  connected but not streaming. Before, Monitors showed "PC companion unreachable".
+- **Monitors with SteamVR closed.** Every saved monitor is listed and can be changed. Changes apply
+  when SteamVR next starts: frame rates for secondary and later monitors, size and shape,
+  visibility, adding or removing virtual monitors and leaving out a PC display. Resolution and
+  linking need SteamVR running, because they depend on where the monitors are. Unlinking works
+  anytime. The headset's Monitors module gets the same.
+- **Size, curvature and tilt are always shown.** They are no longer under **Fine Adjustments**.
+  **Remove Monitor** is now the last setting of each monitor.
+- **One lock for everything you can rearrange.** **Panel**, **Bracers**, **Visor** and
+  **Monitors** each have a lock button in the same place, at the top right of the VR Preview:
+  - Panel: unlock to drag rail modules into a new order.
+  - Bracers: unlock to arrange the Bracer by hand.
+  - Visor: unlock to drag Visor modules on the map.
+  - Monitors: unlock to drag the PC's displays in the Display Arrangement.
+
+  In the headset, **Move Modules** (Visor) and **Edit Bracer** are now lock buttons instead of
+  switches.
+- **Display Arrangement fits its pane.** It no longer shows a scrollbar it doesn't need, and the
+  dark corners around it are gone.
+
 # FrameWork v1.1.1-beta.12 (beta) · Installing from the PC works again
 
 - **Fixed: installing or updating the Frame from the PC app failed** in v1.1.1-beta.11 with

@@ -10,6 +10,8 @@
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }
     desktopPanelSetup = false;
+    // The PC app clears its header's lock on each switch: told again, even when nothing changed.
+    if (desktopPreview) { previewView = view; editLockSent = ''; Promise.resolve().then(reportEditLock); }
     if (view === 'screens') view = 'arrangement';
     if (OWN_VIEWS.includes(view)) {
       if (page === view) return;
@@ -25,6 +27,38 @@
       if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
       render();
     }
+  }
+  // The preview's lock, for the PC app's header: what it unlocks in this view, and whether it is open.
+  function visorUnlocked() { return snapshot?.visor?.unlocked === true || visorMapUnlocked; }
+  function editLockState() {
+    if (!desktopPreview) return null;
+    if (previewView === 'screens') return {view:'screens', unlocked:desktopUnlocked, label:'the display arrangement'};
+    if (previewView === 'visor') return snapshot?.visor?.enabled ? {view:'visor', unlocked:visorUnlocked(), label:'Visor modules'} : null;
+    if (previewView === 'bracer') {
+      const wrist = panelControls()?.wristSettings;
+      return wrist && wrist.on !== false ? {view:'bracer', unlocked:wrist.locked === false, label:'the Bracer'} : null;
+    }
+    if (previewView === 'panel') return {view:'panel', unlocked:layoutUnlocked, label:'module order'};
+    return null;
+  }
+  function reportEditLock() {
+    const state = editLockState(), message = JSON.stringify(state || {view:null});
+    if (message === editLockSent) return;
+    editLockSent = message; window.frameworkEditLock?.(message);
+  }
+  function toggleEditLock() {
+    const state = editLockState();
+    if (!state) return;
+    const on = !state.unlocked;
+    if (state.view === 'screens') desktopUnlocked = on;
+    else if (state.view === 'visor') {
+      // The headset's Move Modules too; with the Frame away the map still unlocks.
+      visorMapUnlocked = on;
+      call('visor_unlock', {on}).then(reply => { if (reply.ok && reply.value?.config) receiveState(reply.value, true); });
+    }
+    else if (state.view === 'bracer') panelControls()?.wrist({locked:!on});
+    else if (state.view === 'panel') { layoutUnlocked = on; selected = null; }
+    render();
   }
   // The preview is drawn to fit the page's width.
   let bracerResize = 0;

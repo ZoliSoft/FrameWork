@@ -383,9 +383,10 @@
         'The other Bracer uses the other arm.');
       switchSetting('FrameWork Button',wrist.frameworkButton!==false,frameworkButton=>native.wrist({frameworkButton}),
         {hint:'The launcher that brings the other buttons out and puts them away. Off: they stay out.'});
-      switchSetting('Edit Bracer',wrist.locked===false,editing=>native.wrist({locked:!editing}),
-        {hint:wrist.locked===false?'Unlocked: in the headset, hold a button to move it, or the four-arrow handle to move the whole Bracer. Turn off when done.':
-          'Turn on to arrange the Bracer by hand in the headset.'});
+      // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
+      if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
+        wrist.locked===false?'Unlocked: hold a button to move it, or the four-arrow handle to move the whole Bracer. Lock it when done.':
+          'Unlock to arrange the Bracer by hand.');
     });
     if (wrist.on === false) return;
     const section=subnav('bracer-'+bracerSelection,'Bracer sections',[['buttons','Buttons'],['fit','Fit'],['behavior','Behavior']]);
@@ -426,7 +427,7 @@
           ['along','Along the Arm',-.15,.6,.005,.19,cm],['tilt','Tilt',-90,90,5,0,degrees],
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
-        block(node('p','Or turn on Edit Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
+        block(node('p','Or unlock the Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
       });
       group('Movement Handle',()=>{
         // The page's own list (a native <select> cannot open inside the headset's panel).
@@ -442,7 +443,7 @@
               options.appendChild(button);
             }
           });
-        block(node('p',`The rail the handle stands on while Edit Bracer is on${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
+        block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');

@@ -150,9 +150,9 @@
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
         hint:'FrameWork held in view. Hold the button chord below to use it.'});
       if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
-      if (!off) switchSetting('Move Modules', visor.unlocked === true, on => request('visor_unlock', {on}), {aria:'Unlock the Visor',
-        hint:desktopControls ? 'Shows every module in the headset. Here, drag them on the map.' :
-          'Shows every module: point at one, hold the trigger and move it.'});
+      // Moving modules: the lock (in the PC app, the one in the VR Preview's header).
+      if (!off && !desktopControls) setting('Move Modules', editLock(visor.unlocked === true, 'Visor modules',
+        () => request('visor_unlock', {on:visor.unlocked !== true})), 'Unlock to show every module: point at one, hold the trigger and move it.');
       setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
         distance => setVisor({distance}), off));
     });
@@ -543,7 +543,8 @@
     const width = 2 * (tans.side + VISOR_MARGIN) * U, height = (tans.top + tans.bottom + 2 * VISOR_MARGIN) * U;
     if (!visor.enabled) block(node('p', 'The Visor is off: this is where it would put things. Turn it on in its settings.', 'fw-muted'));
     if (visor.unlocked) block(node('p', 'Unlocked in the headset: every module and zone shows there, and the laser moves modules.', 'fw-muted'));
-    const svg = svgNode('svg', {viewBox:`${left} ${top} ${width} ${height}`, class:'fw-visor-map', role:'img',
+    const svg = svgNode('svg', {viewBox:`${left} ${top} ${width} ${height}`, role:'img',
+      class:'fw-visor-map' + (window.FrameWorkDesktop && !visorUnlocked() ? ' fw-map-locked' : ''),
       'aria-label':`Map of the Visor: edges ${edges.side}° to the sides, ${edges.top}° up, ${edges.bottom}° down`});
     svg.dataset.fwTouchDrag = '';  // modules and zones are dragged on it
     if (!visor.enabled) svg.setAttribute('opacity', '0.55');
@@ -589,7 +590,7 @@
     };
     const start = (event, drag) => {
       const at = pointerAt(event);
-      if (event.button !== 0 || !at || visorDrag) return;
+      if (event.button !== 0 || !at || visorDrag || (window.FrameWorkDesktop && !visorUnlocked())) return;
       visorDrag = {...drag, id:event.pointerId, x:event.clientX, y:event.clientY, moved:false, from:at};
       svg.setPointerCapture?.(event.pointerId);
       event.stopPropagation?.();

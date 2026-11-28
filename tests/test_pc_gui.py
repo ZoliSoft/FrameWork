@@ -172,6 +172,21 @@ class PcGuiTests(unittest.TestCase):
         bridge.shareMonitors('x' * 20000)
         self.assertEqual(len(ran['preview']), 1, 'an oversized message goes nowhere')
 
+    def test_monitors_are_set_on_this_pc_with_or_without_the_frame(self):
+        """Systems → Monitors: the Frame only passes monitor settings on to this PC (and only while
+        streaming from it), so the PC's own service answers them, the Frame away or not."""
+        sent, delivered = [], []
+        window = SimpleNamespace(_frame_online=False, companion=lambda *call: (sent.append(call[:3]), call[3]({'settings': {}}, None)))
+        bridge = FrameBridge.__new__(FrameBridge)
+        bridge.window, bridge._deliver = window, lambda ident, reply: delivered.append((ident, reply))
+        self.assertTrue(bridge._on_this_pc(1, {'action': 'screens_status'}))
+        self.assertTrue(bridge._on_this_pc(2, {'action': 'screens_action', 'arg': {'action': 'hide', 'screen': 'monitor-1'}}))
+        self.assertEqual(sent, [('GET', '/screens/controls', None), ('POST', '/screens/control', {'action': 'hide', 'screen': 'monitor-1'})])
+        self.assertEqual(delivered, [(1, {'ok': True, 'value': {'settings': {}}}), (2, {'ok': True, 'value': {'settings': {}}})])
+        window._frame_online = True
+        self.assertTrue(bridge._on_this_pc(3, {'action': 'screens_status'}))
+        self.assertEqual(len(sent), 3)
+
     def test_dropdowns_and_menus_are_rounded_and_drop_below_their_button(self):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QWidget

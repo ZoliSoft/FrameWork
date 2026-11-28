@@ -28,6 +28,10 @@
     html[data-role="controls"] body { background:transparent!important; }
     html[data-role="controls"] #framework-main,
     html[data-role="controls"] #framework-main .fw-body { border-radius:0!important; }
+    /* Monitors' display arrangement is this PC's desktop, not a headset view: flush like the
+       settings pane, with no backdrop round its corners. */
+    html:has(#framework-main.fw-arrangement-view), html:has(#framework-main.fw-arrangement-view) body { background:transparent!important; }
+    #framework-main.fw-arrangement-view, #framework-main.fw-arrangement-view .fw-body { border-radius:0!important; }
   </style>
   <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script>
@@ -41,6 +45,7 @@
       window.frameworkPreviewMirror = enabled => bridge.previewMirror(enabled);
       window.frameworkSelectBracer = which => bridge.selectBracer(which);
       window.frameworkShareMonitors = message => bridge.shareMonitors(String(message));
+      window.frameworkEditLock = message => bridge.editLock(String(message));
       const previews = new Map();
       window.frameworkPreview = (movie, callback) => {
         previews.set(movie.id, callback);

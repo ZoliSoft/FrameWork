@@ -135,7 +135,7 @@ class ApiTests(unittest.TestCase):
         settings={'schema_version':1,'screens':[]}
         with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value=receipt), \
                 patch.object(pc.screensctl,'configure',return_value=settings) as configure:
-            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget()})
+            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget(),'links':[]})
             body={'action':'set','screen':'monitor-1','settings':{'curvature':0.15}}
             self.assertEqual(self.service.handle('POST','/screens/control',body)['settings'],settings)
             configure.assert_called_once_with('set',screen='monitor-1',value=None,settings={'curvature':0.15})
