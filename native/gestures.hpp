@@ -8,7 +8,7 @@
 // thresholds come from KnockThru's Steam Frame recordings and docs/knock-detection.md there.
 // The press and tap detectors are ported from frame-aux-shortcuts
 // (https://github.com/sasaken1102r/frame-aux-shortcuts, MIT, Copyright (c) 2026 sasaken1102r
-// and contributors). Both licences are in THIRD_PARTY_NOTICES.md.
+// and contributors). Both licences are in docs/THIRD_PARTY_NOTICES.md.
 #pragma once
 
 #include <algorithm>

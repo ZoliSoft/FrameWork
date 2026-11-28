@@ -760,13 +760,6 @@
       statusBanner('on', 'Installing FrameWork ' + last.tag.replace(/^v/, ''), 'FrameWork restarts when it has finished; the Panel closes and comes back. SteamVR keeps running.');
     else if (last?.state === 'failed')
       statusBanner('off', 'FrameWork ' + last.tag.replace(/^v/, '') + ' was not installed', (last.log || '').trim().split('\n').slice(-3).join(' '));
-    group('FrameWork', () => {
-      setting('Installed', node('span', u.version, 'fw-set-value'),
-        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The version running on this Frame.');
-      setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
-        channel => frameUpdateAction('frame_update_channel', {channel}), busy),
-        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
-    });
     group('Updates', () => {
       const latest = check.latest ? check.latest.replace(/^v/, '') : '';
       const said = u.busy === 'checking' ? 'Checking GitHub…' : u.busy === 'downloading' ? (u.step || 'Downloading…') :
@@ -795,14 +788,38 @@
         setting("What's New", toggle, 'What changed since ' + u.version + '.');
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
       }
+      setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
+        channel => frameUpdateAction('frame_update_channel', {channel}), busy),
+        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
     });
+    // As the PC app's Updates tab has them: what to do first, the versions after.
+    group('Versions', () => {
+      setting('This Frame', node('span', u.version, 'fw-set-value'),
+        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The FrameWork version running on this Frame.');
+    });
+  }
+  // About's licence and third-party notices: one open at a time, read once from the Frame (or, in
+  // the PC app, from its own copies).
+  const FRAMEWORK_COPYRIGHT = 'Copyright © 2026 ZoliSoft', FRAMEWORK_REPO = 'github.com/ZoliSoft/FrameWork';
+  let legalOpen = '', legalText = '', legalBusy = false;
+  const legalCache = new Map();
+  async function showLegal(which) {
+    if (legalOpen === which) { legalOpen = ''; render(); return; }
+    legalOpen = which; legalText = legalCache.get(which) || '';
+    if (legalText) { render(); return; }
+    legalBusy = true; render();
+    const reply = await call('license_text', {which});
+    legalBusy = false;
+    if (reply.ok && typeof reply.value?.text === 'string') { legalCache.set(which, reply.value.text); if (legalOpen === which) legalText = reply.value.text; }
+    else if (legalOpen === which) { legalOpen = ''; setError(reply.error || 'The license could not be read'); return; }
+    render();
   }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
     const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
-    // Controls there, and folders, backups and the capture service under Settings → PC Companion.
+    // Controls there, and folders, backups and the capture service under Settings → PC App.
     const pcSettings=desktopControls&&!desktopPanelSetup;
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
@@ -810,7 +827,7 @@
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
     if(pcSettings)block(node('p','The Panel (with the modules it offers), Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
-      'Folders and backups are in Settings → PC Companion.','fw-muted'));
+      'Folders and backups are in Settings → PC App.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -918,13 +935,21 @@
       }
     }
     if (tab === 'about') {
-      group('About', () => {
-        const about = append(node('div', null, 'fw-about'), append(node('span', null, 'fw-set-text'),
-          node('span', 'FrameWork ' + (snapshot.version || ''), 'fw-set-label'),
-          node('span', window.FrameWorkDesktop ? 'Showing the Frame’s settings from this PC' : 'Running on this Frame', 'fw-set-hint')));
-        about.appendChild(action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
-          () => { exitConfirm = true; render(); }, 'fw-danger'));
-        content.appendChild(about);
+      // As the PC app's About has it: the version, the licence and notices (the copies installed
+      // with FrameWork, read with license_text), and where the source is.
+      group('FrameWork', () => {
+        setting('Frame', action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
+          () => { exitConfirm = true; render(); }, 'fw-danger'), 'FrameWork ' + (snapshot.version || '') + ' is installed on this Frame.');
+        const reader = (which, label) => {
+          const button = action(label, () => showLegal(which), legalOpen === which ? 'fw-swatch-button fw-on' : 'fw-swatch-button', legalBusy);
+          button.appendChild(chevron(legalOpen === which));
+          button.setAttribute('aria-expanded', String(legalOpen === which));
+          return button;
+        };
+        setting('License', line(reader('license', 'License'), reader('notices', 'Third-Party Notices')),
+          'GNU General Public License, version 3 or later. ' + FRAMEWORK_COPYRIGHT + '.', {stack:true});
+        if (legalOpen) block(node('pre', legalText || (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal'));
+        setting('GitHub', node('span', FRAMEWORK_REPO, 'fw-set-value'), 'Source code and releases');
       });
     }
     if (exitConfirm) {
@@ -932,7 +957,7 @@
       const confirm = node('div', null, 'fw-confirm');
       confirm.setAttribute('role', 'alertdialog'); confirm.setAttribute('aria-label', 'Exit FrameWork?');
       append(confirm, node('p', window.FrameWorkDesktop ?
-        'Close FrameWork on the Frame until the next login or manual start? The PC companion stays open.' :
+        'Close FrameWork on the Frame until the next login or manual start? The PC app stays open.' :
         'Close FrameWork until the next login or manual start?'),
         line(action('Cancel', () => { exitConfirm = false; render(); }),
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));

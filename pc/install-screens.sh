@@ -37,5 +37,5 @@ stage_file "$here/../modules/dock_folders/main_ui.js" main_ui.js
 python3 -m py_compile "$dest/screensctl.py" "$dest/framework_gui.py" "$dest"/pc_gui/*.py "$dest/framework_pc.py" "$dest/screen_docking.py" "$dest/app_icon.py" "$dest/icon_artwork.py" "$dest/frame_install.py" "$dest/release_files.py"
 echo 'Screens update staged. The running helper and SteamVR connection remain unchanged.'
 echo 'Quit SteamVR normally and start it again to load the new helper.'
-echo 'Restart the PC companion and GUI to load the monitor API and Settings → PC Companion → Monitors:'
+echo 'Restart the PC companion and GUI to load the monitor API and Settings → PC App → Monitors:'
 echo 'systemctl --user restart framework-pc.service framework-pc-gui.service'

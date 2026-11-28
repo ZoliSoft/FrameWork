@@ -10,6 +10,20 @@ from .common import LOG, PANEL_PAGES, rpc_action
 
 
 ICON = Path(__file__).resolve().parents[2] / 'native' / 'framework.svg'
+# About's licence and third-party notices: the copies install.sh puts beside FrameWork (in a source
+# tree the notices are in docs/).
+_ROOT = Path(__file__).resolve().parents[2]
+LEGAL = {'license': (_ROOT / 'LICENSE',),
+         'notices': (_ROOT / 'THIRD_PARTY_NOTICES.md', _ROOT / 'docs' / 'THIRD_PARTY_NOTICES.md')}
+
+
+def _legal_text(paths):
+    for path in paths:
+        try:
+            return path.read_text('utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+    raise ValueError('The license files are missing from this install')
 
 
 class PanelActions:
@@ -88,6 +102,13 @@ class PanelActions:
             raise ValueError('Invalid menu state')
         await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(' + json.dumps(opened) + ')')
         return {'ok': True}
+
+    @rpc_action('license_text', which=('main',))
+    async def _rpc_license_text(self, action, arg, which):
+        paths = LEGAL.get(arg.get('which'))
+        if paths is None:
+            raise ValueError('Choose the license or the third-party notices')
+        return {'text': await asyncio.to_thread(_legal_text, paths)}
 
     @rpc_action('exit_framework', which=('main',))
     async def _rpc_exit_framework(self, action, arg, which):

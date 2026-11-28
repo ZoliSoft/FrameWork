@@ -2,9 +2,9 @@
 import itertools
 from PySide6.QtCore import QPoint, QSignalBlocker, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QLabel, QMenu, QProgressBar, QPushButton
+from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QGridLayout, QLabel, QMenu, QProgressBar, QPushButton
 from pathlib import Path
-from .common import DASHBOARD_MODULES, DASHBOARD_READINGS, TAB_DASHBOARD
+from .common import DASHBOARD_BREAKS, DASHBOARD_MODULES, DASHBOARD_READINGS, TAB_DASHBOARD
 from .widgets import card, OverviewBoard, ThemedSwitch, controls_widget, pill, row
 from .theme import polish_popup
 
@@ -29,15 +29,15 @@ class DashboardMixin:
         # One line each, with the same status pills the Frame's Tweaks page uses.
         self.service_label, self.frame_label = pill('off', 'Connecting'), pill('off', 'Connecting')
         self.steam_label, self.steamvr_label = pill(), pill()
-        # The Frame's SSH address (Settings → PC Companion changes it); selectable, to copy.
+        # The Frame's SSH address (Settings → PC App changes it); selectable, to copy.
         self.address_label = QLabel(self.frame_host)
         self.address_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(9)
         grid.setColumnStretch(2, 1)
-        for index, (caption, label) in enumerate((('PC service', self.service_label), ('Frame', self.frame_label),
-                                                  ('Address', self.address_label), ('Steam', self.steam_label),
+        for index, (caption, label) in enumerate((('Address', self.address_label), ('PC service', self.service_label),
+                                                  ('Frame', self.frame_label), ('Steam', self.steam_label),
                                                   ('SteamVR', self.steamvr_label))):
             grid.addWidget(QLabel(caption, objectName='muted'), index, 0)
             grid.addWidget(label, index, 1)
@@ -127,7 +127,13 @@ class DashboardMixin:
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(2, 1)
-        for index, (key, label, meter) in enumerate(DASHBOARD_READINGS.get(name, ())):
+        index = 0
+        for key, label, meter in DASHBOARD_READINGS.get(name, ()):
+            if key in DASHBOARD_BREAKS.get(name, ()):
+                divider = QFrame(objectName='cardDivider')
+                divider.setFixedHeight(1)
+                grid.addWidget(divider, index, 0, 1, 3)
+                index += 1
             caption = QLabel(label, objectName='muted')
             value = QLabel('—', objectName='reading')
             grid.addWidget(caption, index, 0)
@@ -140,6 +146,7 @@ class DashboardMixin:
                 bar.setFixedHeight(8)
                 grid.addWidget(bar, index, 2)
             box.readings[key] = (value, bar)
+            index += 1
         col.addLayout(grid)
         box.summary = QLabel('', objectName='muted')
         box.summary.setWordWrap(True)
@@ -268,7 +275,7 @@ class DashboardMixin:
             if frame_module and (not config or not getattr(self, '_frame_online', True)):
                 headline, note = 'Frame unavailable', 'Readings appear when the Frame is reachable.'
             elif frame_module and config.get('enabled') is False:
-                headline, note = 'Disabled', 'This module is turned off in Settings → FrameWork.'
+                headline, note = 'Disabled', 'This module is turned off in Systems → Panel → Modules.'
             elif name == 'clipboard':
                 text = QApplication.clipboard().text()
                 headline = f'{len(text):,} characters' if text else 'Clipboard empty'

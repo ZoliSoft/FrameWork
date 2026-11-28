@@ -1,3 +1,28 @@
+# FrameWork v1.1.1-beta.11 (beta) · Monitors beside their arrangement
+
+- **Monitors beside their arrangement.** **Systems → Monitors** now looks like the other Systems
+  tabs: its settings on the left, and the PC's **Display Arrangement** on the right where they show
+  their VR Preview. Choosing a monitor on either side chooses it on the other.
+- **About.** The Frame's **Settings → About** now matches the PC app's: the version, the license
+  and third-party notices, and the source. Both read the license from the copies installed with
+  FrameWork, so it opens offline (the old link to GitHub did not open while the repository is
+  private). FrameWork's copyright line is added; it stays GPL-3.0-or-later.
+- **Updates first.** The Updates tab starts with checking and the update channel, then installing
+  FrameWork on the Frame (PC app), then the installed versions.
+- **"PC App" throughout.** The PC app's Settings tabs are now **General** and **PC App**, and the
+  app calls itself the PC App everywhere it names itself: the window title and subtitle, About,
+  Updates (**Update PC App**), the Dashboard's update offer, the tray and the install and backup
+  messages. The background service keeps its name, the PC companion service.
+- **Dashboard.** **Connections** lists the Frame's address first. **Diagnostics** is split into three
+  groups with dividers: load (battery, CPU, GPU, memory), storage (system and user disk) and
+  temperatures (CPU, GPU, fan output).
+- **Tweaks.** **OSC** is one group: the destination address and port, then the tracking sent over
+  it. **Desktop Capture** is one group too, with **Capture Protection** first.
+- **About on the Frame works in the headset.** The Frame's installer now copies the license and
+  third-party notices beside FrameWork, so **Settings → About** can show them.
+- **Documentation.** `docs/` holds the README, User Guide, release notes and third-party notices.
+  The Windows installation steps are now part of the User Guide.
+
 # FrameWork v1.1.1-beta.10 (beta) · Arrange your displays
 
 - **Monitor arrangement.** In the PC app, **Systems → Monitors → Arrangement** shows the PC's

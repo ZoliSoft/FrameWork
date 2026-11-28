@@ -19,7 +19,7 @@
 // keymap lives in the kernel until reboot; every exit path, including fatal signals, maps it
 // back, and `framework_input --restore-aux` (run by the service's ExecStopPost) does too.
 // The approach follows frame-aux-shortcuts (MIT); the knock logic is KnockThru's (MIT); see
-// gestures.hpp and THIRD_PARTY_NOTICES.md.
+// gestures.hpp and docs/THIRD_PARTY_NOTICES.md.
 #include "gestures.hpp"
 
 #include <openvr.h>

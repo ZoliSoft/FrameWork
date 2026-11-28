@@ -298,7 +298,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
   find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
   assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'folded away');
-  // The PC's Settings → FrameWork no longer has a Visor tab: it is here.
+  // The PC's Settings → General no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
   assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), []);
   assert.match(pane.textContent, /Bracers and Visor are set up in Systems/);

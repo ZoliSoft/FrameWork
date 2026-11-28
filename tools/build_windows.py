@@ -173,7 +173,7 @@ def stage_app(dest, app_version=None, runtime_id=RUNTIME_ID):
         shutil.copyfile(part, dest / 'pc_gui' / part.name)
     frame_archive(dest / 'frame-install.tar.gz')
     shutil.copyfile(ROOT / 'LICENSE', dest / 'LICENSE.txt')
-    shutil.copyfile(ROOT / 'THIRD_PARTY_NOTICES.md', dest / 'THIRD_PARTY_NOTICES.md')
+    shutil.copyfile(ROOT / 'docs/THIRD_PARTY_NOTICES.md', dest / 'THIRD_PARTY_NOTICES.md')
     marker = {'version': app_version or version(), 'runtime': runtime_id}
     (dest / 'windows-install.json').write_text(json.dumps(marker, indent=1) + '\n', 'utf-8')
     return dest

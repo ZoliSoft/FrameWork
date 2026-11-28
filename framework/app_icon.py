@@ -10,7 +10,7 @@ Where it shows, and how each place reads the file:
 
 The pages get a checked element tree rather than the file's text: Steam's UI and the panel never
 take markup, and only drawing elements and attributes are passed on (no scripts, links, images,
-text or styles). docs/ICON.md is the artist's brief; tools/check_icon.py checks a file against it.
+text or styles). tools/check_icon.py checks a file against the icon rules.
 
 Installed beside the PC app with icon_artwork.py, the shared SVG validator and palette tool.
 """

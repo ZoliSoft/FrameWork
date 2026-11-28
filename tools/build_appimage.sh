@@ -83,13 +83,13 @@ pack() {
   cp -a "$native" "$appdir/usr/lib/framework-native"
   install -d "$runtime/licenses"
   install -m 644 "$cache/APPIMAGE-RUNTIME-LICENSE.txt" "$cache/QT-LGPL-3.0.txt" "$runtime/licenses/"
-  install -m 644 "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$runtime/licenses/"
+  install -m 644 "$root/LICENSE" "$root/docs/THIRD_PARTY_NOTICES.md" "$runtime/licenses/"
   # Use the working copy of tracked sources. Include these packaging files before their first commit.
   (
     cd "$root"
     {
       git ls-files -z framework modules native pc frameworkctl.py frameworkd.py install.sh \
-        uninstall.sh tools release.json LICENSE THIRD_PARTY_NOTICES.md
+        uninstall.sh tools release.json LICENSE docs/THIRD_PARTY_NOTICES.md
       printf '%s\0' pc/screens-appimage.sh tools/build_appimage.sh tools/appimage/AppRun \
         tools/appimage/org.framework.PCCompanion.desktop
     } | sort -zu | tar --null --no-recursion -cf - -T -

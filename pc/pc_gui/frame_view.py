@@ -76,9 +76,9 @@ class FrameViewMixin:
 
     def _activate_shared_page(self):
         tab = self._current_tab()
-        # Monitors is one page, its PC setup included (12-monitors.js); it has no VR preview.
-        monitors = tab == TAB_FRAME and self._frame_view_name() == 'screens'
-        preview = tab == TAB_FRAME and not monitors
+        # Monitors' settings sit beside the PC's display arrangement (12-monitors.js), as the other
+        # parts sit beside their VR Preview.
+        preview = tab == TAB_FRAME
         self.preview_area.setVisible(preview)
         if self.preview_view:
             self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
@@ -97,7 +97,8 @@ class FrameViewMixin:
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
             if preview:
                 self._create_preview_view()
-                self.preview_title.setText(self.FRAME_VIEWS[view][0] + ' · VR Preview')
+                self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
+                                           self.FRAME_VIEWS[view][0] + ' · VR Preview')
                 self.preview_view.page().runJavaScript(command)
         else:
             page = 'manage' if tab == TAB_SETTINGS else 'tweaks'

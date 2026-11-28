@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 import app_icon
 import hostos
-from .common import ICON_TEMPLATE, SPLASH_NAME, STREAM_RATE, streaming_from_this_pc
+from .common import ICON_TEMPLATE, LEGAL_FILES, SPLASH_NAME, STREAM_RATE, legal_text, streaming_from_this_pc
 from .files import FilesMixin
 from .frame_link import frame_link
 from .offline import THEME_ACTIONS, frame_away, offline_frame, offline_sync, queueable
@@ -46,6 +46,15 @@ class FrameBridge(QObject):
         for view in (self.window.frame_view, self.window.preview_view):
             if view:
                 view.page().runJavaScript('window.FrameWorkUI?.selectBracer?.(' + json.dumps(which) + ')')
+
+    @Slot(str)
+    def shareMonitors(self, message):
+        """Monitors' names and chosen monitor, between the settings pane and the arrangement beside it."""
+        if len(message) > 16384:
+            return
+        for view in (self.window.frame_view, self.window.preview_view):
+            if view is not None and view is not self.view:
+                view.page().runJavaScript('window.FrameWorkUI?.shareMonitors?.(' + json.dumps(message) + ')')
 
     @Slot(str)
     def request(self, raw):
@@ -91,6 +100,13 @@ class FrameBridge(QObject):
     def _on_this_pc(self, ident, request):
         """Answers from this PC's companion service what it owns; True when it did."""
         action, arg = request.get('action'), request.get('arg')
+        if action == 'license_text':
+            # About's licence and notices: the same files ship with the PC app, so they show offline too.
+            which = arg.get('which') if isinstance(arg, dict) else None
+            text = legal_text(which) if which in LEGAL_FILES else None
+            self._deliver(ident, {'ok': True, 'value': {'text': text}} if text else
+                          {'ok': False, 'error': 'The licence files are missing from this install'})
+            return True
         if action in ('pc_desktop_layout', 'pc_desktop_arrange'):
             self.window.desktop_arrangement(action, arg, lambda value, error: self._deliver(
                 ident, {'ok': False, 'error': error} if error else {'ok': True, 'value': value}))

@@ -364,7 +364,7 @@
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
-    if (!desktopControls) return page === 'bracer' || page === 'visor';
+    if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
     return ['bracer', 'screens', 'manage', 'tweaks'].includes(page);
   }
   function leadGroup(title, build, aside = '') {

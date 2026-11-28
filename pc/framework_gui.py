@@ -62,7 +62,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         super().__init__()
         # Started by the tray (pc_gui/tray.py), which keeps running after this window closes.
         self.in_tray = in_tray
-        self.setWindowTitle('FrameWork · PC companion')
+        self.setWindowTitle('FrameWork · PC App')
         self.setWindowIcon(QIcon(str(ICON)))
         self.resize(1080, 780)
         self.setMinimumSize(780, 580)
@@ -163,7 +163,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         heading.setSpacing(0)
         title = QLabel('FrameWork', objectName='appTitle')
         heading.addWidget(title)
-        heading.addWidget(QLabel('PC Companion', objectName='muted'))
+        heading.addWidget(QLabel('PC App', objectName='muted'))
         header.addLayout(heading)
         header.addStretch()
         status = QFrame(objectName='headerStatus')
@@ -197,7 +197,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         banner_layout.setContentsMargins(0, 0, 0, 0)
         banner_layout.setSpacing(6)
         self.update_rows = {}
-        for target, label in (('both', 'Both'), ('frame', 'Frame'), ('pc', 'PC Companion')):
+        for target, label in (('both', 'Both'), ('frame', 'Frame'), ('pc', 'PC App')):
             notice = QFrame(objectName='updateBanner')
             banner_row = QHBoxLayout(notice)
             notice_text = QLabel('', objectName='updateText')
@@ -358,7 +358,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
 
     def closeEvent(self, event: QCloseEvent):
         # The window is its own process: closing it ends the process, which gives back the web
-        # views' memory, and the tray stays. With Settings → PC Companion → Keep Running in the Tray
+        # views' memory, and the tray stays. With Settings → PC App → Keep Running in the Tray
         # off, or no tray, it ends FrameWork PC (the companion service keeps running either way).
         event.accept()
         QApplication.instance().exit(0 if self.close_to_tray and self.in_tray else tray.QUIT_ALL)

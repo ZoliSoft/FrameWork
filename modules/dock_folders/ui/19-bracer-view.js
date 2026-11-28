@@ -1,6 +1,8 @@
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
   // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
   // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').
+  // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
+  const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
     if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
     if (view === 'screens' && desktopControls) { openPage('screens'); return; }
@@ -8,12 +10,14 @@
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }
     desktopPanelSetup = false;
-    if (view === 'bracer' || view === 'visor') {
+    if (view === 'screens') view = 'arrangement';
+    if (OWN_VIEWS.includes(view)) {
       if (page === view) return;
-      if (page !== 'bracer' && page !== 'visor') panelPage = page;
+      if (!OWN_VIEWS.includes(page)) panelPage = page;
       leavePage(); page = view; setModuleClosed(false); error = ''; wristResetConfirm = false;
       visible = true; render(); if (view === 'bracer') refreshBracer();
-    } else if (page === 'bracer' || page === 'visor') {
+      if (view === 'arrangement') { refreshDesktopLayout(); window.frameworkShareMonitors?.('{"ask":true}'); }
+    } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
       if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) page = panelPage;
@@ -26,7 +30,7 @@
   let bracerResize = 0;
   window.addEventListener?.('resize', () => {
     clearTimeout(bracerResize);
-    bracerResize = setTimeout(() => { if (!stopped && page === 'bracer' && visible) render(); }, 150);
+    bracerResize = setTimeout(() => { if (!stopped && (page === 'bracer' || page === 'arrangement') && visible && !desktopDrag) render(); }, 150);
   });
   // While the Bracer view is up, its live state (shown, open, tracked) is asked for every few seconds.
   function syncBracerPoll() {

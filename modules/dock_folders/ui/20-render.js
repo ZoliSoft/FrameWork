@@ -21,12 +21,12 @@
     syncBracerPoll();
     // The Visor's own Panel stands alone: the Command Bar is the Visor's own module there.
     const withStrip = !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
-      ((page !== 'bracer' && page !== 'visor') || visorBarView);
+      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
       ((visorPanelView ? visorPanelSide : snapshot?.config?.modules?.dock_folders?.nav_side) === 'left' ? ' fw-nav-left' : '') +
-      (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : '');
+      (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : page === 'arrangement' ? ' fw-arrangement-view' : '');
     if (panel.className !== panelClass) panel.className = panelClass;
     // The bar and the body stay in place across renders (only what changed in them is redrawn);
     // dialogs and the rest go.
@@ -167,6 +167,8 @@
       updateDiagnosticsTime();
       content.appendChild(node('div', null, 'fw-home-divider'));
     }
+    // The PC's own displays: shown with the Frame away too.
+    if (page === 'arrangement') { renderArrangement(); return; }
     if (snapshot?.bar_defaults) {
       content.appendChild(node('p', 'Connect the Frame to read its settings. You can set up the Command Bar and theme now.', 'fw-muted'));
       if (desktopPanelSetup !== 'bar' && page !== 'customization') return;
@@ -218,7 +220,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     for (const change of switchChanges.values()) clearTimeout(change.timer);

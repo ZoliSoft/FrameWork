@@ -154,11 +154,12 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     panel_state:{available:true,attached:false,zoom:0.81,stripDetached:false,
       wrist:{on:true,hand:'left',rail:['home','cooling','manage'],bracerRadius:.065},
       bracer:{on:true,tracked:true,shown:true,open:true,module:'',panel:false}}};
-  const calls = [];
-  const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkCall(raw) {
+  const calls = [], shared = [];
+  const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkShareMonitors:m=>shared.push(JSON.parse(m)),frameworkCall(raw) {
     const req=JSON.parse(raw);calls.push(req);
     let value=state;
     if(req.action==='screens_service_status')value={enabled:true,running:true,note:'Enabled'};
+    if(req.action==='license_text')value={text:req.arg.which==='license'?'GNU GENERAL PUBLIC LICENSE\nVersion 3':'# Third-party notices'};
     if(req.action==='screens_service_enabled')value={enabled:req.arg.enabled,running:true,note:'Quit SteamVR normally'};
     if(req.action==='pc_monitors_status'||req.action==='pc_monitors_set')value={
       service:{enabled:req.arg?.service??true,running:null,note:'Enabled for the next SteamVR session.'},
@@ -185,7 +186,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Panel Appearance'));
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC Companion and
+    // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC App and
     // Updates already show.
     assert.ok(!find(panel,el=>el.dataset.fwTab?.startsWith('manage:')),'one pane');
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Interface'),'Interface is in the pane');
@@ -198,7 +199,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.openPage('tweaks');await flush();
     assert.ok(!find(panel,el=>el.className==='fw-head-title'),'no Tweaks title');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    assert.match(panel.textContent,/Settings → PC Companion/);
+    assert.match(panel.textContent,/Settings → PC App/);
     // Monitors is one page: its setup group holds the Frame switch and this PC's own settings,
     // which the PC answers (pc_monitors_*), never the Frame (screens_service_*).
     window.FrameWorkUI.setView('screens');await flush();await flush();await flush();
@@ -214,7 +215,51 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     service.checked=false;service.fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false});
     assert.ok(!calls.some(req=>req.action.startsWith('screens_service_')),'the PC app asks its own companion');
-    // The arrangement: this PC's displays where the desktop has them, dragged beside one another.
+    // The arrangement is beside it, in the preview; the names it shows come from here.
+    assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Arrangement'),'the arrangement is the preview');
+    assert.deepEqual(shared.at(-1),{names:[],selected:''});
+    window.FrameWorkUI.shareMonitors(JSON.stringify({ask:true}));
+    assert.deepEqual(shared.at(-1),{names:[],selected:''},'asked again, it says again');
+  } else {
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
+    // As in the headset: its tabs, About its own; the modules under Panel, Monitors among them.
+    window.FrameWorkUI.openPage('manage');await flush();await flush();
+    for(const tab of ['general','panel','bracers','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
+    assert.ok(find(panel,el=>el.className==='fw-head-title'),'the headset keeps its Settings title');
+    openTab(panel,'manage:general');await flush();await flush();
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'Monitors setup is in Monitors');
+    openTab(panel,'manage:about');await flush();
+    assert.ok(find(panel,el=>el.tag==='button'&&el.textContent==='Exit on Frame'),'About: the version and Exit');
+    // As the PC's About: the licence and notices, read from the installed copies, one at a time.
+    assert.match(panel.textContent,/GNU General Public License, version 3 or later\. Copyright © 2026 ZoliSoft/);
+    assert.match(panel.textContent,/github\.com\/ZoliSoft\/FrameWork/);
+    find(panel,el=>el.tag==='button'&&el.textContent==='License').fire('click');await flush();await flush();
+    assert.deepEqual(calls.findLast(req=>req.action==='license_text').arg,{which:'license'});
+    assert.match(find(panel,el=>el.tag==='pre').textContent,/GNU GENERAL PUBLIC LICENSE/);
+    find(panel,el=>el.tag==='button'&&el.textContent==='Third-Party Notices').fire('click');await flush();await flush();
+    assert.match(find(panel,el=>el.tag==='pre').textContent,/Third-party notices/);
+    find(panel,el=>el.tag==='button'&&el.textContent==='Third-Party Notices').fire('click');await flush();
+    assert.ok(!find(panel,el=>el.tag==='pre'),'a second click closes it');
+    openTab(panel,'manage:panel');await flush();
+    const monitorsModule=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
+    assert.ok(monitorsModule&&!monitorsModule.checked,'Monitors is switched on under Panel → Modules');
+    // The Monitors module holds its setup: the Frame's side and the PC's capture service.
+    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();
+    window.FrameWorkUI.openPage('screens');await flush();await flush();await flush();
+    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Setup'));
+    assert.ok(calls.some(req=>req.action==='screens_service_status'),'the PC is asked through the Frame');
+    const master=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
+    assert.ok(master,'PC capture is set on the Monitors page');
+    master.checked=false;master.fire('change');await flush();await flush();
+    assert.equal(calls.findLast(req=>req.action==='screens_service_enabled').arg.enabled,false);
+    assert.match(panel.textContent,/Quit SteamVR normally/);
+    // Monitors' preview: this PC's displays where the desktop has them, dragged beside one another,
+    // with the Frame away too and no rail; it asks the settings pane for FrameWork's names.
+    window.FrameWorkUI.setView('screens');await flush();await flush();await flush();
+    assert.match(panel.className,/fw-arrangement-view/);
+    assert.deepEqual(shared.at(-1),{ask:true});
+    window.FrameWorkUI.shareMonitors(JSON.stringify({names:[[[3440,0],'virtual-1','Virtual Monitor 1']],selected:''}));await flush();
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Arrangement'));
     let map=find(panel,el=>el.attributes.get('class')==='fw-desk-map');
     assert.ok(map,'the arrangement is drawn');
@@ -251,30 +296,20 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     map.fire('pointerup',{pointerId:3});await flush();
     assert.equal(calls.filter(req=>req.action==='pc_desktop_arrange').length,count,'a click moves nothing');
     assert.match(panel.textContent,/DP-3 · 3440 × 1440 · primary · at 0, 0/);
-  } else {
-    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
-    // As in the headset: its tabs, About its own; the modules under Panel, Monitors among them.
-    window.FrameWorkUI.openPage('manage');await flush();await flush();
-    for(const tab of ['general','panel','bracers','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
-    assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
-    assert.ok(find(panel,el=>el.className==='fw-head-title'),'the headset keeps its Settings title');
-    openTab(panel,'manage:general');await flush();await flush();
-    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'Monitors setup is in Monitors');
-    openTab(panel,'manage:about');await flush();
-    assert.ok(find(panel,el=>el.tag==='button'&&el.textContent==='Exit on Frame'),'About: the version and Exit');
-    openTab(panel,'manage:panel');await flush();
-    const monitorsModule=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
-    assert.ok(monitorsModule&&!monitorsModule.checked,'Monitors is switched on under Panel → Modules');
-    // The Monitors module holds its setup: the Frame's side and the PC's capture service.
-    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();
-    window.FrameWorkUI.openPage('screens');await flush();await flush();await flush();
-    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Setup'));
-    assert.ok(calls.some(req=>req.action==='screens_service_status'),'the PC is asked through the Frame');
-    const master=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
-    assert.ok(master,'PC capture is set on the Monitors page');
-    master.checked=false;master.fire('change');await flush();await flush();
-    assert.equal(calls.findLast(req=>req.action==='screens_service_enabled').arg.enabled,false);
-    assert.match(panel.textContent,/Quit SteamVR normally/);
+    // Chosen on the map, a monitor FrameWork shows is chosen in the settings too.
+    map=find(panel,el=>el.attributes.get('class')==='fw-desk-map');
+    map.getBoundingClientRect=()=>({left:0,top:0,right:100,bottom:50});
+    window.FrameWorkUI.shareMonitors(JSON.stringify({names:[[[-1920,180],'virtual-1','Virtual Monitor 1']],selected:''}));await flush();
+    map=find(panel,el=>el.attributes.get('class')==='fw-desk-map');
+    map.getBoundingClientRect=()=>({left:0,top:0,right:100,bottom:50});
+    const named=find(map,el=>el.dataset?.fwDeskDisplay==='2');
+    assert.match(named.textContent,/Virtual Monitor 1/);
+    named.fire('pointerdown',{clientX:10,clientY:25,pointerId:4});map.fire('pointerup',{pointerId:4});await flush();
+    assert.deepEqual(shared.at(-1),{selected:'virtual-1'});
+    assert.match(panel.textContent,/Virtual Monitor 1 · virtual · 1920 × 1080 · at -1920, 180/);
+    // Chosen in the settings, it is chosen on the map.
+    window.FrameWorkUI.shareMonitors(JSON.stringify({names:[[[-1920,180],'virtual-1','Virtual Monitor 1'],[[0,0],'monitor-0','Monitor 1']],selected:'monitor-0'}));await flush();
+    assert.match(panel.textContent,/Monitor 1 · 3440 × 1440 · primary/);
   }
   window.FrameWorkUI.dispose();
 });

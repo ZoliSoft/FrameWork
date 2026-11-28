@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.1-beta.10'
+VERSION = '1.1.1-beta.11'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -58,7 +58,7 @@ MAX_SCREENSHOT = 64 * 1024 * 1024
 
 
 def content_root(gui_file=None):
-    """The PC's FrameWork root folder, as Settings → PC Companion → Folders sets it."""
+    """The PC's FrameWork root folder, as Settings → PC App → Folders sets it."""
     try:
         root = json.loads(Path(gui_file or GUI_FILE).read_text('utf-8')).get('pc_content_root')
     except (OSError, ValueError, AttributeError):

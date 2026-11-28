@@ -43,24 +43,60 @@ The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd deskto
 
    If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 ./FrameWork-PC.AppImage` after verifying it and making it executable. An existing companion installation keeps its settings and pairing. Older releases provide a source archive with `pc/install-pc.sh`, which uses the system Python and PySide6.
 
-2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC Companion → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
+2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC App → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
 3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
-4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → FrameWork** contains shared settings. **Settings → PC Companion** contains connection, directories, backups and other workstation controls. **About** lists the versions, license and repository.
+4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → General** contains shared settings. **Settings → PC App** contains connection, directories, backups and other workstation controls. **About** lists the versions, the license and third-party notices (the copies installed with the app, so they open offline) and the repository.
 
 ![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
 
 The Dashboard shows connection and battery status and can show more modules. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
 
-Under **Settings → PC Companion → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
+Under **Settings → PC App → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
 
 ### Set up the PC Companion on Windows
 
-On Windows 10 (1809 or newer) or 11, x64, download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the
-same release, verify the file and run it. It installs for your account without administrator rights,
-brings its own Python and Qt, and can add a firewall rule so the Frame can reach the companion. Then
-pair as in steps 2 and 3 above. For virtual monitors in **Monitors**, tick **Install virtual monitor support**. The
-[Windows installation guide](WINDOWS_INSTALL.md) covers each option, updates, uninstalling and
-troubleshooting.
+`FrameWork-PC-Setup.exe` installs FrameWork PC on Windows 10 (1809 or newer) or 11, x64. It brings its
+own Python and Qt and installs for your account. It needs administrator approval only for the two
+optional steps: the firewall rule and virtual monitor support. Everything in the PC app works on
+Windows, Monitors included.
+
+**Requirements.** The **OpenSSH Client**, to connect to the Frame. Windows 11 includes it. On Windows 10,
+add it under **Settings → Apps → Optional features → Add a feature**, then check `ssh -V` in a new
+PowerShell window. Keep the PC and the Frame on the same trusted private network.
+
+1. Download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the same release into one folder. In
+   PowerShell, from that folder, check the download; it prints `OK`:
+
+   ```powershell
+   $line = Select-String -Path SHA256SUMS -Pattern ' FrameWork-PC-Setup.exe$'
+   $expected = ($line.Line -split '\s+')[0]
+   if ((Get-FileHash FrameWork-PC-Setup.exe -Algorithm SHA256).Hash -eq $expected) { 'OK' } else { 'MISMATCH: do not run it' }
+   ```
+
+2. Run the setup. It is not code-signed, so SmartScreen may say it "protected your PC". Choose
+   **More info → Run anyway**, but only for a file whose checksum matched.
+3. Choose the options:
+   - **Start FrameWork PC in the tray when I sign in.** Change it later in
+     **Settings → PC App → This App → Start on Login**.
+   - **Let the Frame reach FrameWork PC on private networks.** Adds an inbound firewall rule for
+     TCP 47621 on private networks. Without it the app still works, but the Frame cannot send
+     screenshots, clipboard text or files to the PC. If Windows asks whether to allow **Python**
+     through the firewall, allow it on **Private networks** only.
+   - **Install virtual monitor support** (off unless ticked). Installs
+     [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 24.12.24, so
+     **Add Virtual Monitor** can make monitors that exist only in VR. The driver is signed by
+     SignPath Foundation; the setup trusts that certificate only while the driver installs. Without
+     it, Monitors shows your PC's own displays.
+4. Leave **Start FrameWork PC** ticked on the last page, then pair as in steps 2 and 3 above.
+
+FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC`. Settings, the pairing and logs
+are in `%LOCALAPPDATA%\framework-pc`, and your files in `Documents\FrameWork`. Updates from
+**Updates** install beside the running version, which keeps working until you choose **Restart
+FrameWork**; if an update fails partway, the version you had stays in use.
+
+To uninstall, open **Settings → Apps → Installed apps → FrameWork PC → Uninstall**. It removes the
+app, its sign-in entries and, after approval, the firewall rule and the virtual monitor driver. It
+asks whether to remove your settings and pairing too. `Documents\FrameWork` is always kept.
 
 ## Panel, apps and folders
 
@@ -110,7 +146,7 @@ On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as
 
 ## Modules and customization
 
-Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** shows the installed version and can exit FrameWork.
+Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** matches the PC app’s **About**: the installed version (with **Exit FrameWork**), the license and third-party notices to read in place, and where the source is.
 
 | Module | What it does |
 | --- | --- |
@@ -147,7 +183,7 @@ In **Utilities**:
 
 With SteamVR closed, open **Systems → Monitors** in the PC app. At the top of the page, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR**. **Default Frame Rate** there applies to monitors set to Auto. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. In the headset, the Monitors module's **Setup** group has the same two switches. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
-**Arrangement** shows the PC’s displays as KDE Plasma’s or Windows’ display settings place them, virtual monitors included. Drag a display beside another, for example your monitor in the middle with a virtual monitor on each side. Displays snap to each other’s edges and middles and never overlap. Where you let go over another display, the dashed outline shows where it will land. The pointer crosses from one display to the next where they meet. **Undo** puts back the last change. Click a display to choose it; for a monitor FrameWork shows, that also chooses it in the settings below. This works with SteamVR closed and the Frame away. On other Linux desktops, arrange displays in the desktop’s own settings.
+**Display Arrangement**, beside the Monitors settings where the other Systems tabs show their VR Preview, shows the PC’s displays as KDE Plasma’s or Windows’ display settings place them, virtual monitors included. Drag a display beside another, for example your monitor in the middle with a virtual monitor on each side. Displays snap to each other’s edges and middles and never overlap. Where you let go over another display, the dashed outline shows where it will land. The pointer crosses from one display to the next where they meet. **Undo** puts back the last change. Click a display to choose it; for a monitor FrameWork shows, that also chooses it in the settings beside it, and choosing a monitor there highlights it here. This works with SteamVR closed and the Frame away. On other Linux desktops, arrange displays in the desktop’s own settings.
 
 Use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
 
@@ -161,8 +197,8 @@ On Windows there is no sharing prompt: Monitors shows every display when SteamVR
 | --- | --- |
 | Frame layout, modules and theme | `~/.config/framework/layout.json` on the Frame. Configuration recovery uses a previous valid copy if available. |
 | Panel placement | `~/.config/framework/native_panel.json` on the Frame. Use **Reset Panel** to return to the default placement. |
-| PC Companion preferences | `~/.config/framework-pc/gui.json` on Linux. Use **Settings → PC Companion** to change them. |
-| User files | `~/Documents/FrameWork` on each device. Set the roots under **Settings → PC Companion → Folders**. |
+| PC Companion preferences | `~/.config/framework-pc/gui.json` on Linux. Use **Settings → PC App** to change them. |
+| User files | `~/Documents/FrameWork` on each device. Set the roots under **Settings → PC App → Folders**. |
 
 The default content directories are `Transfer`, `Logs`, `Boot_Videos`, `Splash_Images` and
 `Screenshots`, where applicable. Use **Back Up Configuration** or **Restore Backup** in PC
@@ -178,7 +214,7 @@ requests such as file transfers, clipboard sharing and health readings.
 
 ![The PC companion’s Updates page](images/updates.png)
 
-- On the PC, open **Updates** and choose **Stable** or **Beta**. **Check for Updates** compares the two installed versions separately. **What’s New** shows the changes for the offered version. A PC update stages its files before asking you to restart the app.
+- On the PC, open **Updates**: checking and the channel come first, then **Install FrameWork** on the Frame, then the installed versions. Choose **Stable** or **Beta**. **Check for Updates** compares the two installed versions separately. **What’s New** shows the changes for the offered version. A PC update stages its files before asking you to restart the app.
 - In the headset, open **Settings → Updates**. Check, download, then confirm the install. The FrameWork service restarts and the Panel reopens when ready.
 - If an update cannot be downloaded from the Frame, use the PC Companion or download the standalone installer from the release page.
 
@@ -191,6 +227,10 @@ requests such as file transfers, clipboard sharing and health readings.
 | Installer fails preflight | Read the reason it reports. Run it from the logged-in Frame Desktop Mode session as `steamos`. Keep Steam’s debugger on loopback. |
 | Monitors cannot capture or accept input | Check both Monitors switches and the desktop portal permissions. Verify the streaming session and see the Monitors requirements. |
 | A fan conflict is reported | Return to **Stock** and verify which service owns fan control before changing Cooling. |
+| Windows: the Frame cannot reach the PC | Check Windows Defender Firewall for an inbound rule allowing TCP 47621 on the **Private** profile, and that the network is set to **Private**. Run the setup again to add the rule. |
+| Windows: connecting to the Frame fails at once | Check `ssh -V` in PowerShell and add **OpenSSH Client** if it is missing. |
+| Windows: **Add Virtual Monitor** does nothing | Check that **Device Manager → Display adapters** lists **Virtual Display Driver**. If not, run the setup again with **Install virtual monitor support** ticked. |
+| Windows: a virtual monitor stays after SteamVR crashed | The next SteamVR session removes it, or turn it off in **Settings → System → Display**. |
 
 For an installed Frame, run these in the Frame terminal:
 
@@ -200,7 +240,7 @@ systemctl --user status framework.service --no-pager
 journalctl --user -u framework.service -b -n 80 --no-pager
 ```
 
-To stop it temporarily, run `systemctl --user stop framework.service`. Select **FrameWork** from the Frame’s app menu or run `systemctl --user start framework.service` to bring it back. On the PC, `systemctl --user status framework-pc.service framework-pc-gui.service` checks the companion and tray.
+To stop it temporarily, run `systemctl --user stop framework.service`. Select **FrameWork** from the Frame’s app menu or run `systemctl --user start framework.service` to bring it back. On a Linux PC, `systemctl --user status framework-pc.service framework-pc-gui.service` checks the companion and tray. On any PC, **Utilities → Pull Logs** collects the PC and Frame logs into a ZIP; the Windows setup writes its own log to `%TEMP%\Setup Log *.txt`.
 
 ### Remove FrameWork from the Frame
 

@@ -30,7 +30,10 @@
     if (pc.platform === 'windows') return;   // the capture that gets stuck is Linux's
     const stuck = capture.state === 'stuck';
     const restarting = repair.state === 'restarting';
+    // One group: prevention first, then what the capture is doing and the way back from a hang.
     group('Desktop Capture', () => {
+      switchSetting('Capture Protection', !!pc.prevention?.installed, enabled => tweakAction('set_desktop_fix', {enabled}),
+        {aria:'Keep SteamVR Status from taking focus', hint:'Keeps SteamVR Status from taking focus, which hangs the capture.'});
       const state = pcDesktopState(status);
       setting('Capture', node('span', state.text.replace(/^PC Desktop capture is /, '').replace(/^./, c => c.toUpperCase()),
         'fw-pill fw-' + state.kind), state.text);
@@ -46,10 +49,6 @@
       const hangs = capture.hangs_detected || 0;
       setting('Stuck Captures', node('span', String(hangs), 'fw-set-value'), hangs ? 'In Steam\'s current log, last on ' +
         new Date(capture.last_hang * 1000).toLocaleString() : "None in Steam's current log.");
-    });
-    group('', () => {
-      switchSetting('Capture Protection', !!pc.prevention?.installed, enabled => tweakAction('set_desktop_fix', {enabled}),
-        {aria:'Keep SteamVR Status from taking focus', hint:'Keeps SteamVR Status from taking focus, which hangs the capture.'});
     });
   }
   // ---- Controls: the aux button, knocks and headset taps (framework/controls.py) ----
@@ -131,13 +130,53 @@
   // ---- The PC's display arrangement (pc/desktop_layout.py), as KDE's and Windows' display settings
   // arrange it: drag a display beside another; it snaps to their edges and middles, and where it is
   // let go it lands touching one (never over one), as the outline shows while dragging. FrameBridge
-  // answers on the PC, so it works with the Frame away. ----
+  // answers on the PC, so it works with the Frame away. It is Monitors' preview, beside the
+  // settings pane (`page` 'arrangement'); the two share FrameWork's monitor names and the chosen
+  // monitor through frameworkShareMonitors (FrameBridge.shareMonitors). ----
   let desktopLayout=null,desktopLayoutBusy=false,desktopLayoutAt=0,desktopUndo=null,desktopSelected='',desktopDrag=null;
+  let desktopNames=[],desktopShared='';
+  const desktopPoll=setInterval(()=>{if(visible&&page==='arrangement'&&!desktopDrag&&Date.now()-desktopLayoutAt>4500)refreshDesktopLayout();},5000);
+  // The settings pane's names for the monitors it shows, [[x, y], id, name], with where they are on the desktop.
+  function desktopNamesFromStatus(){
+    const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],names=[];
+    for(const kind of ['physical','virtual']){
+      let n=0;
+      for(const saved of conf){
+        const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
+        n++;if(Array.isArray(item.desktop_position))names.push([item.desktop_position.slice(0,2),saved.id,(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n]);
+      }
+    }
+    return names;
+  }
+  function shareMonitors(){
+    if(!desktopControls)return;
+    const message=JSON.stringify({names:desktopNamesFromStatus(),selected:screensSelected||''});
+    if(message===desktopShared)return;
+    desktopShared=message;window.frameworkShareMonitors?.(message);
+  }
+  // From the other view: the names and choice (to the preview), or a display chosen on the map (to the settings).
+  function receiveMonitors(raw){
+    let value;try{value=JSON.parse(raw);}catch(_){return;}
+    if(!value||typeof value!=='object')return;
+    if(desktopPreview){
+      if(Array.isArray(value.names))desktopNames=value.names.filter(n=>Array.isArray(n)&&Array.isArray(n[0])&&typeof n[1]==='string'&&typeof n[2]==='string');
+      if(typeof value.selected==='string'&&value.selected!==screensSelected){
+        screensSelected=value.selected;
+        const at=desktopNames.find(n=>n[1]===value.selected)?.[0];
+        const d=at&&desktopLayout?.displays?.find(e=>e.x===at[0]&&e.y===at[1]);if(d)desktopSelected=d.id;
+      }
+      if(visible&&page==='arrangement'&&!desktopDrag)render();
+    }else if(desktopControls&&value.ask){desktopShared='';shareMonitors();
+    }else if(desktopControls&&typeof value.selected==='string'&&value.selected&&value.selected!==screensSelected){
+      screensSelected=value.selected;screensPickerOpen=false;screensResolutionOpen=false;
+      if(visible&&page==='screens')render();
+    }
+  }
   async function refreshDesktopLayout(){
     if(desktopLayoutBusy)return;desktopLayoutBusy=true;desktopLayoutAt=Date.now();
     const reply=await call('pc_desktop_layout',{},10000);desktopLayoutBusy=false;
     desktopLayout=reply.ok?reply.value:{available:false,note:reply.error||'This PC’s displays could not be read',displays:[]};
-    if(visible&&page==='screens')render();
+    if(visible&&page==='arrangement'&&!desktopDrag&&replyChanged('desktop',desktopLayout))render();
   }
   async function arrangeDesktop(positions,undo){
     desktopLayoutBusy=true;
@@ -184,31 +223,27 @@
   }
   function renderArrangement(){
     if(!desktopLayoutBusy&&!desktopDrag&&Date.now()-desktopLayoutAt>5000)refreshDesktopLayout();
-    group('Arrangement',()=>{
+    leadGroup('Arrangement',()=>{
       if(!desktopLayout){block(node('p','Reading this PC’s displays…','fw-muted'));return;}
       if(!desktopLayout.available||!desktopLayout.displays?.length){block(node('p',desktopLayout.note||'No displays found.','fw-muted'));return;}
       const displays=desktopLayout.displays.map(d=>({...d}));
       // FrameWork's names for the displays it shows (matched by where they are on the desktop).
-      const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],named=new Map();
-      for(const kind of ['physical','virtual']){
-        let n=0;
-        for(const saved of conf){
-          const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
-          n++;if(Array.isArray(item.desktop_position))named.set(item.desktop_position.join(','),{id:saved.id,name:(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n});
-        }
-      }
+      const named=new Map(desktopNames.map(([at,id,name])=>[at.join(','),{id,name}]));
       const known=d=>named.get(d.x+','+d.y);
       // Virtual displays FrameWork has not named (SteamVR off): numbered left to right.
       const virtuals=displays.filter(d=>d.kind==='virtual').sort((a,b)=>a.x-b.x||a.y-b.y).map(d=>d.id);
       const fallback=d=>d.kind==='virtual'?'Virtual display'+(virtuals.length>1?' '+(virtuals.indexOf(d.id)+1):''):d.name;
       if(!displays.some(d=>d.id===desktopSelected))desktopSelected=(displays.find(d=>known(d)?.id===screensSelected)||displays.find(d=>d.primary)||displays[0]).id;
-      // The view: every display and room round them to drag into, at least a third as tall as wide.
+      // The view: every display and room round them to drag into, as tall as the pane leaves room
+      // for under the line below it.
       let x0=Math.min(...displays.map(d=>d.x)),y0=Math.min(...displays.map(d=>d.y));
       let x1=Math.max(...displays.map(d=>d.x+d.width)),y1=Math.max(...displays.map(d=>d.y+d.height));
       const widest=Math.max(...displays.map(d=>d.width)),tallest=Math.max(...displays.map(d=>d.height));
-      x0-=widest*0.45;x1+=widest*0.45;y0-=tallest*0.3;y1+=tallest*0.3;
-      if((y1-y0)<(x1-x0)*0.25){const grow=((x1-x0)*0.25-(y1-y0))/2;y0-=grow;y1+=grow;}
-      if((y1-y0)>(x1-x0)*0.45){const grow=((y1-y0)/0.45-(x1-x0))/2;x0-=grow;x1+=grow;}
+      x0-=widest*0.2;x1+=widest*0.2;y0-=tallest*0.3;y1+=tallest*0.3;
+      const room=(window.innerHeight||0)-130,across=(content?.clientWidth||window.innerWidth||0)-40;
+      const shape=room>0&&across>0?Math.max(0.3,Math.min(1.1,room/across)):0.45;
+      if((y1-y0)<(x1-x0)*shape){const grow=((x1-x0)*shape-(y1-y0))/2;y0-=grow;y1+=grow;}
+      if((y1-y0)>(x1-x0)*shape){const grow=((y1-y0)/shape-(x1-x0))/2;x0-=grow;x1+=grow;}
       const vw=x1-x0,vh=y1-y0,u=vw/640;   // u: about a pixel of the drawing
       const svg=svgNode('svg',{viewBox:`${x0} ${y0} ${vw} ${vh}`,class:'fw-desk-map',role:'group',
         'aria-label':'Display arrangement: drag a display to move it'});
@@ -233,7 +268,8 @@
         append(g,box,text(-size*0.55,label,{'font-size':size,'font-weight':700}),
           text(size*0.75,`${d.pixels[0]} × ${d.pixels[1]}`+(d.kind==='physical'&&known(d)?' · '+d.name:''),{'font-size':size*0.72,fill:'var(--fw-inactive)'}));
         if(d.primary)g.appendChild(text(d.height/2-size*0.95,'Primary',{'font-size':size*0.66,fill:'var(--fw-accent)','font-weight':700}));
-        const choose=()=>{desktopSelected=d.id;const id=known(d)?.id;if(id&&id!==screensSelected){screensSelected=id;screensPickerOpen=false;}render();};
+        const choose=()=>{desktopSelected=d.id;const id=known(d)?.id;
+          if(id&&id!==screensSelected){screensSelected=id;window.frameworkShareMonitors?.(JSON.stringify({selected:id}));}render();};
         g.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault?.();choose();}});
         g.addEventListener('pointerdown',event=>{
           const at=pointerAt(event);if(event.button!==0||!at||desktopDrag||desktopLayoutBusy)return;
@@ -301,7 +337,7 @@
   function renderScreens() {
     if (desktopControls) {
       renderMonitorSetup();
-      renderArrangement();
+      shareMonitors();
       if (!screensEnabled() || frameOffline) return;
     } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
@@ -312,6 +348,7 @@
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
     const monitors=(conf.screens||[]).filter(s=>current.has(s.id));
     if(!monitors.some(s=>s.id===screensSelected))screensSelected=monitors[0]?.id||null;
+    shareMonitors();
     const name=id=>{
       const item=current.get(id),same=monitors.filter(s=>current.get(s.id)?.kind===item?.kind);
       return item?(item.kind==='virtual'?'Virtual Monitor ':'Monitor ')+(same.findIndex(s=>s.id===id)+1):'Unavailable monitor';

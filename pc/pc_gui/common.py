@@ -117,6 +117,10 @@ DASHBOARD_READINGS = {
 }
 
 
+# A divider goes above these readings: Diagnostics' load, storage and temperature groups.
+DASHBOARD_BREAKS = {'diagnostics': ('system_disk', 'cpu_temp')}
+
+
 # Connections and Desktop Capture were fixed cards before dashboard layout version 2; they are
 # widgets like the rest now, on the Dashboard by default and removable.
 DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
@@ -460,3 +464,22 @@ def frame_state_serial(reply):
     value = reply.get('value') if isinstance(reply, dict) else None
     serial = value.get('state_serial') if isinstance(value, dict) else None
     return serial if isinstance(serial, int) and not isinstance(serial, bool) else None
+
+
+# FrameWork's licence and the third-party notices, as shipped with the app (the repository is not
+# always public, so About shows these copies): beside the app on Windows (LICENSE.txt), one folder
+# up (or in docs/) in a source tree or the AppImage, and in the installed companion's folder on Linux.
+COPYRIGHT = 'Copyright © 2026 ZoliSoft'
+LICENSE_SUMMARY = 'GNU General Public License, version 3 or later.'
+LEGAL_FILES = {'license': ('LICENSE', 'LICENSE.txt'), 'notices': ('THIRD_PARTY_NOTICES.md',)}
+
+
+def legal_text(which):
+    """The bundled licence ('license') or third-party notices ('notices'), or None when missing."""
+    for folder in (HERE, HERE.parent, HERE.parent / 'docs'):
+        for name in LEGAL_FILES.get(which, ()):
+            try:
+                return (folder / name).read_text('utf-8')
+            except (OSError, UnicodeDecodeError):
+                continue
+    return None

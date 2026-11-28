@@ -1,7 +1,7 @@
 # Third-party notices
 
-FrameWork itself is licensed under the GNU General Public License, version 3 or later
-([LICENSE](LICENSE)). The parts below keep their own licences.
+FrameWork is Copyright © 2026 ZoliSoft, licensed under the GNU General Public License, version 3
+or later ([LICENSE](LICENSE)). The parts below keep their own licences.
 
 ## Also used
 

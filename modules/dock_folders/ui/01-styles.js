@@ -86,10 +86,11 @@
   #framework-main .fw-body.fw-sliding .fw-content{transform:translateX(var(--fw-slide,0px))}
   #framework-main .fw-body.fw-sliding .fw-rail{position:relative;z-index:1}
   #framework-main .fw-body.fw-module-closed .fw-rail{border-left:0}
-  #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail{display:none}
+  #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail,#framework-main.fw-arrangement-view .fw-rail{display:none}
   #framework-main .fw-visor-map{display:block;width:100%;height:auto;margin:2px 0 6px}
   #framework-main .fw-visor-map text{font-family:inherit}
   #framework-main .fw-desk-map{display:block;width:100%;height:auto;max-height:340px;margin:6px 0 2px;touch-action:none;user-select:none}
+  #framework-main.fw-arrangement-view .fw-desk-map{max-height:none;margin-top:0}
   #framework-main .fw-desk-map text{font-family:inherit;pointer-events:none}
   #framework-main .fw-desk-display:focus{outline:none}
   #framework-main .fw-desk-display:focus-visible rect{stroke:var(--fw-focus,var(--fw-accent))}
@@ -699,6 +700,7 @@
   #framework-main .fw-chevron.fw-chevron-side.fw-open{transform:rotate(45deg);margin:-3px 4px 0 0}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
+  #framework-main .fw-legal{max-height:420px;font-size:.85em}
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
   #framework-main .fw-about .fw-set-text{gap:0}
   `;

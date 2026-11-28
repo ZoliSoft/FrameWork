@@ -150,6 +150,28 @@ class PcGuiTests(unittest.TestCase):
         self.assertNotIn(main, threads, 'the work runs off the window thread')
         self.assertEqual({r[2] for r in replies}, {main}, 'the reply comes back on it')
 
+    def test_about_shows_the_license_shipped_with_the_app(self):
+        from pc_gui.common import COPYRIGHT, legal_text
+        self.assertIn('GNU GENERAL PUBLIC LICENSE', legal_text('license'))
+        self.assertIn(COPYRIGHT, legal_text('notices'))
+        self.assertIsNone(legal_text('passwd'))
+
+    def test_monitor_names_pass_between_the_settings_pane_and_the_arrangement(self):
+        """Systems → Monitors: the settings pane and the arrangement beside it tell each other only."""
+        from PySide6.QtCore import QObject
+        ran = {'controls': [], 'preview': []}
+        view = lambda role: SimpleNamespace(page=lambda: SimpleNamespace(runJavaScript=ran[role].append))  # noqa: E731
+        window = SimpleNamespace(frame_view=view('controls'), preview_view=view('preview'))
+        holder = QObject()
+        bridge = FrameBridge.__new__(FrameBridge)
+        QObject.__init__(bridge, holder)
+        bridge.window, bridge.view = window, window.frame_view
+        bridge.shareMonitors('{"selected":"monitor-0"}')
+        self.assertEqual(ran['controls'], [])
+        self.assertEqual(ran['preview'], ['window.FrameWorkUI?.shareMonitors?.(' + json.dumps('{"selected":"monitor-0"}') + ')'])
+        bridge.shareMonitors('x' * 20000)
+        self.assertEqual(len(ran['preview']), 1, 'an oversized message goes nowhere')
+
     def test_dropdowns_and_menus_are_rounded_and_drop_below_their_button(self):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QWidget
@@ -439,7 +461,7 @@ class PcGuiTests(unittest.TestCase):
                     self.assertFalse(rows['both'][0].visible or fake.both_update_button.visible)
                     for target in fake.update_targets:
                         self.assertTrue(rows[target][0].visible)
-                        self.assertTrue(rows[target][1].text.startswith(('Frame' if target == 'frame' else 'PC Companion') + ' update'))
+                        self.assertTrue(rows[target][1].text.startswith(('Frame' if target == 'frame' else 'PC App') + ' update'))
                 Window.dismiss_update(SimpleNamespace(latest_release=fake.latest_release, dismissed_update=fake.dismissed_update,
                                                       _save_settings=lambda: None,
                                                       _refresh_update_offer=lambda: Window._refresh_update_offer(fake)),
@@ -616,7 +638,7 @@ class PcGuiTests(unittest.TestCase):
                                       readAllStandardOutput=lambda: b'')
             dialog.process = process
             dialog._finished(process, 1, None, live=True)
-            self.assertIn('FrameWork is updated on the Frame, but the PC companion update stopped', dialog.state.text())
+            self.assertIn('FrameWork is updated on the Frame, but the PC app update stopped', dialog.state.text())
             before = len(calls)
             dialog.check()
             self.assertEqual(calls[before][0], 'bash')
@@ -625,7 +647,7 @@ class PcGuiTests(unittest.TestCase):
             with patch('pc_gui.install_dialog.QTimer.singleShot', lambda ms, fn: timers.append(fn)):
                 calls[-1][2]()
             self.assertEqual(dialog.progress.value(), 8)
-            self.assertIn('FrameWork 1.0.29 is running on the Frame. PC companion 1.0.29 installed. Choose Restart FrameWork',
+            self.assertIn('FrameWork 1.0.29 is running on the Frame. PC App 1.0.29 installed. Choose Restart FrameWork',
                           dialog.state.text())
             self.assertEqual(timers, [])
             self.assertFalse(dialog.restart_button.isHidden())

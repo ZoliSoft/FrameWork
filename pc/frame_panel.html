@@ -40,6 +40,7 @@
       window.frameworkCall = payload => bridge.request(payload);
       window.frameworkPreviewMirror = enabled => bridge.previewMirror(enabled);
       window.frameworkSelectBracer = which => bridge.selectBracer(which);
+      window.frameworkShareMonitors = message => bridge.shareMonitors(String(message));
       const previews = new Map();
       window.frameworkPreview = (movie, callback) => {
         previews.set(movie.id, callback);

@@ -108,10 +108,11 @@
   #framework-main .fw-body.fw-sliding .fw-content{transform:translateX(var(--fw-slide,0px))}
   #framework-main .fw-body.fw-sliding .fw-rail{position:relative;z-index:1}
   #framework-main .fw-body.fw-module-closed .fw-rail{border-left:0}
-  #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail{display:none}
+  #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail,#framework-main.fw-arrangement-view .fw-rail{display:none}
   #framework-main .fw-visor-map{display:block;width:100%;height:auto;margin:2px 0 6px}
   #framework-main .fw-visor-map text{font-family:inherit}
   #framework-main .fw-desk-map{display:block;width:100%;height:auto;max-height:340px;margin:6px 0 2px;touch-action:none;user-select:none}
+  #framework-main.fw-arrangement-view .fw-desk-map{max-height:none;margin-top:0}
   #framework-main .fw-desk-map text{font-family:inherit;pointer-events:none}
   #framework-main .fw-desk-display:focus{outline:none}
   #framework-main .fw-desk-display:focus-visible rect{stroke:var(--fw-focus,var(--fw-accent))}
@@ -721,6 +722,7 @@
   #framework-main .fw-chevron.fw-chevron-side.fw-open{transform:rotate(45deg);margin:-3px 4px 0 0}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
+  #framework-main .fw-legal{max-height:420px;font-size:.85em}
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
   #framework-main .fw-about .fw-set-text{gap:0}
   `;
@@ -1295,7 +1297,7 @@
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
-    if (!desktopControls) return page === 'bracer' || page === 'visor';
+    if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
     return ['bracer', 'screens', 'manage', 'tweaks'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
@@ -3230,7 +3232,10 @@
     if (pc.platform === 'windows') return;   // the capture that gets stuck is Linux's
     const stuck = capture.state === 'stuck';
     const restarting = repair.state === 'restarting';
+    // One group: prevention first, then what the capture is doing and the way back from a hang.
     group('Desktop Capture', () => {
+      switchSetting('Capture Protection', !!pc.prevention?.installed, enabled => tweakAction('set_desktop_fix', {enabled}),
+        {aria:'Keep SteamVR Status from taking focus', hint:'Keeps SteamVR Status from taking focus, which hangs the capture.'});
       const state = pcDesktopState(status);
       setting('Capture', node('span', state.text.replace(/^PC Desktop capture is /, '').replace(/^./, c => c.toUpperCase()),
         'fw-pill fw-' + state.kind), state.text);
@@ -3246,10 +3251,6 @@
       const hangs = capture.hangs_detected || 0;
       setting('Stuck Captures', node('span', String(hangs), 'fw-set-value'), hangs ? 'In Steam\'s current log, last on ' +
         new Date(capture.last_hang * 1000).toLocaleString() : "None in Steam's current log.");
-    });
-    group('', () => {
-      switchSetting('Capture Protection', !!pc.prevention?.installed, enabled => tweakAction('set_desktop_fix', {enabled}),
-        {aria:'Keep SteamVR Status from taking focus', hint:'Keeps SteamVR Status from taking focus, which hangs the capture.'});
     });
   }
   // ---- Controls: the aux button, knocks and headset taps (framework/controls.py) ----
@@ -3331,13 +3332,53 @@
   // ---- The PC's display arrangement (pc/desktop_layout.py), as KDE's and Windows' display settings
   // arrange it: drag a display beside another; it snaps to their edges and middles, and where it is
   // let go it lands touching one (never over one), as the outline shows while dragging. FrameBridge
-  // answers on the PC, so it works with the Frame away. ----
+  // answers on the PC, so it works with the Frame away. It is Monitors' preview, beside the
+  // settings pane (`page` 'arrangement'); the two share FrameWork's monitor names and the chosen
+  // monitor through frameworkShareMonitors (FrameBridge.shareMonitors). ----
   let desktopLayout=null,desktopLayoutBusy=false,desktopLayoutAt=0,desktopUndo=null,desktopSelected='',desktopDrag=null;
+  let desktopNames=[],desktopShared='';
+  const desktopPoll=setInterval(()=>{if(visible&&page==='arrangement'&&!desktopDrag&&Date.now()-desktopLayoutAt>4500)refreshDesktopLayout();},5000);
+  // The settings pane's names for the monitors it shows, [[x, y], id, name], with where they are on the desktop.
+  function desktopNamesFromStatus(){
+    const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],names=[];
+    for(const kind of ['physical','virtual']){
+      let n=0;
+      for(const saved of conf){
+        const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
+        n++;if(Array.isArray(item.desktop_position))names.push([item.desktop_position.slice(0,2),saved.id,(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n]);
+      }
+    }
+    return names;
+  }
+  function shareMonitors(){
+    if(!desktopControls)return;
+    const message=JSON.stringify({names:desktopNamesFromStatus(),selected:screensSelected||''});
+    if(message===desktopShared)return;
+    desktopShared=message;window.frameworkShareMonitors?.(message);
+  }
+  // From the other view: the names and choice (to the preview), or a display chosen on the map (to the settings).
+  function receiveMonitors(raw){
+    let value;try{value=JSON.parse(raw);}catch(_){return;}
+    if(!value||typeof value!=='object')return;
+    if(desktopPreview){
+      if(Array.isArray(value.names))desktopNames=value.names.filter(n=>Array.isArray(n)&&Array.isArray(n[0])&&typeof n[1]==='string'&&typeof n[2]==='string');
+      if(typeof value.selected==='string'&&value.selected!==screensSelected){
+        screensSelected=value.selected;
+        const at=desktopNames.find(n=>n[1]===value.selected)?.[0];
+        const d=at&&desktopLayout?.displays?.find(e=>e.x===at[0]&&e.y===at[1]);if(d)desktopSelected=d.id;
+      }
+      if(visible&&page==='arrangement'&&!desktopDrag)render();
+    }else if(desktopControls&&value.ask){desktopShared='';shareMonitors();
+    }else if(desktopControls&&typeof value.selected==='string'&&value.selected&&value.selected!==screensSelected){
+      screensSelected=value.selected;screensPickerOpen=false;screensResolutionOpen=false;
+      if(visible&&page==='screens')render();
+    }
+  }
   async function refreshDesktopLayout(){
     if(desktopLayoutBusy)return;desktopLayoutBusy=true;desktopLayoutAt=Date.now();
     const reply=await call('pc_desktop_layout',{},10000);desktopLayoutBusy=false;
     desktopLayout=reply.ok?reply.value:{available:false,note:reply.error||'This PC’s displays could not be read',displays:[]};
-    if(visible&&page==='screens')render();
+    if(visible&&page==='arrangement'&&!desktopDrag&&replyChanged('desktop',desktopLayout))render();
   }
   async function arrangeDesktop(positions,undo){
     desktopLayoutBusy=true;
@@ -3384,31 +3425,27 @@
   }
   function renderArrangement(){
     if(!desktopLayoutBusy&&!desktopDrag&&Date.now()-desktopLayoutAt>5000)refreshDesktopLayout();
-    group('Arrangement',()=>{
+    leadGroup('Arrangement',()=>{
       if(!desktopLayout){block(node('p','Reading this PC’s displays…','fw-muted'));return;}
       if(!desktopLayout.available||!desktopLayout.displays?.length){block(node('p',desktopLayout.note||'No displays found.','fw-muted'));return;}
       const displays=desktopLayout.displays.map(d=>({...d}));
       // FrameWork's names for the displays it shows (matched by where they are on the desktop).
-      const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],named=new Map();
-      for(const kind of ['physical','virtual']){
-        let n=0;
-        for(const saved of conf){
-          const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
-          n++;if(Array.isArray(item.desktop_position))named.set(item.desktop_position.join(','),{id:saved.id,name:(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n});
-        }
-      }
+      const named=new Map(desktopNames.map(([at,id,name])=>[at.join(','),{id,name}]));
       const known=d=>named.get(d.x+','+d.y);
       // Virtual displays FrameWork has not named (SteamVR off): numbered left to right.
       const virtuals=displays.filter(d=>d.kind==='virtual').sort((a,b)=>a.x-b.x||a.y-b.y).map(d=>d.id);
       const fallback=d=>d.kind==='virtual'?'Virtual display'+(virtuals.length>1?' '+(virtuals.indexOf(d.id)+1):''):d.name;
       if(!displays.some(d=>d.id===desktopSelected))desktopSelected=(displays.find(d=>known(d)?.id===screensSelected)||displays.find(d=>d.primary)||displays[0]).id;
-      // The view: every display and room round them to drag into, at least a third as tall as wide.
+      // The view: every display and room round them to drag into, as tall as the pane leaves room
+      // for under the line below it.
       let x0=Math.min(...displays.map(d=>d.x)),y0=Math.min(...displays.map(d=>d.y));
       let x1=Math.max(...displays.map(d=>d.x+d.width)),y1=Math.max(...displays.map(d=>d.y+d.height));
       const widest=Math.max(...displays.map(d=>d.width)),tallest=Math.max(...displays.map(d=>d.height));
-      x0-=widest*0.45;x1+=widest*0.45;y0-=tallest*0.3;y1+=tallest*0.3;
-      if((y1-y0)<(x1-x0)*0.25){const grow=((x1-x0)*0.25-(y1-y0))/2;y0-=grow;y1+=grow;}
-      if((y1-y0)>(x1-x0)*0.45){const grow=((y1-y0)/0.45-(x1-x0))/2;x0-=grow;x1+=grow;}
+      x0-=widest*0.2;x1+=widest*0.2;y0-=tallest*0.3;y1+=tallest*0.3;
+      const room=(window.innerHeight||0)-130,across=(content?.clientWidth||window.innerWidth||0)-40;
+      const shape=room>0&&across>0?Math.max(0.3,Math.min(1.1,room/across)):0.45;
+      if((y1-y0)<(x1-x0)*shape){const grow=((x1-x0)*shape-(y1-y0))/2;y0-=grow;y1+=grow;}
+      if((y1-y0)>(x1-x0)*shape){const grow=((y1-y0)/shape-(x1-x0))/2;x0-=grow;x1+=grow;}
       const vw=x1-x0,vh=y1-y0,u=vw/640;   // u: about a pixel of the drawing
       const svg=svgNode('svg',{viewBox:`${x0} ${y0} ${vw} ${vh}`,class:'fw-desk-map',role:'group',
         'aria-label':'Display arrangement: drag a display to move it'});
@@ -3433,7 +3470,8 @@
         append(g,box,text(-size*0.55,label,{'font-size':size,'font-weight':700}),
           text(size*0.75,`${d.pixels[0]} × ${d.pixels[1]}`+(d.kind==='physical'&&known(d)?' · '+d.name:''),{'font-size':size*0.72,fill:'var(--fw-inactive)'}));
         if(d.primary)g.appendChild(text(d.height/2-size*0.95,'Primary',{'font-size':size*0.66,fill:'var(--fw-accent)','font-weight':700}));
-        const choose=()=>{desktopSelected=d.id;const id=known(d)?.id;if(id&&id!==screensSelected){screensSelected=id;screensPickerOpen=false;}render();};
+        const choose=()=>{desktopSelected=d.id;const id=known(d)?.id;
+          if(id&&id!==screensSelected){screensSelected=id;window.frameworkShareMonitors?.(JSON.stringify({selected:id}));}render();};
         g.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault?.();choose();}});
         g.addEventListener('pointerdown',event=>{
           const at=pointerAt(event);if(event.button!==0||!at||desktopDrag||desktopLayoutBusy)return;
@@ -3501,7 +3539,7 @@
   function renderScreens() {
     if (desktopControls) {
       renderMonitorSetup();
-      renderArrangement();
+      shareMonitors();
       if (!screensEnabled() || frameOffline) return;
     } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
@@ -3512,6 +3550,7 @@
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
     const monitors=(conf.screens||[]).filter(s=>current.has(s.id));
     if(!monitors.some(s=>s.id===screensSelected))screensSelected=monitors[0]?.id||null;
+    shareMonitors();
     const name=id=>{
       const item=current.get(id),same=monitors.filter(s=>current.get(s.id)?.kind===item?.kind);
       return item?(item.kind==='virtual'?'Virtual Monitor ':'Monitor ')+(same.findIndex(s=>s.id===id)+1):'Unavailable monitor';
@@ -3961,15 +4000,16 @@
       if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
         {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
-    if(section==='integrations')group('VRChat Mute',()=>{
+    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
-      setting('OSC Destination',null,'Auto uses the paired PC. Enable OSC in VRChat to use the mute action.');
+      setting('OSC Destination',null,'Address and port. Auto uses the paired PC. Enable OSC in VRChat to use the mute action.');
       block(fieldRow(host,port,saveButton('Save VRChat address',()=>controlsRequest('set_controls',
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
-    });
+    }
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and the VRChat and OSC integrations.
+  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
     else{
@@ -3979,13 +4019,15 @@
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
     renderControlIntegration('screenshots');
-    renderControlIntegration('integrations');
-    if(!tweaksStatus)return;
-    const {pc,pcReason,pcLocked}=vrContext();
-    group('OSC Tracking',()=>{
-      vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
-      if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
-    },pcLocked?'Available while streaming':'');
+    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
+    const vr=tweaksStatus?vrContext():null;
+    group('OSC',()=>{
+      renderControlIntegration('integrations');
+      if(!vr)return;
+      vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
+        (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
+      if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
+    });
   }
   // ── ui/14-devices.js ──
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
@@ -5639,13 +5681,6 @@
       statusBanner('on', 'Installing FrameWork ' + last.tag.replace(/^v/, ''), 'FrameWork restarts when it has finished; the Panel closes and comes back. SteamVR keeps running.');
     else if (last?.state === 'failed')
       statusBanner('off', 'FrameWork ' + last.tag.replace(/^v/, '') + ' was not installed', (last.log || '').trim().split('\n').slice(-3).join(' '));
-    group('FrameWork', () => {
-      setting('Installed', node('span', u.version, 'fw-set-value'),
-        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The version running on this Frame.');
-      setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
-        channel => frameUpdateAction('frame_update_channel', {channel}), busy),
-        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
-    });
     group('Updates', () => {
       const latest = check.latest ? check.latest.replace(/^v/, '') : '';
       const said = u.busy === 'checking' ? 'Checking GitHub…' : u.busy === 'downloading' ? (u.step || 'Downloading…') :
@@ -5674,14 +5709,38 @@
         setting("What's New", toggle, 'What changed since ' + u.version + '.');
         if (frameNotesOpen) block(node('pre', check.notes.replace(/^#+ /gm, ''), 'fw-notes'));
       }
+      setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
+        channel => frameUpdateAction('frame_update_channel', {channel}), busy),
+        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
     });
+    // As the PC app's Updates tab has them: what to do first, the versions after.
+    group('Versions', () => {
+      setting('This Frame', node('span', u.version, 'fw-set-value'),
+        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The FrameWork version running on this Frame.');
+    });
+  }
+  // About's licence and third-party notices: one open at a time, read once from the Frame (or, in
+  // the PC app, from its own copies).
+  const FRAMEWORK_COPYRIGHT = 'Copyright © 2026 ZoliSoft', FRAMEWORK_REPO = 'github.com/ZoliSoft/FrameWork';
+  let legalOpen = '', legalText = '', legalBusy = false;
+  const legalCache = new Map();
+  async function showLegal(which) {
+    if (legalOpen === which) { legalOpen = ''; render(); return; }
+    legalOpen = which; legalText = legalCache.get(which) || '';
+    if (legalText) { render(); return; }
+    legalBusy = true; render();
+    const reply = await call('license_text', {which});
+    legalBusy = false;
+    if (reply.ok && typeof reply.value?.text === 'string') { legalCache.set(which, reply.value.text); if (legalOpen === which) legalText = reply.value.text; }
+    else if (legalOpen === which) { legalOpen = ''; setError(reply.error || 'The license could not be read'); return; }
+    render();
   }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
     const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
-    // Controls there, and folders, backups and the capture service under Settings → PC Companion.
+    // Controls there, and folders, backups and the capture service under Settings → PC App.
     const pcSettings=desktopControls&&!desktopPanelSetup;
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
@@ -5689,7 +5748,7 @@
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
     if(pcSettings)block(node('p','The Panel (with the modules it offers), Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
-      'Folders and backups are in Settings → PC Companion.','fw-muted'));
+      'Folders and backups are in Settings → PC App.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -5797,13 +5856,21 @@
       }
     }
     if (tab === 'about') {
-      group('About', () => {
-        const about = append(node('div', null, 'fw-about'), append(node('span', null, 'fw-set-text'),
-          node('span', 'FrameWork ' + (snapshot.version || ''), 'fw-set-label'),
-          node('span', window.FrameWorkDesktop ? 'Showing the Frame’s settings from this PC' : 'Running on this Frame', 'fw-set-hint')));
-        about.appendChild(action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
-          () => { exitConfirm = true; render(); }, 'fw-danger'));
-        content.appendChild(about);
+      // As the PC app's About has it: the version, the licence and notices (the copies installed
+      // with FrameWork, read with license_text), and where the source is.
+      group('FrameWork', () => {
+        setting('Frame', action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
+          () => { exitConfirm = true; render(); }, 'fw-danger'), 'FrameWork ' + (snapshot.version || '') + ' is installed on this Frame.');
+        const reader = (which, label) => {
+          const button = action(label, () => showLegal(which), legalOpen === which ? 'fw-swatch-button fw-on' : 'fw-swatch-button', legalBusy);
+          button.appendChild(chevron(legalOpen === which));
+          button.setAttribute('aria-expanded', String(legalOpen === which));
+          return button;
+        };
+        setting('License', line(reader('license', 'License'), reader('notices', 'Third-Party Notices')),
+          'GNU General Public License, version 3 or later. ' + FRAMEWORK_COPYRIGHT + '.', {stack:true});
+        if (legalOpen) block(node('pre', legalText || (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal'));
+        setting('GitHub', node('span', FRAMEWORK_REPO, 'fw-set-value'), 'Source code and releases');
       });
     }
     if (exitConfirm) {
@@ -5811,7 +5878,7 @@
       const confirm = node('div', null, 'fw-confirm');
       confirm.setAttribute('role', 'alertdialog'); confirm.setAttribute('aria-label', 'Exit FrameWork?');
       append(confirm, node('p', window.FrameWorkDesktop ?
-        'Close FrameWork on the Frame until the next login or manual start? The PC companion stays open.' :
+        'Close FrameWork on the Frame until the next login or manual start? The PC app stays open.' :
         'Close FrameWork until the next login or manual start?'),
         line(action('Cancel', () => { exitConfirm = false; render(); }),
           action('Exit', async () => { await request('exit_framework'); }, 'fw-danger')));
@@ -6566,6 +6633,8 @@
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
   // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
   // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').
+  // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
+  const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
     if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
     if (view === 'screens' && desktopControls) { openPage('screens'); return; }
@@ -6573,12 +6642,14 @@
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }
     desktopPanelSetup = false;
-    if (view === 'bracer' || view === 'visor') {
+    if (view === 'screens') view = 'arrangement';
+    if (OWN_VIEWS.includes(view)) {
       if (page === view) return;
-      if (page !== 'bracer' && page !== 'visor') panelPage = page;
+      if (!OWN_VIEWS.includes(page)) panelPage = page;
       leavePage(); page = view; setModuleClosed(false); error = ''; wristResetConfirm = false;
       visible = true; render(); if (view === 'bracer') refreshBracer();
-    } else if (page === 'bracer' || page === 'visor') {
+      if (view === 'arrangement') { refreshDesktopLayout(); window.frameworkShareMonitors?.('{"ask":true}'); }
+    } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
       if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) page = panelPage;
@@ -6591,7 +6662,7 @@
   let bracerResize = 0;
   window.addEventListener?.('resize', () => {
     clearTimeout(bracerResize);
-    bracerResize = setTimeout(() => { if (!stopped && page === 'bracer' && visible) render(); }, 150);
+    bracerResize = setTimeout(() => { if (!stopped && (page === 'bracer' || page === 'arrangement') && visible && !desktopDrag) render(); }, 150);
   });
   // While the Bracer view is up, its live state (shown, open, tracked) is asked for every few seconds.
   function syncBracerPoll() {
@@ -6825,12 +6896,12 @@
     syncBracerPoll();
     // The Visor's own Panel stands alone: the Command Bar is the Visor's own module there.
     const withStrip = !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
-      ((page !== 'bracer' && page !== 'visor') || visorBarView);
+      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
       ((visorPanelView ? visorPanelSide : snapshot?.config?.modules?.dock_folders?.nav_side) === 'left' ? ' fw-nav-left' : '') +
-      (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : '');
+      (page === 'bracer' ? ' fw-bracer-view' : page === 'visor' ? ' fw-visor-view' : page === 'arrangement' ? ' fw-arrangement-view' : '');
     if (panel.className !== panelClass) panel.className = panelClass;
     // The bar and the body stay in place across renders (only what changed in them is redrawn);
     // dialogs and the rest go.
@@ -6971,6 +7042,8 @@
       updateDiagnosticsTime();
       content.appendChild(node('div', null, 'fw-home-divider'));
     }
+    // The PC's own displays: shown with the Frame away too.
+    if (page === 'arrangement') { renderArrangement(); return; }
     if (snapshot?.bar_defaults) {
       content.appendChild(node('p', 'Connect the Frame to read its settings. You can set up the Command Bar and theme now.', 'fw-muted'));
       if (desktopPanelSetup !== 'bar' && page !== 'customization') return;
@@ -7022,7 +7095,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     for (const change of switchChanges.values()) clearTimeout(change.timer);
@@ -7193,6 +7266,7 @@
   }
   const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
     selectBracer:which => selectBracer(which,false),
+    shareMonitors:receiveMonitors,
     setPreviewMirror:on => { bracerMirror = !!on; bracerLiveKey = ''; render(); },
     desktopVisibility:on => { if (!window.FrameWorkDesktop || visible === !!on) return; visible = !!on; render(); },
     wristRail,desktopKeyboard,

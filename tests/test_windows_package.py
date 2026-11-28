@@ -58,9 +58,10 @@ class StagedAppTests(unittest.TestCase):
             staged = build_windows.stage_app(Path(windows) / 'app', '9.9.9-beta.1', 'test-runtime')
             # Linux only: the runtime marker, the bundled runtime and the Monitors helper.
             linux_files = files(linux, skip=('runtime/', 'native/')) - {'appimage-runtime', 'install.lock'}
-            windows_only = {'windows_setup.py', 'windows-install.json', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.md'}
-            self.assertEqual(files(staged) - windows_only, linux_files)
-            for name in linux_files - {'frame-install.tar.gz'}:
+            # The licence is LICENSE.txt on Windows, so Notepad opens it; About reads either.
+            windows_only = {'windows_setup.py', 'windows-install.json', 'LICENSE.txt'}
+            self.assertEqual(files(staged) - windows_only, linux_files - {'LICENSE'})
+            for name in linux_files - {'frame-install.tar.gz', 'LICENSE'}:
                 self.assertEqual((staged / name).read_bytes(), (linux / name).read_bytes(), name)
             with tarfile.open(staged / 'frame-install.tar.gz') as archive:
                 names = set(archive.getnames())

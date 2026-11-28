@@ -12,9 +12,9 @@ python3 tools/build_main_ui.py --replace monitors /path/to/new-icon.svg
 
 Use the file name without `.svg` to select a different module. FrameWork checks the artwork before saving it and regenerates the shared panel script in the same command. Reinstall from that checkout or build and install a package from it.
 
-Exports with a `viewBox` or pixel dimensions are accepted. FrameWork centers and fits those canvases inside the octagon while preserving proportions. The [blank octagon template](../../../docs/artwork/module-icon-template.svg) uses the same `0 0 64 64` viewBox as the existing artwork. That viewBox preserves the artist's exact placement. Keep the drawing guide on a separate layer and hide it before export. Use vector shapes and presentation attributes, and outline text or flatten masks before exporting. See the [supported SVG elements](../../../docs/ICON.md#2-allowed-svg).
+Exports with a `viewBox` or pixel dimensions are accepted. FrameWork centers and fits those canvases inside the octagon while preserving proportions. Use the same `0 0 64 64` viewBox as the existing artwork to keep the exact placement. Keep the drawing guide on a separate layer and hide it before export. Use vector shapes and presentation attributes, and outline text or flatten masks before exporting.
 
-Use flat magenta `#FF00FF` for the gradient, `#101C2B` for a separate background shape inside the frame, and `#17283B` for the solid face. Add any of `--gradient-start`, `--gradient-end`, `--background` and `--face` to the import command to set fixed colors. The [color swatch guide](../../../docs/ICON.md#3-colour-swatches) shows an example.
+Use flat magenta `#FF00FF` for the gradient, `#101C2B` for a separate background shape inside the frame, and `#17283B` for the solid face. Add any of `--gradient-start`, `--gradient-end`, `--background` and `--face` to the import command to set fixed colors.
 
 To color the module's interior, you can copy the octagon from the template onto the artwork layer, remove its stroke, and give it the background fill. Keep the template's viewBox so the interior lines up with FrameWork's frame.
 

@@ -1,4 +1,4 @@
-"""Settings → PC Companion: pairing, startup, folders and backups; and Monitors' PC setup."""
+"""Settings → PC App: pairing, startup, folders and backups; and Monitors' PC setup."""
 import desktop_layout
 import hostos
 import screensctl
@@ -79,8 +79,8 @@ class CompanionMixin:
     def _settings(self):
         self.settings_tabs = QTabWidget()
         self.settings_surface = QWidget()
-        if (self.settings_tabs.addTab(self.settings_surface, 'FrameWork') != SETTINGS_FRAMEWORK or
-                self.settings_tabs.addTab(self._pc_settings(), 'PC Companion') != SETTINGS_PC):
+        if (self.settings_tabs.addTab(self.settings_surface, 'General') != SETTINGS_FRAMEWORK or
+                self.settings_tabs.addTab(self._pc_settings(), 'PC App') != SETTINGS_PC):
             raise RuntimeError('Settings tabs are out of order')
         self.settings_tabs.currentChanged.connect(lambda _index: self._activate_shared_page())
         return self.settings_tabs
@@ -190,7 +190,7 @@ class CompanionMixin:
         save_backup.clicked.connect(self.backup_configuration)
         restore_backup = QPushButton('Restore Backup…')
         restore_backup.clicked.connect(self.restore_configuration)
-        group.add(setting_row('Configuration', 'The Frame app and PC Companion settings in one file under Backups in '
+        group.add(setting_row('Configuration', 'The Frame app and PC App settings in one file under Backups in '
                               'the PC root. Pairing tokens are not included.', save_backup, restore_backup))
         layout.addWidget(group)
 
@@ -292,7 +292,7 @@ class CompanionMixin:
         except (OSError, ValueError) as exc:
             self.message.setText('Could not read the backup: ' + str(exc)[:160])
             return
-        parts = (['PC Companion settings'] if pc_files else []) + (['Frame settings'] if frame_bundle else [])
+        parts = (['PC App settings'] if pc_files else []) + (['Frame settings'] if frame_bundle else [])
         if not parts:
             self.message.setText('The backup holds no settings.')
             return
@@ -352,7 +352,7 @@ class CompanionMixin:
             def frame_failed(exc):
                 reason = str(exc)[:120]
                 if pc_files and self._ask('Restore Backup', 'The Frame settings could not be restored (' + reason +
-                                          ').\n\nRestore the PC Companion settings only?'):
+                                          ').\n\nRestore the PC App settings only?'):
                     failed = apply_pc()
                     self.message.setText('Could not restore PC settings: ' + str(failed)[:140] if failed else
                                          'PC settings restored; the Frame settings were not.' + restart + kept)

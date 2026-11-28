@@ -64,11 +64,11 @@ class FrameInstallDialog(QDialog):
         heading = QLabel('Update FrameWork' if update_tag else 'Frame installation', objectName='dialogHeading')
         layout.addWidget(heading)
         if self.both:
-            guidance_text = ('Updates FrameWork on the Frame, then the PC companion. It takes about a minute and a '
+            guidance_text = ('Updates FrameWork on the Frame, then the PC app. It takes about a minute and a '
                              'half. FrameWork restarts on the Frame, so its panel closes and comes back (SteamVR keeps '
-                             'running). When the PC companion is installed, choose Restart FrameWork to start it.')
+                             'running). When the PC app is installed, choose Restart FrameWork to start it.')
         elif self.pc_target:
-            guidance_text = ('Updates the PC companion: downloads this release and installs it. This version keeps '
+            guidance_text = ('Updates the PC app: downloads this release and installs it. This version keeps '
                              'running until you choose Restart FrameWork; the window then opens again on its own.')
         elif update_tag:
             guidance_text = ('Updates FrameWork on the Frame: checks the Frame, copies this release over and installs '
@@ -233,7 +233,7 @@ class FrameInstallDialog(QDialog):
                 self.check_button.setText('Try Again')
             elif self.install_phase == 'pc':
                 self._done(('FrameWork is updated on the Frame, but the ' if self.frame_done else 'The ') +
-                           'PC companion update stopped; this PC keeps the version it had. The log above says why.')
+                           'PC app update stopped; this PC keeps the version it had. The log above says why.')
                 self.check_button.setText('Try Again')
             elif self.install_phase == 'download':
                 self._done('The download failed; nothing was changed. The log above says why.')
@@ -363,7 +363,7 @@ class FrameInstallDialog(QDialog):
 
     def _pair_companion(self):
         if not (common.STATE_DIR / 'pairing.json').is_file():
-            self._done('FrameWork installed, but PC pairing data is missing. Reinstall the PC companion.')
+            self._done('FrameWork installed, but PC pairing data is missing. Reinstall the PC app.')
             self.check_button.show()
             self.check_button.setEnabled(True)
             return
@@ -420,7 +420,7 @@ class FrameInstallDialog(QDialog):
             self.check_button.setEnabled(True)
             return
         self.install_phase = 'pc'
-        self._step(2 + self.pc_offset, 'Installing the PC companion…')
+        self._step(2 + self.pc_offset, 'Installing the PC app…')
         self._run(command, args, self._pc_installed, timeout=300000, env_vars=env, live=True)
 
     def _pc_installed(self):
@@ -435,7 +435,7 @@ class FrameInstallDialog(QDialog):
         frame = self._frame_summary()
         self.progress.setValue(self.progress.maximum())
         steamvr = ((getattr(self.window, 'status', None) or {}).get('steamvr') or {}).get('running')
-        self._done(frame + 'PC companion ' + (self.release_tag.lstrip('v') + ' ' if self.release_tag else '') +
+        self._done(frame + 'PC App ' + (self.release_tag.lstrip('v') + ' ' if self.release_tag else '') +
                    'installed. Choose Restart FrameWork to start it; its window opens again in a few seconds. '
                    'Until then this version keeps running.' +
                    (' SteamVR is running on this PC: restarting can interrupt a PC game streaming to the Frame.'

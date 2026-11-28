@@ -11,7 +11,7 @@ from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prere
 import hostos
 from release_files import REPO
 from .offline import offline_frame
-from .common import HERE
+from .common import COPYRIGHT, HERE, LICENSE_SUMMARY, legal_text
 from .install_dialog import FrameInstallDialog, restart_framework_pc
 from .widgets import SettingsGroup, setting_row
 
@@ -22,7 +22,7 @@ class UpdatesMixin:
     def _about_page(self):
         page, layout = self._settings_column()
         group = SettingsGroup('FrameWork')
-        group.add(setting_row('PC Companion', SOURCE_VERSION))
+        group.add(setting_row('PC App', SOURCE_VERSION))
         self.about_frame_version = QLabel(objectName='rowHint')
         exit_button = QPushButton('Exit on Frame')
         exit_button.clicked.connect(self._exit_on_frame)
@@ -32,12 +32,39 @@ class UpdatesMixin:
             widget = QLabel(f'<a href="{url}">{label}</a>')
             widget.setOpenExternalLinks(True)
             return widget
-        group.add(setting_row('License', 'GNU General Public License, version 3 or later.',
-                              link('License text', repo + '/blob/HEAD/LICENSE'),
-                              link('Third-party notices', repo + '/blob/HEAD/THIRD_PARTY_NOTICES.md')))
+        # The copies shipped with the app: they show offline, and while the repository is private.
+        license_button = QPushButton('View License')
+        license_button.clicked.connect(lambda: self.show_legal('license'))
+        notices_button = QPushButton('Third-Party Notices')
+        notices_button.clicked.connect(lambda: self.show_legal('notices'))
+        group.add(setting_row('License', f'{LICENSE_SUMMARY} {COPYRIGHT}.', license_button, notices_button))
         group.add(setting_row('GitHub', 'Source code and releases', link(REPO, repo)))
         layout.addWidget(group)
         return page
+
+    def show_legal(self, which):
+        """FrameWork's licence or the third-party notices, from the copies installed with the app."""
+        text = legal_text(which)
+        title = 'FrameWork License' if which == 'license' else 'Third-Party Notices'
+        if not text:
+            self.message.setText(f'The {title.lower()} file is missing from this install. Reinstall FrameWork PC to restore it.')
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.resize(720, 600)
+        layout = QVBoxLayout(dialog)
+        view = QTextBrowser()
+        view.setOpenExternalLinks(True)
+        if which == 'notices':
+            view.setMarkdown(re.sub(r'^# ', '### ', text, flags=re.MULTILINE))
+        else:
+            view.setPlainText(text)
+        layout.addWidget(view, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.show()
+        self.legal_dialog = dialog
 
     def _exit_on_frame(self):
         if self._ask('Exit on Frame', 'Close FrameWork on the Frame until the next login or manual start?'):
@@ -45,19 +72,6 @@ class UpdatesMixin:
 
     def _updates_page(self):
         page, layout = self._settings_column()
-        group = SettingsGroup('Versions')
-        self.frame_version_label = QLabel('Checking…', objectName='rowHint')
-        group.add(setting_row('On the Frame', 'The FrameWork version installed on the Frame.', self.frame_version_label))
-        self.pc_version_label = QLabel(SOURCE_VERSION, objectName='rowHint')
-        # After a PC companion update: the new version runs once FrameWork PC restarts.
-        self.restart_pc_button = QPushButton('Restart FrameWork')
-        self.restart_pc_button.setObjectName('primary')
-        self.restart_pc_button.clicked.connect(self.restart_after_update)
-        self.restart_pc_button.hide()
-        group.add(setting_row('This PC', 'The PC Companion version running here.', self.pc_version_label,
-                              self.restart_pc_button))
-        layout.addWidget(group)
-
         group = SettingsGroup('Updates')
         check_updates = QPushButton('Check for Updates')
         check_updates.setObjectName('primary')
@@ -65,11 +79,11 @@ class UpdatesMixin:
         self.frame_update_button = QPushButton('Update Frame')
         self.frame_update_button.clicked.connect(lambda: self.show_updates('frame'))
         self.frame_update_button.hide()
-        self.pc_update_button = QPushButton('Update PC Companion')
+        self.pc_update_button = QPushButton('Update PC App')
         self.pc_update_button.clicked.connect(lambda: self.show_updates('pc'))
         self.pc_update_button.hide()
         self.both_update_button = QPushButton('Update Both')
-        self.both_update_button.setToolTip('Update the Frame, then the PC companion')
+        self.both_update_button.setToolTip('Update the Frame, then the PC app')
         self.both_update_button.clicked.connect(lambda: self.show_updates('both'))
         self.both_update_button.hide()
         self.notes_button = QPushButton("What's New")
@@ -96,6 +110,20 @@ class UpdatesMixin:
         group.add(setting_row('Install on the Frame', 'Installs FrameWork on the Frame over SSH, or installs it again '
                               'over a damaged one. Your settings are kept.', install))
         layout.addWidget(group)
+        # The versions after what to do with them.
+        group = SettingsGroup('Versions')
+        self.frame_version_label = QLabel('Checking…', objectName='rowHint')
+        group.add(setting_row('On the Frame', 'The FrameWork version installed on the Frame.', self.frame_version_label))
+        self.pc_version_label = QLabel(SOURCE_VERSION, objectName='rowHint')
+        # After a PC companion update: the new version runs once FrameWork PC restarts.
+        self.restart_pc_button = QPushButton('Restart FrameWork')
+        self.restart_pc_button.setObjectName('primary')
+        self.restart_pc_button.clicked.connect(self.restart_after_update)
+        self.restart_pc_button.hide()
+        group.add(setting_row('This PC', 'The PC App version running here.', self.pc_version_label,
+                              self.restart_pc_button))
+        layout.addWidget(group)
+
         return page
 
     def check_conflicts(self):
@@ -125,7 +153,7 @@ class UpdatesMixin:
 
     def _no_frame_installation(self, _exc):
         self.message.setText('Frame unavailable or FrameWork is stopped. Connect the Frame and retry, or connect to '
-                             'one in Settings → PC Companion.')
+                             'one in Settings → PC App.')
         if self.first_run:
             self.first_run = False
             self.show_connect()
@@ -167,7 +195,7 @@ class UpdatesMixin:
             self.update_process = None
             running.kill()
         if manual:
-            self.message.setText('Checking Frame and PC companion updates…')
+            self.message.setText('Checking Frame and PC App updates…')
             self.dismissed_update = {'frame': '', 'pc': ''}
             self._save_settings()
         self.latest_release = None
@@ -252,7 +280,7 @@ class UpdatesMixin:
         both = offered == {'frame', 'pc'}
         channel = ' beta' if is_prerelease(tag) else ''
         for target, (notice, label) in self.update_rows.items():
-            label.setText({'frame': 'Frame update ', 'pc': 'PC Companion update ',
+            label.setText({'frame': 'Frame update ', 'pc': 'PC App update ',
                            'both': 'FrameWork '}[target] + str(tag) + channel +
                           (' is available for the Frame and this PC.' if target == 'both' else ' is available from GitHub.'))
             notice.setVisible(both if target == 'both' else target in offered and not both)
@@ -282,15 +310,15 @@ class UpdatesMixin:
                                              f'{"Beta" if self.update_channel == "beta" else "Stable"} channel.')
         if manual:
             if self.update_targets:
-                names = 'Frame and PC companion' if len(self.update_targets) == 2 else (
-                    'Frame' if 'frame' in self.update_targets else 'PC companion')
+                names = 'Frame and PC App' if len(self.update_targets) == 2 else (
+                    'Frame' if 'frame' in self.update_targets else 'PC App')
                 self.message.setText(names + ' update ' + tag + ' available. Choose the corresponding Update button.')
             elif windows_pc_update or online is False:
                 self.message.setText(self.update_status_label.text())
             elif self.frame_version is None:
                 self.message.setText('No PC update is available. Could not determine the Frame version; check its connection.')
             else:
-                self.message.setText('Frame and PC companion are up to date.')
+                self.message.setText('Frame and PC App are up to date.')
 
     def _update_installed_target(self, target, tag):
         version = (self.latest_release_versions or {}).get(target, tag) if tag == self.latest_release else tag

@@ -150,7 +150,7 @@ class Tray(QObject):
         self.icon.activated.connect(lambda reason: self.open_window() if reason in
                                     (QSystemTrayIcon.ActivationReason.Trigger,
                                      QSystemTrayIcon.ActivationReason.DoubleClick) else None)
-        self.icon.setToolTip('FrameWork PC companion')
+        self.icon.setToolTip('FrameWork PC App')
         self.icon.show()
 
     # The window process.
@@ -234,7 +234,7 @@ class Tray(QObject):
     def _set_status(self, label):
         if self.status_action:
             self.status_action.setText('FrameWork PC: ' + label)
-            self.icon.setToolTip('FrameWork PC companion · ' + label)
+            self.icon.setToolTip('FrameWork PC App · ' + label)
 
     def _request(self, method, path, payload=None, callback=None):
         try:

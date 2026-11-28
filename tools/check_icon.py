@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks an SVG against FrameWork's icon brief (docs/ICON.md) before it replaces native/framework.svg.
+"""Checks an SVG against FrameWork's icon rules before it replaces native/framework.svg.
 
     python3 tools/check_icon.py new-icon.svg                    # is it usable, and what it uses
     python3 tools/check_icon.py new-icon.svg --preview out.png  # also: how each place draws it

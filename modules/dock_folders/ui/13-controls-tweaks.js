@@ -307,15 +307,16 @@
       if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
         {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
-    if(section==='integrations')group('VRChat Mute',()=>{
+    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
-      setting('OSC Destination',null,'Auto uses the paired PC. Enable OSC in VRChat to use the mute action.');
+      setting('OSC Destination',null,'Address and port. Auto uses the paired PC. Enable OSC in VRChat to use the mute action.');
       block(fieldRow(host,port,saveButton('Save VRChat address',()=>controlsRequest('set_controls',
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
-    });
+    }
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and the VRChat and OSC integrations.
+  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
     else{
@@ -325,11 +326,13 @@
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
     renderControlIntegration('screenshots');
-    renderControlIntegration('integrations');
-    if(!tweaksStatus)return;
-    const {pc,pcReason,pcLocked}=vrContext();
-    group('OSC Tracking',()=>{
-      vrToggle('Send tracking over OSC','osc',pc,pcReason,'Share tracking with OSC-compatible PC apps.',pcLocked);
-      if(pc?.osc)vrToggle('Include face tracking over OSC','osc_face',pc,pcReason,'',pcLocked);
-    },pcLocked?'Available while streaming':'');
+    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
+    const vr=tweaksStatus?vrContext():null;
+    group('OSC',()=>{
+      renderControlIntegration('integrations');
+      if(!vr)return;
+      vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
+        (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
+      if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
+    });
   }

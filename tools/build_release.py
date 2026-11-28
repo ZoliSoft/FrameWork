@@ -21,7 +21,7 @@ from release_files import (MANIFEST, NOTES, SUMS, frame_package, parse_release_m
                            release_notes)
 
 FRAME = ('framework', 'modules', 'native', 'tools', 'frameworkd.py', 'frameworkctl.py', 'install.sh', 'release.json',
-         'LICENSE', 'THIRD_PARTY_NOTICES.md')
+         'LICENSE', 'docs/THIRD_PARTY_NOTICES.md')
 PC = (*FRAME, 'pc')
 FRAME_INSTALLER = 'FrameWork-Frame.run'
 

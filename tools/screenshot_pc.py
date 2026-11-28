@@ -46,7 +46,7 @@ def scratch_config(pairing=True):
 
 def steps(win, js, preview_js):
     """(name, [actions]) for the tour. Actions run 400 ms apart; the shot follows."""
-    from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES
+    from pc_gui.common import TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES
     from pc_gui.common import SETTINGS_FRAMEWORK, SETTINGS_PC
     tab = lambda key: lambda: win._select_tab(key)
     frame = lambda view: lambda: (win._select_tab(TAB_FRAME),
@@ -79,19 +79,21 @@ def steps(win, js, preview_js):
     tour.append(('frame-bracer-secondary', [frame('bracer'),
                                             lambda: preview_js("window.FrameWorkUI?.selectBracer?.('secondary')"),
                                             lambda: js("window.FrameWorkUI?.selectBracer?.('secondary')")]))
-    # Monitors: one page, its PC setup on top.
+    # Monitors: its settings, and this PC's display arrangement beside them.
     tour.append(('frame-monitors', [frame('screens')]))
-    tour.append(('frame-monitors-arrangement', [frame('screens'), lambda: js(
-        'document.querySelector(\'[data-fw-group="Arrangement"]\')?.scrollIntoView()')]))
     tour.append(('frame-visor', [frame('visor')]))
     tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
-    # Settings → FrameWork and Tweaks are single panes: their top and their end.
+    # Settings → General and Tweaks are single panes: their top and their end.
     tour.append(('settings-framework', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK)]))
     tour.append(('settings-framework-bottom', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK), lambda: js(to_bottom)]))
     tour.append(('settings-pc', [tab(TAB_SETTINGS), settings(SETTINGS_PC)]))
     tour.append(('tweaks', [tab(TAB_TWEAKS)]))
     tour.append(('tweaks-bottom', [tab(TAB_TWEAKS), lambda: js(to_bottom)]))
     tour.append(('updates', [tab(TAB_UPDATES)]))
+    tour.append(('about', [tab(TAB_ABOUT)]))
+    # The headset's About, as the VR Preview shows it.
+    tour.append(('frame-panel-about', [frame('panel'), page('manage'), lambda: preview_js(
+        'document.querySelector(\'[data-fw-tab="manage:about"]\')?.click()')]))
     return tour
 
 

@@ -205,6 +205,14 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.app.rpc('main', {'action':'exit_framework','arg':{}}), {'ok':True})
         await asyncio.wait_for(self.app.stop.wait(), timeout=1)
 
+    async def test_about_reads_the_installed_license_and_notices(self):
+        text = (await self.app.rpc('main', {'action': 'license_text', 'arg': {'which': 'license'}}))['text']
+        self.assertIn('GNU GENERAL PUBLIC LICENSE', text)
+        notices = (await self.app.rpc('main', {'action': 'license_text', 'arg': {'which': 'notices'}}))['text']
+        self.assertIn('Copyright © 2026 ZoliSoft', notices)
+        with self.assertRaises(ValueError):
+            await self.app.rpc('main', {'action': 'license_text', 'arg': {'which': '../../etc/passwd'}})
+
     async def test_desktop_status_has_live_battery_and_transfer_listing(self):
         battery = {'percent': 37, 'state': 'On battery', 'charging': False, 'plugged': False}
         with patch('framework.rpc.desktop.frame_battery', return_value=battery):

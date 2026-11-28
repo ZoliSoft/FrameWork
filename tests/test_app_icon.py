@@ -1,5 +1,5 @@
 """FrameWork's icon: native/framework.svg is checked (framework/app_icon.py) and every place
-draws that one file. docs/ICON.md is the artist's brief."""
+draws that one file."""
 import asyncio
 import subprocess
 import sys

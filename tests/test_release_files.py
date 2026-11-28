@@ -212,7 +212,7 @@ class ReleaseFilesTests(unittest.TestCase):
             frame = set(package.getnames())
         with tarfile.open(self.work / pc_package(tag)) as package:
             pc = set(package.getnames())
-        for name in ('install.sh', 'release.json', 'frameworkctl.py', 'framework/server.py', 'LICENSE',
+        for name in ('install.sh', 'release.json', 'frameworkctl.py', 'framework/server.py', 'LICENSE', 'docs/THIRD_PARTY_NOTICES.md',
                      'modules/dock_folders/main_ui.js', 'native/frame_overlay.cpp', 'tools/cooling_controller.py'):
             self.assertIn(name, frame)
         self.assertNotIn('pc', frame)

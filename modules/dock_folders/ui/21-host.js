@@ -149,6 +149,7 @@
   }
   const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
     selectBracer:which => selectBracer(which,false),
+    shareMonitors:receiveMonitors,
     setPreviewMirror:on => { bracerMirror = !!on; bracerLiveKey = ''; render(); },
     desktopVisibility:on => { if (!window.FrameWorkDesktop || visible === !!on) return; visible = !!on; render(); },
     wristRail,desktopKeyboard,

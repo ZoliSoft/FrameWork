@@ -277,6 +277,16 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   openTab(panel,'tweaks:integrations');await flush();await flush();
   assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  // Desktop Capture is one group, Capture Protection first.
+  const capture=find(panel,e=>e.dataset?.fwGroup==='Desktop Capture');
+  const protection=capture&&find(capture,e=>e.attributes?.get?.('aria-label')==='Keep SteamVR Status from taking focus');
+  assert.ok(protection,'Capture Protection is in Desktop Capture');
+  const rows=capture.children.flatMap(function walk(e){return [e,...(e.children||[]).flatMap(walk)];}).filter(e=>e.className?.split?.(' ').includes('fw-set'));
+  assert.ok(find(rows[0],e=>e===protection),'and first in it');
+  // OSC is one group: where it goes, then the tracking sent over it.
+  const osc=find(panel,e=>e.dataset?.fwGroup==='OSC');
+  assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address')&&find(osc,e=>e.attributes?.get?.('aria-label')==='Send tracking over OSC'));
+  assert.ok(!find(panel,e=>['VRChat Mute','OSC Tracking'].includes(e.dataset?.fwGroup)));
   byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its
