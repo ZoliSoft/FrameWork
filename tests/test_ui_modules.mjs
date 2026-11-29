@@ -353,7 +353,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('manage');await flush();await flush();
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
-  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Panel','Bar','Bracers','Visor','Updates','About']);
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Systems','Updates','About']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
   openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
@@ -409,19 +409,21 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(find(hold.parentElement||panel,e=>e.textContent==='Instant'),'no hold time');
   hold.fire('change');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{hold_ms:0}}});
-  // A module that is on has its options open under its row (its summary first); the chevron left
-  // of its name folds them away, and opens them again.
+  // Modules start folded, one row each (its summary first); the chevron left of its name opens
+  // its options, and folds them away again.
   openTab(panel,'visor:modules');await flush();
   assert.ok(find(panel,e=>e.textContent==='Top right · Always · 90%'),'the clock row says where it is');
-  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
-  assert.ok(byLabel('Visor place for clock'),'on: its options are open');
+  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'false');
+  assert.ok(!byLabel('Visor place for clock'),'folded: one row');
   const clockRow=find(panel,e=>e.dataset?.fwVisorModule==='clock');
   assert.equal(clockRow.children[0],byLabel('Clock options'),'the chevron is left of the name');
   assert.ok(find(byLabel('Clock options'),e=>e.classList?.contains('fw-chevron')));
   byLabel('Clock options').fire('click');await flush();
-  assert.ok(!byLabel('Visor place for clock'),'folded: one row');
-  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'false');
+  assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
+  assert.ok(byLabel('Visor place for clock'),'open: its options');
   byLabel('Clock options').fire('click');await flush();
+  assert.ok(!byLabel('Visor place for clock'),'folded again');
+  for(const name of ['Clock','Command Bar','Panel'])byLabel(name+' options').fire('click');await flush();
   assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
   find(byLabel('Visor place for clock'),e=>e.getAttribute('aria-label')==='Bottom left').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{place:'bottom-left'}}}});
@@ -472,6 +474,11 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
     gaze:'tracking'}});await flush();await flush();
   openTab(panel,'visor:behavior');await flush();
   assert.ok(find(panel,e=>e.textContent==='Eye tracking is working.'));
+  // Switched off, the Visor's page is its switch alone: no tabs, no settings.
+  window.FrameWorkUI.receiveState({...state,visor:{...state.visor,enabled:false}});await flush();await flush();
+  assert.ok(byLabel('Visor'),'its switch stays');
+  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('visor:')),'no Modules/Fit/Behavior tabs');
+  assert.ok(!byLabel('Chord hold time')&&!byLabel('Clock options')&&!byLabel('Visor side edges'),'no settings');
   window.FrameWorkUI.dispose();
 });
 

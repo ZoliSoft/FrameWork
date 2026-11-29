@@ -44,6 +44,11 @@ int main(){
   left.settings.load(QJsonObject{{"placements",QJsonObject{{"home",QJsonObject{{"face",5},{"along",.18},{"across",.003}}}}}});
   WristSettings restored;restored.load(left.settings.json());assert(restored.spot("home").face==5);
   assert(right.settings.placements.empty());
+  // Unplaced, the FrameWork button and the first buttons sit on the Top rail (framework/overlay.py's
+  // bracer_spots and the page's cuffSpot agree): face 7 on the left arm at rest, 1 on the right.
+  assert(right.settings.spot("framework").face==right.settings.railFace(0)&&right.settings.railFace(0)==1);
+  assert(right.settings.spot("home").face==right.settings.railFace(0));
+  {WristSettings fresh;assert(fresh.spot("framework").face==7&&fresh.railFace(0)==7);}
   for(auto *menu:{&left,&right})for(double scale:{.5,1.,2.})for(float tilt:{-80.f,0.f,80.f}){
     menu->settings.bracerScale=scale;
     menu->settings.tilt=tilt;menu->settings.roll=35;menu->settings.spin=-30;
@@ -89,7 +94,7 @@ int main(){
     assert(pictures[menu.bodyGrip]==1);
     menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(pictures[menu.bodyGrip]==1);
   }
-  // The handle starts on the Bottom-inner rail of each arm (the page's cuffRails names), and turns
+  // The handle starts on the Bottom Inner rail of each arm (the page's cuffRails names), and turns
   // to face the wearer, upright as the world is.
   {
     WristSettings first,second;second.left=false;

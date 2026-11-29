@@ -261,7 +261,9 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.ok(!find(panel, el => el.dataset?.fwTab === 'bracer-fit-primary:handle'), 'no third level of tabs');
   // Buttons: the layout names each rail for where it faces, the wrist end where it is when you look at the arm.
   const layout = byLabel('Bracer layout');
-  for (const name of ['Top', 'Top-outer', 'Outer', 'Bottom', 'Inner', 'Top-inner']) assert.match(layout.textContent, new RegExp(name));
+  // Top first, then round by the inside (the user can rearrange them, with the Bracer unlocked).
+  assert.deepEqual(descendants(layout).filter(el => el.className === 'fw-cuff-rail-name').map(el => el.textContent),
+    ['Top', 'Top Inner', 'Inner', 'Bottom Inner', 'Bottom', 'Bottom Outer', 'Outer', 'Top Outer']);
   assert.match(layout.textContent, /palm side/);
   assert.match(layout.textContent, /◂ Elbow.*Wrist ▸/, 'on the left arm the wrist end is on the right');
   assert.ok(!/Rail \d/.test(panel.textContent), 'no rail numbers');
@@ -334,7 +336,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   native.wristSettings = {...native.wristSettings, locked:false};
   window.handlers['fw-panel-state'](); await flush();
   assert.equal(byLabel('Lock the Bracer').attributes.get('aria-pressed'), 'false');
-  assert.match(panel.textContent, /four-arrow handle/);
+  assert.match(panel.textContent, /reorder the layout’s rails/);
   // Fit: the body, its place, the handle and the saved position on one page.
   openTab(panel, 'bracer-primary:fit');
   for (const label of ['Overall Scale', 'Along the Arm', 'Handle Rail: choose a rail', 'Handle Along Arm']) assert.ok(byLabel(label), label);

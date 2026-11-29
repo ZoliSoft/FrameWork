@@ -52,11 +52,11 @@ class BracerSettingsTests(unittest.TestCase):
             self.assertFalse(saved['wrist']['handleGuide'])
             self.assertEqual(saved['wristSecondary']['handleFace'],3)
             self.assertEqual(saved['wristSecondary']['handleAlong'],.25)
-            # -1: the Bottom-inner rail of the fit, which the overlay works out.
+            # -1: the Bottom Inner rail of the fit, which the overlay works out.
             await worker.panel_action({'action':'wrist','handleFace':-1})
             self.assertEqual(worker.load_placement()['wrist']['handleFace'],-1)
             # A Bracer saved before handleKnown had its handle on rail 0 by default: it moves to the
-            # Bottom-inner rail once. Saved since, rail 0 is the user's choice and stays.
+            # Bottom Inner rail once. Saved since, rail 0 is the user's choice and stays.
             path=worker.placement_path();raw=json.loads(path.read_text())
             for name in ('wrist','wristSecondary'):raw[name].pop('handleKnown',None);raw[name]['handleFace']=0
             path.write_text(json.dumps(raw))
@@ -95,6 +95,21 @@ class BracerSettingsTests(unittest.TestCase):
         many=['run:a%d'%index for index in range(17)]
         self.assertIsNone(valid_wrist({'rail':many}),'at most 16 action buttons')
         self.assertIsNotNone(valid_wrist({'rail':many[:16]}))
+
+    def test_unplaced_buttons_fill_the_top_rail_first_then_round_by_the_inside(self):
+        # As the overlay (WristSettings::defaultSpot) and the page (cuffSpot) place them.
+        from framework.overlay import BRACER_RAIL_SEQUENCE, bracer_rail_face
+        for wrist in (DEFAULT_WRIST, DEFAULT_SECONDARY_WRIST, {**DEFAULT_WRIST, 'roll': -20, 'spin': 140, 'railTurn': 30}):
+            faces = [bracer_rail_face(wrist, order) for order in range(8)]
+            self.assertEqual(sorted(faces), list(range(8)), 'each rail its own face')
+            wrist = {**wrist, 'frameworkButton': True, 'placements': {},
+                     'rail': ['home', 'cooling', 'diagnostics', 'manage', 'accessibility', 'files', 'media', 'tweaks']}
+            spots, count = bracer_spots(wrist), bracer_slots(wrist)
+            keys = ['framework', *wrist['rail']]
+            for index, key in enumerate(keys):
+                self.assertEqual(spots[key]['face'], faces[BRACER_RAIL_SEQUENCE[index // count]], key)
+        self.assertEqual(bracer_rail_face(DEFAULT_WRIST, 0), 7, 'Top, on the left arm at rest')
+        self.assertEqual(bracer_rail_face(DEFAULT_SECONDARY_WRIST, 0), 1, 'and the mirror face on the right')
 
     def test_eight_faces_fit_ranges_and_independent_launcher(self):
         for face in range(8):
@@ -154,10 +169,10 @@ class BracerSettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
 
     def test_collision_rejection_and_empty_launcher_space(self):
-        value={**DEFAULT_WRIST,'rail':['home'],'placements':{'home':{'face':0,'along':.0225,'across':0}}}
+        value={**DEFAULT_WRIST,'rail':['home'],'placements':{'home':{'face':7,'along':.0225,'across':0}}}  # on the FrameWork button (Top)
         with self.assertRaisesRegex(ValueError,'overlap'):check_bracer_layout(value)
         check_bracer_layout({**value,'frameworkButton':False})
-        check_bracer_layout({**value,'placements':{'home':{'face':4,'along':.0225,'across':0}}})
+        check_bracer_layout({**value,'placements':{'home':{'face':3,'along':.0225,'across':0}}})
 
     def test_offline_secondary_placement_does_not_overwrite_primary(self):
         async def exercise(folder):

@@ -83,6 +83,12 @@ export function openTab(root, tab) {
     if (tab === 'manage-system:modules') { openTab(root, 'manage:panel'); return openTab(root, 'panel:buttons'); }
     return openTab(root, tab === 'manage-system:about' ? 'manage:about' : 'manage:general');
   }
+  // The headset's Settings keeps its systems under Systems: Settings → Systems → Bracers.
+  const system = /^manage:(panel|bar|bracers|visor|screens)$/.exec(tab);
+  if (system && find(root, el => el.dataset?.fwTab === 'manage:systems')) {
+    openTab(root, 'manage:systems');
+    return openTab(root, 'systems:' + system[1]);
+  }
   const button = find(root, el => el.dataset?.fwTab === tab);
   assert.ok(button, 'there is a ' + tab + ' tab');
   if (button.attributes.get('aria-selected') !== 'true') button.fire('click');

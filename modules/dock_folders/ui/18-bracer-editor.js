@@ -25,10 +25,45 @@
       const same=bracerSlotOpen?.face===face&&bracerSlotOpen?.slot===slot;
       bracerSlotOpen=same?null:{face,slot};bracerCommandForm=false;render();
     };
-    for(let order=0;order<8;order++){
+    // The rails in the user's order; with the Bracer unlocked, a rail's name drags to reorder them
+    // (or Alt+Up/Down on it), kept for both Bracers (set_bracer_rail_order).
+    const railOrder=bracerRailOrder(),arranging=wrist.locked===false,railNames=[];
+    const saveRailOrder=(order,from,to)=>{const next=order.filter(o=>o!==from);next.splice(Math.max(0,Math.min(7,to)),0,from);
+      if(next.join()!==order.join())request('set_bracer_rail_order',{order:next});};
+    for(const order of railOrder){
       const rail=rails.find(r=>r.order===order);
-      const name=append(node('span',null,'fw-cuff-rail'),railGlyph(order,wrist.hand),
+      const name=append(node('span',null,'fw-cuff-rail'+(arranging?' fw-rail-movable':'')),railGlyph(order,wrist.hand),
         append(node('span'),...[node('span',rail.name,'fw-cuff-rail-name'),rail.hint&&node('span',rail.hint,'fw-cuff-rail-hint')].filter(Boolean)));
+      name.dataset.fwRail=String(order);railNames.push(name);
+      if(arranging){
+        name.tabIndex=0;name.title='Drag to reorder the rails';name.setAttribute('aria-label',rail.name+' rail: drag, or Alt+Up and Down, to reorder');
+        name.addEventListener('keydown',event=>{
+          if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
+          event.preventDefault();saveRailOrder(railOrder,order,railOrder.indexOf(order)+(event.key==='ArrowUp'?-1:1));
+        });
+        name.addEventListener('pointerdown',event=>{
+          if(event.button!==0)return;event.preventDefault?.();event.stopPropagation?.();
+          railDrag={order,id:event.pointerId,y:event.clientY,moved:false,to:railOrder.indexOf(order)};name.setPointerCapture?.(event.pointerId);
+        });
+        name.addEventListener('pointermove',event=>{
+          if(!railDrag||railDrag.order!==order||event.pointerId!==railDrag.id)return;
+          if(!railDrag.moved){if(Math.abs(event.clientY-railDrag.y)<6)return;railDrag.moved=true;holdRender();name.classList.add('fw-rail-dragging');}
+          // Before the first row whose middle is below the pointer.
+          let to=railNames.findIndex(other=>{const r=other.getBoundingClientRect?.();return r&&event.clientY<r.top+r.height/2;});
+          if(to<0)to=railNames.length;
+          for(const [i,other] of railNames.entries()){other.classList.toggle('fw-rail-before',i===to);other.classList.toggle('fw-rail-after',to===railNames.length&&i===railNames.length-1);}
+          railDrag.to=to>railOrder.indexOf(order)?to-1:to;
+        });
+        const end=(event,cancel)=>{
+          if(!railDrag||railDrag.order!==order||(event.pointerId!=null&&event.pointerId!==railDrag.id))return;
+          const done=railDrag;railDrag=null;name.releasePointerCapture?.(done.id);
+          for(const other of railNames)other.classList.remove('fw-rail-before','fw-rail-after','fw-rail-dragging');
+          if(!done.moved)return;
+          releaseRender();if(!cancel)saveRailOrder(railOrder,order,done.to);
+        };
+        name.addEventListener('pointerup',event=>end(event,false));
+        name.addEventListener('pointercancel',event=>end(event,true));
+      }
       board.appendChild(name);
       for(const slot of columns){
         const key=occupant[rail.face+':'+slot],where=`${rail.name} rail, slot ${slot+1} from the wrist`;
@@ -200,7 +235,7 @@
     stage.style.touchAction='none';stage.style.cursor=stage._orbitDrag?'grabbing':'grab';
     const orbit=bracerCameras[bracerSelection],{dot,mul,add,sub,unit,cross,turn}=cuffMath;
     const keys=cuffKeys(wrist),rails=cuffRails(wrist);
-    const viewFace=bracerPreviewFace??(keys.includes('framework')?cuffSpot(wrist,'framework').face:0);
+    const viewFace=bracerPreviewFace??(keys.includes('framework')?cuffSpot(wrist,'framework').face:cuffRailFace(wrist,0));
     const redraw=()=>{
       if(stage._orbitFrame)return;
       if(window.requestAnimationFrame)stage._orbitFrame=window.requestAnimationFrame(()=>{stage._orbitFrame=0;stage._paintCamera?.();});
@@ -356,7 +391,8 @@
     bracerFrame.style.width=Math.round(cssW)+'px';bracerFrame.style.height=Math.round(cssH)+'px';bracerFrame.style.transform=`scale(${Math.min(width,panelW)/cssW})`;
     bracerAnim=wrist.anim??220;bracerRetractAfter=wrist.retractAfter||0;stage.style.setProperty('--fw-bracer-anim',bracerAnim+'ms');bracerSync();
     // Turning to face each rail in turn, by name.
-    const step=by=>{const order=(rails[viewFace].order+by+8)%8;resetCamera(rails.find(r=>r.order===order).face);};
+    // Round the rails in the layout's order.
+    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
     const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
@@ -480,17 +516,17 @@
       if (wrist.on === false) { block(node('p',`The ${armName} Bracer is off. Turn it on above to set it up.`,'fw-muted')); return; }
       // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
       if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
-        wrist.locked===false?'Unlocked: hold a button to move it, or the four-arrow handle to move the whole Bracer. Lock it when done.':
+        wrist.locked===false?'Unlocked: move the Bracer and its buttons by hand, and reorder the layout’s rails. Lock it when done.':
           'Unlock to arrange the Bracer by hand.');
     });
     if (wrist.on === false) return;
     const section=subnav('bracer-'+bracerSelection,'Bracer sections',[['buttons','Buttons'],['fit','Fit'],['behavior','Behavior']]);
     if(section==='buttons'){
       group('Layout',()=>{
-        renderCuffEditor(native,wrist);
         switchSetting('FrameWork Button',wrist.frameworkButton!==false,frameworkButton=>native.wrist({frameworkButton}),
           {hint:'The launcher that brings the other buttons out and puts them away. Off: they stay out.'});
-      },'Press an empty slot to add a button');
+        renderCuffEditor(native,wrist);
+      },wrist.locked===false?'Drag a rail’s name to reorder the rails':'Press an empty slot to add a button');
       group('Size and Spacing',()=>{
         metreSizes('FrameWork Button Size','Framework button',[.035,.045,.06],wrist.size,'size');
         metreSizes('Other Button Size','module buttons',[.035,.045,.06],wrist.railSize,'railSize');
@@ -502,15 +538,10 @@
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
       const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
       if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        // (The primary is the one copied: mirrored onto the secondary, or the secondary from it.)
-        const onSecondary=bracerSelection==='secondary',other=armName==='Left'?'Right':'Left';
-        setting(onSecondary?`Mirror the ${other} Bracer`:`Mirror onto the ${other} Bracer`,
-          action(onSecondary?'Mirror '+other:'Mirror to '+other,()=>{
-            const change=mirroredBracer(primary);
-            if(onSecondary)native.wrist(change);else pair.wrist({...change,bracer:'secondary'});
-          }),
-          (onSecondary?'Places this Bracer':`Places the ${other} Bracer`)+` as the mirror image of the ${onSecondary?other:armName} one: `+
-          'where it sits, its body and its handle. Buttons and behavior stay as they are.');
+        // The primary Bracer's place, body and handle, mirrored onto the secondary on the other arm.
+        const from=primary.hand==='right'?'Right':'Left',to=from==='Left'?'Right':'Left';
+        setting(`${from} to ${to}`,action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(primary),bracer:'secondary'})),
+          `The ${to} Bracer, placed as the ${from} one’s mirror image. Buttons stay as they are.`,{stack:true});
       });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
@@ -541,7 +572,7 @@
               options.appendChild(button);
             }
           });
-        block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
+        block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom Inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
@@ -596,7 +627,7 @@
         stepper('Height', 'panelHeight', 0.01, 0.08, 0.40, cm);
         stepper('Text Size', 'panelZoom', 0.1, 0.5, 2.0, percent);
       });
-      if(window.FrameWorkDesktop)group('On the PC',()=>{
+      if(window.FrameWorkDesktop&&!desktopPreview)group('On the PC',()=>{
         switchSetting('Mirror in the Headset',bracerMirror,on=>{bracerMirror=on;bracerLiveKey='';window.frameworkPreviewMirror?.(on);render();},
           {hint:'Presses on the preview act in the headset too, and the preview follows the headset.'});
         setting('Find It',action('Buzz',()=>bracerTest('buzz',{buzz:true}),'',!bracerLive()?.tracked),'Buzzes the controller this Bracer is on.');

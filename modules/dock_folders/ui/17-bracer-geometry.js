@@ -12,10 +12,10 @@
   function cuffSpot(wrist,key) {
     const size=key==='framework'?(wrist.size||.045):(wrist.railSize||.045),s=cuffShape(wrist);
     if(wrist.placements?.[key])return cuffClamp(wrist.placements[key],wrist,size);
-    if(key==='framework')return {face:0,along:cuffAlong(wrist,0),across:0};
-    if(key==='accessibility')return {face:2,along:cuffAlong(wrist,1),across:0};
-    const capacity=cuffSlots(wrist),index=Math.max(0,(wrist.rail||[]).indexOf(key))+1;
-    return {face:Math.floor(index/capacity)%8,along:cuffAlong(wrist,index%capacity),across:0};
+    // No place of its own (as the helper's WristSettings::defaultSpot): the FrameWork button first
+    // on the Top rail, the rail's buttons after it, then on round the rails in RAIL_SEQUENCE.
+    const capacity=cuffSlots(wrist),index=key==='framework'?0:Math.max(0,(wrist.rail||[]).indexOf(key))+1;
+    return {face:cuffRailFace(wrist,RAIL_SEQUENCE[Math.floor(index/capacity)%8]),along:cuffAlong(wrist,index%capacity),across:0};
   }
   function cuffKeys(wrist) { return [...(wrist.frameworkButton!==false?['framework']:[]),...(wrist.rail||[]).filter(bracerKnown)]; }
   function cuffPoint(spot,wrist) {
@@ -72,7 +72,15 @@
   // Rails are named for where they face on the forearm, worked out from this Bracer's own fit:
   // Top is the thumb side, Outer the back of the hand, Bottom the little-finger side and Inner the
   // palm side. One entry per rail: {face, order (0 = Top, then toward Outer), name, hint}.
-  const RAIL_NAMES=['Top','Top-outer','Outer','Bottom-outer','Bottom','Bottom-inner','Inner','Top-inner'];
+  const RAIL_NAMES=['Top','Top Outer','Outer','Bottom Outer','Bottom','Bottom Inner','Inner','Top Inner'];
+  // The rails as the layout lists them unless rearranged (config.BRACER_RAIL_ORDER): Top, then round by the inside.
+  const RAIL_SEQUENCE=[0,7,6,5,4,3,2,1];
+  function cuffRailFace(wrist,order){return cuffRails(wrist).find(rail=>rail.order===order).face;}
+  // The layout's rail order: the user's (Settings, with the Bracer unlocked), or RAIL_SEQUENCE.
+  function bracerRailOrder(){
+    const saved=snapshot?.config?.modules?.dock_folders?.bracer_rail_order;
+    return Array.isArray(saved)&&saved.length===8&&[...saved].sort().join()==='0,1,2,3,4,5,6,7'?saved:RAIL_SEQUENCE;
+  }
   const RAIL_HINTS={0:'thumb side',2:'back of the hand',4:'little-finger side',6:'palm side'};
   function cuffRails(wrist){
     const {dot,sub,mul,unit,add,cross}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
@@ -87,7 +95,7 @@
     return Array.from({length:8},(_,face)=>{const order=((first+turn*face)%8+8)%8;
       return {face,order,name:RAIL_NAMES[order],hint:RAIL_HINTS[order]||''};});
   }
-  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom-inner for this fit, as the
+  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom Inner for this fit, as the
   // overlay works it out (WristSettings::handleRail).
   function cuffHandleFace(wrist){
     return Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0&&wrist.handleFace<8?wrist.handleFace:cuffRails(wrist).find(rail=>rail.order===5).face;

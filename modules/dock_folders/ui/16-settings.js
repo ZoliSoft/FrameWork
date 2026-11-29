@@ -14,7 +14,7 @@
     const reply = await call('screens_service_status');
     monitorServiceBusy = false;
     monitorService = reply.ok ? reply.value : {error:reply.error || 'PC unavailable'};
-    if (visible && page === 'screens') render();
+    if (visible && (page === 'screens' || page === 'manage')) render();
   }
   async function setMonitorService(enabled) {
     if (monitorServiceBusy) return;
@@ -144,7 +144,7 @@
     const result = await call('visor_bind_chord', {}, 20000);
     bindingChord = false;
     if (!visible || page !== 'manage' || stopped ||
-        (desktopControls ? desktopPanelSetup : pageTabs.manage) !== 'visor') return;
+        (desktopControls ? desktopPanelSetup : pageTabs.manage === 'systems' && pageTabs.systems) !== 'visor') return;
     if (!result.ok) { setError(/unknown action/i.test(result.error || '') ?
       'Update FrameWork on the Frame to bind a controller chord.' : result.error || 'Could not read the controllers'); return; }
     await setVisor({chord:{buttons:result.value}});
@@ -160,6 +160,7 @@
         hint:'FrameWork held in view. Hold the button chord (under Behavior) to use it.'});
       if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
     });
+    if (off) return;   // its settings show once it is on
     const section = subnav('visor', 'Visor sections', [['modules', 'Modules'], ['fit', 'Fit'], ['behavior', 'Behavior']]);
     if (section === 'fit') {
       group('Placement', () => {
@@ -190,21 +191,33 @@
       // The quick check: five targets, for how the headset sits now (kept on top of the calibration).
       const check = running ? null : action('Quick Check', () => request('visor_calibrate', {on:true, quick:true}), '', off);
       if (check) check.setAttribute('aria-label', 'Quick check of the eye tracking');
-      const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
-      if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
+      // Reset forgets the calibration: a second, red press confirms it (as other resets do).
+      const reset = fitted && !running ? action(visorResetConfirm ? 'Confirm Reset' : 'Reset', () => {
+        if (!visorResetConfirm) { visorResetConfirm = true; render(); return; }
+        visorResetConfirm = false; setVisor({look:{calibration:null}});
+      }, visorResetConfirm ? 'fw-danger' : '', off) : null;
+      if (reset) reset.setAttribute('aria-label', visorResetConfirm ? 'Confirm: reset the eye tracking calibration' : 'Reset the eye tracking calibration');
+      const cancelReset = reset && visorResetConfirm ? action('Cancel', () => { visorResetConfirm = false; render(); }) : null;
       const quick = progress?.check === true, of = progress?.of ?? (quick ? 5 : 25);
       const drift = look.calibration?.drift;
-      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
+      // Its state beside the title; what happened, under it, only when there is something to say.
+      const state = running ? `${Math.min((progress.step ?? 0) + 1, of)} of ${of}` : progress?.state === 'failed' ? 'Failed' :
+        fitted ? 'Calibrated' : 'Not calibrated';
+      const detail = running ? 'Look at each target until it moves.' :
         progress?.state === 'failed' ? (quick ? 'Quick check failed: ' : 'Calibration failed: ') + (progress.reason || 'try again') + '.' :
         progress?.state === 'done' && quick && fitted ? `Checked: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
-        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', fitted to every target' : ''}: looks were off by ` +
+        progress?.state === 'done' && fitted ? `${progress.curved ? 'Fitted to every target: l' : 'L'}ooks were off by ` +
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
-        fitted ? 'Calibrated' + (drift ? `, and checked (turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°).` : '.') :
-        'Not calibrated: you may need to look past a module to show it.';
-      const calibration = setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])), status,
-        {stack:true});
-      if (!running) calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s. Quick Check: 5 ' +
-        'targets, after putting the headset on.', 'fw-set-hint'));
+        fitted && drift ? `Checked: turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°.` : '';
+      const calibration = setting('Calibration', line(calibrate, ...[check, reset, cancelReset].filter(Boolean)), detail, {stack:true});
+      const stateMark = node('span', state, 'fw-set-state' + (fitted && !running && progress?.state !== 'failed' ? ' fw-good' :
+        progress?.state === 'failed' ? ' fw-bad' : ''));
+      stateMark.setAttribute('role', 'status');
+      calibration.children[0].children[0].appendChild(stateMark);   // (the row's text, then its label)
+      if (!running) {
+        calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s.', 'fw-set-hint'));
+        calibration.children[0].appendChild(node('span', 'Quick Check: 5 targets, after putting the headset on.', 'fw-set-hint'));
+      }
       // The gaze ring: where the Visor sees you look, and how much a look forgives.
       setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
         ring => setVisor({look:{ring}}), off),
@@ -231,8 +244,9 @@
         'Unused this long, the controllers go back to the game.');
     }, 'Turns interaction on and off');
     if (section === 'behavior') return;
-    // Every module as one row (its switch, and what it shows when on); while on, its options open
-    // under it, folded away with the chevron left of its name (as the Dashboard's cards fold).
+    // Every module as one row (its switch, and what it shows when on); its options open under it
+    // with the chevron left of its name (as the Dashboard's cards fold). They start folded, and stay
+    // as they were left (on this device); switching a module on opens it.
     group('Modules', () => {
       // Moving modules: the lock (in the PC app, the one in the VR Preview's header).
       if (!desktopControls) setting('Move Modules', editLock(visor.unlocked === true, 'Visor modules',
@@ -240,17 +254,17 @@
       for (const [item, label, hint, slots] of VISOR_ITEMS) {
         // (An older FrameWork on the Frame has no such card.)
         if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
-        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && !visorClosed.has(item);
+        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && expandedCards.has('visor:' + item);
         const toggle = switchInput(on, 'Show ' + label + ' on the Visor');
         toggle.disabled = off;
         toggle.addEventListener('change', () => {
           toggle.disabled = true;
-          if (toggle.checked) visorClosed.delete(item);
+          if (toggle.checked) setExpanded('visor:' + item, true);
           setVisor({items:{[item]:{on:toggle.checked}}});
         });
         const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
-        const fold = () => { if (!visorClosed.delete(item)) visorClosed.add(item); render(); };
+        const fold = () => { setExpanded('visor:' + item, !open); render(); };
         const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
         if (on) {
           more.appendChild(chevron(open, 'fw-chevron-side'));
@@ -833,6 +847,36 @@
     else if (legalOpen === which) { legalOpen = ''; setError(reply.error || 'The license could not be read'); return; }
     render();
   }
+  // The licence files are hard-wrapped and indented for a terminal; read on a panel they leave
+  // gaps. Paragraphs, headings and list items, each one flowing line, with Markdown marks dropped
+  // (a link keeps its text, and its address when it is a web one).
+  function legalBlocks(text) {
+    const blocks = [];
+    for (const para of String(text || '').replace(/\r/g, '').split(/\n\s*\n/)) {
+      let open = null;
+      for (const raw of para.split('\n')) {
+        const line = raw.trim(), heading = /^#{1,6}\s+(.*)/.exec(line), bullet = /^[-*]\s+(.*)/.exec(line);
+        if (!line) continue;
+        if (heading) { blocks.push({kind:'h', text:heading[1]}); open = null; }
+        else if (bullet) blocks.push(open = {kind:'li', text:bullet[1]});
+        else if (open) open.text += ' ' + line;
+        else blocks.push(open = {kind:'p', text:line});
+      }
+    }
+    const plain = t => t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+    return blocks.map(b => ({...b, text:plain(b.text)})).filter(b => b.text);
+  }
+  function legalView() {
+    const box = node('div', legalText ? null : (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal');
+    let list = null;
+    for (const b of legalBlocks(legalText)) {
+      if (b.kind !== 'li') { list = null; box.appendChild(node(b.kind === 'h' ? 'h4' : 'p', b.text)); continue; }
+      if (!list) list = box.appendChild(node('ul'));
+      list.appendChild(node('li', b.text));
+    }
+    return box;
+  }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
@@ -843,8 +887,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
-      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
+    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
+      ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -922,6 +969,8 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
+    }else if(tab==='screens'){
+      renderFrameMonitorSetup();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }
@@ -966,7 +1015,7 @@
         };
         setting('License', line(reader('license', 'License'), reader('notices', 'Third-Party Notices')),
           'GNU General Public License, version 3 or later. ' + FRAMEWORK_COPYRIGHT + '.', {stack:true});
-        if (legalOpen) block(node('pre', legalText || (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal'));
+        if (legalOpen) block(legalView());
         setting('GitHub', node('span', FRAMEWORK_REPO, 'fw-set-value'), 'Source code and releases');
       });
     }

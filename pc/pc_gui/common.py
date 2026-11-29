@@ -476,6 +476,13 @@ LICENSE_SUMMARY = 'GNU General Public License, version 3 or later.'
 LEGAL_FILES = {'license': ('LICENSE', 'LICENSE.txt'), 'notices': ('THIRD_PARTY_NOTICES.md',)}
 
 
+def reflow_legal(text):
+    """A hard-wrapped plain-text licence as flowing paragraphs: each paragraph's lines joined, its
+    indentation dropped, so a window of any width shows no gaps."""
+    paragraphs = (re.sub(r'\s+', ' ', block).strip() for block in re.split(r'\n\s*\n', text.replace('\r', '')))
+    return '\n\n'.join(p for p in paragraphs if p)
+
+
 def legal_text(which):
     """The bundled licence ('license') or third-party notices ('notices'), or None when missing."""
     for folder in (HERE, HERE.parent, HERE.parent / 'docs'):

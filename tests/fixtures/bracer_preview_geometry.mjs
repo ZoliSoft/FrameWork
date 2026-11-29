@@ -11,7 +11,7 @@ for(const sample of cases){
   for(const key of ['origin','face','up','across'])for(let axis=0;axis<3;axis++)
     assert.ok(Math.abs(projected[key][axis]-sample[key][axis])<2e-6,
       `${sample.wrist.hand}, tilt ${sample.wrist.tilt}, scale ${sample.wrist.bracerScale}: ${key}[${axis}] expected ${sample[key][axis]}, got ${projected[key][axis]}; ${JSON.stringify(sample.wrist)}`);
-  // The handle's default rail (Bottom-inner) is the same rail in the headset and in the settings.
+  // The handle's default rail (Bottom Inner) is the same rail in the headset and in the settings.
   assert.equal(handleRail({...sample.wrist,handleFace:-1}),sample.handleRail,`handle rail for ${JSON.stringify(sample.wrist)}`);
   const {up,across,face:normal}=projected;
   const cross=[across[1]*up[2]-across[2]*up[1],across[2]*up[0]-across[0]*up[2],across[0]*up[1]-across[1]*up[0]];

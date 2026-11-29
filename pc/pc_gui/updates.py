@@ -11,7 +11,7 @@ from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prere
 import hostos
 from release_files import REPO
 from .offline import offline_frame
-from .common import COPYRIGHT, HERE, LICENSE_SUMMARY, legal_text
+from .common import COPYRIGHT, HERE, LICENSE_SUMMARY, legal_text, reflow_legal
 from .install_dialog import FrameInstallDialog, restart_framework_pc
 from .widgets import SettingsGroup, setting_row
 
@@ -54,7 +54,7 @@ class UpdatesMixin:
         if which == 'notices':
             view.setMarkdown(re.sub(r'^# ', '### ', text, flags=re.MULTILINE))
         else:
-            view.setPlainText(text)
+            view.setPlainText(reflow_legal(text))
         layout.addWidget(view, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dialog.reject)

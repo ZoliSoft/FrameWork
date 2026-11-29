@@ -107,24 +107,34 @@
     if(reply.ok){pcMonitors=reply.value;error='';render();}
     else setError(reply.error||'The monitor setting could not be changed');
   }
+  // Monitors on or off, from the PC: off also stops this PC's capture service and its start with
+  // SteamVR, so nothing of Monitors runs; on starts the service again. While off, only the switch
+  // shows (and the capture service, if it could not be stopped).
+  async function setMonitorsOn(enabled){
+    await request('set_module_enabled',{module_id:'screens',enabled});
+    const service=pcMonitors?.service,start=pcMonitors?.autostart;
+    const change={...(typeof service?.enabled==='boolean'&&service.enabled!==enabled?{service:enabled}:{}),
+      ...(!enabled&&start?.enabled&&start.available?{autostart:false}:{})};
+    if(Object.keys(change).length)await changePcMonitors(change);
+  }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
     leadGroup('Setup',()=>{
-      switchSetting('Frame Integration', screensEnabled(), enabled =>
-        request('set_module_enabled', {module_id:'screens', enabled}),
-        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
-      const service=pcMonitors?.service,start=pcMonitors?.autostart;
+      const on=screensEnabled(),service=pcMonitors?.service,start=pcMonitors?.autostart;
+      switchSetting('Monitors', on, setMonitorsOn,
+        {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+      if(!on&&service?.enabled!==true)return;
       if(typeof service?.enabled==='boolean')switchSetting('PC Capture Service',service.enabled,on=>changePcMonitors({service:on}),
         {disabled:pcMonitorsBusy,hint:service.error||service.note||''});
       else setting('PC Capture Service',action(pcMonitorsBusy?'Checking…':'Check PC',refreshPcMonitors,'',pcMonitorsBusy),
         service?.error||pcMonitors?.error||'Reading this PC’s capture service…');
+      if(!on)return;
       if(start)switchSetting('Start Monitors with SteamVR',!!start.enabled,on=>changePcMonitors({autostart:on}),
         {disabled:pcMonitorsBusy||!start.available,hint:start.note||''});
       if(typeof pcMonitors?.default_fps==='number')setting('Default Frame Rate',segmented('Default monitor frame rate',
         [15,30,45,60,72,90,120,144].map(fps=>[fps,String(fps),fps+' FPS']),pcMonitors.default_fps,
         default_fps=>changePcMonitors({default_fps}),pcMonitorsBusy,true),
         'For monitors set to Auto. The headset and Steam streaming can lower it.',{stack:true});
-      block(node('p','Turn Frame Integration and PC Capture Service both off to turn Monitors off completely; quit SteamVR to free their resources.','fw-muted'));
     });
   }
   // ---- The PC's display arrangement (pc/desktop_layout.py), as KDE's and Windows' display settings
@@ -328,9 +338,13 @@
   function renderFrameMonitorSetup() {
     if (!monitorService && !monitorServiceBusy) refreshMonitorService();
     group('Setup', () => {
-      switchSetting('Frame Integration', screensEnabled(), enabled =>
-        request('set_module_enabled', {module_id:'screens', enabled}),
-        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      const on = screensEnabled();
+      // Off also stops the paired PC's capture service (when it answers), so nothing of Monitors runs.
+      switchSetting('Monitors', on, async enabled => {
+        await request('set_module_enabled', {module_id:'screens', enabled});
+        if (typeof monitorService?.enabled === 'boolean' && monitorService.enabled !== enabled) await setMonitorService(enabled);
+      }, {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+      if (!on && monitorService?.enabled !== true) return;
       if (typeof monitorService?.enabled === 'boolean') {
         switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
           {disabled:monitorServiceBusy, hint:monitorService.note || ''});
@@ -338,7 +352,6 @@
         setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
           monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
       }
-      block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
     });
   }
   // A display mode as KDE names it (3440x1440@120), as people read it: 3440 × 1440 · 120 Hz.

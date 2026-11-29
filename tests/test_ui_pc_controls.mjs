@@ -262,32 +262,47 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   find(pane, e => e.attributes?.get('aria-label') === 'Calibrate eye tracking').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:true}]);
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:3, of:25}}}); await flush();
-  assert.match(pane.textContent, /Look at each target until it moves: 4 of 25/);
+  assert.match(pane.textContent, /Calibration4 of 25/, 'its state beside the title');
+  assert.match(pane.textContent, /Look at each target until it moves\./);
   find(pane, e => e.attributes?.get('aria-label') === 'Cancel the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:false}]);
   // The quick check: five targets for how the headset sits now.
   find(pane, e => e.attributes?.get('aria-label') === 'Quick check of the eye tracking').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'visor_calibrate'), ['visor_calibrate', {on:true, quick:true}]);
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, calibration:{state:'running', step:1, of:5, check:true}}}); await flush();
-  assert.match(pane.textContent, /Look at each target until it moves: 2 of 5/);
+  assert.match(pane.textContent, /Calibration2 of 5/);
   const checked = {yaw:[1, 0, 0], pitch:[0, 1, 0], drift:{x:1.5, y:-2, roll:-6.9}};
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:checked},
     calibration:{state:'done', step:5, of:5, points:5, before:4.2, after:0.6, check:true}}}); await flush();
   assert.match(pane.textContent, /Checked: looks were off by 4\.2° on average, now 0\.6°/);
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:checked}, calibration:null}}); await flush();
-  assert.match(pane.textContent, /Calibrated, and checked \(turned -6\.9°, moved 1\.5° and -2°\)/);
+  assert.match(pane.textContent, /CalibrationCalibrated/);
+  assert.match(pane.textContent, /Checked: turned -6\.9°, moved 1\.5° and -2°\./);
   const fit = {yaw:[1.23, 0, 5.7], pitch:[0, 1.26, 0.3]};
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
     calibration:{state:'done', step:13, of:13, points:13, before:6.4, after:1.1}}}); await flush();
-  assert.match(pane.textContent, /Calibrated: looks were off by 6\.4° on average, now 1\.1° \(on targets left out of the fit\)/);
+  assert.match(pane.textContent, /Looks were off by 6\.4° on average, now 1\.1° \(on targets left out of the fit\)/);
   controls.FrameWorkUI.receiveState({...state, visor:{...visor, look:{...visor.look, calibration:fit},
     calibration:{state:'done', step:13, of:13, points:13, before:6.4, after:0.8, curved:true}}}); await flush();
-  assert.match(pane.textContent, /Calibrated, fitted to every target: looks were off by 6\.4° on average, now 0\.8°/);
+  assert.match(pane.textContent, /Fitted to every target: looks were off by 6\.4° on average, now 0\.8°/);
+  // The two helpers, each on its own line.
+  assert.ok(find(pane, e => e.className === 'fw-set-hint' && e.textContent === 'Calibrate: 25 targets, about 45 s.'));
+  assert.ok(find(pane, e => e.className === 'fw-set-hint' && e.textContent === 'Quick Check: 5 targets, after putting the headset on.'));
+  // Reset asks first: a second, red press resets.
+  const setsBefore = calls.filter(([name]) => name === 'set_visor').length;
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
+  assert.equal(calls.filter(([name]) => name === 'set_visor').length, setsBefore, 'one press does not reset');
+  const confirmReset = find(pane, e => e.attributes?.get('aria-label') === 'Confirm: reset the eye tracking calibration');
+  assert.match(confirmReset.className, /fw-danger/);
+  confirmReset.click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
   openTab(pane, 'visor:modules'); await flush();
-  // A module that is on has its options open under its row.
+  // Modules start folded; opened, they stay open (remembered on this device).
+  assert.equal(find(pane, e => e.attributes?.get('aria-label') === 'Clock options').getAttribute('aria-expanded'), 'false');
+  find(pane, e => e.attributes?.get('aria-label') === 'Clock options').click(); await flush();
+  find(pane, e => e.attributes?.get('aria-label') === 'Battery options').click(); await flush();
+  openTab(pane, 'visor:fit'); await flush(); openTab(pane, 'visor:modules'); await flush();
   assert.equal(find(pane, e => e.attributes?.get('aria-label') === 'Clock options').getAttribute('aria-expanded'), 'true');
   // A Look module's zone: one slider for every side.
   const zoneSlider = find(pane, e => e.attributes?.get('aria-label') === 'Clock look zone');
@@ -301,6 +316,8 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   assert.equal(lastSet().clock.place, 'free');
   assert.ok(clockAt.x < -38 && clockAt.x > -45 && clockAt.y > 20 && clockAt.y < 25, 'top left, inside the edges');
   // The Command Bar's and the Panel's slots have Free too.
+  assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'folded at first');
+  find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
   assert.ok(find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'));
   find(pane, e => e.attributes?.get('aria-label') === 'Panel options').click(); await flush();
   assert.ok(!find(pane, e => e.attributes?.get('aria-label') === 'Panel where you put it'), 'folded away');

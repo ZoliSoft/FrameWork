@@ -56,7 +56,9 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   const arm = label => find(stage(), el => el.attributes.get('aria-label') === label);
   // The Panel's Settings has its Bracer tab on the PC too, as in the headset.
   byLabel('FrameWork settings').fire('click'); await flush();
-  assert.ok(find(panel, el => el.dataset?.fwTab === 'manage:bracers'));
+  assert.ok(find(panel, el => el.dataset?.fwTab === 'manage:systems'));
+  openTab(panel, 'manage:systems'); await flush();
+  assert.ok(find(panel, el => el.dataset?.fwTab === 'systems:bracers'));
   window.FrameWorkUI.setView('bracer'); await flush(); await flush();
   assert.match(panel.className, /fw-bracer-view/);
   assert.match(panel.textContent, /On your left wrist/);
@@ -68,7 +70,7 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   // Each rail is named on the model.
   const railNames = descendants(stage()).filter(el => el.tag === 'text').map(el => el.textContent);
   for (const name of ['Top', 'Outer', 'Bottom', 'Inner']) assert.ok(railNames.includes(name), name);
-  assert.match(panel.textContent, /Facing: Top-inner rail/, 'it opens facing the FrameWork button');
+  assert.match(panel.textContent, /Facing: Top rail/, 'it opens facing the FrameWork button');
   const frameworkButton = () => find(panel, el => /^FrameWork button/.test(el.attributes.get('aria-label') || ''));
   frameworkButton().fire('click'); await flush(); await flush(); await flush();
   assert.deepEqual(lastTest(), {action:'wristTest', open:true});
@@ -131,7 +133,7 @@ test('PC Bracer view: a live preview laid out as on the arm, mirrored in the hea
   assert.ok(screen().classList.contains('fw-up'));
   // Turning to the next rail by name.
   find(panel, el => el.attributes.get('aria-label') === 'Turn to the next rail').fire('click'); await flush();
-  assert.match(panel.textContent, /Facing: Top rail/);
+  assert.match(panel.textContent, /Facing: Top Inner rail/);
   assert.equal(find(panel, el => el.tag === 'iframe'), frame);
   assert.ok(find(panel, el => el.dataset?.fwGroup === 'Module Panel'), 'its settings are the headset’s own');
   // SteamVR closed on the Frame: the preview still works, the buzz waits.
@@ -217,6 +219,11 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.setView('screens');await flush();await flush();await flush();
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Setup'));
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
+    // Off, only the switch (and the PC's capture service while it still runs); its other settings hide.
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'still running, so it shows');
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='Start Monitors with SteamVR'),'hidden while off');
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='Default monitor frame rate'),'hidden while off');
+    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();await flush();
     const service=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
     assert.ok(service,'the PC capture switch is on the Monitors page');
     const autostart=find(panel,el=>el.attributes.get('aria-label')==='Start Monitors with SteamVR');
@@ -224,6 +231,12 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Default monitor frame rate'));
     autostart.checked=true;autostart.fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{autostart:true});
+    // Monitors off stops the PC's capture service and its start with SteamVR too: nothing left running.
+    const monitorsSwitch=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
+    monitorsSwitch.checked=false;monitorsSwitch.fire('change');await flush();await flush();await flush();
+    assert.deepEqual(calls.findLast(req=>req.action==='set_module_enabled').arg,{module_id:'screens',enabled:false});
+    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false,autostart:false});
+    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();await flush();
     service.checked=false;service.fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false});
     assert.ok(!calls.some(req=>req.action.startsWith('screens_service_')),'the PC app asks its own companion');
@@ -236,7 +249,10 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Apps'),'the preview returns to the full Panel');
     // As in the headset: its tabs, About its own; the modules under Panel, Monitors among them.
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    for(const tab of ['general','panel','bracers','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    for(const tab of ['general','systems','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
+    openTab(panel,'manage:systems');await flush();
+    assert.deepEqual(descendants(panel).filter(el=>el.dataset?.fwTab?.startsWith('systems:')).map(el=>el.textContent),
+      ['Panel','Bar','Bracers','Visor','Monitors']);
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
     assert.ok(find(panel,el=>el.className==='fw-head-title'),'the headset keeps its Settings title');
     openTab(panel,'manage:general');await flush();await flush();
@@ -248,9 +264,10 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.match(panel.textContent,/github\.com\/ZoliSoft\/FrameWork/);
     find(panel,el=>el.tag==='button'&&el.textContent==='License').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(req=>req.action==='license_text').arg,{which:'license'});
-    assert.match(find(panel,el=>el.tag==='pre').textContent,/GNU GENERAL PUBLIC LICENSE/);
+    assert.equal(find(panel,el=>el.className==='fw-notes fw-legal').children[0].textContent,'GNU GENERAL PUBLIC LICENSE Version 3','one flowing paragraph');
     find(panel,el=>el.tag==='button'&&el.textContent==='Third-Party Notices').fire('click');await flush();await flush();
-    assert.match(find(panel,el=>el.tag==='pre').textContent,/Third-party notices/);
+    assert.equal(find(panel,el=>el.className==='fw-notes fw-legal').children[0].tag,'h4','a heading, its # dropped');
+    assert.equal(find(panel,el=>el.className==='fw-notes fw-legal').textContent,'Third-party notices');
     find(panel,el=>el.tag==='button'&&el.textContent==='Third-Party Notices').fire('click');await flush();
     assert.ok(!find(panel,el=>el.tag==='pre'),'a second click closes it');
     openTab(panel,'manage:panel');await flush();
@@ -400,6 +417,8 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
+  openTab(panel,'bracer-primary:behavior');await flush();
+  assert.ok(!find(panel,e=>e.dataset?.fwGroup==='On the PC')&&!byLabel('Mirror in the Headset'),'On the PC is the PC App’s alone');
   // Editing by hand is the lock: closed, then opened.
   const editing=byLabel('Unlock the Bracer');assert.equal(editing.getAttribute('aria-pressed'),'true');editing.fire('click');
   assert.equal(calls.at(-1).locked,false);
@@ -421,6 +440,7 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
     if(r.action==='panel_action'&&r.arg.action==='wrist'){
       const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
     }
+    if(r.action==='set_bracer_rail_order')state.config.modules.dock_folders.bracer_rail_order=r.arg.order;
     // FrameWork's icon, as the service reads native/framework.svg (framework/app_icon.py).
     const icon=['svg',{viewBox:'0 0 64 64'},[['path',{d:'M8 8H56V56H8Z',fill:'#30b9ff'},[]]]];
     queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:r.action==='framework_icon'?icon:state}));
@@ -431,8 +451,8 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   const cell=prefix=>find(panel,e=>e.className.split(' ').includes('fw-cuff-cell')&&e.getAttribute('aria-label').startsWith(prefix));
   const wristCalls=()=>calls.filter(r=>r.action==='panel_action'&&r.arg.action==='wrist').length;
   // Rails are named for where they face; Apps starts beside the FrameWork button.
-  assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Top-inner rail, slot 2 from the wrist');
-  assert.equal(cell('FrameWork button: ').getAttribute('aria-label'),'FrameWork button: Top-inner rail, slot 1 from the wrist');
+  assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Top rail, slot 2 from the wrist');
+  assert.equal(cell('FrameWork button: ').getAttribute('aria-label'),'FrameWork button: Top rail, slot 1 from the wrist');
   // Its mark is FrameWork's icon file, asked for once and drawn when it comes.
   await flush();await flush();
   assert.equal(calls.filter(r=>r.action==='framework_icon').length,1);
@@ -448,7 +468,7 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   cell('Move Apps to Bottom rail, slot 5 from the wrist').fire('click');await flush();await flush();
   let placements=state.panel_state.wrist.placements;
   assert.equal(placements.home.face,3);assert.ok(Math.abs(placements.home.along-4.5*.36/7)<1e-5);assert.equal(placements.home.across,0);
-  assert.equal(placements.framework.face,0);assert.equal(placements.manage.face,0);
+  assert.equal(placements.framework.face,7);assert.equal(placements.manage.face,7);
   assert.equal(cell('Apps: ').getAttribute('aria-label'),'Apps: Bottom rail, slot 5 from the wrist');
   // Dragging Apps onto Settings swaps the two.
   const board=byLabel('Bracer layout'),cells=descendants(board).filter(e=>e.className.split(' ').includes('fw-cuff-cell'));
@@ -460,13 +480,13 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.match(settings.className,/fw-swap/,'a button under the pointer is marked for a swap');
   board.fire('pointerup',{pointerId:7,...centre(settings)});await flush();await flush();
   placements=state.panel_state.wrist.placements;
-  assert.equal(placements.home.face,0);assert.equal(placements.manage.face,3);
+  assert.equal(placements.home.face,7);assert.equal(placements.manage.face,3);
   // Where a button has no room (large buttons beside the FrameWork button), nothing is written.
   byLabel('Large module buttons').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.railSize,.06);
   cell('Settings: ').fire('click');await flush();
   const count=wristCalls();
-  cell('Move Settings to Inner rail, slot 1 from the wrist').fire('click');await flush();
+  cell('Move Settings to Top Inner rail, slot 1 from the wrist').fire('click');await flush();
   assert.equal(wristCalls(),count,'no room: nothing is written');
   assert.match(panel.textContent,/no room there/);
   // Artwork rotation, for all buttons and the selected one, leaves places alone.
@@ -501,16 +521,16 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(state.panel_state.wrist.bracerFlare,.055);assert.equal(state.panel_state.wrist.bracerRadius,.065);
   byLabel('Handle Along Arm').value='.75';byLabel('Handle Along Arm').fire('change');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleAlong,.75);
-  // The handle's rail: the page's own list (a <select> cannot open in the headset), Bottom-inner by default.
+  // The handle's rail: the page's own list (a <select> cannot open in the headset), Bottom Inner by default.
   assert.ok(!descendants(panel).some(el=>el.tag==='select'),'no native select popups');
   const railPicker=()=>byLabel('Handle Rail: choose a rail');
-  assert.match(railPicker().textContent,/^Bottom-inner \(default\)/);
+  assert.match(railPicker().textContent,/^Bottom Inner \(default\)/);
   railPicker().fire('click');await flush();
   find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Outer').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleFace,5);
   assert.match(railPicker().textContent,/^Outer/);assert.ok(!find(panel,e=>e.attributes.get('role')==='option'),'the list closes');
   railPicker().fire('click');await flush();
-  find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Bottom-inner (default)').fire('click');await flush();await flush();
+  find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Bottom Inner (default)').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleFace,-1,'the default follows the fit');
   // The second Bracer keeps its own everything.
   assert.equal(byLabel('Enable the Right Bracer').checked,false);
@@ -525,7 +545,7 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   cell('Apps: ').fire('click');await flush();
   cell('Move Apps to Bottom rail, slot 3 from the wrist').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wristSecondary.placements.home.face,5,'the right arm names its own rails');
-  assert.equal(state.panel_state.wrist.placements.home.face,0,'right-arm editing does not overwrite the left');
+  assert.equal(state.panel_state.wrist.placements.home.face,7,'right-arm editing does not overwrite the left');
   const beforeKeyboard=calls.filter(r=>r.action==='panel_action').length;
   await window.FrameWorkUI.desktopKeyboard();await flush();
   assert.equal(calls.at(-1).action,'desktop_keyboard');assert.equal(calls.at(-1).arg.on,true);
@@ -534,11 +554,33 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   state.panel_state.wrist.handleFace=2;state.panel_state.wrist.side=-.06;state.panel_state.wrist.roll=40;
   window.FrameWorkUI.receiveState(state);byLabel('Edit the Left Bracer').fire('click');await flush();
   openTab(panel,'bracer-primary:fit');await flush();
-  find(panel,e=>e.tag==='button'&&e.textContent==='Mirror to Right').fire('click');await flush();await flush();
+  find(panel,e=>e.tag==='button'&&e.textContent==='Copy Primary to Secondary').fire('click');await flush();await flush();
   const mirrored=calls.findLast(call=>call.action==='panel_action').arg;
   assert.equal(mirrored.bracer,'secondary');assert.equal(mirrored.side,-.06);assert.equal(mirrored.roll,40);
   assert.equal(mirrored.handleFace,6,'rail 2 on one arm is rail 6 on the other');
   assert.ok(!('rail' in mirrored)&&!('placements' in mirrored),'buttons stay as they are');
+  // Rail order: Top first, then round by the inside; with the Bracer unlocked a rail's name moves.
+  openTab(panel,'bracer-primary:buttons');await flush();
+  const railRows=()=>descendants(byLabel('Bracer layout')).filter(e=>e.className.split(' ').includes('fw-cuff-rail'));
+  const railNames=()=>railRows().map(e=>find(e,c=>c.className==='fw-cuff-rail-name').textContent);
+  assert.deepEqual(railNames(),['Top','Top Inner','Inner','Bottom Inner','Bottom','Bottom Outer','Outer','Top Outer']);
+  assert.ok(railRows().every(e=>e.className.includes('fw-rail-movable')),'unlocked: the rails move');
+  railRows()[2].fire('keydown',{altKey:true,key:'ArrowUp'});await flush();await flush();
+  assert.deepEqual(calls.findLast(r=>r.action==='set_bracer_rail_order').arg.order,[0,6,7,5,4,3,2,1]);
+  assert.deepEqual(railNames().slice(0,3),['Top','Inner','Top Inner'],'drawn in the saved order');
+  // Dragged by its name: Bottom to the top of the list.
+  railRows().forEach((e,i)=>e.getBoundingClientRect=()=>({left:0,top:i*40,width:80,height:40}));
+  const bottom=railRows()[4];
+  bottom.fire('pointerdown',{pointerId:3,clientY:180});bottom.fire('pointermove',{pointerId:3,clientY:5});
+  assert.ok(railRows()[0].className.includes('fw-rail-before'),'marked where it goes');
+  bottom.fire('pointerup',{pointerId:3,clientY:5});await flush();await flush();
+  assert.deepEqual(calls.findLast(r=>r.action==='set_bracer_rail_order').arg.order,[4,0,6,7,5,3,2,1]);
+  // Locked, the rails stay put.
+  state.panel_state.wrist={...state.panel_state.wrist,locked:true};window.FrameWorkUI.receiveState(state);await flush();
+  assert.ok(railRows().every(e=>!e.className.includes('fw-rail-movable')),'locked: they do not');
+  const sent=calls.filter(r=>r.action==='set_bracer_rail_order').length;
+  railRows()[1].fire('keydown',{altKey:true,key:'ArrowUp'});await flush();
+  assert.equal(calls.filter(r=>r.action==='set_bracer_rail_order').length,sent);
   window.FrameWorkUI.dispose();
 });
 

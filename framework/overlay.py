@@ -131,7 +131,7 @@ def valid_wrist(value):
                 return None
             result[key] = value[key]
     if 'handleFace' in value:
-        # A rail (0-7), or -1: the Bottom-inner rail of the Bracer's fit, worked out by the overlay.
+        # A rail (0-7), or -1: the Bottom Inner rail of the Bracer's fit, worked out by the overlay.
         if type(value['handleFace']) is not int or not -1<=value['handleFace']<8:return None
         result['handleFace']=value['handleFace']
     if 'hand' in value:
@@ -218,18 +218,81 @@ def bracer_point(wrist, spot):
     return (math.sin(theta) * radius, spot['along'], math.cos(theta) * radius)
 
 
+# Where unplaced buttons go: the FrameWork button first, then the rail list, filling the Top rail
+# from the wrist, then Top Inner, Inner, Bottom Inner, Bottom, Bottom Outer, Outer and Top Outer.
+BRACER_RAIL_SEQUENCE = (0, 7, 6, 5, 4, 3, 2, 1)
+
+
+def _vec(op, *vs):
+    return tuple(op(*parts) for parts in zip(*vs))
+
+
+def _unit(v):
+    n = math.sqrt(sum(c * c for c in v)) or 1.0
+    return tuple(c / n for c in v)
+
+
+def _cross(a, b):
+    return (a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0])
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _turn(a, b, degrees):
+    r = math.radians(degrees)
+    c, d = math.cos(r), math.sin(r)
+    return _vec(lambda x, y: x*c + y*d, a, b), _vec(lambda x, y: y*c - x*d, a, b)
+
+
+def bracer_rail_face(wrist, order):
+    """The face of the rail named by `order` (0 Top, 2 Outer, 4 Bottom, 6 Inner) for this fit, as the
+    overlay (WristSettings::railFace) and the page (cuffRails) work it out."""
+    mirror = -1 if wrist.get('hand') == 'right' else 1
+    x, y, face = (1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)
+    y, face = _turn(y, face, wrist.get('tilt', 0) or 0)
+    face, x = _turn(face, x, wrist.get('roll', 65) * mirror)
+    x, y = _turn(x, y, wrist.get('spin', 60) * mirror)
+    down = _unit(_vec(lambda a, b: a * -math.sin(math.pi/3) * mirror - b * math.cos(math.pi/3), x, y))
+    r = math.radians((wrist.get('railTurn', 0) or 0) * mirror)
+    down = _unit(_vec(lambda a, b: a*math.cos(r) + b*math.sin(r), down, _cross(face, down)))
+    if down[2] < -1e-6 or (abs(down[2]) <= 1e-6 and down[1] < 0):
+        down = tuple(-c for c in down)
+    circum = _unit(_cross(face, down))
+    flat = lambda v: _vec(lambda a, b: a - b * _dot(v, down), v, down)
+    up = flat((0.0, 1.0, 0.0))
+    if math.sqrt(_dot(up, up)) < .2:
+        up = flat((0.0, 0.0, -1.0))
+    up = _unit(up)
+    away = (1.0, 0.0, 0.0) if wrist.get('hand') == 'right' else (-1.0, 0.0, 0.0)
+    side = _unit(_cross(up, down))
+    outer = tuple(-c for c in side) if _dot(side, away) < -1e-4 else side
+
+    def angle(f):
+        t = f * math.pi / 4
+        radial = _vec(lambda a, b: a*math.sin(t) + b*math.cos(t), circum, face)
+        return math.atan2(_dot(radial, outer), _dot(radial, up))
+    turn = -1 if math.sin(angle(1) - angle(0)) < 0 else 1
+    first = math.floor(angle(0) / (math.pi / 4) + .5)
+    return ((order - first) * turn) % 8
+
+
 def bracer_spots(wrist):
     """The same unscaled cuff coordinates used for drawing and touch/drop tests."""
     length, count = wrist.get('bracerLength', .36), bracer_slots(wrist)
     rail = wrist.get('rail', DEFAULT_WRIST['rail'])
     keys = (['framework'] if wrist.get('frameworkButton', True) else []) + rail
+    faces = {}
     result = {}
     for key in keys:
         index = rail.index(key) + 1 if key in rail else 0
         spot = wrist.get('placements', {}).get(key)
         if spot is None:
-            spot = {'face': 2, 'along': 1.5 * length / count, 'across': 0} if key == 'accessibility' else \
-                {'face': (index // count) % 8, 'along': (index % count + .5) * length / count, 'across': 0}
+            order = BRACER_RAIL_SEQUENCE[(index // count) % 8]
+            if order not in faces:
+                faces[order] = bracer_rail_face(wrist, order)
+            spot = {'face': faces[order], 'along': (index % count + .5) * length / count, 'across': 0}
         result[key] = bracer_snap(wrist, spot)
     return result
 
@@ -421,7 +484,7 @@ class OverlayWorker:
                             for before,after in ((.025,.035),(.03,.045),(.04,.06)):
                                 if abs(saved.get('railSize',.03)-before)<1e-5:saved['railSize']=after;break
                         # Before handleKnown, every saved Bracer had the handle on its first rail;
-                        # it now starts on the Bottom-inner rail, facing the wearer.
+                        # it now starts on the Bottom Inner rail, facing the wearer.
                         if not saved.get('handleKnown'):
                             saved['handleFace']=-1
                         # Before rotationKnown, a button's artwork stood upright at -180 degrees; it

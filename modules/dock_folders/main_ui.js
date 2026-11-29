@@ -138,7 +138,14 @@
   #framework-main .fw-cuff-map{display:grid;margin:4px 0;gap:4px;align-items:stretch;touch-action:none;user-select:none}
   #framework-main .fw-cuff-ends{grid-column:2 / -1;display:flex;justify-content:space-between;color:var(--fw-inactive);font-size:11px;padding:0 4px}
   #framework-main .fw-cuff-rail{display:flex;align-items:center;gap:6px;color:var(--fw-inactive);font-size:12px;line-height:1.15;padding-right:4px}
+  #framework-main .fw-set-label .fw-set-state{margin-left:10px;font-size:.85em;font-weight:600;color:var(--fw-inactive)}
+  #framework-main .fw-set-label .fw-set-state.fw-good{color:var(--fw-accent)}
+  #framework-main .fw-set-label .fw-set-state.fw-bad{color:#ff8f8a}
   #framework-main .fw-cuff-rail-name{display:block;color:var(--fw-text);font-weight:600}
+  #framework-main .fw-cuff-rail.fw-rail-movable{cursor:grab;touch-action:none;border-radius:8px;outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-2px}
+  #framework-main .fw-cuff-rail.fw-rail-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-cuff-rail.fw-rail-before{box-shadow:inset 0 3px 0 var(--fw-accent)}
+  #framework-main .fw-cuff-rail.fw-rail-after{box-shadow:inset 0 -3px 0 var(--fw-accent)}
   #framework-main .fw-cuff-rail-hint{display:block;font-size:10px}
   #framework-main .fw-rail-glyph{width:22px;height:22px;flex:none;color:var(--fw-text)}
   #framework-main .fw-cuff-map .fw-cuff-cell{position:relative;aspect-ratio:1;min-width:0;min-height:28px;max-height:44px;padding:3px;
@@ -776,7 +783,12 @@
   #framework-main button.fw-compact-action{min-height:36px;padding:5px 12px;font-size:14px}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
-  #framework-main .fw-legal{max-height:420px;font-size:.85em}
+  #framework-main .fw-legal{max-height:420px;font-size:.85em;white-space:normal;overflow-wrap:break-word}
+  #framework-main .fw-legal h4{margin:12px 0 4px;font-size:1.05em}
+  #framework-main .fw-legal h4:first-child{margin-top:0}
+  #framework-main .fw-legal p{margin:0 0 8px;line-height:1.4}
+  #framework-main .fw-legal ul{margin:0 0 8px;padding-left:18px}
+  #framework-main .fw-legal li{margin:0 0 6px;line-height:1.4}
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
   #framework-main .fw-about .fw-set-text{gap:0}
   `;
@@ -866,12 +878,13 @@
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
   // Settings → Visor: the modules whose options are open (each module is one row until opened).
-  const visorClosed = new Set();                // Visor modules whose options were folded away (on, they open)
   // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
   let bracerPreviewFace = null, bracerEditButton = '';
+  let visorResetConfirm = false;  // Visor → Look: Reset pressed once, waiting for its confirming press
+  let railDrag = null;  // a Bracer layout rail being dragged into a new place (renderCuffEditor)
   // The Bracer layout's open slot (its choices under its rail), the new-command form and its
   // draft, and Controls' actions for the Bracer's own buttons (asked for every 30 s at most).
   let bracerSlotOpen = null, bracerCommandForm = false, bracerCommandDraft = {name:'', line:''};
@@ -1325,6 +1338,11 @@
   const expandedCards = new Set();
   try { for (const id of JSON.parse(localStorage.getItem('framework-expanded') || '[]')) expandedCards.add(String(id)); }
   catch (_) { /* storage is optional */ }
+  // Opens or folds a section that starts folded (expandedCards), remembered on this device.
+  function setExpanded(id, open) {
+    if (open) expandedCards.add(id); else expandedCards.delete(id);
+    try { localStorage.setItem('framework-expanded', JSON.stringify([...expandedCards])); } catch (_) {}
+  }
   function card(id, title, build, closed = false) {
     const box = node('section', null, 'fw-card'); box.dataset.fwComponent = id;
     const open = closed ? expandedCards.has(id) : !collapsedCards.has(id);
@@ -3444,24 +3462,34 @@
     if(reply.ok){pcMonitors=reply.value;error='';render();}
     else setError(reply.error||'The monitor setting could not be changed');
   }
+  // Monitors on or off, from the PC: off also stops this PC's capture service and its start with
+  // SteamVR, so nothing of Monitors runs; on starts the service again. While off, only the switch
+  // shows (and the capture service, if it could not be stopped).
+  async function setMonitorsOn(enabled){
+    await request('set_module_enabled',{module_id:'screens',enabled});
+    const service=pcMonitors?.service,start=pcMonitors?.autostart;
+    const change={...(typeof service?.enabled==='boolean'&&service.enabled!==enabled?{service:enabled}:{}),
+      ...(!enabled&&start?.enabled&&start.available?{autostart:false}:{})};
+    if(Object.keys(change).length)await changePcMonitors(change);
+  }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
     leadGroup('Setup',()=>{
-      switchSetting('Frame Integration', screensEnabled(), enabled =>
-        request('set_module_enabled', {module_id:'screens', enabled}),
-        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
-      const service=pcMonitors?.service,start=pcMonitors?.autostart;
+      const on=screensEnabled(),service=pcMonitors?.service,start=pcMonitors?.autostart;
+      switchSetting('Monitors', on, setMonitorsOn,
+        {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+      if(!on&&service?.enabled!==true)return;
       if(typeof service?.enabled==='boolean')switchSetting('PC Capture Service',service.enabled,on=>changePcMonitors({service:on}),
         {disabled:pcMonitorsBusy,hint:service.error||service.note||''});
       else setting('PC Capture Service',action(pcMonitorsBusy?'Checking…':'Check PC',refreshPcMonitors,'',pcMonitorsBusy),
         service?.error||pcMonitors?.error||'Reading this PC’s capture service…');
+      if(!on)return;
       if(start)switchSetting('Start Monitors with SteamVR',!!start.enabled,on=>changePcMonitors({autostart:on}),
         {disabled:pcMonitorsBusy||!start.available,hint:start.note||''});
       if(typeof pcMonitors?.default_fps==='number')setting('Default Frame Rate',segmented('Default monitor frame rate',
         [15,30,45,60,72,90,120,144].map(fps=>[fps,String(fps),fps+' FPS']),pcMonitors.default_fps,
         default_fps=>changePcMonitors({default_fps}),pcMonitorsBusy,true),
         'For monitors set to Auto. The headset and Steam streaming can lower it.',{stack:true});
-      block(node('p','Turn Frame Integration and PC Capture Service both off to turn Monitors off completely; quit SteamVR to free their resources.','fw-muted'));
     });
   }
   // ---- The PC's display arrangement (pc/desktop_layout.py), as KDE's and Windows' display settings
@@ -3665,9 +3693,13 @@
   function renderFrameMonitorSetup() {
     if (!monitorService && !monitorServiceBusy) refreshMonitorService();
     group('Setup', () => {
-      switchSetting('Frame Integration', screensEnabled(), enabled =>
-        request('set_module_enabled', {module_id:'screens', enabled}),
-        {aria:'Enable Monitors module', hint:'Monitor docking, controller input and tracking on the Frame.'});
+      const on = screensEnabled();
+      // Off also stops the paired PC's capture service (when it answers), so nothing of Monitors runs.
+      switchSetting('Monitors', on, async enabled => {
+        await request('set_module_enabled', {module_id:'screens', enabled});
+        if (typeof monitorService?.enabled === 'boolean' && monitorService.enabled !== enabled) await setMonitorService(enabled);
+      }, {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+      if (!on && monitorService?.enabled !== true) return;
       if (typeof monitorService?.enabled === 'boolean') {
         switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
           {disabled:monitorServiceBusy, hint:monitorService.note || ''});
@@ -3675,7 +3707,6 @@
         setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
           monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
       }
-      block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
     });
   }
   // A display mode as KDE names it (3440x1440@120), as people read it: 3440 × 1440 · 120 Hz.
@@ -5159,7 +5190,7 @@
     const reply = await call('screens_service_status');
     monitorServiceBusy = false;
     monitorService = reply.ok ? reply.value : {error:reply.error || 'PC unavailable'};
-    if (visible && page === 'screens') render();
+    if (visible && (page === 'screens' || page === 'manage')) render();
   }
   async function setMonitorService(enabled) {
     if (monitorServiceBusy) return;
@@ -5289,7 +5320,7 @@
     const result = await call('visor_bind_chord', {}, 20000);
     bindingChord = false;
     if (!visible || page !== 'manage' || stopped ||
-        (desktopControls ? desktopPanelSetup : pageTabs.manage) !== 'visor') return;
+        (desktopControls ? desktopPanelSetup : pageTabs.manage === 'systems' && pageTabs.systems) !== 'visor') return;
     if (!result.ok) { setError(/unknown action/i.test(result.error || '') ?
       'Update FrameWork on the Frame to bind a controller chord.' : result.error || 'Could not read the controllers'); return; }
     await setVisor({chord:{buttons:result.value}});
@@ -5305,6 +5336,7 @@
         hint:'FrameWork held in view. Hold the button chord (under Behavior) to use it.'});
       if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
     });
+    if (off) return;   // its settings show once it is on
     const section = subnav('visor', 'Visor sections', [['modules', 'Modules'], ['fit', 'Fit'], ['behavior', 'Behavior']]);
     if (section === 'fit') {
       group('Placement', () => {
@@ -5335,21 +5367,33 @@
       // The quick check: five targets, for how the headset sits now (kept on top of the calibration).
       const check = running ? null : action('Quick Check', () => request('visor_calibrate', {on:true, quick:true}), '', off);
       if (check) check.setAttribute('aria-label', 'Quick check of the eye tracking');
-      const reset = fitted && !running ? action('Reset', () => setVisor({look:{calibration:null}}), '', off) : null;
-      if (reset) reset.setAttribute('aria-label', 'Reset the eye tracking calibration');
+      // Reset forgets the calibration: a second, red press confirms it (as other resets do).
+      const reset = fitted && !running ? action(visorResetConfirm ? 'Confirm Reset' : 'Reset', () => {
+        if (!visorResetConfirm) { visorResetConfirm = true; render(); return; }
+        visorResetConfirm = false; setVisor({look:{calibration:null}});
+      }, visorResetConfirm ? 'fw-danger' : '', off) : null;
+      if (reset) reset.setAttribute('aria-label', visorResetConfirm ? 'Confirm: reset the eye tracking calibration' : 'Reset the eye tracking calibration');
+      const cancelReset = reset && visorResetConfirm ? action('Cancel', () => { visorResetConfirm = false; render(); }) : null;
       const quick = progress?.check === true, of = progress?.of ?? (quick ? 5 : 25);
       const drift = look.calibration?.drift;
-      const status = running ? `Look at each target until it moves: ${Math.min((progress.step ?? 0) + 1, of)} of ${of}.` :
+      // Its state beside the title; what happened, under it, only when there is something to say.
+      const state = running ? `${Math.min((progress.step ?? 0) + 1, of)} of ${of}` : progress?.state === 'failed' ? 'Failed' :
+        fitted ? 'Calibrated' : 'Not calibrated';
+      const detail = running ? 'Look at each target until it moves.' :
         progress?.state === 'failed' ? (quick ? 'Quick check failed: ' : 'Calibration failed: ') + (progress.reason || 'try again') + '.' :
         progress?.state === 'done' && quick && fitted ? `Checked: looks were off by ${progress.before}° on average, now ${progress.after}°.` :
-        progress?.state === 'done' && fitted ? `Calibrated${progress.curved ? ', fitted to every target' : ''}: looks were off by ` +
+        progress?.state === 'done' && fitted ? `${progress.curved ? 'Fitted to every target: l' : 'L'}ooks were off by ` +
           `${progress.before}° on average, now ${progress.after}° (on targets left out of the fit).` :
-        fitted ? 'Calibrated' + (drift ? `, and checked (turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°).` : '.') :
-        'Not calibrated: you may need to look past a module to show it.';
-      const calibration = setting('Calibration', line(calibrate, ...(check ? [check] : []), ...(reset ? [reset] : [])), status,
-        {stack:true});
-      if (!running) calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s. Quick Check: 5 ' +
-        'targets, after putting the headset on.', 'fw-set-hint'));
+        fitted && drift ? `Checked: turned ${drift.roll}°, moved ${drift.x}° and ${drift.y}°.` : '';
+      const calibration = setting('Calibration', line(calibrate, ...[check, reset, cancelReset].filter(Boolean)), detail, {stack:true});
+      const stateMark = node('span', state, 'fw-set-state' + (fitted && !running && progress?.state !== 'failed' ? ' fw-good' :
+        progress?.state === 'failed' ? ' fw-bad' : ''));
+      stateMark.setAttribute('role', 'status');
+      calibration.children[0].children[0].appendChild(stateMark);   // (the row's text, then its label)
+      if (!running) {
+        calibration.children[0].appendChild(node('span', 'Calibrate: 25 targets, about 45 s.', 'fw-set-hint'));
+        calibration.children[0].appendChild(node('span', 'Quick Check: 5 targets, after putting the headset on.', 'fw-set-hint'));
+      }
       // The gaze ring: where the Visor sees you look, and how much a look forgives.
       setting('Gaze Ring', slideControl('Gaze ring size', 0, 15, 1, look.ring ?? 3, value => value === 0 ? 'Point' : value + '°',
         ring => setVisor({look:{ring}}), off),
@@ -5376,8 +5420,9 @@
         'Unused this long, the controllers go back to the game.');
     }, 'Turns interaction on and off');
     if (section === 'behavior') return;
-    // Every module as one row (its switch, and what it shows when on); while on, its options open
-    // under it, folded away with the chevron left of its name (as the Dashboard's cards fold).
+    // Every module as one row (its switch, and what it shows when on); its options open under it
+    // with the chevron left of its name (as the Dashboard's cards fold). They start folded, and stay
+    // as they were left (on this device); switching a module on opens it.
     group('Modules', () => {
       // Moving modules: the lock (in the PC app, the one in the VR Preview's header).
       if (!desktopControls) setting('Move Modules', editLock(visor.unlocked === true, 'Visor modules',
@@ -5385,17 +5430,17 @@
       for (const [item, label, hint, slots] of VISOR_ITEMS) {
         // (An older FrameWork on the Frame has no such card.)
         if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
-        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && !visorClosed.has(item);
+        const current = visor.items?.[item] || {}, on = current.on !== false, open = on && expandedCards.has('visor:' + item);
         const toggle = switchInput(on, 'Show ' + label + ' on the Visor');
         toggle.disabled = off;
         toggle.addEventListener('change', () => {
           toggle.disabled = true;
-          if (toggle.checked) visorClosed.delete(item);
+          if (toggle.checked) setExpanded('visor:' + item, true);
           setVisor({items:{[item]:{on:toggle.checked}}});
         });
         const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
-        const fold = () => { if (!visorClosed.delete(item)) visorClosed.add(item); render(); };
+        const fold = () => { setExpanded('visor:' + item, !open); render(); };
         const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
         if (on) {
           more.appendChild(chevron(open, 'fw-chevron-side'));
@@ -5978,6 +6023,36 @@
     else if (legalOpen === which) { legalOpen = ''; setError(reply.error || 'The license could not be read'); return; }
     render();
   }
+  // The licence files are hard-wrapped and indented for a terminal; read on a panel they leave
+  // gaps. Paragraphs, headings and list items, each one flowing line, with Markdown marks dropped
+  // (a link keeps its text, and its address when it is a web one).
+  function legalBlocks(text) {
+    const blocks = [];
+    for (const para of String(text || '').replace(/\r/g, '').split(/\n\s*\n/)) {
+      let open = null;
+      for (const raw of para.split('\n')) {
+        const line = raw.trim(), heading = /^#{1,6}\s+(.*)/.exec(line), bullet = /^[-*]\s+(.*)/.exec(line);
+        if (!line) continue;
+        if (heading) { blocks.push({kind:'h', text:heading[1]}); open = null; }
+        else if (bullet) blocks.push(open = {kind:'li', text:bullet[1]});
+        else if (open) open.text += ' ' + line;
+        else blocks.push(open = {kind:'p', text:line});
+      }
+    }
+    const plain = t => t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+    return blocks.map(b => ({...b, text:plain(b.text)})).filter(b => b.text);
+  }
+  function legalView() {
+    const box = node('div', legalText ? null : (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal');
+    let list = null;
+    for (const b of legalBlocks(legalText)) {
+      if (b.kind !== 'li') { list = null; box.appendChild(node(b.kind === 'h' ? 'h4' : 'p', b.text)); continue; }
+      if (!list) list = box.appendChild(node('ul'));
+      list.appendChild(node('li', b.text));
+    }
+    return box;
+  }
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
@@ -5988,8 +6063,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
-      ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
+    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
+      ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -6067,6 +6145,8 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
+    }else if(tab==='screens'){
+      renderFrameMonitorSetup();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }
@@ -6111,7 +6191,7 @@
         };
         setting('License', line(reader('license', 'License'), reader('notices', 'Third-Party Notices')),
           'GNU General Public License, version 3 or later. ' + FRAMEWORK_COPYRIGHT + '.', {stack:true});
-        if (legalOpen) block(node('pre', legalText || (legalBusy ? 'Reading…' : ''), 'fw-notes fw-legal'));
+        if (legalOpen) block(legalView());
         setting('GitHub', node('span', FRAMEWORK_REPO, 'fw-set-value'), 'Source code and releases');
       });
     }
@@ -6142,10 +6222,10 @@
   function cuffSpot(wrist,key) {
     const size=key==='framework'?(wrist.size||.045):(wrist.railSize||.045),s=cuffShape(wrist);
     if(wrist.placements?.[key])return cuffClamp(wrist.placements[key],wrist,size);
-    if(key==='framework')return {face:0,along:cuffAlong(wrist,0),across:0};
-    if(key==='accessibility')return {face:2,along:cuffAlong(wrist,1),across:0};
-    const capacity=cuffSlots(wrist),index=Math.max(0,(wrist.rail||[]).indexOf(key))+1;
-    return {face:Math.floor(index/capacity)%8,along:cuffAlong(wrist,index%capacity),across:0};
+    // No place of its own (as the helper's WristSettings::defaultSpot): the FrameWork button first
+    // on the Top rail, the rail's buttons after it, then on round the rails in RAIL_SEQUENCE.
+    const capacity=cuffSlots(wrist),index=key==='framework'?0:Math.max(0,(wrist.rail||[]).indexOf(key))+1;
+    return {face:cuffRailFace(wrist,RAIL_SEQUENCE[Math.floor(index/capacity)%8]),along:cuffAlong(wrist,index%capacity),across:0};
   }
   function cuffKeys(wrist) { return [...(wrist.frameworkButton!==false?['framework']:[]),...(wrist.rail||[]).filter(bracerKnown)]; }
   function cuffPoint(spot,wrist) {
@@ -6202,7 +6282,15 @@
   // Rails are named for where they face on the forearm, worked out from this Bracer's own fit:
   // Top is the thumb side, Outer the back of the hand, Bottom the little-finger side and Inner the
   // palm side. One entry per rail: {face, order (0 = Top, then toward Outer), name, hint}.
-  const RAIL_NAMES=['Top','Top-outer','Outer','Bottom-outer','Bottom','Bottom-inner','Inner','Top-inner'];
+  const RAIL_NAMES=['Top','Top Outer','Outer','Bottom Outer','Bottom','Bottom Inner','Inner','Top Inner'];
+  // The rails as the layout lists them unless rearranged (config.BRACER_RAIL_ORDER): Top, then round by the inside.
+  const RAIL_SEQUENCE=[0,7,6,5,4,3,2,1];
+  function cuffRailFace(wrist,order){return cuffRails(wrist).find(rail=>rail.order===order).face;}
+  // The layout's rail order: the user's (Settings, with the Bracer unlocked), or RAIL_SEQUENCE.
+  function bracerRailOrder(){
+    const saved=snapshot?.config?.modules?.dock_folders?.bracer_rail_order;
+    return Array.isArray(saved)&&saved.length===8&&[...saved].sort().join()==='0,1,2,3,4,5,6,7'?saved:RAIL_SEQUENCE;
+  }
   const RAIL_HINTS={0:'thumb side',2:'back of the hand',4:'little-finger side',6:'palm side'};
   function cuffRails(wrist){
     const {dot,sub,mul,unit,add,cross}=cuffMath,basis=cuffBasis(wrist),away=wrist.hand==='right'?[1,0,0]:[-1,0,0];
@@ -6217,7 +6305,7 @@
     return Array.from({length:8},(_,face)=>{const order=((first+turn*face)%8+8)%8;
       return {face,order,name:RAIL_NAMES[order],hint:RAIL_HINTS[order]||''};});
   }
-  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom-inner for this fit, as the
+  // The four-arrow handle's rail: as chosen, or (-1, the default) Bottom Inner for this fit, as the
   // overlay works it out (WristSettings::handleRail).
   function cuffHandleFace(wrist){
     return Number.isInteger(wrist.handleFace)&&wrist.handleFace>=0&&wrist.handleFace<8?wrist.handleFace:cuffRails(wrist).find(rail=>rail.order===5).face;
@@ -6338,10 +6426,45 @@
       const same=bracerSlotOpen?.face===face&&bracerSlotOpen?.slot===slot;
       bracerSlotOpen=same?null:{face,slot};bracerCommandForm=false;render();
     };
-    for(let order=0;order<8;order++){
+    // The rails in the user's order; with the Bracer unlocked, a rail's name drags to reorder them
+    // (or Alt+Up/Down on it), kept for both Bracers (set_bracer_rail_order).
+    const railOrder=bracerRailOrder(),arranging=wrist.locked===false,railNames=[];
+    const saveRailOrder=(order,from,to)=>{const next=order.filter(o=>o!==from);next.splice(Math.max(0,Math.min(7,to)),0,from);
+      if(next.join()!==order.join())request('set_bracer_rail_order',{order:next});};
+    for(const order of railOrder){
       const rail=rails.find(r=>r.order===order);
-      const name=append(node('span',null,'fw-cuff-rail'),railGlyph(order,wrist.hand),
+      const name=append(node('span',null,'fw-cuff-rail'+(arranging?' fw-rail-movable':'')),railGlyph(order,wrist.hand),
         append(node('span'),...[node('span',rail.name,'fw-cuff-rail-name'),rail.hint&&node('span',rail.hint,'fw-cuff-rail-hint')].filter(Boolean)));
+      name.dataset.fwRail=String(order);railNames.push(name);
+      if(arranging){
+        name.tabIndex=0;name.title='Drag to reorder the rails';name.setAttribute('aria-label',rail.name+' rail: drag, or Alt+Up and Down, to reorder');
+        name.addEventListener('keydown',event=>{
+          if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
+          event.preventDefault();saveRailOrder(railOrder,order,railOrder.indexOf(order)+(event.key==='ArrowUp'?-1:1));
+        });
+        name.addEventListener('pointerdown',event=>{
+          if(event.button!==0)return;event.preventDefault?.();event.stopPropagation?.();
+          railDrag={order,id:event.pointerId,y:event.clientY,moved:false,to:railOrder.indexOf(order)};name.setPointerCapture?.(event.pointerId);
+        });
+        name.addEventListener('pointermove',event=>{
+          if(!railDrag||railDrag.order!==order||event.pointerId!==railDrag.id)return;
+          if(!railDrag.moved){if(Math.abs(event.clientY-railDrag.y)<6)return;railDrag.moved=true;holdRender();name.classList.add('fw-rail-dragging');}
+          // Before the first row whose middle is below the pointer.
+          let to=railNames.findIndex(other=>{const r=other.getBoundingClientRect?.();return r&&event.clientY<r.top+r.height/2;});
+          if(to<0)to=railNames.length;
+          for(const [i,other] of railNames.entries()){other.classList.toggle('fw-rail-before',i===to);other.classList.toggle('fw-rail-after',to===railNames.length&&i===railNames.length-1);}
+          railDrag.to=to>railOrder.indexOf(order)?to-1:to;
+        });
+        const end=(event,cancel)=>{
+          if(!railDrag||railDrag.order!==order||(event.pointerId!=null&&event.pointerId!==railDrag.id))return;
+          const done=railDrag;railDrag=null;name.releasePointerCapture?.(done.id);
+          for(const other of railNames)other.classList.remove('fw-rail-before','fw-rail-after','fw-rail-dragging');
+          if(!done.moved)return;
+          releaseRender();if(!cancel)saveRailOrder(railOrder,order,done.to);
+        };
+        name.addEventListener('pointerup',event=>end(event,false));
+        name.addEventListener('pointercancel',event=>end(event,true));
+      }
       board.appendChild(name);
       for(const slot of columns){
         const key=occupant[rail.face+':'+slot],where=`${rail.name} rail, slot ${slot+1} from the wrist`;
@@ -6513,7 +6636,7 @@
     stage.style.touchAction='none';stage.style.cursor=stage._orbitDrag?'grabbing':'grab';
     const orbit=bracerCameras[bracerSelection],{dot,mul,add,sub,unit,cross,turn}=cuffMath;
     const keys=cuffKeys(wrist),rails=cuffRails(wrist);
-    const viewFace=bracerPreviewFace??(keys.includes('framework')?cuffSpot(wrist,'framework').face:0);
+    const viewFace=bracerPreviewFace??(keys.includes('framework')?cuffSpot(wrist,'framework').face:cuffRailFace(wrist,0));
     const redraw=()=>{
       if(stage._orbitFrame)return;
       if(window.requestAnimationFrame)stage._orbitFrame=window.requestAnimationFrame(()=>{stage._orbitFrame=0;stage._paintCamera?.();});
@@ -6669,7 +6792,8 @@
     bracerFrame.style.width=Math.round(cssW)+'px';bracerFrame.style.height=Math.round(cssH)+'px';bracerFrame.style.transform=`scale(${Math.min(width,panelW)/cssW})`;
     bracerAnim=wrist.anim??220;bracerRetractAfter=wrist.retractAfter||0;stage.style.setProperty('--fw-bracer-anim',bracerAnim+'ms');bracerSync();
     // Turning to face each rail in turn, by name.
-    const step=by=>{const order=(rails[viewFace].order+by+8)%8;resetCamera(rails.find(r=>r.order===order).face);};
+    // Round the rails in the layout's order.
+    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
     const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
@@ -6793,17 +6917,17 @@
       if (wrist.on === false) { block(node('p',`The ${armName} Bracer is off. Turn it on above to set it up.`,'fw-muted')); return; }
       // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
       if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
-        wrist.locked===false?'Unlocked: hold a button to move it, or the four-arrow handle to move the whole Bracer. Lock it when done.':
+        wrist.locked===false?'Unlocked: move the Bracer and its buttons by hand, and reorder the layout’s rails. Lock it when done.':
           'Unlock to arrange the Bracer by hand.');
     });
     if (wrist.on === false) return;
     const section=subnav('bracer-'+bracerSelection,'Bracer sections',[['buttons','Buttons'],['fit','Fit'],['behavior','Behavior']]);
     if(section==='buttons'){
       group('Layout',()=>{
-        renderCuffEditor(native,wrist);
         switchSetting('FrameWork Button',wrist.frameworkButton!==false,frameworkButton=>native.wrist({frameworkButton}),
           {hint:'The launcher that brings the other buttons out and puts them away. Off: they stay out.'});
-      },'Press an empty slot to add a button');
+        renderCuffEditor(native,wrist);
+      },wrist.locked===false?'Drag a rail’s name to reorder the rails':'Press an empty slot to add a button');
       group('Size and Spacing',()=>{
         metreSizes('FrameWork Button Size','Framework button',[.035,.045,.06],wrist.size,'size');
         metreSizes('Other Button Size','module buttons',[.035,.045,.06],wrist.railSize,'railSize');
@@ -6815,15 +6939,10 @@
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
       const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
       if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        // (The primary is the one copied: mirrored onto the secondary, or the secondary from it.)
-        const onSecondary=bracerSelection==='secondary',other=armName==='Left'?'Right':'Left';
-        setting(onSecondary?`Mirror the ${other} Bracer`:`Mirror onto the ${other} Bracer`,
-          action(onSecondary?'Mirror '+other:'Mirror to '+other,()=>{
-            const change=mirroredBracer(primary);
-            if(onSecondary)native.wrist(change);else pair.wrist({...change,bracer:'secondary'});
-          }),
-          (onSecondary?'Places this Bracer':`Places the ${other} Bracer`)+` as the mirror image of the ${onSecondary?other:armName} one: `+
-          'where it sits, its body and its handle. Buttons and behavior stay as they are.');
+        // The primary Bracer's place, body and handle, mirrored onto the secondary on the other arm.
+        const from=primary.hand==='right'?'Right':'Left',to=from==='Left'?'Right':'Left';
+        setting(`${from} to ${to}`,action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(primary),bracer:'secondary'})),
+          `The ${to} Bracer, placed as the ${from} one’s mirror image. Buttons stay as they are.`,{stack:true});
       });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
@@ -6854,7 +6973,7 @@
               options.appendChild(button);
             }
           });
-        block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom-inner follows the Bracer’s fit':''}. `+
+        block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom Inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
@@ -6909,7 +7028,7 @@
         stepper('Height', 'panelHeight', 0.01, 0.08, 0.40, cm);
         stepper('Text Size', 'panelZoom', 0.1, 0.5, 2.0, percent);
       });
-      if(window.FrameWorkDesktop)group('On the PC',()=>{
+      if(window.FrameWorkDesktop&&!desktopPreview)group('On the PC',()=>{
         switchSetting('Mirror in the Headset',bracerMirror,on=>{bracerMirror=on;bracerLiveKey='';window.frameworkPreviewMirror?.(on);render();},
           {hint:'Presses on the preview act in the headset too, and the preview follows the headset.'});
         setting('Find It',action('Buzz',()=>bracerTest('buzz',{buzz:true}),'',!bracerLive()?.tracked),'Buzzes the controller this Bracer is on.');

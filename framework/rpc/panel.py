@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from .. import app_icon
 from .. import controls as controls_settings
-from ..config import validate_module_order
+from ..config import validate_bracer_rail_order, validate_module_order
 from .common import LOG, PANEL_PAGES, rpc_action
 
 
@@ -180,6 +180,11 @@ class PanelActions:
     async def _rpc_set_module_order(self, action, arg, which):
         order=validate_module_order(arg.get('order'))
         self.store.mutate(lambda c:c['modules']['dock_folders'].update(module_order=list(order)))
+
+    @rpc_action('set_bracer_rail_order', which=('main',), locked=True)
+    async def _rpc_set_bracer_rail_order(self, action, arg, which):
+        order = validate_bracer_rail_order(arg.get('order'))
+        self.store.mutate(lambda c: c['modules']['dock_folders'].update(bracer_rail_order=list(order)))
 
     @rpc_action('set_panel_sides', which=('main',), locked=True)
     async def _rpc_set_panel_sides(self, action, arg, which):

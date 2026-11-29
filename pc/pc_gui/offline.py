@@ -29,6 +29,7 @@ SIMPLE = {'set_icon_size': ('dock_folders', 'icon_size', 'size'),
           'set_consolidation': ('dock_folders', 'hide_grouped_icons', 'enabled'),
           'set_sounds': ('dock_folders', 'sound_enabled', 'enabled'),
           'set_module_order': ('dock_folders', 'module_order', 'order'),
+          'set_bracer_rail_order': ('dock_folders', 'bracer_rail_order', 'order'),
           'set_strip_hide_tray': ('control_strip', 'hide_tray', 'enabled'),
           'set_clock_size': ('control_strip', 'clock_size', 'size'),
           'set_battery_size': ('control_strip', 'battery_size', 'size')}

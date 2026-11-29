@@ -83,12 +83,13 @@
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
   // Settings → Visor: the modules whose options are open (each module is one row until opened).
-  const visorClosed = new Set();                // Visor modules whose options were folded away (on, they open)
   // The PC app shows the panel or, on its Bracer tab, the Bracer view (`page` 'bracer'); the
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
   let bracerPreviewFace = null, bracerEditButton = '';
+  let visorResetConfirm = false;  // Visor → Look: Reset pressed once, waiting for its confirming press
+  let railDrag = null;  // a Bracer layout rail being dragged into a new place (renderCuffEditor)
   // The Bracer layout's open slot (its choices under its rail), the new-command form and its
   // draft, and Controls' actions for the Bracer's own buttons (asked for every 30 s at most).
   let bracerSlotOpen = null, bracerCommandForm = false, bracerCommandDraft = {name:'', line:''};

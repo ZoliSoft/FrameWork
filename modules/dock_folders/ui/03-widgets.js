@@ -331,6 +331,11 @@
   const expandedCards = new Set();
   try { for (const id of JSON.parse(localStorage.getItem('framework-expanded') || '[]')) expandedCards.add(String(id)); }
   catch (_) { /* storage is optional */ }
+  // Opens or folds a section that starts folded (expandedCards), remembered on this device.
+  function setExpanded(id, open) {
+    if (open) expandedCards.add(id); else expandedCards.delete(id);
+    try { localStorage.setItem('framework-expanded', JSON.stringify([...expandedCards])); } catch (_) {}
+  }
   function card(id, title, build, closed = false) {
     const box = node('section', null, 'fw-card'); box.dataset.fwComponent = id;
     const open = closed ? expandedCards.has(id) : !collapsedCards.has(id);

@@ -34,6 +34,18 @@ def validate_module_order(order):
     return order
 
 
+# The Bracer layout's rails, top to bottom as the settings list them (rail orders: 0 Top, 1 Top Outer,
+# 2 Outer, 3 Bottom Outer, 4 Bottom, 5 Bottom Inner, 6 Inner, 7 Top Inner): Top, then round by the inside.
+BRACER_RAIL_ORDER = [0, 7, 6, 5, 4, 3, 2, 1]
+
+
+def validate_bracer_rail_order(order):
+    if (not isinstance(order, list) or len(order) != 8 or any(type(rail) is not int for rail in order) or
+            sorted(order) != list(range(8))):
+        raise ValueError('List each Bracer rail once')
+    return order
+
+
 def default():
     return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
         'devices': {'enabled': True}, 'screens':{'enabled':True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
@@ -143,6 +155,7 @@ def validate(data):
     if dock.get('dock_side', 'right') not in ('left', 'right') or dock.get('nav_side', 'right') not in ('left', 'right'):
         raise ValueError('Invalid panel side')
     if 'module_order' in dock:validate_module_order(dock['module_order'])
+    if 'bracer_rail_order' in dock:validate_bracer_rail_order(dock['bracer_rail_order'])
     for key in ('dock_gap', 'bar_gap'):  # centimetres between the window and the panel / the bar above
         gap = dock.get(key, 3.0)
         if type(gap) not in (int, float) or not 0 <= gap <= 15:

@@ -116,7 +116,14 @@
   #framework-main .fw-cuff-map{display:grid;margin:4px 0;gap:4px;align-items:stretch;touch-action:none;user-select:none}
   #framework-main .fw-cuff-ends{grid-column:2 / -1;display:flex;justify-content:space-between;color:var(--fw-inactive);font-size:11px;padding:0 4px}
   #framework-main .fw-cuff-rail{display:flex;align-items:center;gap:6px;color:var(--fw-inactive);font-size:12px;line-height:1.15;padding-right:4px}
+  #framework-main .fw-set-label .fw-set-state{margin-left:10px;font-size:.85em;font-weight:600;color:var(--fw-inactive)}
+  #framework-main .fw-set-label .fw-set-state.fw-good{color:var(--fw-accent)}
+  #framework-main .fw-set-label .fw-set-state.fw-bad{color:#ff8f8a}
   #framework-main .fw-cuff-rail-name{display:block;color:var(--fw-text);font-weight:600}
+  #framework-main .fw-cuff-rail.fw-rail-movable{cursor:grab;touch-action:none;border-radius:8px;outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-2px}
+  #framework-main .fw-cuff-rail.fw-rail-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-cuff-rail.fw-rail-before{box-shadow:inset 0 3px 0 var(--fw-accent)}
+  #framework-main .fw-cuff-rail.fw-rail-after{box-shadow:inset 0 -3px 0 var(--fw-accent)}
   #framework-main .fw-cuff-rail-hint{display:block;font-size:10px}
   #framework-main .fw-rail-glyph{width:22px;height:22px;flex:none;color:var(--fw-text)}
   #framework-main .fw-cuff-map .fw-cuff-cell{position:relative;aspect-ratio:1;min-width:0;min-height:28px;max-height:44px;padding:3px;
@@ -754,7 +761,12 @@
   #framework-main button.fw-compact-action{min-height:36px;padding:5px 12px;font-size:14px}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
-  #framework-main .fw-legal{max-height:420px;font-size:.85em}
+  #framework-main .fw-legal{max-height:420px;font-size:.85em;white-space:normal;overflow-wrap:break-word}
+  #framework-main .fw-legal h4{margin:12px 0 4px;font-size:1.05em}
+  #framework-main .fw-legal h4:first-child{margin-top:0}
+  #framework-main .fw-legal p{margin:0 0 8px;line-height:1.4}
+  #framework-main .fw-legal ul{margin:0 0 8px;padding-left:18px}
+  #framework-main .fw-legal li{margin:0 0 6px;line-height:1.4}
   #framework-main .fw-about{display:flex;align-items:center;gap:10px;padding:10px 12px}
   #framework-main .fw-about .fw-set-text{gap:0}
   `;

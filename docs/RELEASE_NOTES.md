@@ -1,3 +1,26 @@
+# FrameWork v1.1.1-beta.18 (beta) · Systems, Top rail first, lighter when off
+
+- **Settings → Systems in the headset.** Settings has four tabs: **General**, **Systems**,
+  **Updates** and **About**. Systems holds Panel, Bar, Bracers, Visor and Monitors.
+- **Bracer rails, Top first.** The layout lists Top, Top Inner, Inner, Bottom Inner, Bottom,
+  Bottom Outer, Outer and Top Outer, and buttons without a place of their own fill the Top rail
+  first. With the Bracer unlocked, drag a rail's name (or press Alt+Up/Down on it) to reorder the
+  list; the order is kept for both arms. Buttons you have already placed stay where they are.
+- **FrameWork Button** is the first row of the Bracer's Layout.
+- **Copy Primary to Secondary.** Easy Setup places the secondary Bracer as the mirror image of the
+  primary one; buttons stay as they are.
+- **On the PC** (Mirror in the Headset, Find It) is in the PC app only.
+- **Visor modules start folded** and keep each fold through closing, reopening and changing tabs.
+- **Eye-tracking calibration.** Its state (Calibrated, Not calibrated, or the target count) sits
+  beside **Calibration**; Calibrate's and Quick Check's notes are on separate rows. **Reset** asks
+  for a second, red **Confirm Reset**.
+- **Off means off.** A system switched off shows only its switch. The Visor hides its tabs and
+  settings while off. Turning **Monitors** off also stops the PC Capture Service and its start
+  with SteamVR, and Start Monitors with SteamVR and Default Frame Rate show only while it is on.
+- **Readable licence and notices.** About's License and Third-Party Notices read as paragraphs
+  and lists, without the gaps of their wrapped text, and the notices no longer show
+  "([LICENSE](LICENSE))".
+
 # FrameWork v1.1.1-beta.17 (beta) · Less clutter, right-click menus
 
 - **Both Bracers in every Settings → Bracers.** The **Left Bracer** and **Right Bracer** tiles, each

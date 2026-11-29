@@ -116,7 +116,7 @@ Select an open app to bring it forward. A program from Steam’s launch menu can
 
 ## Command Bar
 
-Use **Settings → Bar** on the Frame or **Systems → Bar** in the PC app. Panel, Bar, Bracers and Visor settings each have three tabs, so there is less to scroll. For the Bar, **Buttons** chooses which controls appear, **Fit** sets their sizes and where the Bar docks, and **Behavior** decides what happens to Steam's own bar. Detach the Bar to move and resize it separately. Use **Return Command Bar** in Bar settings to recover it to the Panel.
+Use **Settings → Systems → Bar** on the Frame or **Systems → Bar** in the PC app. Panel, Bar, Bracers and Visor settings each have three tabs, so there is less to scroll. For the Bar, **Buttons** chooses which controls appear, **Fit** sets their sizes and where the Bar docks, and **Behavior** decides what happens to Steam's own bar. Detach the Bar to move and resize it separately. Use **Return Command Bar** in Bar settings to recover it to the Panel.
 
 The Bar can show battery and clock, audio and microphone controls, Steam notifications, and streaming controls and readings. Available actions depend on the current devices and streaming session. Marking notifications read or stopping streaming changes Steam state.
 
@@ -124,11 +124,11 @@ The Bar can show battery and clock, audio and microphone controls, Steam notific
 
 ## Bracers
 
-Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC Companion. Each arm can have its own fit and buttons.
+Use **Settings → Systems → Bracers** on the Frame or **Systems → Bracers** in the PC Companion. Each arm can have its own fit and buttons.
 
 1. Under **Enable Bracers**, turn on the **Left** or **Right** Bracer, or both. Select an arm's tile to choose the Bracer you are setting up; the tile you are editing is highlighted.
-2. Use **Fit** to position and size the Bracer. **Easy Setup** can mirror the body fit to the other arm.
-3. Open **Buttons** to lay out the eight rails:
+2. Use **Fit** to position and size the Bracer. Under **Easy Setup**, **Copy Primary to Secondary** places the other arm's Bracer as the mirror image of this one; buttons and behavior stay as they are.
+3. Open **Buttons** to lay out the eight rails. **FrameWork Button** (the launcher) is at the top of the layout. The rails are listed Top, Top Inner, Inner, Bottom Inner, Bottom, Bottom Outer, Outer, Top Outer; buttons without a place of their own fill the Top rail first, from the wrist. With the Bracer unlocked, drag a rail's name to reorder the list (or focus it and press Alt+Up or Alt+Down); the order is kept for both arms.
    - Select a button to open its settings under its rail: its rotation, and a trash can to remove it. Then select an empty slot to move it there, or drag it onto a slot.
    - Select an empty slot to add a button there. Choose a module, a **Quick Action** (such as passthrough, mic mute, media keys, screenshot or recenter), or one of **Your Own** commands. Hover over a choice to see what it does.
    - **New Command** adds your own command: give it a name and the command to run, such as an app to start. It is saved with the Controls module's commands, so the aux button can use it too.
@@ -141,19 +141,19 @@ Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC C
 
 ## Visor
 
-Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, then use its tabs: **Modules** chooses its cards and sets their placement, opacity and visibility; **Fit** sets its distance and edges; **Behavior** holds Look (eye tracking) and the button chord. A module you turn on opens its options under its row; the chevron beside its name folds them away. Visor content stays fixed in your field of view. To arrange cards in the headset, open the lock on **Move Modules**. On the PC, use the lock in the VR Preview's header, then drag cards on the map.
+Open **Settings → Systems → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, then use its tabs (they show only while the Visor is on): **Modules** chooses its cards and sets their placement, opacity and visibility; **Fit** sets its distance and edges; **Behavior** holds Look (eye tracking) and the button chord. Modules start folded; the chevron beside a module's name opens or folds its options, and each stays as you left it. Visor content stays fixed in your field of view. To arrange cards in the headset, open the lock on **Move Modules**. On the PC, use the lock in the VR Preview's header, then drag cards on the map.
 
 On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as the headset shows it (the clock's time, the battery, the Command Bar, the Panel's button) where the headset puts it. Drag a module to place it, or drag the side of a Look module's shaded zone to resize the zone. A module's outline is solid when it always shows, dashed when it shows while interacting, and dotted when it shows on a look. The dashed lines through the middle mark straight ahead; the faint grid is every 10°. The tags on the Visor's edges give how far each edge is from the middle of your view, in degrees.
 
 - Choose **Bind** and press the controller buttons together, then release them. Hold this **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
-- Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and use the calibration controls before relying on gaze. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
+- Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and calibrate before relying on gaze: the state shows beside **Calibration**. **Calibrate** runs 25 targets (about 45 s); **Quick Check** runs 5, for after putting the headset back on. **Reset** asks for a second press (**Confirm Reset**) before it clears the calibration. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
 - The Visor’s FrameWork button can open its own Panel. The dashboard Panel and the wrist Panel are independent surfaces.
 
 ![Visor settings and fixed-in-view card preview from the connected Frame](images/visor.png)
 
 ## Modules and customization
 
-Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** has the installed version (with **Exit FrameWork**), the license and third-party notices to read in place, and where the source is. On the PC, the versions and **Exit on Frame** are under **Updates → Versions**, and **About** has the license, notices and source.
+In the headset, **Settings** has four tabs: **General**, **Systems** (Panel, Bar, Bracers, Visor and Monitors, each with its own tab), **Updates** and **About**. When a system is turned off, its settings hide until it is on again. Turn modules on and off under **Modules** in the Frame’s **Settings → Systems → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** has the installed version (with **Exit FrameWork**), the license and third-party notices to read in place, and where the source is. On the PC, the versions and **Exit on Frame** are under **Updates → Versions**, and **About** has the license, notices and source.
 
 | Module | What it does |
 | --- | --- |
@@ -190,7 +190,7 @@ In **Utilities**:
 
 ### Monitors
 
-With SteamVR closed, open **Systems → Monitors** in the PC app. At the top of the page, turn on **Frame Integration**, **PC Capture Service** and **Start Monitors with SteamVR**. **Default Frame Rate** there applies to monitors set to Auto. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. In the headset, the Monitors module's **Setup** group has the same two switches. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
+With SteamVR closed, open **Systems → Monitors** in the PC app. At the top of the page, turn on **Monitors**; **PC Capture Service**, **Start Monitors with SteamVR** and **Default Frame Rate** (for monitors set to Auto) then appear below it. Turning **Monitors** off also stops the PC Capture Service and its start with SteamVR, and hides those settings. The rest of the page arranges and tunes each monitor, as the Monitors module does in the headset. In the headset, the same switches are under **Settings → Systems → Monitors**. Start SteamVR and streaming, then open the Monitors module. Approve the desktop portal’s sharing and input requests for the displays you want to use.
 
 **Display Arrangement**, beside the Monitors settings where the other Systems tabs show their VR Preview, shows the PC’s displays as KDE Plasma’s or Windows’ display settings place them, virtual monitors included. Open the lock in its header to move them, then drag a display beside another, for example your monitor in the middle with a virtual monitor on each side. Displays snap to each other’s edges and middles and never overlap. Where you let go over another display, the dashed outline shows where it will land. The pointer crosses from one display to the next where they meet. **Undo** puts back the last change. Click a display to choose it; for a monitor FrameWork shows, that also chooses it in the settings beside it, and choosing a monitor there highlights it here. This works with SteamVR closed and the Frame away. On other Linux desktops, arrange displays in the desktop’s own settings.
 

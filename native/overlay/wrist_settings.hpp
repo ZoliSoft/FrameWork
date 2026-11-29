@@ -61,7 +61,7 @@ struct WristSettings {
   std::map<QString,bracer::Spot> placements;
   float buttonRotation=0;
   std::map<QString,float> buttonRotations;
-  // The four-arrow handle's rail: a face (0-7), or -1 for the Bottom-inner rail of this fit.
+  // The four-arrow handle's rail: a face (0-7), or -1 for the Bottom Inner rail of this fit.
   int handleFace=-1;bool handleGuide=true;
   float handleAlong=.5f,handleOffset=.025f,handleRotation=0;
   float rotation(const QString &key)const{const auto found=buttonRotations.find(key);return kButtonUpright+buttonRotation+(found==buttonRotations.end()?0:found->second);}
@@ -70,9 +70,16 @@ struct WristSettings {
     const double size=page=="framework"?this->size:railSize;
     const auto found=placements.find(page);
     if(found!=placements.end())return bracer::clamp(found->second,shape(),size);
-    if(page=="framework")return bracer::defaultSpot(0,shape());
-    if(page=="accessibility")return {2,bracer::slotAlong(shape(),1),0};
-    return bracer::defaultSpot(std::max(0,int(rail.indexOf(page)))+1,shape());
+    return defaultSpot(page=="framework"?0:std::max(0,int(rail.indexOf(page)))+1);
+  }
+  // Where a button with no place of its own goes: the FrameWork button first on the Top rail, then
+  // the rail's buttons in order along it, then on round the rails as the settings list them (Top,
+  // Top Inner, Inner, Bottom Inner, Bottom, Bottom Outer, Outer, Top Outer). The page's cuffSpot
+  // does the same.
+  bracer::Spot defaultSpot(int index) const {
+    static constexpr int kRailSequence[8]={0,7,6,5,4,3,2,1};
+    const auto s=shape();const int n=bracer::slotCount(s);
+    return {railFace(kRailSequence[(index/n)%8]),bracer::slotAlong(s,index%n),0};
   }
   bool packSlots(){
     auto keys=rail;if(frameworkButton)keys.prepend("framework");
@@ -308,6 +315,6 @@ struct WristSettings {
     const int turn=std::sin(angle[1]-angle[0])<0?-1:1,first=int(std::lround(angle[0]/(kPi/4)));
     return (((order-first)*turn)%8+8)%8;
   }
-  // The handle's rail: as chosen, or Bottom-inner.
+  // The handle's rail: as chosen, or Bottom Inner.
   int handleRail() const {return handleFace>=0?handleFace:railFace(5);}
 };
