@@ -6,7 +6,7 @@ from PySide6.QtCore import QEasingCurve, QPoint, QRect, QTimer, QUrl, QVariantAn
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from .bridge import FrameBridge
 from .widgets import SeparatedTabBar, action_icon
 from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
@@ -28,10 +28,9 @@ class FrameViewMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         self.frame_view = None
         self.frame_bridge = None
-        # The Frame's parts set up from here: the FrameWork Panel, its Command Bar, the Bracer and the Visor.
-        # Centred, with > at the right while the VR Preview is folded away (a spacer as wide on the left).
-        switch_row = QHBoxLayout()
-        switch_row.setContentsMargins(4, 0, 4, 6)
+        # The Frame's parts set up from here: the FrameWork Panel, its Command Bar, the Bracer and the
+        # Visor. Their tabs are on the navigation rail's second row, with > at its right while the VR
+        # Preview is folded away (Window._navigation_rail).
         self.frame_switch = SeparatedTabBar(objectName='frameSwitch')
         self.frame_switch.setDrawBase(False)
         self.frame_switch.setExpanding(False)
@@ -39,16 +38,7 @@ class FrameViewMixin:
             self.frame_switch.setTabToolTip(self.frame_switch.addTab(name), tip)
         self.frame_switch.currentChanged.connect(self._frame_view_switched)
         self.preview_expand = self._symbol_button('chevron_right', 'Show the VR Preview', self.expand_preview)
-        self.preview_balance = QWidget()
-        self.preview_balance.setFixedSize(self.preview_expand.size())
-        switch_row.addWidget(self.preview_balance, 0, Qt.AlignmentFlag.AlignTop)
-        switch_row.addStretch(1)
-        switch_row.addWidget(self.frame_switch)
-        switch_row.addStretch(1)
-        switch_row.addWidget(self.preview_expand, 0, Qt.AlignmentFlag.AlignTop)
-        self.preview_expand.setVisible(self.preview_collapsed)
-        self.preview_balance.setVisible(self.preview_collapsed)
-        layout.addLayout(switch_row)
+        self.preview_expand.hide()
         self.frame_surface = QWidget(objectName='frameSurface')
         self.frame_surface.setMinimumHeight(360)
         surface_layout = QVBoxLayout(self.frame_surface)
@@ -148,8 +138,7 @@ class FrameViewMixin:
 
     def _set_preview_collapsed(self, collapsed):
         self.preview_collapsed = collapsed
-        self.preview_expand.setVisible(collapsed)
-        self.preview_balance.setVisible(collapsed)
+        self.preview_expand.setVisible(collapsed and self._current_tab() == TAB_FRAME)
         try:
             self._save_settings()
         except OSError:

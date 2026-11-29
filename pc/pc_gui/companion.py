@@ -5,11 +5,11 @@ import screensctl
 import threading
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QFileDialog, QGridLayout, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QVBoxLayout, QWidget)
 from pathlib import Path
 from . import common
 from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
-from .widgets import SeparatedTabBar, SettingsGroup, ThemedSwitch, row, setting_row
+from .widgets import NavigationPages, SettingsGroup, ThemedSwitch, row, setting_row
 
 
 class Results(QObject):
@@ -77,8 +77,8 @@ class CompanionMixin:
         self._save_settings()
 
     def _settings(self):
-        self.settings_tabs = QTabWidget()
-        self.settings_tabs.setTabBar(SeparatedTabBar())
+        # Its two tabs are on the navigation rail's second row (Window._navigation_rail).
+        self.settings_tabs = NavigationPages()
         self.settings_surface = QWidget()
         if (self.settings_tabs.addTab(self.settings_surface, 'General') != SETTINGS_FRAMEWORK or
                 self.settings_tabs.addTab(self._pc_settings(), 'PC App') != SETTINGS_PC):

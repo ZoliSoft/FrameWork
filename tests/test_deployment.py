@@ -260,6 +260,41 @@ class InstallerRollbackTests(unittest.TestCase):
             self.assertNotEqual(third.returncode, 0)
             self.assertIn('no compiler', third.stderr)
 
+    def test_clean_install_rebuilds_and_prunes_only_after_success(self):
+        """Reinstall → Clean install: the helpers are built afresh (never reused) and the older
+        releases go once the new one runs. When it fails, nothing is removed."""
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            fake_bin = Path(tmp) / 'bin'
+            fake_bin.mkdir()
+            self.fake_commands(fake_bin, doctor_ok=True)
+            env = dict(os.environ, HOME=str(home), PATH=str(fake_bin) + ':' + os.environ['PATH'],
+                       FRAMEWORK_NATIVE_OVERLAY='skip')
+            install = lambda **extra: subprocess.run(['bash', str(source / 'install.sh')], cwd=source,
+                                                     env={**env, **extra}, text=True, capture_output=True, timeout=60)
+            releases = home / '.local/share/framework/releases'
+            for _ in range(2):
+                done = install()
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(len([p for p in releases.iterdir() if p.is_dir()]), 2)
+            # Without a compiler a clean install stops, and every release stays.
+            (fake_bin / 'g++').write_text('#!/bin/sh\necho no compiler >&2\nexit 1\n')
+            (fake_bin / 'g++').chmod(0o755)
+            failed = install(FRAMEWORK_CLEAN_INSTALL='1')
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertNotIn('Reusing the native helpers', failed.stdout)
+            self.assertEqual(len([p for p in releases.iterdir() if p.is_dir()]), 2)
+            current = (home / '.local/share/framework/current').resolve()
+            self.assertTrue(current.is_dir(), 'the release it had still runs')
+            (fake_bin / 'g++').unlink()
+            clean = install(FRAMEWORK_CLEAN_INSTALL='1')
+            self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+            self.assertIn('Building the clipboard helper', clean.stdout)
+            self.assertIn('removing older installed versions', clean.stdout)
+            left = [p for p in releases.iterdir()]
+            self.assertEqual(left, [(home / '.local/share/framework/current').resolve()])
+
     def test_failed_install_writes_no_launcher(self):
         source = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:

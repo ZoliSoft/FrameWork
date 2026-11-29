@@ -492,7 +492,7 @@ class PcGuiTests(unittest.TestCase):
                                       'update_banner': Widget(), 'update_channel': 'stable', 'latest_release_notes': 'notes',
                                       'frame_update_button': Widget(), 'pc_update_button': Widget(),
                                       'both_update_button': Widget(), 'notes_button': Widget(), 'message': Widget(),
-                                      'frame_version_label': Widget(), 'about_frame_version': Widget(), '_frame_online': True, 'update_status_label': Widget(), **values})
+                                      'frame_version_label': Widget(), '_show_install_choice': lambda: None, '_frame_online': True, 'update_status_label': Widget(), **values})
 
         for frame, pc, label in ((None, '1.0.12', 'PC companion'),
                                  ('1.0.12', '1.0.13', 'Frame'),
@@ -660,6 +660,59 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual(dialog.progress.value(), dialog.progress.maximum())
         dialog.reject()
         self.assertIsNotNone(app)
+
+    def test_reinstall_reads_the_frame_first_and_can_be_clean(self):
+        """FrameWork was on this Frame before: Reinstall reads what the Frame has (read-only), runs the
+        readiness check, and installs, as a clean install when chosen."""
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QWidget
+        from frame_install import REINSTALL_CHECK
+        app = QApplication.instance() or QApplication([])
+        parent = QWidget()
+        parent.frame_host = 'steamos@frame'
+        dialog = FrameInstallDialog(parent, None, {'frame'}, reinstall=True)
+        self.assertEqual(dialog.windowTitle(), 'Reinstall FrameWork on the Frame')
+        self.assertEqual(dialog.install_button.text(), 'Reinstall on Frame')
+        self.assertTrue(dialog.developer_mode.isChecked(), 'it ran here before: no Developer Mode question')
+        self.assertFalse(dialog.clean_install.isHidden())
+        self.assertFalse(dialog.clean_install.isChecked(), 'a plain reinstall unless chosen')
+        calls = []
+        dialog._run = lambda program, args, callback, **kwargs: calls.append((program, args, callback, kwargs))
+        dialog.check()
+        self.assertEqual(calls[-1][2], dialog._check_installed, 'after the connection: the installed check')
+        dialog._check_installed()
+        self.assertEqual(calls[-1][3]['data'], REINSTALL_CHECK)
+        self.assertEqual(calls[-1][2], dialog._prepare_bundle)
+        dialog._ready()
+        self.assertTrue(dialog.install_button.isEnabled(), 'it waits for Reinstall on Frame')
+        dialog.clean_install.setChecked(True)
+        dialog.install()
+        self.assertIn('FRAMEWORK_CLEAN_INSTALL=1 bash "$stage/install.sh"', calls[-1][3]['data'])
+        self.assertFalse(dialog.clean_install.isEnabled())
+        dialog.release_tag = 'v1.1.1'
+        dialog._paired()
+        self.assertIn('FrameWork 1.1.1 is reinstalled', dialog.state.text())
+        dialog.reject()
+        # A first install has neither.
+        first = FrameInstallDialog(parent, None, {'frame'})
+        self.assertTrue(first.clean_install.isHidden() and not first.reinstall)
+        self.assertNotIn('FRAMEWORK_CLEAN_INSTALL', __import__('frame_install').installation_script(
+            '/home/steamos/Downloads/framework-oneclick-' + '0' * 32 + '.tar.gz'))
+        first.reject()
+        self.assertIsNotNone(app)
+
+    def test_versions_card_offers_install_or_reinstall(self):
+        from pc_gui.updates import UpdatesMixin
+        button = SimpleNamespace(text='', tip='', setText=lambda value: setattr(button, 'text', value),
+                                 setToolTip=lambda value: setattr(button, 'tip', value))
+        for version, known, label in ((None, None, 'Install FrameWork'), ('1.1.0', None, 'Reinstall'),
+                                      (None, '1.0.30', 'Reinstall')):
+            with self.subTest(version=version, known=known), \
+                    patch('pc_gui.updates.offline_frame', return_value=SimpleNamespace(known_version=lambda _host: known)):
+                fake = SimpleNamespace(frame_version=version, frame_host='steamos@frame', install_button=button)
+                fake._frame_known = lambda: UpdatesMixin._frame_known(fake)
+                UpdatesMixin._show_install_choice(fake)
+                self.assertEqual(button.text, label)
 
     def test_update_both_does_the_frame_then_the_pc_and_retries_only_what_failed(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -1150,6 +1203,86 @@ os._exit(0)
         self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
                          [True, False, False, True, True, True, False, True, True, False, True, True], done.stderr[-2000:])
 
+
+    def test_tabs_keep_their_place_on_the_rail_and_move_only_unlocked(self):
+        """The tabs sit on their own rail across the window: the same place and size whichever tab is
+        open, the VR Preview shown or not. They are rearranged only with the rail's lock open."""
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtCore import QCoreApplication, QPoint
+from PySide6.QtWidgets import QApplication
+from unittest.mock import Mock, patch
+import framework_gui
+from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+app = QApplication([])
+def frame_view(win):
+    win.frame_view = Mock()
+with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(framework_gui.Window, 'open_window', Mock()), \
+        patch.object(framework_gui.Window, '_create_frame_view', frame_view), \
+        patch.object(framework_gui.Window, '_create_preview_view', Mock()):
+    win = framework_gui.Window(start_polling=False)
+    for timer in (win.status_timer, win.dashboard_timer, win.theme_timer):
+        timer.stop()
+    win.resize(1300, 860); win.show()
+    bar = win.tabs.tabBar()
+    places = set()
+    for key in list(win.tab_pages):
+        win._select_tab(key)
+        for _ in range(3): QCoreApplication.processEvents()
+        places.add((bar.mapTo(win, QPoint()).x(), bar.mapTo(win, QPoint()).y(), bar.width(),
+                    win.tabs.mapTo(win, QPoint()).y(), win.subtabs.mapTo(win, QPoint()).y()))
+    win._select_tab(TAB_FRAME); QCoreApplication.processEvents()
+    systems = [win.subtabs.currentWidget().isAncestorOf(win.frame_switch), win.frame_refresh_button.isVisible()]
+    win._select_tab(TAB_SETTINGS); QCoreApplication.processEvents()
+    settings = win.subtabs.currentWidget().isAncestorOf(win.settings_tabs.tabBar())
+    win._select_tab(TAB_DASHBOARD); QCoreApplication.processEvents()
+    dashboard = [win.add_widget_button.isVisible(), win.frame_refresh_button.isVisible()]
+    centred = abs((bar.mapTo(win, QPoint()).x() + bar.width() / 2) - (win.navigation_rail.mapTo(win, QPoint()).x() + win.navigation_rail.width() / 2)) <= 2
+    locked = bar.isMovable()
+    win._toggle_tabs_lock()
+    unlocked = [bar.isMovable(), win.tabs_lock.accessibleName()]
+    # A dragged tab takes its page with it; the page shown stays the one shown.
+    page = win.tabs.currentWidget()
+    bar.moveTab(0, 2)
+    moved = [win.tabs.widget(2) is win.tab_pages[TAB_DASHBOARD], win.tabs.currentWidget() is page,
+             win.tab_order.index(TAB_DASHBOARD) == 2]
+    win._toggle_tabs_lock()
+    print(json.dumps([len(places), systems, settings, dashboard, centred, locked, unlocked, bar.isMovable(), moved]), flush=True)
+import os
+os._exit(0)
+'''
+        with tempfile.TemporaryDirectory() as base:
+            state = Path(base) / 'config/framework-pc'
+            state.mkdir(parents=True)
+            (state / 'gui.json').write_text(json.dumps({'frame_host': 'steamos@frame.invalid'}))
+            env = {**os.environ, 'HOME': base, 'XDG_CONFIG_HOME': str(Path(base) / 'config'),
+                   'XDG_DATA_HOME': str(Path(base) / 'data'), 'QT_QPA_PLATFORM': 'offscreen'}
+            done = subprocess.run([sys.executable, '-c', code, str(root / 'pc')], env=env, cwd=base,
+                                  text=True, capture_output=True, timeout=90)
+        self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
+                         [1, [True, True], True, [True, False], True, False,
+                          [True, 'Lock the tabs in place'], False, [True, True, True]], done.stderr[-2000:])
+
+
+class OctagonButtonTests(unittest.TestCase):
+    def test_octagon_buttons_draw_the_shared_ui_glyph(self):
+        """The Dashboard's octagon buttons are the shared UI's (ui/03-widgets.js glyph): its octagon,
+        stroke widths and shade, filled by state, at the .fw-symbol-button size."""
+        from pc_gui.widgets import OCTAGON_BUTTON_SIZE, OCTAGON_ART_SIZE, octagon_svg
+        colors = {'blue': '#30b9ff', 'accent': '#a675ff'}
+        svg = octagon_svg('terminal', colors, '#111e2c')
+        self.assertIn('d="M20 3H44L61 20V44L44 61H20L3 44V20Z" fill="#111e2c" stroke="url(#shade)" stroke-width="3"', svg)
+        self.assertIn('stroke-width="4"', svg)
+        self.assertEqual((OCTAGON_BUTTON_SIZE, OCTAGON_ART_SIZE), (44, 39))
+        widgets = (Path(__file__).resolve().parents[1] / 'modules/dock_folders/ui/03-widgets.js').read_text()
+        self.assertIn("{d:'M20 3H44L61 20V44L44 61H20L3 44V20Z'", widgets)
+        for bad in (('nope', colors, '#000000'), ('close', {**colors, 'accent': 'red;'}, '#000000'),
+                    ('close', colors, '#000000"/><x')):
+            with self.assertRaises(ValueError):
+                octagon_svg(*bad)
 
 class BackupRestoreTests(unittest.TestCase):
     """Restoring a backup saves both devices' current settings first, restores the Frame, then the PC."""

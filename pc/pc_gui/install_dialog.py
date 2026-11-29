@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QL
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
-from frame_install import (PC_APPIMAGE, PC_WINDOWS_SETUP, SOURCE_VERSION, install_archive_name, installation_script, newer_release,
-                           preflight_script, version_tuple)
+from frame_install import (PC_APPIMAGE, PC_WINDOWS_SETUP, REINSTALL_CHECK, SOURCE_VERSION, install_archive_name,
+                           installation_script, newer_release, preflight_script, version_tuple)
 from . import common
 from .common import HERE, INSTALL_BUNDLE, SSH_SHARED, request_reopen
 
@@ -26,8 +26,9 @@ class FrameInstallDialog(QDialog):
     A first install asks for Developer Mode and runs the readiness check before installing. An
     update (FrameWork is already on the Frame, or it is the PC companion, or both) is one button:
     every step runs in turn, showing what it is doing and for how long. Both: the Frame first,
-    then the PC companion, whose restart comes last."""
-    def __init__(self, window, update_tag=None, targets=None):
+    then the PC companion, whose restart comes last. A reinstall (FrameWork was on this Frame before)
+    first reads what the Frame has now, and can be a clean install."""
+    def __init__(self, window, update_tag=None, targets=None, reinstall=False):
         super().__init__(window)
         self.window = window
         self.update_tag = update_tag
@@ -40,6 +41,7 @@ class FrameInstallDialog(QDialog):
         self.frame_target = 'frame' in self.targets
         self.pc_target = 'pc' in self.targets
         self.both = self.frame_target and self.pc_target
+        self.reinstall = bool(reinstall) and not update_tag and self.targets == {'frame'}
         # The PC companion's steps follow the Frame's six when both are updated.
         self.pc_offset = 5 if self.both else 0
         self.frame_done = False
@@ -57,11 +59,13 @@ class FrameInstallDialog(QDialog):
         self.ready = False
         self.step_text = ''
         self.step_started = 0.0
-        self.setWindowTitle('FrameWork update' if update_tag else 'Install FrameWork on the Frame')
+        self.setWindowTitle('FrameWork update' if update_tag else 'Reinstall FrameWork on the Frame' if self.reinstall
+                            else 'Install FrameWork on the Frame')
         self.setMinimumSize(620, 475)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 20, 22, 20)
-        heading = QLabel('Update FrameWork' if update_tag else 'Frame installation', objectName='dialogHeading')
+        heading = QLabel('Update FrameWork' if update_tag else 'Reinstall FrameWork' if self.reinstall
+                         else 'Frame installation', objectName='dialogHeading')
         layout.addWidget(heading)
         if self.both:
             guidance_text = ('Updates FrameWork on the Frame, then the PC app. It takes about a minute and a '
@@ -74,6 +78,11 @@ class FrameInstallDialog(QDialog):
             guidance_text = ('Updates FrameWork on the Frame: checks the Frame, copies this release over and installs '
                              'it. It takes about a minute. FrameWork restarts on the Frame, so its panel closes and comes '
                              'back; SteamVR keeps running and does not need restarting.')
+        elif self.reinstall:
+            guidance_text = ('Installs FrameWork again over the one on the Frame, to repair it or start from a known '
+                             'state. The check reads what the Frame has now (its version, service, free space), then '
+                             'runs the readiness check. Your settings, layouts and themes are kept. FrameWork restarts '
+                             'on the Frame; SteamVR keeps running.')
         else:
             guidance_text = ('Keep Developer Mode on, and the Steam dashboard open on the Frame. The readiness check '
                              'looks at the connection, the user session, the build files and access to Steam’s UI.')
@@ -82,10 +91,17 @@ class FrameInstallDialog(QDialog):
         layout.addWidget(guidance)
         self.developer_mode = QCheckBox('Developer Mode is enabled on the Frame')
         # An update needs no confirmation: FrameWork already runs on this Frame in Developer Mode.
-        self.developer_mode.setChecked(bool(update_tag))
+        self.developer_mode.setChecked(bool(update_tag) or self.reinstall)
         self.developer_mode.toggled.connect(self._update_buttons)
-        if self.frame_target and not update_tag:
+        if self.frame_target and not update_tag and not self.reinstall:
             layout.addWidget(self.developer_mode)
+        # Clean: every native helper built afresh, and the older installed versions removed once the
+        # new one runs (install.sh FRAMEWORK_CLEAN_INSTALL). Settings stay.
+        self.clean_install = QCheckBox('Clean install: rebuild everything and remove older installed versions')
+        self.clean_install.setToolTip('Takes about 20 seconds longer. Your settings, layouts and themes are kept. If '
+                                      'the Frame cannot rebuild the native panel, nothing is changed.')
+        if self.reinstall:
+            layout.addWidget(self.clean_install)
         self.state = QLabel('Starting update…' if self.one_step else 'Run the readiness check before installing.',
                             objectName='muted')
         self.state.setWordWrap(True)
@@ -104,7 +120,7 @@ class FrameInstallDialog(QDialog):
         self.check_button.clicked.connect(self.check)
         buttons.addWidget(self.check_button)
         self.check_button.setVisible(not self.one_step)
-        self.install_button = QPushButton('Install on Frame')
+        self.install_button = QPushButton('Reinstall on Frame' if self.reinstall else 'Install on Frame')
         self.install_button.clicked.connect(self.install)
         self.install_button.setEnabled(False)
         if self.frame_target and not update_tag:
@@ -264,6 +280,7 @@ class FrameInstallDialog(QDialog):
             self.update_pc()
             return
         self.ready = False
+        self.clean_install.setEnabled(True)
         self.progress.setValue(0)
         self.install_phase = 'readiness'
         self.log.clear()
@@ -274,7 +291,12 @@ class FrameInstallDialog(QDialog):
             return
         self._step(1, 'Checking the Frame connection…')
         self._ssh("set -e; test \"$(id -un)\" = steamos; test -S \"/run/user/$(id -u)/bus\"; echo 'SSH and Frame user session ready.'\n",
-                  self._prepare_bundle, timeout=15000)
+                  self._check_installed if self.reinstall else self._prepare_bundle, timeout=15000)
+
+    def _check_installed(self):
+        """A reinstall: what the Frame has now (read-only), before anything is copied to it."""
+        self._step(1, 'Checking the FrameWork installed on the Frame…')
+        self._ssh(REINSTALL_CHECK, self._prepare_bundle, timeout=20000)
 
     def _prepare_bundle(self):
         if self.release_tag:
@@ -335,7 +357,8 @@ class FrameInstallDialog(QDialog):
         if self.one_step:
             self.install()
             return
-        self._done('Frame readiness passed. Review the results, then install.')
+        self._done('The Frame is ready. Review the results above, then choose Reinstall on Frame.' if self.reinstall
+                   else 'Frame readiness passed. Review the results, then install.')
         self.check_button.setEnabled(True)
         self._update_buttons()
 
@@ -347,8 +370,11 @@ class FrameInstallDialog(QDialog):
             return
         self.install_phase = 'install'
         self.ready = False
-        self._step(5, 'Installing FrameWork on the Frame…')
-        self._ssh(installation_script(self.archive), self._installed, timeout=300000, live=True)
+        clean = self.reinstall and self.clean_install.isChecked()
+        self.clean_install.setEnabled(False)
+        self._step(5, ('Reinstalling FrameWork on the Frame (clean)…' if clean else 'Reinstalling FrameWork on the Frame…')
+                   if self.reinstall else 'Installing FrameWork on the Frame…')
+        self._ssh(installation_script(self.archive, clean=clean), self._installed, timeout=360000, live=True)
 
     def _installed(self):
         self.archive_uploaded = False
@@ -398,7 +424,8 @@ class FrameInstallDialog(QDialog):
         version = (' ' + self.release_tag.lstrip('v')) if self.release_tag else ''
         self._done(f'FrameWork{version} is running on the Frame. SteamVR did not need restarting; open the '
                    'panel with the FrameWork button.' if self.update_tag else
-                   'FrameWork installed and PC companion paired.')
+                   f'FrameWork{version} is reinstalled and running on the Frame, and paired with this PC.'
+                   if self.reinstall else 'FrameWork installed and PC companion paired.')
 
     def update_pc(self):
         appimage = self.workdir / PC_APPIMAGE if self.workdir else None

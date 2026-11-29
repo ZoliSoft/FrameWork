@@ -20,13 +20,9 @@ class UpdatesMixin:
     """Part of the PC app's Window (framework_gui.py)."""
 
     def _about_page(self):
+        # The licence and where the source is (the versions are on the Updates tab, with what to do with them).
         page, layout = self._settings_column()
         group = SettingsGroup('FrameWork')
-        group.add(setting_row('PC App', SOURCE_VERSION))
-        self.about_frame_version = QLabel(objectName='rowHint')
-        exit_button = QPushButton('Exit on Frame')
-        exit_button.clicked.connect(self._exit_on_frame)
-        group.add(setting_row('Frame', 'Installed FrameWork version', self.about_frame_version, exit_button))
         repo = f'https://github.com/{REPO}'
         def link(label, url):
             widget = QLabel(f'<a href="{url}">{label}</a>')
@@ -104,25 +100,27 @@ class UpdatesMixin:
                               'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
         layout.addWidget(group)
 
-        group = SettingsGroup('Installation')
-        install = QPushButton('Install FrameWork')
-        install.clicked.connect(self.show_installation)
-        group.add(setting_row('Install on the Frame', 'Installs FrameWork on the Frame over SSH, or installs it again '
-                              'over a damaged one. Your settings are kept.', install))
-        layout.addWidget(group)
-        # The versions after what to do with them.
+        # The versions, under what updates them. The Frame's row installs FrameWork, or once it has
+        # been on this Frame, reinstalls it (with a clean install to choose from).
         group = SettingsGroup('Versions')
         self.frame_version_label = QLabel('Checking…', objectName='rowHint')
-        group.add(setting_row('On the Frame', 'The FrameWork version installed on the Frame.', self.frame_version_label))
+        self.frame_version_label.setWordWrap(True)
+        self.install_button = QPushButton('Install FrameWork')
+        self.install_button.clicked.connect(lambda: self.show_installation())
+        exit_button = QPushButton('Exit on Frame')
+        exit_button.setToolTip('Close FrameWork on the Frame until the next login or manual start.')
+        exit_button.clicked.connect(self._exit_on_frame)
+        group.add(setting_row('On the Frame', self.frame_version_label, self.install_button, exit_button))
         self.pc_version_label = QLabel(SOURCE_VERSION, objectName='rowHint')
+        self.pc_version_label.setWordWrap(True)
         # After a PC companion update: the new version runs once FrameWork PC restarts.
         self.restart_pc_button = QPushButton('Restart FrameWork')
         self.restart_pc_button.setObjectName('primary')
         self.restart_pc_button.clicked.connect(self.restart_after_update)
         self.restart_pc_button.hide()
-        group.add(setting_row('This PC', 'The PC App version running here.', self.pc_version_label,
-                              self.restart_pc_button))
+        group.add(setting_row('This PC', self.pc_version_label, self.restart_pc_button))
         layout.addWidget(group)
+        self._show_install_choice()
 
         return page
 
@@ -158,13 +156,26 @@ class UpdatesMixin:
             self.first_run = False
             self.show_connect()
 
-    def show_installation(self):
+    def _frame_known(self):
+        """FrameWork has been seen on this Frame (now, or on an earlier connection)."""
+        return bool(self.frame_version or offline_frame(self).known_version(self.frame_host))
+
+    def _show_install_choice(self):
+        known = self._frame_known()
+        self.install_button.setText('Reinstall' if known else 'Install FrameWork')
+        self.install_button.setToolTip('Installs FrameWork on the Frame again, after checking what it has now; '
+                                       'can be a clean install. Your settings are kept.' if known else
+                                       'Installs FrameWork on the Frame over SSH.')
+
+    def show_installation(self, reinstall=None):
+        """Installs FrameWork on the Frame, or reinstalls it where it has been before."""
         if self.install_dialog and self.install_dialog.isVisible():
             self.install_dialog.raise_()
             self.install_dialog.activateWindow()
             return
-        tag = self.latest_release if 'frame' in self.update_targets else None
-        self.install_dialog = FrameInstallDialog(self, tag, {'frame'})
+        reinstall = self._frame_known() if reinstall is None else reinstall
+        tag = self.latest_release if 'frame' in self.update_targets and not reinstall else None
+        self.install_dialog = FrameInstallDialog(self, tag, {'frame'}, reinstall=reinstall)
         self.install_dialog.finished.connect(lambda _result: setattr(self, 'install_dialog', None))
         self.install_dialog.show()
         if tag:
@@ -291,11 +302,12 @@ class UpdatesMixin:
         self.frame_update_button.setVisible('frame' in self.update_targets and not all_targets)
         self.pc_update_button.setVisible('pc' in self.update_targets and not all_targets)
         self.notes_button.setVisible(bool(self.update_targets and self.latest_release_notes))
-        version_text = self.frame_version or 'Connect the Frame to read its version'
+        version_text = self.frame_version or ('Connect the Frame to read its version' if online is not False
+                                              else 'FrameWork has not been found on this Frame')
         if self.frame_version and online is not True:
             version_text += ' (last known)'
         self.frame_version_label.setText(version_text)
-        self.about_frame_version.setText(version_text)
+        self._show_install_choice()
         if self.update_targets:
             names = ('the Frame and this PC' if len(self.update_targets) == 2 else
                      'the Frame' if 'frame' in self.update_targets else 'this PC')

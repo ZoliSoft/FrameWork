@@ -7,7 +7,11 @@ A release is vX.Y.Z (stable, from `main`) or vX.Y.Z-beta.N (from `dev`, offered 
 channel; `-test.N` is the same kind under its first name). Its files on GitHub: release.json, the
 release notes, the packages for the Frame and the PC, and SHA256SUMS naming every one of them
 (tools/build_release.py makes them). While the repository is private, GitHub answers 404 to all of
-it: `NotPublic`, and the callers then read the release through git as before."""
+it: `NotPublic`, and the callers then read the release through git as before.
+
+With a GitHub token (the PC app's `github-token` file: frame_install.py), the same files come through
+GitHub's API instead, which a private repository answers too. The token goes to api.github.com alone:
+never to github.com, and never along a redirect (the downloads' own signed addresses)."""
 import hashlib
 import json
 import os
@@ -31,6 +35,8 @@ MAX_PACKAGE = 1024 * 1024 * 1024
 PC_APPIMAGE = 'FrameWork-PC.AppImage'
 PC_WINDOWS_SETUP = 'FrameWork-PC-Setup.exe'
 MANIFEST, NOTES, SUMS = 'release.json', 'RELEASE_NOTES.md', 'SHA256SUMS'
+# A GitHub token as GitHub issues them (classic `ghp_…`, fine-grained `github_pat_…`).
+TOKEN = re.compile(r'[A-Za-z0-9_]{20,255}')
 
 
 # ---- the rules ------------------------------------------------------------------------------------
@@ -150,19 +156,37 @@ def https_opener():
 
 
 class Releases:
-    """`open(request, timeout=…)` is urllib's; the tests bring their own."""
-    def __init__(self, open=None, repo=REPO, timeout=20):
+    """`open(request, timeout=…)` is urllib's; the tests bring their own. `token`: a GitHub token, for
+    a private repository's releases."""
+    def __init__(self, open=None, repo=REPO, timeout=20, token=None):
         self.open, self.repo, self.timeout = open, repo, timeout
+        if token is not None and not TOKEN.fullmatch(token):
+            raise ValueError('The GitHub token is not one GitHub issues')
+        self.token = token
+        self._assets = {}
 
     def _open(self, address):
         if not allowed(address):
             raise ValueError('Not a GitHub address')
         self.open = self.open or https_opener().open
-        request = urllib.request.Request(address, headers={'User-Agent': 'FrameWork-updater'})
+        parts = urllib.parse.urlsplit(address)
+        headers = {'User-Agent': 'FrameWork-updater'}
+        if parts.hostname == 'api.github.com':
+            headers['X-GitHub-Api-Version'] = '2022-11-28'
+            # A release file through the API: the file itself, not its description.
+            headers['Accept'] = ('application/octet-stream' if '/releases/assets/' in parts.path
+                                 else 'application/vnd.github+json')
+        request = urllib.request.Request(address, headers=headers)
+        if self.token and parts.hostname == 'api.github.com':
+            # Unredirected: urllib leaves it off the request a redirect makes.
+            request.add_unredirected_header('Authorization', 'Bearer ' + self.token)
         try:
             return self.open(request, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
             exc.close()
+            if exc.code == 401 and self.token:
+                raise RuntimeError('GitHub did not accept the token in github-token: replace it, or remove the '
+                                   'file') from None
             if exc.code == 404:
                 raise NotPublic('GitHub has no FrameWork release files here') from None
             if exc.code in (403, 429):
@@ -182,7 +206,25 @@ class Releases:
     def _file(self, tag, name):
         if not version_tuple(tag):
             raise ValueError('Invalid release tag')
+        if self.token:
+            return self._asset(tag, name)
         return f'https://github.com/{self.repo}/releases/download/{tag}/{urllib.parse.quote(name)}'
+
+    def _asset(self, tag, name):
+        """A release file's API address (with a token: the public address needs none, and takes none)."""
+        if tag not in self._assets:
+            found = json.loads(self._read(f'https://api.github.com/repos/{self.repo}/releases/tags/'
+                                          + urllib.parse.quote(tag), 1 << 20))
+            prefix = f'https://api.github.com/repos/{self.repo}/releases/assets/'
+            assets = found.get('assets') if isinstance(found, dict) else None
+            self._assets[tag] = {asset['name']: asset['url'] for asset in (assets if isinstance(assets, list) else ())
+                                 if isinstance(asset, dict) and
+                                 isinstance(asset.get('name'), str) and isinstance(asset.get('url'), str) and
+                                 re.fullmatch(re.escape(prefix) + r'\d+', asset['url'])}
+        address = self._assets[tag].get(name)
+        if not address:
+            raise NotPublic('This release has no ' + name)
+        return address
 
     def latest(self, channel='stable'):
         """The newest release on `channel`, or None."""

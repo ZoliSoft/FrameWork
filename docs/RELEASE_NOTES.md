@@ -1,3 +1,27 @@
+# FrameWork v1.1.1-beta.15 (beta) · Tabs that stay put
+
+- **The tabs have their own band.** The PC app's tabs now sit on a band across the top of the
+  window, above the page and the VR Preview, with the open tab's sub-tabs (Systems' parts and
+  Settings' **General** and **PC App**) on a second row. They no longer shift or change size when
+  you switch tabs or when the VR Preview opens or folds away. The buttons for the open tab
+  (**Add Widget**, Refresh, and Systems' **>**) keep fixed places at the band's right.
+- **Lock for the tabs.** The tabs can only be dragged into a new order while the padlock at the
+  band's left is open, so a click between tabs no longer moves one by accident. The app starts
+  with it locked.
+- **Versions belong to Updates.** The Updates tab lists what the Frame and this PC run, under the
+  update check, with **Exit on Frame**. About now has only the license, the notices and the
+  source. The separate Installation card is gone: the Frame's row offers **Install FrameWork**,
+  or **Reinstall** once FrameWork has been seen on that Frame.
+- **Reinstall, with a clean option.** Reinstall first reads what the Frame has (version, service,
+  native panel, free space; it stops if less than 512 MB is free), runs the readiness check,
+  then installs again. Your settings, layouts and themes are kept. **Clean install** builds every
+  native helper afresh and, once the new install runs, removes the older versions kept on the
+  Frame. If the Frame cannot rebuild the native panel, the install stops and the Frame keeps what
+  it had.
+- **Octagon buttons on the Dashboard.** The cards' close (×), Refresh and Open Terminal buttons
+  are now the same octagon buttons as the Panel's own **+** and **×**, at the same size. Open
+  Terminal is a **>_** terminal button beside Refresh in the Connections card's header.
+
 # FrameWork v1.1.1-beta.14 (beta) · A simpler Monitors list, and Bracer buttons added in place
 
 - **Add Bracer buttons where they go.** In Bracers → Buttons, select an empty slot to choose

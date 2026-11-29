@@ -1,10 +1,10 @@
 """The PC app's own widgets and small UI helpers, drawn in the Frame's theme."""
 import re
-from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton,
-                               QSizePolicy, QTabBar, QVBoxLayout, QWidget)
+                               QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 from customization import CLASSIC_COLORS
 
 
@@ -91,6 +91,68 @@ def battery_fill_levels(percent):
     return tuple(max(0.0, min(1.0, ((percent or 0) - index * 25) / 25)) for index in range(4))
 
 
+# The app's symbol buttons: 38 px with a 22 px symbol (Window._symbol_button).
+SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE = 38, 22
+# The shared UI's octagon symbol buttons (ui/03-widgets.js glyph() and iconAction(), 01-styles.js
+# .fw-symbol-button): a 44 px button with its 39 px drawing, in the glyphs' 64 units.
+OCTAGON_BUTTON_SIZE, OCTAGON_ART_SIZE = 44, 39
+OCTAGON_FRAME = 'M20 3H44L61 20V44L44 61H20L3 44V20Z'
+OCTAGON_GLYPHS = {
+    'refresh': 'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
+    'close': 'M23 23l18 18 M41 23L23 41',
+    'terminal': 'M20 22l11 10-11 10 M34 42h11',  # a prompt: >_
+}
+
+
+def octagon_svg(kind, colors, face, edge=None):
+    """The shared UI's octagon glyph: the frame and the symbol in the theme's blue-to-accent shade."""
+    values = [colors['blue'], colors['accent'], face, edge or 'url(#shade)']
+    if kind not in OCTAGON_GLYPHS or not all(re.fullmatch(r'#[0-9a-fA-F]{6}', value) for value in values[:3]):
+        raise ValueError('Invalid octagon glyph')
+    blue, accent, face, edge = values
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>'
+            '<linearGradient id="shade" x1="0%" y1="0%" x2="100%" y2="100%">'
+            f'<stop offset="0%" stop-color="{blue}"/><stop offset="100%" stop-color="{accent}"/></linearGradient></defs>'
+            f'<path d="{OCTAGON_FRAME}" fill="{face}" stroke="{edge}" stroke-width="3"/>'
+            f'<path d="{OCTAGON_GLYPHS[kind]}" fill="none" stroke="url(#shade)" stroke-width="4" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+class OctagonButton(QPushButton):
+    """A symbol button as the shared UI draws its own (the Panel's + and ×): the octagon glyph at the
+    same size, its face filled on hover and press. set_colors on a theme change."""
+    def __init__(self, kind, colors):
+        super().__init__(objectName='octagonAction')
+        self.kind = kind
+        self.colors = dict(colors)
+        octagon_svg(kind, self.colors, self.colors['surface'])  # (a kind it can draw)
+        self.setFixedSize(OCTAGON_BUTTON_SIZE, OCTAGON_BUTTON_SIZE)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def set_colors(self, colors):
+        self.colors = dict(colors)
+        self.update()
+
+    def event(self, event):
+        if event.type() in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
+            self.update()
+        return super().event(event)
+
+    def paintEvent(self, _event):
+        c = self.colors
+        face = (c['selected'] if self.isDown() else
+                c['control-hover'] if self.underMouse() and self.isEnabled() else c['surface'])
+        svg = octagon_svg(self.kind, c, face, c['focus'] if self.hasFocus() else None)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(.35)
+        inset = (OCTAGON_BUTTON_SIZE - OCTAGON_ART_SIZE) / 2
+        QSvgRenderer(QByteArray(svg.encode('utf-8'))).render(
+            painter, QRectF(inset, inset, OCTAGON_ART_SIZE, OCTAGON_ART_SIZE))
+        painter.end()
+
+
 class SegmentedBattery(QWidget):
     """Four slanted 25% sections, with partial fill for the exact charge level."""
     def __init__(self):
@@ -163,6 +225,67 @@ class SeparatedTabBar(QTabBar):
             reach = max(6, left.height() * 0.24)
             painter.drawLine(QPointF(x, middle - reach), QPointF(x, middle + reach))
         painter.end()
+
+
+class NavigationPages(QWidget):
+    """Pages chosen by a SeparatedTabBar that lives elsewhere: the window's navigation rail, so the
+    tabs keep their place whichever page is open (a QTabWidget's bar moves with its pane). Its own
+    QWidget holds the stack, so a view laid over the pages (the Frame's web view) stays on top."""
+    currentChanged = Signal(int)
+
+    def __init__(self, bar=None):
+        super().__init__()
+        self.bar = bar or SeparatedTabBar()
+        self.bar.setDrawBase(False)
+        self.bar.setExpanding(False)
+        self.stack = QStackedWidget(self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.stack)
+        self.bar.currentChanged.connect(self._bar_changed)
+        self.bar.tabMoved.connect(self._moved)
+        self.stack.currentChanged.connect(self.currentChanged)
+
+    def tabBar(self):
+        return self.bar
+
+    def addTab(self, page, label):
+        index = self.stack.addWidget(page)
+        self.bar.addTab(label)
+        return index
+
+    def count(self):
+        return self.stack.count()
+
+    def currentIndex(self):
+        return self.stack.currentIndex()
+
+    def currentWidget(self):
+        return self.stack.currentWidget()
+
+    def widget(self, index):
+        return self.stack.widget(index)
+
+    def indexOf(self, page):
+        return self.stack.indexOf(page)
+
+    def setCurrentIndex(self, index):
+        self.bar.setCurrentIndex(index)
+
+    def setCurrentWidget(self, page):
+        self.setCurrentIndex(self.stack.indexOf(page))
+
+    def _bar_changed(self, index):
+        if 0 <= index < self.stack.count():
+            self.stack.setCurrentIndex(index)
+
+    def _moved(self, before, after):
+        """A tab dragged to a new place: its page moves with it, still the one shown."""
+        page = self.stack.widget(before)
+        with QSignalBlocker(self.stack):
+            self.stack.removeWidget(page)
+            self.stack.insertWidget(after, page)
+            self.stack.setCurrentIndex(max(0, self.bar.currentIndex()))
 
 
 class ThemedSwitch(QCheckBox):

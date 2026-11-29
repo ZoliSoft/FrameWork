@@ -12,7 +12,7 @@ from .common import (BACKGROUND_POLL_SECONDS, ICON_TEMPLATE,
 from .frame_link import frame_link
 from .offline import offline_frame, offline_sync
 from .saved_theme import install_icon, save_theme
-from .widgets import ACCENT_ICONS, ICON_COLOURS, SeparatedTabBar, action_icon, render_icon, themed_svg
+from .widgets import ACCENT_ICONS, ICON_COLOURS, OctagonButton, SeparatedTabBar, action_icon, render_icon, themed_svg
 
 
 
@@ -246,8 +246,6 @@ class ThemeMixin:
             QLabel#pill { background: %(surface)s; border: 1px solid %(border)s; border-radius: 11px;
                           padding: 3px 11px; font-size: 12px; }
             QPushButton#primary { background: %(selected)s; border-color: %(accent)s; }
-            QPushButton#cardRemove { padding: 0; font-size: 18px; font-weight: 400; color: %(inactive)s; }
-            QPushButton#cardRemove:hover { color: %(text)s; }
             QScrollBar:vertical { background: %(surface)s; width: 10px; }
             QScrollBar::handle:vertical { background: %(scroll-thumb)s; border-radius: 5px; }
             QScrollBar:horizontal { background: %(surface)s; height: 10px; }
@@ -271,7 +269,10 @@ class ThemeMixin:
         for bar in self.findChildren(SeparatedTabBar):
             bar.set_separator_color(colors['accent-soft'])
         for button, kind in self._symbol_buttons:
-            button.setIcon(action_icon(kind, colors['accent'] if kind in ACCENT_ICONS else colors['text']))
+            if isinstance(button, OctagonButton):
+                button.set_colors(colors)
+            else:
+                button.setIcon(action_icon(kind, colors['accent'] if kind in ACCENT_ICONS else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
         if save:
             self._saved_theme = applied

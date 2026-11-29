@@ -85,7 +85,19 @@ NATIVE_REUSE=0
 if [[ -n "${FRAMEWORK_NATIVE_OVERLAY:-}" && "$FRAMEWORK_NATIVE_OVERLAY" != skip ]]; then
   FRAMEWORK_NATIVE_OVERLAY=build
 fi
-if native_reusable "${FRAMEWORK_NATIVE_OVERLAY:-build}"; then
+# A clean install (the PC app's Reinstall → Clean install): every helper is built afresh, and a
+# Frame that had the native panel must build it again (missing build files stop the install,
+# which keeps the release it had, instead of falling back to the Steam dashboard).
+CLEAN_INSTALL=0
+if [[ "${FRAMEWORK_CLEAN_INSTALL:-}" == 1 ]]; then
+  CLEAN_INSTALL=1
+  if [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" && -x "$ROOT/current/native/frame_overlay" ]]; then
+    FRAMEWORK_NATIVE_OVERLAY=build
+  fi
+fi
+if [[ "$CLEAN_INSTALL" == 1 ]]; then
+  stage 'Clean install: building every native helper afresh'
+elif native_reusable "${FRAMEWORK_NATIVE_OVERLAY:-build}"; then
   FRAMEWORK_NATIVE_OVERLAY="${FRAMEWORK_NATIVE_OVERLAY:-build}"
   NATIVE_REUSE=1
 elif [[ -z "${FRAMEWORK_NATIVE_OVERLAY:-}" ]] && native_reusable skip &&
@@ -131,7 +143,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.1-beta.14'
+VERSION='v1.1.1-beta.15'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -305,6 +317,13 @@ DESKTOP
   command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname -- "$LAUNCHER")" || true
 fi
 COMMITTED=true
+if [[ "$CLEAN_INSTALL" == 1 ]]; then
+  # Only now that the new release runs: the older ones and any unfinished stages go.
+  stage 'Clean install: removing older installed versions'
+  for old in "$RELEASES"/* "$RELEASES"/.stage.*; do
+    if [[ -d "$old" && "$old" != "$RELEASE" ]]; then rm -rf -- "$old"; fi
+  done
+fi
 stage 'Done'
 echo 'FrameWork installed and both Steam UI injections verified.'
 echo 'Consolidation remains off by default; enabling it hides assigned originals immediately.'

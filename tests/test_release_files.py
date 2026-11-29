@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -88,6 +89,72 @@ class ReleaseFilesTests(unittest.TestCase):
         self.github.private = True
         self.assertRaises(NotPublic, self.releases.latest)
         self.assertRaises(NotPublic, self.releases.details, 'v1.2.0')
+
+    def test_a_private_repository_is_read_through_the_api_with_a_token(self):
+        """With the github-token file's token: the releases and their files through GitHub's API,
+        the token sent to api.github.com alone (and an asset is the file itself, not its details)."""
+        self.github.add('v1.3.0-beta.2', {'FrameWork-PC.AppImage': b'appimage'})
+        self.github.private = True
+        token, sent = 'github_pat_' + 'A1b2' * 10, []
+        assets = {}
+
+        def api(request, timeout):
+            address = request.full_url
+            authorised = request.unredirected_hdrs.get('Authorization') == 'Bearer ' + token
+            sent.append((address, 'Authorization' in request.unredirected_hdrs or 'Authorization' in request.headers))
+            if not authorised:
+                raise urllib.error.HTTPError(address, 404, 'Not Found', email.message.Message(), io.BytesIO())
+            if address.endswith('/releases?per_page=50'):
+                data = json.dumps(self.github.releases).encode()
+            elif '/releases/tags/' in address:
+                tag = address.rsplit('/', 1)[1]
+                listed = [{'name': name, 'url': f'https://api.github.com/repos/ZoliSoft/FrameWork/releases/assets/{index}'}
+                          for index, (owner, name) in enumerate(self.github.files) if owner == tag]
+                assets.update({item['url']: (tag, item['name']) for item in listed})
+                data = json.dumps({'tag_name': tag, 'assets': listed + [{'name': 'evil', 'url': 'https://evil.example/x'}]}).encode()
+            else:
+                self.assertEqual(request.headers.get('Accept'), 'application/octet-stream')
+                data = self.github.files[assets[address]]
+            reply = io.BytesIO(data)
+            reply.headers = {'Content-Length': str(len(data))}
+            return reply
+        private = Releases(open=api, token=token)
+        self.assertEqual(private.latest('beta'), 'v1.3.0-beta.2')
+        self.assertIn('News of', private.details('v1.3.0-beta.2')[1])
+        self.assertEqual(private.download('v1.3.0-beta.2', 'FrameWork-PC.AppImage', self.work).read_bytes(), b'appimage')
+        self.assertTrue(all(address.startswith('https://api.github.com/') and carried for address, carried in sent))
+        with self.assertRaises(NotPublic):
+            private._file('v1.3.0-beta.2', 'evil')   # only the repository's own asset addresses
+        # No token: still private. A token GitHub refuses says so.
+        self.assertRaises(NotPublic, Releases(open=api).latest)
+        refused = lambda request, timeout: (_ for _ in ()).throw(
+            urllib.error.HTTPError(request.full_url, 401, 'Bad credentials', email.message.Message(), io.BytesIO()))
+        with self.assertRaisesRegex(RuntimeError, 'did not accept the token in github-token'):
+            Releases(open=refused, token=token).latest()
+        with self.assertRaises(ValueError):
+            Releases(token='not a token')
+        # A redirect (the file's signed address) never carries it.
+        request = urllib.request.Request('https://api.github.com/repos/ZoliSoft/FrameWork/releases/assets/1')
+        request.add_unredirected_header('Authorization', 'Bearer ' + token)
+        moved = release_files.Redirects().redirect_request(request, None, 302, 'Found', {},
+                                                           'https://release-assets.githubusercontent.com/f')
+        self.assertNotIn('Authorization', {**moved.headers, **moved.unredirected_hdrs})
+
+    def test_the_token_file_is_read_only_when_private_to_the_user(self):
+        path = self.work / 'github-token'
+        self.assertIsNone(frame_install.github_token(path))
+        path.write_text('  ghp_' + 'x' * 36 + '\n')
+        path.chmod(0o600)
+        self.assertEqual(frame_install.github_token(path), 'ghp_' + 'x' * 36)
+        if os.name != 'nt':
+            path.chmod(0o644)
+            with self.assertRaisesRegex(RuntimeError, 'chmod 600'):
+                frame_install.github_token(path)
+            path.chmod(0o600)
+        path.write_text('password=hunter2')
+        with self.assertRaisesRegex(RuntimeError, 'does not hold a GitHub token'):
+            frame_install.github_token(path)
+        self.assertEqual(frame_install.TOKEN_FILE.parts[-2:], ('framework-pc', 'github-token'))
 
     def test_only_a_whole_file_with_the_right_checksum_arrives(self):
         data = os.urandom(700_000)

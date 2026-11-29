@@ -43,19 +43,17 @@ class DashboardMixin:
             grid.addWidget(QLabel(caption, objectName='muted'), index, 0)
             grid.addWidget(label, index, 1)
         col.addLayout(grid)
-        # A shell on the Frame, in this PC's own terminal app, with the app's key.
-        self.terminal_button = QPushButton('Open Terminal')
-        self.terminal_button.setToolTip('Opens a terminal on this PC, signed in to the Frame over SSH as the PC App is.')
-        self.terminal_button.clicked.connect(self.open_frame_terminal)
+        # A shell on the Frame, in this PC's own terminal app, with the app's key: beside Refresh.
+        self.terminal_button = self._symbol_button('terminal', 'Open a terminal on the Frame', self.open_frame_terminal,
+                                                   octagon=True)
+        self.terminal_button.setToolTip('Open Terminal: a terminal on this PC, signed in to the Frame over SSH as the PC App is.')
         self.terminal_label = QLabel('', objectName='muted')
         self.terminal_label.setWordWrap(True)
         self.terminal_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.terminal_label.hide()
-        terminal_row = row(self.terminal_button)
-        terminal_row.addStretch()
-        col.addLayout(terminal_row)
         col.addWidget(self.terminal_label)
-        self.refresh_button = self._symbol_button('refresh', 'Refresh connections', self.refresh_all)
+        self.refresh_button = self._symbol_button('refresh', 'Refresh connections', self.refresh_all, octagon=True)
+        box.set_header_action(self.terminal_button)
         box.set_header_action(self.refresh_button)
         self.fixed_cards = {'connections': box}
 
@@ -121,11 +119,9 @@ class DashboardMixin:
         self.terminal_label.hide()
 
     def _remove_widget_button(self, name):
-        remove = QPushButton('×', objectName='cardRemove')
-        remove.setFixedSize(30, 30)
+        remove = self._symbol_button('close', 'Remove ' + DASHBOARD_MODULES[name][0] + ' from Dashboard',
+                                     lambda _checked=False, kind=name: self.remove_dashboard_widget(kind), octagon=True)
         remove.setToolTip('Remove widget from Dashboard')
-        remove.setAccessibleName('Remove ' + DASHBOARD_MODULES[name][0] + ' from Dashboard')
-        remove.clicked.connect(lambda _checked=False, kind=name: self.remove_dashboard_widget(kind))
         return remove
 
     def _dashboard_card(self, name):

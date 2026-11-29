@@ -4,7 +4,9 @@ Run by the app as a program of its own, so a slow network never holds the window
     frame_install.py --latest CHANNEL              the newest release: {tag, manifest, notes}
     frame_install.py --download TAG FOLDER WHAT…   `frame`: FOLDER/frame-install.tar.gz, `pc`: FOLDER/source
 Releases are GitHub's release files (release_files.py); while the repository is private, the same
-through git with the user's own credentials."""
+through git with the user's own credentials, or through GitHub's API with a token: a `github-token`
+file in the PC app's settings folder (TOKEN_FILE; read-only access to the repository's contents is
+enough). It is for testing while the repository is private; the GUI does not mention it."""
 import json
 import os
 import re
@@ -19,12 +21,38 @@ _HERE = Path(__file__).resolve().parent
 if not (_HERE / 'release_files.py').exists() and str(_HERE.parent / 'framework') not in sys.path:
     sys.path.insert(1, str(_HERE.parent / 'framework'))
 import hostos  # noqa: E402
-from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, NotPublic, Releases, frame_package, is_prerelease,  # noqa: E402,F401
+from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, TOKEN, NotPublic, Releases, frame_package, is_prerelease,  # noqa: E402,F401
                            latest_release_tag, parse_release_manifest, pc_package, release_notes, unpack,
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.1-beta.14'
+SOURCE_VERSION = '1.1.1-beta.15'
+
+# ~/.config/framework-pc/github-token (Windows: %LOCALAPPDATA%\framework-pc\github-token): kept with the
+# app's settings, so an update (which replaces the app's own folder) leaves it.
+TOKEN_FILE = hostos.config_home() / 'framework-pc' / 'github-token'
+
+
+def github_token(path=None):
+    """The token in github-token, or None when there is no such file."""
+    path = Path(path or TOKEN_FILE)
+    try:
+        if not path.is_file():
+            return None
+        if not hostos.WINDOWS and path.stat().st_mode & 0o077:
+            raise RuntimeError(f'{path} can be read by other users: make it private (chmod 600) and try again')
+        token = path.read_text('utf-8', errors='replace')[:1024].strip()
+    except OSError as exc:
+        raise RuntimeError(f'Could not read {path}: {exc.strerror or exc}') from None
+    if not TOKEN.fullmatch(token):
+        raise RuntimeError(f'{path} does not hold a GitHub token')
+    return token
+
+
+def github_releases():
+    """GitHub's release files, through the API with the github-token file's token when there is one."""
+    return Releases(token=github_token())
+
 
 def newer_release(tag, current=SOURCE_VERSION):
     version = version_tuple(tag)
@@ -63,7 +91,7 @@ def latest_release(channel, releases=None):
     """{'tag', 'manifest', 'notes'} of the newest release on `channel` (tag None: there is none)."""
     if channel not in CHANNELS:
         raise ValueError('Choose Stable or Beta')
-    releases = releases or Releases()
+    releases = releases or github_releases()
     try:
         tag = releases.latest(channel)
         manifest, notes = releases.details(tag) if tag else (b'', '')
@@ -81,7 +109,7 @@ def download_release(tag, folder, what, releases=None, say=lambda text: None):
     folder, what = Path(folder), set(what)
     if not what or not what <= {'frame', 'pc'}:
         raise ValueError('Choose what to download')
-    releases = releases or Releases()
+    releases = releases or github_releases()
     shown = [-1]
 
     def progress(done, size):
@@ -147,14 +175,40 @@ echo 'Ready to install FrameWork.'
 '''
 
 
-def installation_script(archive):
+# Before a reinstall: what is on the Frame now, read-only. It stops (status 2) only when the Frame has
+# too little space for a release beside the one it runs.
+REINSTALL_CHECK = r'''set -uo pipefail
+root="$HOME/.local/share/framework"
+if [[ -L "$root/current" && -f "$root/current/frameworkctl.py" ]]; then
+  version=$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" "$root/current/framework/__init__.py" 2>/dev/null)
+  echo "Installed: FrameWork ${version:-(version unknown)}"
+elif [[ -e "$root" ]]; then
+  echo 'Installed: FrameWork is damaged (its current release is missing); it is installed again.'
+else
+  echo 'Installed: none; FrameWork is installed fresh.'
+fi
+if systemctl --user is-active --quiet framework.service; then echo 'Service: running'; else echo 'Service: not running'; fi
+if [[ -x "$root/current/native/frame_overlay" ]]; then echo 'Native panel: built'; else echo 'Native panel: not built'; fi
+kept=$(find "$root/releases" -mindepth 1 -maxdepth 1 -type d ! -name '.stage.*' 2>/dev/null | wc -l)
+echo "Installed versions kept on the Frame: $kept"
+if [[ -d "$HOME/.config/framework" ]]; then echo 'Settings: found, and kept'; else echo 'Settings: none yet'; fi
+free=$(df -Pk "$HOME" | awk 'NR==2 {print $4}')
+echo "Free space: $(( free / 1024 )) MB"
+if (( free < 524288 )); then echo 'Less than 512 MB is free on the Frame: free some space, then try again.'; exit 2; fi
+echo 'Reinstall check passed.'
+'''
+
+
+def installation_script(archive, clean=False):
+    """`clean`: the native helpers are built afresh (never reused) and, once the new release runs,
+    the older ones on the Frame are removed. Settings are kept either way."""
     if not re.fullmatch(r'/home/steamos/Downloads/framework-oneclick-[0-9a-f]{32}\.tar\.gz', archive):
         raise ValueError('Invalid archive path')
     return f'''set -euo pipefail
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"; rm -f -- "{archive}"' EXIT
 tar -xzf {archive} -C "$stage"
-bash "$stage/install.sh"
+{'FRAMEWORK_CLEAN_INSTALL=1 ' if clean else ''}bash "$stage/install.sh"
 '''
 
 

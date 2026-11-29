@@ -19,9 +19,9 @@ import uuid  # noqa: E402
 from PySide6.QtCore import QByteArray, QEvent, QSize, QTimer, Qt  # noqa: E402
 from PySide6.QtGui import QCloseEvent, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QNetworkAccessManager  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,  # noqa: E402
-                               QScrollArea, QSizePolicy, QSplitter, QTabWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,  # noqa: E402
+                               QPushButton, QScrollArea, QSizePolicy, QSplitter, QStackedWidget,
+                               QVBoxLayout, QWidget)
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
@@ -36,7 +36,7 @@ from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOAR
                            free_name, pairing_summary, parse_frame_status, parse_frame_theme, pc_timeline,
                            read_backup, read_settings, replace_pc_files, ssh_shared_options,
                            streaming_from_this_pc, write_backup)  # noqa: F401
-from pc_gui.widgets import (ACCENT_ICONS, ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
+from pc_gui.widgets import (ACCENT_ICONS, NavigationPages, OctagonButton, SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE, ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
                             GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, GRID_ROW, MovableCard,
                             OverviewBoard, PowerMark, ResizeGrip, STATE_COLORS, SegmentedBattery,
                             SeparatedTabBar, SettingsGroup, ThemedSwitch, action_icon, battery_fill_levels, card,
@@ -218,8 +218,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.update_banner.hide()
         outer.addWidget(self.update_banner)
 
-        self.tabs = QTabWidget()
-        self.tabs.setTabBar(SeparatedTabBar())
+        # The pages; their tabs are on the navigation rail above (_navigation_rail).
+        self.tabs = NavigationPages()
         self.tabs.setObjectName('navigation')
         self.tabs.installEventFilter(self)
         navigation_shell = QFrame(objectName='navigationShell')
@@ -266,39 +266,36 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             pages[key].setProperty('frameworkTab', key)
             self.tab_pages[key] = pages[key]
             self.tabs.addTab(pages[key], TAB_NAMES[key])
-        self.tabs.tabBar().setMovable(True)
+        # Rearranged only with the rail's lock open: a click between tabs never drags one.
+        self.tabs.tabBar().setMovable(False)
         self.tabs.tabBar().tabMoved.connect(self._tab_moved)
-        navigation_actions = QWidget()
-        action_row = QHBoxLayout(navigation_actions)
-        action_row.setContentsMargins(0, 0, 4, 0)
-        action_row.setSpacing(8)
+        self.tabs_lock = self._symbol_button('lock', 'Unlock the tabs to rearrange them', self._toggle_tabs_lock)
         self.add_widget_button = QPushButton('Add Widget')
         self.add_widget_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.add_widget_button.clicked.connect(self.show_widget_menu)
-        action_row.addWidget(self.add_widget_button)
         self.frame_refresh_button = self._symbol_button('refresh', 'Refresh the Frame’s settings', self.refresh_frame)
-        action_row.addWidget(self.frame_refresh_button)
-        self.tabs.setCornerWidget(navigation_actions, Qt.Corner.TopRightCorner)
-        # As wide as the buttons on the right, so the tabs are centred on the window (_balance_tabs).
-        self.tabs_balance = QWidget()
-        self.tabs.setCornerWidget(self.tabs_balance, Qt.Corner.TopLeftCorner)
-        self.navigation_actions = navigation_actions
-        self.frame_refresh_button.hide()
+        outer.insertWidget(outer.indexOf(self.workspace_splitter), self._navigation_rail())
         self.tabs.currentChanged.connect(self._tab_changed)
-        QTimer.singleShot(0, self._balance_tabs)
+        self._tab_changed(self.tabs.currentIndex())
         self.message = QLabel('', objectName='muted')
         self.message.setWordWrap(True)
         outer.addWidget(self.message)
 
-    def _symbol_button(self, kind, label, callback):
-        button = QPushButton(objectName='symbolAction')
-        button.setFixedSize(38, 38)
-        button.setIconSize(QSize(22, 22))
-        button.setIcon(action_icon(kind, self.colors['accent'] if kind in ACCENT_ICONS else self.colors['text']))
+    def _symbol_button(self, kind, label, callback, octagon=False):
+        if octagon:  # the shared UI's octagon symbol button (the Dashboard's card buttons)
+            button = OctagonButton(kind, self.colors)
+        else:
+            button = QPushButton(objectName='symbolAction')
+            button.setFixedSize(SYMBOL_BUTTON_SIZE, SYMBOL_BUTTON_SIZE)
+            button.setIconSize(QSize(SYMBOL_ICON_SIZE, SYMBOL_ICON_SIZE))
+            button.setIcon(action_icon(kind, self.colors['accent'] if kind in ACCENT_ICONS else self.colors['text']))
         button.setToolTip(label)
         button.setAccessibleName(label)
         button.clicked.connect(callback)
         self._symbol_buttons.append((button, kind))
+        # A removed Dashboard card's buttons go with it, and leave the theme's list.
+        button.destroyed.connect(lambda _object=None, gone=button: setattr(
+            self, '_symbol_buttons', [entry for entry in self._symbol_buttons if entry[0] is not gone]))
         return button
 
     def _scroll_page(self):
@@ -364,20 +361,68 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             except OSError:
                 pass
 
+    def _navigation_rail(self):
+        """The tabs on their own band across the window, above the pages and the VR Preview, so they
+        keep their place whichever tab is open. Row one: the tabs' lock, the tabs, and the open tab's
+        own buttons. Row two: the open tab's sub-tabs (Systems' parts, Settings' two). Each place is
+        as big as the largest thing it shows, so nothing moves or resizes between tabs."""
+        rail = self.navigation_rail = QFrame(objectName='navigationShell')
+        grid = QGridLayout(rail)
+        grid.setContentsMargins(10, 8, 10, 2)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(0)
+        # Equal sides: the tabs are centred on the window.
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(2, 1)
+
+        def stack(*widgets, align=Qt.AlignmentFlag.AlignCenter):
+            pages = QStackedWidget()
+            for widget in widgets:
+                page = QWidget()
+                line = QHBoxLayout(page)
+                line.setContentsMargins(0, 0, 0, 0)
+                if widget is not None:
+                    line.addWidget(widget, 0, align)
+                pages.addWidget(page)
+            return pages
+
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        grid.addWidget(self.tabs_lock, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(self.tabs.tabBar(), 0, 1, Qt.AlignmentFlag.AlignCenter)
+        self.tab_actions = stack(None, self.add_widget_button, self.frame_refresh_button, align=right)
+        grid.addWidget(self.tab_actions, 0, 2)
+        self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar())
+        grid.addWidget(self.subtabs, 1, 1)
+        # Systems' > (bring back a folded VR Preview) keeps its place when hidden.
+        policy = self.preview_expand.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.preview_expand.setSizePolicy(policy)
+        grid.addWidget(self.preview_expand, 1, 2, right)
+        return rail
+
+    def _toggle_tabs_lock(self):
+        bar = self.tabs.tabBar()
+        unlocked = not bar.isMovable()
+        bar.setMovable(unlocked)
+        kind = 'unlock' if unlocked else 'lock'
+        tip = 'Lock the tabs in place' if unlocked else 'Unlock the tabs to rearrange them'
+        self.tabs_lock.setToolTip(tip)
+        self.tabs_lock.setAccessibleName(tip)
+        self.tabs_lock.setIcon(action_icon(kind, self.colors['text' if unlocked else 'accent']))
+        self._symbol_buttons = [(button, kind if button is self.tabs_lock else old)
+                                for button, old in self._symbol_buttons]
+
     def _tab_changed(self, _index):
         tab = self._current_tab()
-        self.frame_refresh_button.setVisible(tab in SHARED_PAGE_TABS)
-        self.add_widget_button.setVisible(tab == TAB_DASHBOARD)
+        self.tab_actions.setCurrentIndex(1 if tab == TAB_DASHBOARD else 2 if tab in SHARED_PAGE_TABS else 0)
+        self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2}.get(tab, 0))
+        self.preview_expand.setVisible(tab == TAB_FRAME and self.preview_collapsed)
         if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
         if tab == TAB_UTILITIES and self.isVisible():
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)
-        QTimer.singleShot(0, self._balance_tabs)
-
-    def _balance_tabs(self):
-        self.tabs_balance.setFixedSize(self.navigation_actions.sizeHint().width(), 1)
 
     def closeEvent(self, event: QCloseEvent):
         # The window is its own process: closing it ends the process, which gives back the web

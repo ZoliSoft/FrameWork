@@ -27,7 +27,7 @@ FrameWork runs on Steam Frame. Its optional PC Companion can configure the heads
 
 The installer enables FrameWork to start automatically with the SteamOS user session. The panel becomes available when Steam’s interface is ready.
 
-If you already use the PC Companion, its **Updates → Install FrameWork** action can guide an install over SSH. The standalone installer works in a logged-in Frame session without the PC app.
+If you already use the PC Companion, its **Updates → Versions → Install FrameWork** action can guide an install over SSH. The standalone installer works in a logged-in Frame session without the PC app.
 
 ### Set up the PC Companion
 
@@ -45,11 +45,11 @@ The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd deskto
 
 2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC App → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
 3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
-4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. To give the settings the whole window, select **<** at the left of the VR Preview's header; it folds the preview away until you select **>** at the right of the Systems tabs, and the app remembers your choice. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → General** contains shared settings. **Settings → PC App** contains connection, directories, backups and other workstation controls. **About** lists the versions, the license and third-party notices (the copies installed with the app, so they open offline) and the repository.
+4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. To give the settings the whole window, select **<** at the left of the VR Preview's header; it folds the preview away until you select **>** at the right of the Systems tabs, and the app remembers your choice. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → General** contains shared settings. **Settings → PC App** contains connection, directories, backups and other workstation controls. **Updates** lists the installed versions under the update check. **About** has the license and third-party notices (the copies installed with the app, so they open offline) and the repository.
 
 ![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
 
-The Dashboard shows connection and battery status and can show more modules. **Open Terminal**, under Connections, opens this PC's own terminal app signed in to the Frame over SSH, with the same key and host check the PC app uses. It is a full shell with your Frame user's rights, so take care with `sudo` there. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
+The app's tabs sit on their own band at the top, with the open tab's sub-tabs (Systems' parts, Settings' two) under them, so they stay put whichever tab is open. To change the tabs' order, open the padlock at the band's left, drag the tabs, then close the padlock again. The Dashboard shows connection and battery status and can show more modules. The **>_** button in the Connections card's header (**Open Terminal**) opens this PC's own terminal app signed in to the Frame over SSH, with the same key and host check the PC app uses. It is a full shell with your Frame user's rights, so take care with `sudo` there. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
 
 Under **Settings → PC App → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
 
@@ -152,7 +152,7 @@ On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as
 
 ## Modules and customization
 
-Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** matches the PC app’s **About**: the installed version (with **Exit FrameWork**), the license and third-party notices to read in place, and where the source is.
+Turn modules on and off under **Modules** in the Frame’s **Settings → Panel** or the PC app’s **Systems → Panel**. Enabled modules can appear on the Panel rail and be assigned to Bracer buttons where supported. **Monitors** is there too: while it is on, the Monitors module holds its own setup. The Frame’s **Settings → About** has the installed version (with **Exit FrameWork**), the license and third-party notices to read in place, and where the source is. On the PC, the versions and **Exit on Frame** are under **Updates → Versions**, and **About** has the license, notices and source.
 
 | Module | What it does |
 | --- | --- |
@@ -223,7 +223,7 @@ requests such as file transfers, clipboard sharing and health readings.
 
 ![The PC companion’s Updates page](images/updates.png)
 
-- On the PC, open **Updates**: checking and the channel come first, then **Install FrameWork** on the Frame, then the installed versions. Choose **Stable** or **Beta**. **Check for Updates** compares the two installed versions separately. **What’s New** shows the changes for the offered version. A PC update stages its files before asking you to restart the app.
+- On the PC, open **Updates**: checking and the channel come first, then **Versions**: what the Frame and this PC run. On a Frame that has never had FrameWork, the Frame's row offers **Install FrameWork**. Once FrameWork has been seen on it, the row offers **Reinstall**: it first reads what the Frame has (its version, service and free space), runs the readiness check, then installs again with your settings kept. Tick **Clean install** to rebuild every native helper and remove older installed versions; if the Frame cannot rebuild them, nothing is changed. Choose **Stable** or **Beta**. **Check for Updates** compares the two installed versions separately. **What’s New** shows the changes for the offered version. A PC update stages its files before asking you to restart the app.
 - In the headset, open **Settings → Updates**. Check, download, then confirm the install. The FrameWork service restarts and the Panel reopens when ready.
 - If an update cannot be downloaded from the Frame, use the PC Companion or download the standalone installer from the release page.
 
