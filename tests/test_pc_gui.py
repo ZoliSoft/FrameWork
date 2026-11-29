@@ -418,7 +418,8 @@ class PcGuiTests(unittest.TestCase):
         layout.addWidget(group)
         page.resize(1260, 700); page.show()
         QApplication.processEvents()
-        self.assertEqual([row.height() for row in rows], [row.minimumSizeHint().height() for row in rows])
+        self.assertEqual([row.height() for row in rows],
+                         [max(row.minimumHeight(), row.minimumSizeHint().height()) for row in rows])
         page.close()
 
     def test_frame_file_browser_path_bar_shows_the_folder_shown(self):
