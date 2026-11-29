@@ -1,4 +1,7 @@
-# FrameWork v1.1.1-beta.15 (beta) · Tabs that stay put
+# FrameWork v1.1.1-beta.16 (beta) · Tabs that stay put
+
+This is beta.15, whose release did not finish publishing (GitHub's build machines could not reach
+Ubuntu's package servers).
 
 - **The tabs have their own band.** The PC app's tabs now sit on a band across the top of the
   window, above the page and the VR Preview, with the open tab's sub-tabs (Systems' parts and

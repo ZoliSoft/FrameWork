@@ -57,6 +57,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/framework-appimage"
           docker run --rm -v "$PWD:/work:ro" -v "$RUNNER_TEMP/framework-appimage:/build" \
             -e DEBIAN_FRONTEND=noninteractive -e BUILD_UID="$(id -u)" -e BUILD_GID="$(id -g)" ubuntu:22.04 bash -ec '
+              # The Azure mirror the GitHub runners use: the Ubuntu archive itself was unreachable from them
+              # (v1.1.1-beta.15). Retries ride out a brief drop.
+              sed -i -e "s|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" \
+                     -e "s|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list
+              echo "Acquire::Retries \"5\";" > /etc/apt/apt.conf.d/80-retries
               apt-get update -qq
               apt-get install -y --no-install-recommends ca-certificates curl g++ meson ninja-build pkg-config \
                 libqt6svg6-dev qt6-base-dev libglib2.0-dev libpipewire-0.3-dev libvulkan-dev libxcb1-dev \
