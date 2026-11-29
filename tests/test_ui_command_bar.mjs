@@ -234,7 +234,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
   assert.ok(!byLabel('Command Bar Gap: smaller'), 'the Command Bar docks from its own settings');
-  assert.match(panel.textContent, /dropping the panel beside the window/);
+  assert.doesNotMatch(panel.textContent, /dropping the panel beside the window/, 'no docking how-to');
   // Settings → Command Bar → Fit: its own gap and width.
   openTab(panel, 'manage:bar'); openTab(panel, 'bar:fit');
   byLabel('Command Bar Gap: smaller').fire('click'); await flush(); await flush();
@@ -278,6 +278,29 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('Add Devices').fire('click');
   assert.equal(JSON.stringify(lastWrist().rail), JSON.stringify(['home', 'cooling', 'diagnostics', 'manage', 'devices']));
   assert.equal(Object.keys(lastWrist().placements).length, 6, 'every button keeps its place');
+  // Dragging a button onto a slot moves it there and leaves it unchosen (its options stay shut).
+  const cells = () => descendants(byLabel('Bracer layout')).filter(el => el.className?.includes?.('fw-cuff-cell'));
+  const cellFor = text => cells().find(el => el.attributes.get('aria-label')?.startsWith(text));
+  const empty = cellFor('Add a button: ');
+  for (const cell of cells()) cell.getBoundingClientRect = () => cell === empty ? {left:100, top:100, width:40, height:40} : {left:-99, top:-99, width:1, height:1};
+  const layoutBoard = byLabel('Bracer layout');
+  layoutBoard.fire('pointerdown', {target:cellFor('Cooling: '), pointerId:7, clientX:0, clientY:0});
+  layoutBoard.fire('pointermove', {pointerId:7, clientX:120, clientY:120});
+  layoutBoard.fire('pointerup', {pointerId:7, clientX:120, clientY:120}); await flush();
+  assert.ok(lastWrist().placements.cooling, 'moved');
+  assert.ok(!find(panel, el => el.className === 'fw-cuff-drawer'), 'a drop does not open the button');
+  // Right-click: a button's Options or Remove; an empty slot, adding one there.
+  const menuItems = () => descendants(find(panel, el => el.className === 'fw-context-menu') || panel)
+    .filter(el => el.className?.includes?.('fw-context-item')).map(el => el.textContent);
+  byLabel('Bracer layout').fire('contextmenu', {target:cellFor('Cooling: ')});
+  assert.deepEqual(menuItems(), ['Options', 'Remove']);
+  find(panel, el => el.className?.includes?.('fw-context-item') && el.textContent === 'Remove').fire('click');
+  assert.equal(JSON.stringify(lastWrist().rail), JSON.stringify(['home', 'diagnostics', 'manage']));
+  assert.ok(!find(panel, el => el.className === 'fw-context-menu'), 'a choice closes the menu');
+  byLabel('Bracer layout').fire('contextmenu', {target:cellFor('Add a button: ')});
+  assert.deepEqual(menuItems(), ['Add a Button Here']);
+  find(panel, el => el.className?.includes?.('fw-context-item') && el.textContent === 'Add a Button Here').fire('click'); await flush();
+  assert.ok(byLabel('Add Devices'), 'the slot offers what can go there');
   // Behavior: how it responds.
   openTab(panel, 'bracer-primary:behavior');
   byLabel('Viewing Angle: more').fire('click');

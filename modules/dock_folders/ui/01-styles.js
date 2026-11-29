@@ -382,6 +382,13 @@
   #framework-main .fw-compact-row .fw-grow{flex:1;min-width:0}
   #framework-main button.fw-compact{width:42px;min-width:42px;padding:5px}
   #framework-main .fw-body{position:relative}
+  #framework-main .fw-context-menu{position:fixed;z-index:30;display:flex;flex-direction:column;min-width:150px;padding:5px;
+    border:1px solid var(--fw-accent);border-radius:10px;background:var(--fw-surface);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  #framework-main .fw-context-menu button.fw-context-item{justify-content:flex-start;text-align:left;min-height:0;padding:7px 12px;
+    border:0;border-radius:7px;background:transparent;font-weight:600}
+  #framework-main .fw-context-menu button.fw-context-item:hover,#framework-main .fw-context-menu button.fw-context-item:focus-visible{
+    background:color-mix(in srgb,var(--fw-accent) 18%,var(--fw-surface))}
+  #framework-main .fw-context-menu button.fw-context-danger{color:#ff8f8a}
   #framework-main .fw-confirm-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;
     padding:16px;background:#000b;border-radius:inherit}
   #framework-main .fw-confirm{width:min(100%,350px);padding:18px;border:1px solid var(--fw-accent);

@@ -183,6 +183,15 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
   assert.equal(!!stage,role==='preview');
   assert.equal(!!settings,role==='controls');
   window.FrameWorkUI.setView('panel');await flush();
+  if(role==='preview'){
+    // The Panel's preview is the headset's panel: its Settings → Bracers has the arm tiles, as the headset's does.
+    window.FrameWorkUI.openPage('manage');await flush();await flush();
+    openTab(panel,'manage:bracers');await flush();
+    assert.equal(find(panel,el=>el.attributes.get('aria-label')==='Enable the Left Bracer')?.attributes.get('role'),'switch');
+    assert.equal(find(panel,el=>el.attributes.get('aria-label')==='Edit the Left Bracer')?.attributes.get('aria-pressed'),'true');
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Edit the Right Bracer'),'both arms');
+    window.FrameWorkUI.setView('panel');await flush();
+  }
   if(role==='controls') {
     // Buttons, Fit and Behavior, as the Bracers' are.
     assert.ok(find(panel,el=>el.dataset?.fwTab==='panel:buttons'));
@@ -202,7 +211,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.openPage('tweaks');await flush();
     assert.ok(!find(panel,el=>el.className==='fw-head-title'),'no Tweaks title');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
-    assert.match(panel.textContent,/Settings → PC App/);
+    assert.doesNotMatch(panel.textContent,/set up in Systems/,'no note about where things are');
     // Monitors is one page: its setup group holds the Frame switch and this PC's own settings,
     // which the PC answers (pc_monitors_*), never the Frame (screens_service_*).
     window.FrameWorkUI.setView('screens');await flush();await flush();await flush();
@@ -233,7 +242,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     openTab(panel,'manage:general');await flush();await flush();
     assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'Monitors setup is in Monitors');
     openTab(panel,'manage:about');await flush();
-    assert.ok(find(panel,el=>el.tag==='button'&&el.textContent==='Exit on Frame'),'About: the version and Exit');
+    assert.ok(find(panel,el=>el.tag==='button'&&el.textContent==='Exit FrameWork'),'About: the version and Exit');
     // As the PC's About: the licence and notices, read from the installed copies, one at a time.
     assert.match(panel.textContent,/GNU General Public License, version 3 or later\. Copyright © 2026 ZoliSoft/);
     assert.match(panel.textContent,/github\.com\/ZoliSoft\/FrameWork/);

@@ -404,6 +404,13 @@
   #framework-main .fw-compact-row .fw-grow{flex:1;min-width:0}
   #framework-main button.fw-compact{width:42px;min-width:42px;padding:5px}
   #framework-main .fw-body{position:relative}
+  #framework-main .fw-context-menu{position:fixed;z-index:30;display:flex;flex-direction:column;min-width:150px;padding:5px;
+    border:1px solid var(--fw-accent);border-radius:10px;background:var(--fw-surface);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  #framework-main .fw-context-menu button.fw-context-item{justify-content:flex-start;text-align:left;min-height:0;padding:7px 12px;
+    border:0;border-radius:7px;background:transparent;font-weight:600}
+  #framework-main .fw-context-menu button.fw-context-item:hover,#framework-main .fw-context-menu button.fw-context-item:focus-visible{
+    background:color-mix(in srgb,var(--fw-accent) 18%,var(--fw-surface))}
+  #framework-main .fw-context-menu button.fw-context-danger{color:#ff8f8a}
   #framework-main .fw-confirm-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;
     padding:16px;background:#000b;border-radius:inherit}
   #framework-main .fw-confirm{width:min(100%,350px);padding:18px;border:1px solid var(--fw-accent);
@@ -1229,6 +1236,39 @@
     btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
     return btn;
   }
+  // A right-click menu (the PC app's mouse): a few actions beside the pointer, as [label, run,
+  // danger] items (falsy ones are left out). Closes on a choice, Escape, or a press elsewhere.
+  let contextMenuElement = null;
+  function closeContextMenu() { contextMenuElement?.remove(); contextMenuElement = null; }
+  function contextMenu(event, items) {
+    event.preventDefault(); event.stopPropagation?.();
+    closeContextMenu();
+    const list = items.filter(Boolean);
+    if (!list.length) return null;
+    const menu = node('div', null, 'fw-context-menu'); menu.setAttribute('role', 'menu');
+    for (const [label, run, danger] of list) {
+      const item = action(label, () => { closeContextMenu(); run(); }, 'fw-context-item' + (danger ? ' fw-context-danger' : ''));
+      item.setAttribute('role', 'menuitem'); menu.appendChild(item);
+    }
+    menu.style.left = event.clientX + 'px'; menu.style.top = event.clientY + 'px';
+    panel.appendChild(menu); contextMenuElement = menu;
+    // Kept inside the window.
+    const box = menu.getBoundingClientRect?.();
+    if (box && typeof window.innerWidth === 'number') {
+      if (box.right > window.innerWidth) menu.style.left = Math.max(0, event.clientX - box.width) + 'px';
+      if (box.bottom > window.innerHeight) menu.style.top = Math.max(0, event.clientY - box.height) + 'px';
+    }
+    menu.querySelector?.('button')?.focus?.();
+    return menu;
+  }
+  document.addEventListener('pointerdown', event => {
+    if (contextMenuElement && !contextMenuElement.contains?.(event.target)) closeContextMenu();
+  }, true);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeContextMenu(); });
+  // In the PC app, the browser's own menu (Back, Reload...) is never offered; text fields keep theirs.
+  if (window.FrameWorkDesktop) document.addEventListener('contextmenu', event => {
+    if (!event.defaultPrevented && !event.target?.closest?.('input,textarea,[contenteditable="true"]')) event.preventDefault();
+  });
   // The app's lock button: open (unlocked) while something can be moved, closed otherwise.
   function editLock(unlocked, label, toggle, disabled = false) {
     const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
@@ -2227,7 +2267,7 @@
       });
       tiles.appendChild(append(tile,pick,toggle));
     }
-    setting('Enable Bracers',null,'Choose an arm to set up its Bracer.',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
+    setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
   }
   const bracerChooser=bracerArms;
   function tickClock() {
@@ -5182,9 +5222,6 @@
         next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
       // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
       if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
-      block(node('p', native.remote ? 'These change the Command Bar in the headset; dock it there by dropping it above ' +
-        'the window.' : "Dock by dropping the Command Bar just above the window's left end, middle or right end. A " +
-        'detached bar can be resized by holding and moving its right end.', 'fw-muted'));
     });
   }
   // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
@@ -5892,17 +5929,16 @@
       const latest = check.latest ? check.latest.replace(/^v/, '') : '';
       const said = u.busy === 'checking' ? 'Checking GitHub…' : u.busy === 'downloading' ? (u.step || 'Downloading…') :
         u.busy === 'installing' ? 'Starting the install…' : u.error ? u.error :
-        check.state === 'done' ? (check.available ? 'FrameWork ' + latest + ' is available.' : latest ? 'Up to date: ' + latest +
-          ' is the newest on this channel.' : 'No releases on this channel yet.') :
-        'Checks GitHub for a newer FrameWork. The PC app is not needed.';
-      setting('Status', null, said);
-      const buttons = [action(u.busy === 'checking' ? 'Checking…' : 'Check for Updates', () => frameUpdateAction('frame_update_check'),
-        check.available && !u.prepared ? '' : 'fw-primary', busy)];
+        check.state === 'done' ? (check.available ? 'FrameWork ' + latest + ' is available.' : latest ? 'Fully up to date' :
+          'No releases on this channel yet.') : 'Not checked yet';
+      setting('Status', action(u.busy === 'checking' ? 'Checking…' : 'Check for Updates', () => frameUpdateAction('frame_update_check'),
+        check.available && !u.prepared ? '' : 'fw-primary', busy), said);
+      const buttons = [];
       if (check.available && !u.prepared)
         buttons.push(action(u.busy === 'downloading' ? 'Downloading…' : 'Download ' + latest, () => frameUpdateAction('frame_update_download'), 'fw-primary', busy));
       if (u.prepared && !frameUpdatesConfirm)
         buttons.push(action('Restart FrameWork', () => { frameUpdatesConfirm = true; render(); }, 'fw-primary', busy));
-      actions(...buttons);
+      if (buttons.length) actions(...buttons);
       if (u.prepared && frameUpdatesConfirm) {
         block(node('p', 'FrameWork ' + u.prepared.replace(/^v/, '') + ' is downloaded and checked. Installing takes about a minute; ' +
           'then FrameWork restarts, so the Panel closes and comes back. SteamVR and your game keep running.', 'fw-muted'));
@@ -5923,7 +5959,7 @@
     // As the PC app's Updates tab has them: what to do first, the versions after.
     group('Versions', () => {
       setting('This Frame', node('span', u.version, 'fw-set-value'),
-        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The FrameWork version running on this Frame.');
+        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : '');
     });
   }
   // About's licence and third-party notices: one open at a time, read once from the Frame (or, in
@@ -5954,8 +5990,6 @@
     // and About has its own tab. The PC app shows only General, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
-    if(pcSettings)block(node('p','The Panel (with the modules it offers), Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
-      'Folders and backups are in Settings → PC App.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -5980,16 +6014,9 @@
         group('Icons and Order', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          if (window.FrameWorkDesktop) {
-            block(node('p', 'Use the padlock in the VR Preview’s header to unlock the layout, then drag module buttons into order. Settings stays at the end.',
-              'fw-muted'));
-          } else if (appsEnabled()) {
-            block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
-              'fw-muted'));
-          } else {
-            setting('Layout Lock', layoutLockButton(), '',
-              {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
-          }
+          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
+          if (!window.FrameWorkDesktop && !appsEnabled())
+            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -6006,9 +6033,6 @@
           // Space between the active window and the docked panel.
           gapSetting('dock_gap', 'Panel Gap');
           if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
-          block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
-            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
-            'docking is in its own settings.', 'fw-muted'));
         });
       }else{
         group('Steam', () => {
@@ -6077,7 +6101,7 @@
       // As the PC app's About has it: the version, the licence and notices (the copies installed
       // with FrameWork, read with license_text), and where the source is.
       group('FrameWork', () => {
-        setting('Frame', action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
+        setting('Frame', action('Exit FrameWork',
           () => { exitConfirm = true; render(); }, 'fw-danger'), 'FrameWork ' + (snapshot.version || '') + ' is installed on this Frame.');
         const reader = (which, label) => {
           const button = action(label, () => showLegal(which), legalOpen === which ? 'fw-swatch-button fw-on' : 'fw-swatch-button', legalBusy);
@@ -6372,12 +6396,23 @@
       if(!done.moved)return;
       dragEnd=Date.now();board.releasePointerCapture?.(done.id);
       const cell=cancel?null:target(event)||done.cell;
-      if(cell){bracerEditButton=done.key;bracerSlotOpen=null;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
+      if(cell){bracerSlotOpen=null;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
       releaseRender();
     };
     board.addEventListener('pointerup',event=>finish(event,false));
     board.addEventListener('pointercancel',event=>finish(event,true));
     board.addEventListener('lostpointercapture',event=>finish(event,true));
+    // Right-click: a button's options or its removal; on an empty slot, adding one there (or
+    // moving the chosen button there).
+    board.addEventListener('contextmenu',event=>{
+      const cell=event.target?.closest?.('.fw-cuff-cell');if(!cell)return;
+      const face=Number(cell.dataset.face),slot=Number(cell.dataset.slot),key=occupant[face+':'+slot];
+      contextMenu(event,key?[
+        [key===bracerEditButton?'Close Options':'Options',()=>{bracerEditButton=key===bracerEditButton?'':key;bracerSlotOpen=null;render();}],
+        key!=='framework'&&['Remove',()=>{if(bracerEditButton===key)bracerEditButton='';cuffRemove(native,wrist,key);},true]]:[
+        ['Add a Button Here',()=>{bracerEditButton='';bracerSlotOpen={face,slot};bracerCommandForm=false;render();}],
+        bracerEditButton&&['Move '+cuffLabel(bracerEditButton)+' Here',()=>cuffMove(native,wrist,bracerEditButton,face,slot)]]);
+    });
     block(board);block(notice);
   }
   // A chosen button's options, under its rail: what it is, its own rotation, and removing it.
@@ -6639,7 +6674,9 @@
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
     const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
     bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
-    const notice=node('p','Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Press a button to use it as in the headset.','fw-muted');
+    // How to use it is the preview's tooltip; the line under it speaks only while a button is dragged.
+    bracerStage.title='Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Right-click a button to remove it.';
+    const notice=node('p','','fw-muted fw-cuff-notice');
     notice.setAttribute('aria-live','polite');stage._notice=notice;bracerStage.appendChild(notice);
   }
   // Moving a button in the 3D preview: once the pointer has moved a little, the slots on the near
@@ -6683,6 +6720,7 @@
       const done=drag;drag=null;button.releasePointerCapture?.(done.id);
       if(!done.moved)return;
       button._movedAt=Date.now();stage._moving=null;button.classList.remove('fw-moving');
+      if(stage._notice)stage._notice.textContent='';
       for(const spot of done.targets)spot.dot.remove();
       if(!cancel&&done.choice&&!done.choice.plan.error)cuffMove(stage._native,stage._cuffWrist,key,done.choice.face,done.choice.slot);
       stage._paintCamera?.();releaseRender();
@@ -6690,15 +6728,20 @@
     button.addEventListener('pointerup',event=>finish(event,false));
     button.addEventListener('pointercancel',event=>finish(event,true));
     button.addEventListener('lostpointercapture',event=>finish(event,true));
+    // Right-click in the preview: remove it (the FrameWork button stays).
+    button.addEventListener('contextmenu',event=>{
+      if(!stage._native)return;
+      contextMenu(event,[key!=='framework'&&['Remove '+cuffLabel(key),()=>cuffRemove(stage._native,stage._cuffWrist,key),true]]);
+    });
   }
   // A Bracer's settings, the same in the headset (Settings → Bracers) and on the PC (Frame
   // Controls → Bracer): which Bracer and whether it shows at the top, then three tabs. Buttons:
   // the layout, what is on it, sizes. Fit: the body and where it sits. Behavior: how it responds.
   function wristSettings(native) {
     const wrist = native.wristSettings;
-    if(!wrist){if(!desktopPreview)group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
+    if(!wrist){group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
     if(typeof wrist.bracerRadius!=='number'){
-      if(!desktopPreview)group('',bracerArms);
+      group('',bracerArms);
       statusBanner('warn','Frame update ready','Quit SteamVR normally on the Frame to load the Bracer controls.');return;
     }
     if(typeof wrist.bracerFlare!=='number' || typeof wrist.buttonRotation!=='number' || typeof wrist.handleAlong!=='number' || !wrist.buttonSizingKnown)
@@ -6746,7 +6789,7 @@
     };
     const armName=wrist.hand==='right'?'Right':'Left';
     group('', () => {
-      if(!desktopPreview)bracerArms();
+      bracerArms();
       if (wrist.on === false) { block(node('p',`The ${armName} Bracer is off. Turn it on above to set it up.`,'fw-muted')); return; }
       // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
       if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
@@ -6796,7 +6839,6 @@
           ['along','Along the Arm',-.15,.6,.005,.19,cm],['tilt','Tilt',-90,90,5,0,degrees],
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
-        block(node('p','Or unlock the Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
       });
       group('Movement Handle',()=>{
         // The page's own list (a native <select> cannot open inside the headset's panel).

@@ -8,7 +8,7 @@ import hostos
 from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QTreeWidget,
+                               QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout)
 from datetime import datetime
 from pathlib import Path
@@ -78,8 +78,11 @@ class FilesMixin:
             folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.go_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
             folder_controls = QHBoxLayout()
+            home = self._symbol_button('home', 'FrameWork folder' + (' on this PC' if side == 'pc' else ' on the Frame'),
+                                       lambda _checked=False, target=side: self._file_home(target))
             up = self._symbol_button('up', 'Up one folder',
                                      lambda _checked=False, target=side: self._file_up(target))
+            folder_controls.addWidget(home)
             folder_controls.addWidget(up)
             folder_controls.addWidget(folder_edit, 1)
             if side == 'pc':
@@ -116,6 +119,10 @@ class FilesMixin:
             listing.setColumnWidth(0, 190)
             listing.setColumnWidth(1, 80)
             listing.itemDoubleClicked.connect(lambda item, _column, target=side: self._file_open(target, item))
+            listing.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            listing.customContextMenuRequested.connect(
+                lambda point, target=side: self._file_menu(target, point).exec(
+                    getattr(self, target + '_file_tree').viewport().mapToGlobal(point)))
             setattr(self, side + '_file_tree', listing)
             pane.addWidget(listing)
             paths.addLayout(pane, 1)
@@ -459,6 +466,56 @@ class FilesMixin:
             self.pc_browse = str(Path(self.pc_browse) / data['name'])
         else:
             self.frame_browse = posixpath.join(self.frame_browse, data['name'])
+        self._refresh_files(side)
+
+    def _file_menu(self, side, point):
+        """Right-click in a file list: what can be done with what is under the pointer (selected
+        first, if it was not), then New Folder and Refresh."""
+        tree = getattr(self, side + '_file_tree')
+        item = tree.itemAt(point)
+        if item is not None and not item.isSelected():
+            tree.clearSelection()
+            item.setSelected(True)
+            tree.setCurrentItem(item)
+        chosen = [entry for entry in tree.selectedItems()
+                  if isinstance(entry.data(0, Qt.ItemDataRole.UserRole), dict)]
+        data = [entry.data(0, Qt.ItemDataRole.UserRole) for entry in chosen]
+        menu = QMenu(tree)
+        if len(chosen) == 1 and data[0].get('kind') == 'directory':
+            menu.addAction('Open', lambda: self._file_open(side, chosen[0]))
+        if any(entry.get('kind') == 'file' for entry in data):
+            menu.addAction(*(('Send to Frame', self._send_selected_to_frame) if side == 'pc' else
+                             ('Send to PC', self._send_selected_to_pc)))
+        if len(chosen) == 1:
+            menu.addAction('Copy Path', lambda: QApplication.clipboard().setText(self._file_item_path(side, data[0])))
+        if chosen:
+            menu.addAction('Delete', lambda: self._delete_file_items(side))
+            menu.addSeparator()
+        menu.addAction('New Folder', lambda: self._new_file_folder(side))
+        menu.addAction('Refresh', lambda: self._refresh_files(side))
+        return menu
+
+    def _file_item_path(self, side, data):
+        if side == 'pc':
+            return str(Path(self.pc_browse) / data['name'])
+        return frame_display(posixpath.join(self.frame_browse or '', data['name']))
+
+    def _file_home(self, side):
+        """Back to that side's FrameWork root folder (Settings → General / PC App: Root Folder)."""
+        if side == 'pc':
+            root = Path(self.pc_content_root).expanduser()
+            try:
+                root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            except OSError as exc:
+                self.message.setText(f'The FrameWork folder on this PC is unavailable: {exc}'[:200])
+                return
+            self.pc_browse = str(root.resolve())
+        else:
+            root = frame_absolute(self.frame_content_root)
+            if not root:
+                self.message.setText('The FrameWork folder on the Frame is not set.')
+                return
+            self.frame_browse = root
         self._refresh_files(side)
 
     def _file_up(self, side):

@@ -85,9 +85,9 @@ class UpdatesMixin:
         self.notes_button = QPushButton("What's New")
         self.notes_button.clicked.connect(self.show_release_notes)
         self.notes_button.hide()
-        self.update_status_label = QLabel('Checks GitHub for a newer FrameWork for the Frame and this PC.', objectName='rowHint')
+        self.update_status_label = QLabel('Not checked yet', objectName='rowHint')
         self.update_status_label.setWordWrap(True)
-        group.add(setting_row('Check for Updates', self.update_status_label, check_updates, self.notes_button,
+        group.add(setting_row('Status', self.update_status_label, check_updates, self.notes_button,
                               self.both_update_button, self.frame_update_button, self.pc_update_button))
         self.channel_picker = QComboBox()
         self.channel_picker.setAccessibleName('Update channel')
@@ -316,10 +316,9 @@ class UpdatesMixin:
             self.update_status_label.setText('A newer PC version exists. This copy runs from source: install '
                                              'FrameWork-PC-Setup.exe to update it.')
         elif tag and self.latest_release_versions is not None and online is False:
-            self.update_status_label.setText(f'This PC is up to date with {tag}. Connect the Frame to check it.')
+            self.update_status_label.setText('This PC is fully up to date. Connect the Frame to check it.')
         elif tag and self.latest_release_versions is not None:
-            self.update_status_label.setText(f'Up to date with {tag}{channel}, the newest on the '
-                                             f'{"Beta" if self.update_channel == "beta" else "Stable"} channel.')
+            self.update_status_label.setText('Fully up to date')
         if manual:
             if self.update_targets:
                 names = 'Frame and PC App' if len(self.update_targets) == 2 else (

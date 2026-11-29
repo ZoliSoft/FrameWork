@@ -77,9 +77,6 @@
         next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
       // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
       if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
-      block(node('p', native.remote ? 'These change the Command Bar in the headset; dock it there by dropping it above ' +
-        'the window.' : "Dock by dropping the Command Bar just above the window's left end, middle or right end. A " +
-        'detached bar can be resized by holding and moving its right end.', 'fw-muted'));
     });
   }
   // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
@@ -787,17 +784,16 @@
       const latest = check.latest ? check.latest.replace(/^v/, '') : '';
       const said = u.busy === 'checking' ? 'Checking GitHub…' : u.busy === 'downloading' ? (u.step || 'Downloading…') :
         u.busy === 'installing' ? 'Starting the install…' : u.error ? u.error :
-        check.state === 'done' ? (check.available ? 'FrameWork ' + latest + ' is available.' : latest ? 'Up to date: ' + latest +
-          ' is the newest on this channel.' : 'No releases on this channel yet.') :
-        'Checks GitHub for a newer FrameWork. The PC app is not needed.';
-      setting('Status', null, said);
-      const buttons = [action(u.busy === 'checking' ? 'Checking…' : 'Check for Updates', () => frameUpdateAction('frame_update_check'),
-        check.available && !u.prepared ? '' : 'fw-primary', busy)];
+        check.state === 'done' ? (check.available ? 'FrameWork ' + latest + ' is available.' : latest ? 'Fully up to date' :
+          'No releases on this channel yet.') : 'Not checked yet';
+      setting('Status', action(u.busy === 'checking' ? 'Checking…' : 'Check for Updates', () => frameUpdateAction('frame_update_check'),
+        check.available && !u.prepared ? '' : 'fw-primary', busy), said);
+      const buttons = [];
       if (check.available && !u.prepared)
         buttons.push(action(u.busy === 'downloading' ? 'Downloading…' : 'Download ' + latest, () => frameUpdateAction('frame_update_download'), 'fw-primary', busy));
       if (u.prepared && !frameUpdatesConfirm)
         buttons.push(action('Restart FrameWork', () => { frameUpdatesConfirm = true; render(); }, 'fw-primary', busy));
-      actions(...buttons);
+      if (buttons.length) actions(...buttons);
       if (u.prepared && frameUpdatesConfirm) {
         block(node('p', 'FrameWork ' + u.prepared.replace(/^v/, '') + ' is downloaded and checked. Installing takes about a minute; ' +
           'then FrameWork restarts, so the Panel closes and comes back. SteamVR and your game keep running.', 'fw-muted'));
@@ -818,7 +814,7 @@
     // As the PC app's Updates tab has them: what to do first, the versions after.
     group('Versions', () => {
       setting('This Frame', node('span', u.version, 'fw-set-value'),
-        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : 'The FrameWork version running on this Frame.');
+        last?.state === 'installed' ? 'Updated from ' + (last.from || 'an earlier version') + '.' : '');
     });
   }
   // About's licence and third-party notices: one open at a time, read once from the Frame (or, in
@@ -849,8 +845,6 @@
     // and About has its own tab. The PC app shows only General, with no tabs.
     const tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['updates','Updates'],['about','About']]));
-    if(pcSettings)block(node('p','The Panel (with the modules it offers), Bar, Bracers and Visor are set up in Systems, along with Monitors. '+
-      'Folders and backups are in Settings → PC App.','fw-muted'));
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -875,16 +869,9 @@
         group('Icons and Order', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          if (window.FrameWorkDesktop) {
-            block(node('p', 'Use the padlock in the VR Preview’s header to unlock the layout, then drag module buttons into order. Settings stays at the end.',
-              'fw-muted'));
-          } else if (appsEnabled()) {
-            block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
-              'fw-muted'));
-          } else {
-            setting('Layout Lock', layoutLockButton(), '',
-              {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
-          }
+          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
+          if (!window.FrameWorkDesktop && !appsEnabled())
+            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -901,9 +888,6 @@
           // Space between the active window and the docked panel.
           gapSetting('dock_gap', 'Panel Gap');
           if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
-          block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
-            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
-            'docking is in its own settings.', 'fw-muted'));
         });
       }else{
         group('Steam', () => {
@@ -972,7 +956,7 @@
       // As the PC app's About has it: the version, the licence and notices (the copies installed
       // with FrameWork, read with license_text), and where the source is.
       group('FrameWork', () => {
-        setting('Frame', action(window.FrameWorkDesktop ? 'Exit on Frame' : 'Exit FrameWork',
+        setting('Frame', action('Exit FrameWork',
           () => { exitConfirm = true; render(); }, 'fw-danger'), 'FrameWork ' + (snapshot.version || '') + ' is installed on this Frame.');
         const reader = (which, label) => {
           const button = action(label, () => showLegal(which), legalOpen === which ? 'fw-swatch-button fw-on' : 'fw-swatch-button', legalBusy);

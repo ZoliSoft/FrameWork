@@ -94,7 +94,9 @@ class CompanionMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
         outer.addWidget(column)
-        outer.addStretch()
+        # The spare height goes below the cards (stretch 1), never into their rows: Qt otherwise
+        # gives it to the column, whose word-wrapped hints ask for more than they need.
+        outer.addStretch(1)
         return page, layout
 
     def _pc_settings(self):

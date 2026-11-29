@@ -43,6 +43,7 @@ def render_icon(svg):
 ACTION_PATHS = {
     'refresh': '<path d="M26 14a11 11 0 1 0 1 8"/><path d="M26 5v9h-9"/>',
     'up': '<path d="M16 25V7M8 15l8-8 8 8"/>',
+    'home': '<path d="M4 15 16 5l12 10M8 12v14h6v-7h4v7h6V12"/>',
     'folder_add': '<path d="M3 10V7a2 2 0 0 1 2-2h7l3 4h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
                   '<path d="M16 14v9m-4.5-4.5h9"/>',
     'trash': '<path d="M7 9h18M11 9V6h10v3m-12 0 1 17h12l1-17M14 14v8m4-8v8"/>',

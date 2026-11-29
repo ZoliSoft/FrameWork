@@ -29,16 +29,13 @@ class FrameViewMixin:
         self.frame_view = None
         self.frame_bridge = None
         # The Frame's parts set up from here: the FrameWork Panel, its Command Bar, the Bracer and the
-        # Visor. Their tabs are on the navigation rail's second row, with > at its right while the VR
-        # Preview is folded away (Window._navigation_rail).
+        # Visor. Their tabs are on the navigation rail's second row (Window._navigation_rail).
         self.frame_switch = SeparatedTabBar(objectName='frameSwitch')
         self.frame_switch.setDrawBase(False)
         self.frame_switch.setExpanding(False)
         for name, tip in self.FRAME_VIEWS.values():
             self.frame_switch.setTabToolTip(self.frame_switch.addTab(name), tip)
         self.frame_switch.currentChanged.connect(self._frame_view_switched)
-        self.preview_expand = self._symbol_button('chevron_right', 'Show the VR Preview', self.expand_preview)
-        self.preview_expand.hide()
         self.frame_surface = QWidget(objectName='frameSurface')
         self.frame_surface.setMinimumHeight(360)
         surface_layout = QVBoxLayout(self.frame_surface)
@@ -73,6 +70,7 @@ class FrameViewMixin:
                 self.frame_view.setGeometry(0, 0, 1, 1)
         if self.preview_view:
             self.preview_view.resize(self.preview_surface.size())
+        self._place_preview_handle()
 
     def _activate_shared_page(self):
         tab = self._current_tab()
@@ -113,10 +111,14 @@ class FrameViewMixin:
         self.frame_view.raise_()
         QTimer.singleShot(0, self._position_frame_view)
 
-    # ---- Folding the VR Preview away: < in its header slides it into the settings pane, which then
-    # has the window's width; > at the pane's right slides it out again. Remembered in gui.json. ----
+    # ---- Folding the VR Preview away: the handle on its left edge, half-way down, slides it to the
+    # window's right edge and stays there at the same height (folded, the settings pane has the
+    # window's width); pressed again, it slides the preview back out. Remembered in gui.json. ----
     _preview_slide = None
     PREVIEW_SLIDE_MS = 220
+
+    def toggle_preview(self):
+        self.expand_preview() if self.preview_collapsed else self.collapse_preview()
 
     def collapse_preview(self):
         if self.preview_collapsed or self._preview_slide is not None:
@@ -136,13 +138,44 @@ class FrameViewMixin:
         self._activate_shared_page()
         self._slide_preview(0, target, None)
 
+    def _place_preview_handle(self):
+        """On Systems, the handle straddles the line between the settings pane and the preview (or,
+        folded, the pane's right edge), half-way down; it rides that line while the preview slides."""
+        handle = getattr(self, 'preview_handle', None)
+        if handle is None:
+            return
+        if self._current_tab() != TAB_FRAME:
+            handle.hide()
+            return
+        host = handle.parentWidget()
+        pane = self.workspace_splitter.widget(0)
+        left = pane.mapTo(host, QPoint()).x() + pane.width()
+        if self.preview_area.isVisible() and self.preview_area.width() > 0:
+            left = (left + self.preview_area.mapTo(host, QPoint()).x()) // 2
+        top = self.workspace_splitter.mapTo(host, QPoint()).y()
+        x = min(left - handle.width() // 2, host.width() - handle.width() - 2)
+        handle.move(x, top + (self.workspace_splitter.height() - handle.height()) // 2)
+        handle.show()
+        handle.raise_()
+
     def _set_preview_collapsed(self, collapsed):
         self.preview_collapsed = collapsed
-        self.preview_expand.setVisible(collapsed and self._current_tab() == TAB_FRAME)
+        self._paint_preview_handle()
         try:
             self._save_settings()
         except OSError:
             pass
+
+    def _paint_preview_handle(self):
+        """> slides the preview away to the right; < brings it back."""
+        collapsed = self.preview_collapsed
+        kind = 'chevron_left' if collapsed else 'chevron_right'
+        tip = 'Show the VR Preview' if collapsed else 'Hide the VR Preview'
+        self.preview_handle.setToolTip(tip)
+        self.preview_handle.setAccessibleName(tip)
+        self.preview_handle.setIcon(action_icon(kind, self.colors['accent']))
+        self._symbol_buttons = [(button, kind if button is self.preview_handle else old)
+                                for button, old in self._symbol_buttons]
 
     def _slide_preview(self, start, end, done):
         """Narrows or widens the preview between `start` and `end` pixels (its minimum is lifted

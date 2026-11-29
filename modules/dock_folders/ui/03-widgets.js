@@ -242,6 +242,39 @@
     btn.title = label; btn.setAttribute('aria-label', label); btn.appendChild(glyph(kind));
     return btn;
   }
+  // A right-click menu (the PC app's mouse): a few actions beside the pointer, as [label, run,
+  // danger] items (falsy ones are left out). Closes on a choice, Escape, or a press elsewhere.
+  let contextMenuElement = null;
+  function closeContextMenu() { contextMenuElement?.remove(); contextMenuElement = null; }
+  function contextMenu(event, items) {
+    event.preventDefault(); event.stopPropagation?.();
+    closeContextMenu();
+    const list = items.filter(Boolean);
+    if (!list.length) return null;
+    const menu = node('div', null, 'fw-context-menu'); menu.setAttribute('role', 'menu');
+    for (const [label, run, danger] of list) {
+      const item = action(label, () => { closeContextMenu(); run(); }, 'fw-context-item' + (danger ? ' fw-context-danger' : ''));
+      item.setAttribute('role', 'menuitem'); menu.appendChild(item);
+    }
+    menu.style.left = event.clientX + 'px'; menu.style.top = event.clientY + 'px';
+    panel.appendChild(menu); contextMenuElement = menu;
+    // Kept inside the window.
+    const box = menu.getBoundingClientRect?.();
+    if (box && typeof window.innerWidth === 'number') {
+      if (box.right > window.innerWidth) menu.style.left = Math.max(0, event.clientX - box.width) + 'px';
+      if (box.bottom > window.innerHeight) menu.style.top = Math.max(0, event.clientY - box.height) + 'px';
+    }
+    menu.querySelector?.('button')?.focus?.();
+    return menu;
+  }
+  document.addEventListener('pointerdown', event => {
+    if (contextMenuElement && !contextMenuElement.contains?.(event.target)) closeContextMenu();
+  }, true);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeContextMenu(); });
+  // In the PC app, the browser's own menu (Back, Reload...) is never offered; text fields keep theirs.
+  if (window.FrameWorkDesktop) document.addEventListener('contextmenu', event => {
+    if (!event.defaultPrevented && !event.target?.closest?.('input,textarea,[contenteditable="true"]')) event.preventDefault();
+  });
   // The app's lock button: open (unlocked) while something can be moved, closed otherwise.
   function editLock(unlocked, label, toggle, disabled = false) {
     const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,

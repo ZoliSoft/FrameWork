@@ -154,7 +154,7 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');
   openTab(panel, 'manage-system:about');
-  const remoteExit = find(panel, el => el.tag === 'button' && el.textContent === 'Exit on Frame');
+  const remoteExit = find(panel, el => el.tag === 'button' && el.textContent === 'Exit FrameWork');
   assert.ok(remoteExit, 'desktop Settings includes the Frame exit action');
   const beforeExit = calls.filter(call => call[0] === 'exit_framework').length;
   remoteExit.fire('click'); await flush();
@@ -307,7 +307,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   // The PC's Settings → General no longer has a Visor tab: it is here.
   controls.FrameWorkUI.openPage('manage'); await flush();
   assert.deepEqual(descendants(pane).filter(e => e.dataset.fwTab?.startsWith('manage:')).map(e => e.textContent), []);
-  assert.match(pane.textContent, /Bracers and Visor are set up in Systems/);
+  assert.doesNotMatch(pane.textContent, /set up in Systems/, 'no note about where things are');
   controls.FrameWorkUI.dispose();
 
   // The VR Preview: the map, on the Visor's plane a metre out (100 units a metre), as the headset places things.

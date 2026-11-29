@@ -83,12 +83,23 @@
       if(!done.moved)return;
       dragEnd=Date.now();board.releasePointerCapture?.(done.id);
       const cell=cancel?null:target(event)||done.cell;
-      if(cell){bracerEditButton=done.key;bracerSlotOpen=null;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
+      if(cell){bracerSlotOpen=null;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
       releaseRender();
     };
     board.addEventListener('pointerup',event=>finish(event,false));
     board.addEventListener('pointercancel',event=>finish(event,true));
     board.addEventListener('lostpointercapture',event=>finish(event,true));
+    // Right-click: a button's options or its removal; on an empty slot, adding one there (or
+    // moving the chosen button there).
+    board.addEventListener('contextmenu',event=>{
+      const cell=event.target?.closest?.('.fw-cuff-cell');if(!cell)return;
+      const face=Number(cell.dataset.face),slot=Number(cell.dataset.slot),key=occupant[face+':'+slot];
+      contextMenu(event,key?[
+        [key===bracerEditButton?'Close Options':'Options',()=>{bracerEditButton=key===bracerEditButton?'':key;bracerSlotOpen=null;render();}],
+        key!=='framework'&&['Remove',()=>{if(bracerEditButton===key)bracerEditButton='';cuffRemove(native,wrist,key);},true]]:[
+        ['Add a Button Here',()=>{bracerEditButton='';bracerSlotOpen={face,slot};bracerCommandForm=false;render();}],
+        bracerEditButton&&['Move '+cuffLabel(bracerEditButton)+' Here',()=>cuffMove(native,wrist,bracerEditButton,face,slot)]]);
+    });
     block(board);block(notice);
   }
   // A chosen button's options, under its rail: what it is, its own rotation, and removing it.
@@ -350,7 +361,9 @@
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
     const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
     bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
-    const notice=node('p','Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Press a button to use it as in the headset.','fw-muted');
+    // How to use it is the preview's tooltip; the line under it speaks only while a button is dragged.
+    bracerStage.title='Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Right-click a button to remove it.';
+    const notice=node('p','','fw-muted fw-cuff-notice');
     notice.setAttribute('aria-live','polite');stage._notice=notice;bracerStage.appendChild(notice);
   }
   // Moving a button in the 3D preview: once the pointer has moved a little, the slots on the near
@@ -394,6 +407,7 @@
       const done=drag;drag=null;button.releasePointerCapture?.(done.id);
       if(!done.moved)return;
       button._movedAt=Date.now();stage._moving=null;button.classList.remove('fw-moving');
+      if(stage._notice)stage._notice.textContent='';
       for(const spot of done.targets)spot.dot.remove();
       if(!cancel&&done.choice&&!done.choice.plan.error)cuffMove(stage._native,stage._cuffWrist,key,done.choice.face,done.choice.slot);
       stage._paintCamera?.();releaseRender();
@@ -401,15 +415,20 @@
     button.addEventListener('pointerup',event=>finish(event,false));
     button.addEventListener('pointercancel',event=>finish(event,true));
     button.addEventListener('lostpointercapture',event=>finish(event,true));
+    // Right-click in the preview: remove it (the FrameWork button stays).
+    button.addEventListener('contextmenu',event=>{
+      if(!stage._native)return;
+      contextMenu(event,[key!=='framework'&&['Remove '+cuffLabel(key),()=>cuffRemove(stage._native,stage._cuffWrist,key),true]]);
+    });
   }
   // A Bracer's settings, the same in the headset (Settings → Bracers) and on the PC (Frame
   // Controls → Bracer): which Bracer and whether it shows at the top, then three tabs. Buttons:
   // the layout, what is on it, sizes. Fit: the body and where it sits. Behavior: how it responds.
   function wristSettings(native) {
     const wrist = native.wristSettings;
-    if(!wrist){if(!desktopPreview)group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
+    if(!wrist){group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
     if(typeof wrist.bracerRadius!=='number'){
-      if(!desktopPreview)group('',bracerArms);
+      group('',bracerArms);
       statusBanner('warn','Frame update ready','Quit SteamVR normally on the Frame to load the Bracer controls.');return;
     }
     if(typeof wrist.bracerFlare!=='number' || typeof wrist.buttonRotation!=='number' || typeof wrist.handleAlong!=='number' || !wrist.buttonSizingKnown)
@@ -457,7 +476,7 @@
     };
     const armName=wrist.hand==='right'?'Right':'Left';
     group('', () => {
-      if(!desktopPreview)bracerArms();
+      bracerArms();
       if (wrist.on === false) { block(node('p',`The ${armName} Bracer is off. Turn it on above to set it up.`,'fw-muted')); return; }
       // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
       if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
@@ -507,7 +526,6 @@
           ['along','Along the Arm',-.15,.6,.005,.19,cm],['tilt','Tilt',-90,90,5,0,degrees],
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
-        block(node('p','Or unlock the Bracer and move it by its four-arrow handle in the headset.','fw-muted'));
       });
       group('Movement Handle',()=>{
         // The page's own list (a native <select> cannot open inside the headset's panel).

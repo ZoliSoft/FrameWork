@@ -61,6 +61,7 @@ export class Element {
       if (selector === '[data-fw-trash]' && element.dataset.fwTrash) return element;
       if (selector === '[data-fw-panel-module]' && element.dataset.fwPanelModule) return element;
       if (selector === '.fw-tile-edit' && element.className?.includes('fw-tile-edit')) return element;
+      if (selector === '.fw-cuff-cell' && element.className?.includes('fw-cuff-cell')) return element;
       element = element.parent;
     }
     return null;

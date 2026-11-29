@@ -215,6 +215,9 @@ class ThemeMixin:
             QPushButton:disabled { color: %(inactive)s; }
             QPushButton#danger { border-color: %(accent)s; }
             QPushButton#symbolAction { padding: 0; }
+            QPushButton#previewHandle { padding: 0; background: %(surface-raised)s; border: 1px solid %(accent)s;
+                                        border-radius: 9px; }
+            QPushButton#previewHandle:hover { background: %(control-hover)s; }
             QPushButton#cardChevron { padding: 0; border: 0; border-radius: 7px; background: transparent; }
             QPushButton#cardChevron:hover { background: %(control-hover)s; }
             QPushButton#transferArrow { font-size: 22px; font-weight: 700; color: %(accent)s;

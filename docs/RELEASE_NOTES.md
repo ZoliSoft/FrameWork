@@ -1,3 +1,29 @@
+# FrameWork v1.1.1-beta.17 (beta) · Less clutter, right-click menus
+
+- **Both Bracers in every Settings → Bracers.** The **Left Bracer** and **Right Bracer** tiles, each
+  with its switch, now also show in the Panel's VR Preview on the PC, as they do in the headset
+  and in Systems → Bracers.
+- **Dragging a Bracer button just moves it.** In Bracers → Buttons, dropping a button on a slot
+  places it there without opening its options.
+- **Right-click menus in the PC app.**
+  - **Bracer layout:** Options or Remove on a button, and Add a Button Here on an empty slot.
+    In the Bracer's VR Preview, right-click a button to remove it.
+  - **Files lists:** Open, Send to Frame or Send to PC, Copy Path, Delete, New Folder and Refresh.
+  - **Dashboard cards:** Refresh, Collapse and Remove from Dashboard.
+  - **Tabs:** lock or unlock them.
+  - The browser's own menu (Back, Reload...) no longer appears in the PC app's pages.
+- **The VR Preview folds with a handle.** A slim handle half-way down the preview's left edge
+  slides it away to the right; folded, the handle waits at the same height against the window's
+  right edge. It replaces the **<** in the preview's header and the **>** beside the Systems tabs.
+- **The tabs' padlock is at the right end** of the tabs band.
+- **Compact About and Updates.** Each row's name, text and buttons sit together again, with the
+  spare space below the cards. Updates' first row is **Status** ("Not checked yet", "Fully up to
+  date", or the update on offer) beside **Check for Updates**, on the PC and in the headset.
+- **Home in Files.** A house button beside the up arrow opens each side's FrameWork folder.
+- **Exit FrameWork.** The headset's About names its button **Exit FrameWork**.
+- **Less helper text.** The how-to paragraphs (padlock and drag instructions, docking notes,
+  where-things-are notes) are gone; the Bracer preview's instructions are its tooltip.
+
 # FrameWork v1.1.1-beta.16 (beta) · Tabs that stay put
 
 This is beta.15, whose release did not finish publishing (GitHub's build machines could not reach

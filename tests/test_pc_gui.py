@@ -246,8 +246,15 @@ class PcGuiTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={},
                                _remove_widget_button=lambda _name: QPushButton("Remove"),
-                               _widget_rpc=Mock(), _choose_fan_profile=lambda *_args: None)
+                               _widget_rpc=Mock(), _choose_fan_profile=lambda *_args: None,
+                               refresh_dashboard_widgets=Mock(), refresh_all=Mock(), remove_dashboard_widget=Mock())
+        fake._with_card_menu = lambda name, box: Window._with_card_menu(fake, name, box)
         item = Window._dashboard_card(fake, 'cooling')
+        # Right-click on a card: Refresh, Collapse, Remove from Dashboard.
+        menu = Window._card_menu(fake, 'cooling', item)
+        self.assertEqual([action.text() for action in menu.actions() if action.text()], ['Refresh', 'Collapse', 'Remove from Dashboard'])
+        menu.actions()[-1].trigger()
+        fake.remove_dashboard_widget.assert_called_once_with('cooling')
         fake.frame_config = {'modules': {'cooling': {'enabled': True, 'profile': 'custom',
             'active_profile': 'night', 'saved_profiles': [{'id': 'night', 'name': 'Night'}]}}}
         fake.dashboard_live = {}
@@ -357,6 +364,62 @@ class PcGuiTests(unittest.TestCase):
             Window.go_pc_folder(fake)
             self.assertEqual(fake.pc_browse, str(Path(root).resolve()))
             self.assertEqual(refreshed, [True])
+
+    def test_home_opens_each_sides_framework_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            asked = []
+            fake = SimpleNamespace(pc_browse='/', pc_content_root=root + '/FrameWork', frame_browse='/etc',
+                                   frame_content_root='~/Documents/FrameWork', message=SimpleNamespace(setText=self.fail),
+                                   _refresh_files=asked.append)
+            Window._file_home(fake, 'pc')
+            Window._file_home(fake, 'frame')
+            self.assertEqual(fake.pc_browse, str(Path(root, 'FrameWork').resolve()))
+            self.assertTrue(Path(root, 'FrameWork').is_dir())
+            self.assertEqual(fake.frame_browse, '/home/steamos/Documents/FrameWork')
+            self.assertEqual(asked, ['pc', 'frame'])
+
+    def test_file_lists_right_click_offers_what_fits_the_selection(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QTreeWidget, QTreeWidgetItem
+        QApplication.instance() or QApplication([])
+        tree = QTreeWidget()
+        tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
+        for name, kind in (('Backups', 'directory'), ('a.txt', 'file')):
+            item = QTreeWidgetItem([name])
+            item.setData(0, Qt.ItemDataRole.UserRole, {'kind': kind, 'name': name})
+            tree.addTopLevelItem(item)
+        tree.resize(300, 200); tree.show()
+        fake = SimpleNamespace(frame_file_tree=tree, frame_browse='/home/steamos/Documents', pc_browse='/tmp',
+                               _send_selected_to_pc=lambda: None, _send_selected_to_frame=lambda: None)
+        texts = lambda menu: [action.text() for action in menu.actions() if action.text()]
+        at = lambda row: tree.visualItemRect(tree.topLevelItem(row)).center()
+        self.assertEqual(texts(Window._file_menu(fake, 'frame', at(0))), ['Open', 'Copy Path', 'Delete', 'New Folder', 'Refresh'])
+        self.assertEqual(texts(Window._file_menu(fake, 'frame', at(1))), ['Send to PC', 'Copy Path', 'Delete', 'New Folder', 'Refresh'])
+        self.assertEqual([item.text(0) for item in tree.selectedItems()], ['a.txt'], 'right-click selects what it is on')
+        self.assertEqual(Window._file_item_path(fake, 'frame', {'name': 'a.txt'}), '~/Documents/a.txt')
+        tree.clearSelection()
+        empty = tree.viewport().rect().bottomRight()
+        self.assertEqual(texts(Window._file_menu(fake, 'frame', empty)), ['New Folder', 'Refresh'])
+        tree.close()
+
+    def test_settings_rows_keep_their_height_on_a_tall_page(self):
+        """About and Updates: a row's name, hint and buttons stay together; the page's spare height
+        goes below the cards."""
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+        from pc_gui.widgets import SettingsGroup, setting_row
+        QApplication.instance() or QApplication([])
+        page, layout = Window._settings_column(SimpleNamespace(_scroll_page=lambda: Window._scroll_page(None)))
+        group = SettingsGroup('FrameWork')
+        rows = [group.add(setting_row('License', 'GNU General Public License, version 3 or later. Copyright © 2026 ZoliSoft.',
+                                      QPushButton('View License'), QPushButton('Third-Party Notices'))),
+                group.add(setting_row('GitHub', 'Source code and releases', QLabel('<a href="x">ZoliSoft/FrameWork</a>')))]
+        layout.addWidget(group)
+        page.resize(1260, 700); page.show()
+        QApplication.processEvents()
+        self.assertEqual([row.height() for row in rows], [row.minimumSizeHint().height() for row in rows])
+        page.close()
 
     def test_frame_file_browser_path_bar_shows_the_folder_shown(self):
         from pc_gui.files import frame_absolute, frame_display
@@ -1178,13 +1241,27 @@ with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(f
         timer.stop()
     win.resize(1300, 860); win.show(); win.PREVIEW_SLIDE_MS = 30
     win._select_tab(TAB_FRAME); QCoreApplication.processEvents()
-    out = [win.preview_area.isVisible(), win.preview_expand.isVisible()]
-    win.collapse_preview(); wait(win)
-    out += [win.preview_area.isVisible(), win.preview_expand.isVisible(), json.loads(GUI_FILE.read_text())['preview_collapsed'],
-            read_settings()['preview_collapsed']]
-    win._select_tab(framework_gui.TAB_DASHBOARD); win._select_tab(TAB_FRAME)
-    out.append(win.preview_area.isVisible())   # stays folded on coming back
-    win.expand_preview(); wait(win)
+    from PySide6.QtCore import QPoint
+    handle = win.preview_handle
+    def spot():
+        QCoreApplication.processEvents()
+        at = handle.mapTo(win, QPoint())
+        return at.x() + handle.width() // 2, at.y() + handle.height() // 2
+    split = win.workspace_splitter
+    middle = split.mapTo(win, QPoint()).y() + split.height() // 2
+    open_x, open_y = spot()
+    out = [win.preview_area.isVisible(), handle.isVisible() and handle.accessibleName() == 'Hide the VR Preview'
+           and abs(open_y - middle) <= 1 and abs(open_x - win.preview_area.mapTo(win, QPoint()).x()) <= 12]
+    handle.click(); wait(win)
+    shut_x, shut_y = spot()
+    out += [win.preview_area.isVisible(), handle.isVisible() and handle.accessibleName() == 'Show the VR Preview'
+            and shut_y == open_y and win.centralWidget().width() - shut_x <= 26 + handle.width(),
+            json.loads(GUI_FILE.read_text())['preview_collapsed'], read_settings()['preview_collapsed']]
+    win._select_tab(framework_gui.TAB_DASHBOARD); QCoreApplication.processEvents()
+    gone = not handle.isVisible()
+    win._select_tab(TAB_FRAME)
+    out.append(win.preview_area.isVisible() or not gone)   # stays folded on coming back; the handle is Systems' only
+    handle.click(); wait(win)
     out += [win.preview_area.isVisible(), win.preview_area.width() > 300, json.loads(GUI_FILE.read_text())['preview_collapsed']]
     bars = [win.tabs.tabBar(), win.settings_tabs.tabBar(), win.frame_switch]
     out += [all(isinstance(b, SeparatedTabBar) and not b.drawBase() for b in bars), 'alignment: center' in win.styleSheet()]
@@ -1201,7 +1278,7 @@ os._exit(0)
             done = subprocess.run([sys.executable, '-c', code, str(root / 'pc')], env=env, cwd=base,
                                   text=True, capture_output=True, timeout=90)
         self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
-                         [True, False, False, True, True, True, False, True, True, False, True, True], done.stderr[-2000:])
+                         [True, True, False, True, True, True, False, True, True, False, True, True], done.stderr[-2000:])
 
 
     def test_tabs_keep_their_place_on_the_rail_and_move_only_unlocked(self):
@@ -1240,6 +1317,9 @@ with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(f
     settings = win.subtabs.currentWidget().isAncestorOf(win.settings_tabs.tabBar())
     win._select_tab(TAB_DASHBOARD); QCoreApplication.processEvents()
     dashboard = [win.add_widget_button.isVisible(), win.frame_refresh_button.isVisible()]
+    lock_at_end = win.tabs_lock.mapTo(win, QPoint()).x() > win.add_widget_button.mapTo(win, QPoint()).x() and \
+        abs(win.tabs_lock.mapTo(win, QPoint()).x() + win.tabs_lock.width() - (win.navigation_rail.mapTo(win, QPoint()).x() + win.navigation_rail.width())) <= 12
+    menu = [action.text() for action in win._tabs_menu().actions()]
     centred = abs((bar.mapTo(win, QPoint()).x() + bar.width() / 2) - (win.navigation_rail.mapTo(win, QPoint()).x() + win.navigation_rail.width() / 2)) <= 2
     locked = bar.isMovable()
     win._toggle_tabs_lock()
@@ -1250,7 +1330,7 @@ with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(f
     moved = [win.tabs.widget(2) is win.tab_pages[TAB_DASHBOARD], win.tabs.currentWidget() is page,
              win.tab_order.index(TAB_DASHBOARD) == 2]
     win._toggle_tabs_lock()
-    print(json.dumps([len(places), systems, settings, dashboard, centred, locked, unlocked, bar.isMovable(), moved]), flush=True)
+    print(json.dumps([len(places), systems, settings, dashboard, centred, locked, unlocked, bar.isMovable(), moved, lock_at_end, menu]), flush=True)
 import os
 os._exit(0)
 '''
@@ -1264,7 +1344,7 @@ os._exit(0)
                                   text=True, capture_output=True, timeout=90)
         self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
                          [1, [True, True], True, [True, False], True, False,
-                          [True, 'Lock the tabs in place'], False, [True, True, True]], done.stderr[-2000:])
+                          [True, 'Lock the tabs in place'], False, [True, True, True], True, ['Unlock Tabs to Rearrange']], done.stderr[-2000:])
 
 
 class OctagonButtonTests(unittest.TestCase):

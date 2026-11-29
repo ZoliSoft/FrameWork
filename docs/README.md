@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.1-beta.16
+**Current branch** · v1.1.1-beta.17
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems that I found available online where single applications that solved one problem, but I didnt want to run mutliple apps to get things how I wanted, and I found the built in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 

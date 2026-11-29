@@ -19,7 +19,7 @@ import uuid  # noqa: E402
 from PySide6.QtCore import QByteArray, QEvent, QSize, QTimer, Qt  # noqa: E402
 from PySide6.QtGui import QCloseEvent, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QNetworkAccessManager  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMenu,  # noqa: E402
                                QPushButton, QScrollArea, QSizePolicy, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 from customization import CLASSIC_COLORS
@@ -55,6 +55,10 @@ from pc_gui.companion import CompanionMixin
 from pc_gui.updates import UpdatesMixin
 from pc_gui.theme import ThemeMixin
 from pc_gui.service import ServiceMixin
+
+
+# The VR Preview's fold handle (Window.preview_handle): a slim tab on the preview's edge.
+PREVIEW_HANDLE_SIZE = QSize(22, 76)
 
 
 class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, UpdatesMixin, ThemeMixin, ServiceMixin, QMainWindow):
@@ -236,11 +240,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         # (frame_view.py _edit_lock): the preview page says whether it has one and its state.
         self.preview_lock = self._symbol_button('lock', 'Unlock', self._toggle_edit_lock)
         self.preview_lock.hide()
-        # < folds the preview into the settings pane; > at the pane's right brings it back (frame_view.py).
-        self.preview_collapse = self._symbol_button('chevron_left', 'Hide the VR Preview', self.collapse_preview)
         preview_head = QHBoxLayout()
         preview_head.setSpacing(8)
-        preview_head.addWidget(self.preview_collapse)
         preview_head.addWidget(self.preview_title, 1)
         preview_head.addWidget(self.preview_lock)
         preview_layout.addLayout(preview_head)
@@ -255,6 +256,14 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.workspace_splitter.setSizes([720, 480])
         self.preview_area.hide()
         outer.addWidget(self.workspace_splitter, 1)
+        # Folds the VR Preview away and back: a handle on its left edge, half-way down (frame_view.py).
+        self.preview_handle = self._symbol_button('chevron_right', 'Hide the VR Preview', self.toggle_preview)
+        self.preview_handle.setObjectName('previewHandle')
+        self.preview_handle.setFixedSize(PREVIEW_HANDLE_SIZE)
+        self.preview_handle.setIconSize(QSize(16, 16))
+        self.preview_handle.setParent(root)
+        self.preview_handle.hide()
+        self._paint_preview_handle()
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tweaks_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
@@ -269,6 +278,10 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         # Rearranged only with the rail's lock open: a click between tabs never drags one.
         self.tabs.tabBar().setMovable(False)
         self.tabs.tabBar().tabMoved.connect(self._tab_moved)
+        # Right-click on the tabs: the same as their lock.
+        self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.tabBar().customContextMenuRequested.connect(
+            lambda point: self._tabs_menu().exec(self.tabs.tabBar().mapToGlobal(point)))
         self.tabs_lock = self._symbol_button('lock', 'Unlock the tabs to rearrange them', self._toggle_tabs_lock)
         self.add_widget_button = QPushButton('Add Widget')
         self.add_widget_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -343,6 +356,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         super().resizeEvent(event)
         if hasattr(self, 'frame_view'):
             QTimer.singleShot(0, self._position_frame_view)
+        if hasattr(self, 'preview_handle'):
+            QTimer.singleShot(0, self._place_preview_handle)
 
     def _current_tab(self):
         """The selected tab's name (TAB_*), wherever the user has moved it."""
@@ -363,9 +378,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
 
     def _navigation_rail(self):
         """The tabs on their own band across the window, above the pages and the VR Preview, so they
-        keep their place whichever tab is open. Row one: the tabs' lock, the tabs, and the open tab's
-        own buttons. Row two: the open tab's sub-tabs (Systems' parts, Settings' two). Each place is
-        as big as the largest thing it shows, so nothing moves or resizes between tabs."""
+        keep their place whichever tab is open. Row one: the tabs, then the open tab's own buttons and
+        the tabs' lock at the right end. Row two: the open tab's sub-tabs (Systems' parts, Settings'
+        two). Each place is as big as the largest thing it shows, so nothing moves or resizes between tabs."""
         rail = self.navigation_rail = QFrame(objectName='navigationShell')
         grid = QGridLayout(rail)
         grid.setContentsMargins(10, 8, 10, 2)
@@ -387,18 +402,29 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             return pages
 
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        grid.addWidget(self.tabs_lock, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         grid.addWidget(self.tabs.tabBar(), 0, 1, Qt.AlignmentFlag.AlignCenter)
         self.tab_actions = stack(None, self.add_widget_button, self.frame_refresh_button, align=right)
-        grid.addWidget(self.tab_actions, 0, 2)
+        end = QWidget()
+        line = QHBoxLayout(end)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(10)
+        line.addWidget(self.tab_actions, 1)
+        line.addWidget(self.tabs_lock, 0, right)
+        # Both sides the same to the layout (an empty one on the left), so the tabs stay centred.
+        start = QWidget()
+        for side in (start, end):
+            side.setMinimumWidth(end.minimumSizeHint().width())
+            side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        grid.addWidget(start, 0, 0)
+        grid.addWidget(end, 0, 2)
         self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar())
         grid.addWidget(self.subtabs, 1, 1)
-        # Systems' > (bring back a folded VR Preview) keeps its place when hidden.
-        policy = self.preview_expand.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.preview_expand.setSizePolicy(policy)
-        grid.addWidget(self.preview_expand, 1, 2, right)
         return rail
+
+    def _tabs_menu(self):
+        menu = QMenu(self)
+        menu.addAction('Lock Tabs' if self.tabs.tabBar().isMovable() else 'Unlock Tabs to Rearrange', self._toggle_tabs_lock)
+        return menu
 
     def _toggle_tabs_lock(self):
         bar = self.tabs.tabBar()
@@ -416,7 +442,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         tab = self._current_tab()
         self.tab_actions.setCurrentIndex(1 if tab == TAB_DASHBOARD else 2 if tab in SHARED_PAGE_TABS else 0)
         self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2}.get(tab, 0))
-        self.preview_expand.setVisible(tab == TAB_FRAME and self.preview_collapsed)
+        self._place_preview_handle()
         if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
         if tab == TAB_UTILITIES and self.isVisible():

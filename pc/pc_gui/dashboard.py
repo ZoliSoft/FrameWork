@@ -118,6 +118,23 @@ class DashboardMixin:
             return
         self.terminal_label.hide()
 
+    def _with_card_menu(self, name, box):
+        """Right-click on a card: Refresh, Collapse/Expand, Remove from Dashboard."""
+        if not getattr(box, 'menu_ready', False):
+            box.menu_ready = True
+            box.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            box.customContextMenuRequested.connect(
+                lambda point, kind=name, target=box: self._card_menu(kind, target).exec(target.mapToGlobal(point)))
+        return box
+
+    def _card_menu(self, name, box):
+        menu = QMenu(box)
+        menu.addAction('Refresh', self.refresh_all if name == 'connections' else self.refresh_dashboard_widgets)
+        menu.addAction('Expand' if box.collapsed else 'Collapse', box.toggle_collapse)
+        menu.addSeparator()
+        menu.addAction('Remove from Dashboard', lambda: self.remove_dashboard_widget(name))
+        return menu
+
     def _remove_widget_button(self, name):
         remove = self._symbol_button('close', 'Remove ' + DASHBOARD_MODULES[name][0] + ' from Dashboard',
                                      lambda _checked=False, kind=name: self.remove_dashboard_widget(kind), octagon=True)
@@ -129,9 +146,10 @@ class DashboardMixin:
         Everything is shown and done here: the Dashboard never sends you to another page."""
         if name in self.fixed_cards:
             self.dashboard_widget_cards[name] = self.fixed_cards[name]
-            return self.fixed_cards[name]
+            return self._with_card_menu(name, self.fixed_cards[name])
         title, _target = DASHBOARD_MODULES[name]
         box, col = card(title)
+        self._with_card_menu(name, box)
         if isinstance(getattr(self, 'colors', None), dict):
             box.set_chevron_color(self.colors['accent'])
         box.card_id = 'widget_' + name

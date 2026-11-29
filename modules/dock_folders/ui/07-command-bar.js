@@ -369,7 +369,7 @@
       });
       tiles.appendChild(append(tile,pick,toggle));
     }
-    setting('Enable Bracers',null,'Choose an arm to set up its Bracer.',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
+    setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
   }
   const bracerChooser=bracerArms;
   function tickClock() {
