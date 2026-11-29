@@ -4,8 +4,8 @@ import json
 import re
 import sys
 import time
-from PySide6.QtCore import QProcess, QTimer
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel, QPushButton, QTextBrowser, QVBoxLayout
+from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 from frame_install import (CHANNELS, SOURCE_VERSION, available_updates, is_prerelease,
                            parse_release_manifest, release_notes, version_tuple)
 import hostos
@@ -45,10 +45,9 @@ class UpdatesMixin:
         if not text:
             self.message.setText(f'The {title.lower()} file is missing from this install. Reinstall FrameWork PC to restore it.')
             return
-        dialog = QDialog(self)
-        dialog.setWindowTitle(title)
-        dialog.resize(720, 600)
-        layout = QVBoxLayout(dialog)
+        if getattr(self, 'legal_dialog', None) is not None:
+            self.legal_dialog.close()
+        dialog, layout = self._text_window(title, 720, 600)
         view = QTextBrowser()
         view.setOpenExternalLinks(True)
         if which == 'notices':
@@ -56,11 +55,26 @@ class UpdatesMixin:
         else:
             view.setPlainText(reflow_legal(text))
         layout.addWidget(view, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
+        dialog.destroyed.connect(lambda _object=None: setattr(self, 'legal_dialog', None)
+                                 if getattr(self, 'legal_dialog', None) is dialog else None)
         dialog.show()
         self.legal_dialog = dialog
+
+    def _text_window(self, title, width, height):
+        """A window for reading (the licence, the notices, What's New): its name, and the octagon
+        close button at the top right as the Dashboard's cards have it. Closed, it is deleted."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.resize(width, height)
+        layout = QVBoxLayout(dialog)
+        header = QHBoxLayout()
+        heading = QLabel(title, objectName='dialogHeading')
+        heading.setWordWrap(True)
+        header.addWidget(heading, 1)
+        header.addWidget(self._symbol_button('close', 'Close ' + title, dialog.close, octagon=True))
+        layout.addLayout(header)
+        return dialog, layout
 
     def _exit_on_frame(self):
         if self._ask('Exit on Frame', 'Close FrameWork on the Frame until the next login or manual start?'):
@@ -379,18 +393,12 @@ class UpdatesMixin:
         if not text:
             self.message.setText('No release notes were found for ' + str(self.latest_release) + '.')
             return
-        dialog = QDialog(self)
-        dialog.setWindowTitle("What's new in FrameWork " + str(self.latest_release))
-        dialog.resize(680, 560)
-        layout = QVBoxLayout(dialog)
+        dialog, layout = self._text_window("What's new in FrameWork " + str(self.latest_release), 680, 560)
         notes = QTextBrowser()
         notes.setOpenExternalLinks(False)
         # Each release's title as a modest heading, not a page title.
         notes.setMarkdown(re.sub(r'^# ', '### ', text, flags=re.MULTILINE))
         layout.addWidget(notes, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
         dialog.show()
         self.notes_dialog = dialog
 

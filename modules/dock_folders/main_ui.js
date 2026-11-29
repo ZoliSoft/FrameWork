@@ -1858,18 +1858,32 @@
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
+  // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
+  function stripShown() {
+    return !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
+      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
+  }
+  // The bar's status is read only where something shows it: the bar, or the Visor map's clock and battery.
+  function stripUsed() { return stripShown() || page === 'visor'; }
   async function refreshStrip(fresh = false) {
-    if (stripLoading || !visible || !stripEnabled() || frameOffline) return;
+    if (stripLoading || !visible || !stripEnabled() || frameOffline || !stripUsed()) return;
     stripLoading = true;
     const reply = await call('strip_status', {fresh});
     stripLoading = false;
     if (!visible) return;
-    if (reply.ok && (replyChanged('strip', reply.value) || !stripElement?.isConnected)) { stripStatus = reply.value; updateStrip(); }
+    if (reply.ok && (replyChanged('strip', reply.value) || (stripShown() && !stripElement?.isConnected))) { stripStatus = reply.value; updateStrip(); }
   }
   // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
   function updateStrip() {
     if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
-    if (!stripElement?.isConnected || !visible) { render(); return; }
+    // Where no bar is drawn, a whole-page rebuild only for the Visor map, which shows its clock and
+    // battery; anywhere else the status waits for the bar to be shown. (Rebuilding on every poll
+    // replaced the page under the pointer every few seconds.)
+    if (!stripElement?.isConnected || !visible) {
+      if (!visible || stripShown() || (page === 'visor' && replyChanged('visorMapStrip',
+        [stripStatus?.battery?.percent, stripStatus?.clock?.hour24, stripStatus?.clock?.zone]))) render();
+      return;
+    }
     patchStrip(stripElement, renderStrip());
     watchBar();
     if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);
@@ -3454,7 +3468,7 @@
     if(pcMonitorsBusy)return;pcMonitorsBusy=true;pcMonitorsAt=Date.now();
     const reply=await call('pc_monitors_status');pcMonitorsBusy=false;
     pcMonitors=reply.ok?reply.value:{error:reply.error||'The PC companion is unavailable'};
-    if(visible&&page==='screens')render();
+    if(visible&&page==='screens'&&replyChanged('pcMonitors',pcMonitors))render();
   }
   async function changePcMonitors(change){
     if(pcMonitorsBusy)return;pcMonitorsBusy=true;render();
@@ -3462,28 +3476,36 @@
     if(reply.ok){pcMonitors=reply.value;error='';render();}
     else setError(reply.error||'The monitor setting could not be changed');
   }
-  // Monitors on or off, from the PC: off also stops this PC's capture service and its start with
-  // SteamVR, so nothing of Monitors runs; on starts the service again. While off, only the switch
-  // shows (and the capture service, if it could not be stopped).
+  // Monitors is one switch: the Frame's module and this PC's capture service go on and off together
+  // (off also stops its start with SteamVR), so nothing of Monitors runs while it is off. The switch
+  // reads on while either part runs. Should the two ever disagree (an older setup, or a change that
+  // failed), one row says which and puts it right.
+  function monitorsSwitch(on, service, busy, apply, retry) {
+    const known = typeof service?.enabled === 'boolean', running = on || service?.enabled === true;
+    switchSetting('Monitors', running, apply, {aria:'Enable Monitors module',
+      hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+    if (!running) return false;
+    if (known && service.enabled !== on) setting('PC Capture Service',
+      action(on ? 'Start' : 'Stop', () => apply(on), '', busy), on ? 'Off, so Monitors cannot show this PC.' : 'Still on.');
+    else if (!known) setting('PC Capture Service', action(busy ? 'Checking…' : 'Check PC', retry, '', busy),
+      service?.error || 'Connect the paired PC to start its capture service.');
+    return on;
+  }
   async function setMonitorsOn(enabled){
-    await request('set_module_enabled',{module_id:'screens',enabled});
+    if(screensEnabled()!==enabled)await request('set_module_enabled',{module_id:'screens',enabled});
     const service=pcMonitors?.service,start=pcMonitors?.autostart;
     const change={...(typeof service?.enabled==='boolean'&&service.enabled!==enabled?{service:enabled}:{}),
       ...(!enabled&&start?.enabled&&start.available?{autostart:false}:{})};
-    if(Object.keys(change).length)await changePcMonitors(change);
+    // pc_monitors_set takes one change at a time.
+    for(const [key,value] of Object.entries(change))await changePcMonitors({[key]:value});
   }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
     leadGroup('Setup',()=>{
-      const on=screensEnabled(),service=pcMonitors?.service,start=pcMonitors?.autostart;
-      switchSetting('Monitors', on, setMonitorsOn,
-        {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
-      if(!on&&service?.enabled!==true)return;
-      if(typeof service?.enabled==='boolean')switchSetting('PC Capture Service',service.enabled,on=>changePcMonitors({service:on}),
-        {disabled:pcMonitorsBusy,hint:service.error||service.note||''});
-      else setting('PC Capture Service',action(pcMonitorsBusy?'Checking…':'Check PC',refreshPcMonitors,'',pcMonitorsBusy),
-        service?.error||pcMonitors?.error||'Reading this PC’s capture service…');
-      if(!on)return;
+      const service=pcMonitors?.service&&!pcMonitors.service.error?pcMonitors.service:
+        {error:pcMonitors?.service?.error||pcMonitors?.error||(pcMonitors?'':'Reading this PC’s capture service…')};
+      if(!monitorsSwitch(screensEnabled(),service,pcMonitorsBusy,setMonitorsOn,refreshPcMonitors))return;
+      const start=pcMonitors?.autostart;
       if(start)switchSetting('Start Monitors with SteamVR',!!start.enabled,on=>changePcMonitors({autostart:on}),
         {disabled:pcMonitorsBusy||!start.available,hint:start.note||''});
       if(typeof pcMonitors?.default_fps==='number')setting('Default Frame Rate',segmented('Default monitor frame rate',
@@ -3693,20 +3715,10 @@
   function renderFrameMonitorSetup() {
     if (!monitorService && !monitorServiceBusy) refreshMonitorService();
     group('Setup', () => {
-      const on = screensEnabled();
-      // Off also stops the paired PC's capture service (when it answers), so nothing of Monitors runs.
-      switchSetting('Monitors', on, async enabled => {
-        await request('set_module_enabled', {module_id:'screens', enabled});
+      monitorsSwitch(screensEnabled(), monitorService, monitorServiceBusy, async enabled => {
+        if (screensEnabled() !== enabled) await request('set_module_enabled', {module_id:'screens', enabled});
         if (typeof monitorService?.enabled === 'boolean' && monitorService.enabled !== enabled) await setMonitorService(enabled);
-      }, {aria:'Enable Monitors module', hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
-      if (!on && monitorService?.enabled !== true) return;
-      if (typeof monitorService?.enabled === 'boolean') {
-        switchSetting('PC Capture Service', monitorService.enabled, setMonitorService,
-          {disabled:monitorServiceBusy, hint:monitorService.note || ''});
-      } else {
-        setting('PC Capture Service', action(monitorServiceBusy ? 'Checking…' : 'Check PC', refreshMonitorService, '', monitorServiceBusy),
-          monitorService?.error || 'Connect the paired PC to change its monitor capture service.');
-      }
+      }, refreshMonitorService);
     });
   }
   // A display mode as KDE names it (3440x1440@120), as people read it: 3440 × 1440 · 120 Hz.
@@ -7429,8 +7441,7 @@
     const pickerScroll = pickerListElement?.scrollTop || 0;
     syncBracerPoll();
     // The Visor's own Panel stands alone: the Command Bar is the Visor's own module there.
-    const withStrip = !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
-      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
+    const withStrip = stripShown();
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +

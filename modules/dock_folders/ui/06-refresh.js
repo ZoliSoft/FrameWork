@@ -51,18 +51,32 @@
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
+  // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
+  function stripShown() {
+    return !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
+      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
+  }
+  // The bar's status is read only where something shows it: the bar, or the Visor map's clock and battery.
+  function stripUsed() { return stripShown() || page === 'visor'; }
   async function refreshStrip(fresh = false) {
-    if (stripLoading || !visible || !stripEnabled() || frameOffline) return;
+    if (stripLoading || !visible || !stripEnabled() || frameOffline || !stripUsed()) return;
     stripLoading = true;
     const reply = await call('strip_status', {fresh});
     stripLoading = false;
     if (!visible) return;
-    if (reply.ok && (replyChanged('strip', reply.value) || !stripElement?.isConnected)) { stripStatus = reply.value; updateStrip(); }
+    if (reply.ok && (replyChanged('strip', reply.value) || (stripShown() && !stripElement?.isConnected))) { stripStatus = reply.value; updateStrip(); }
   }
   // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
   function updateStrip() {
     if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
-    if (!stripElement?.isConnected || !visible) { render(); return; }
+    // Where no bar is drawn, a whole-page rebuild only for the Visor map, which shows its clock and
+    // battery; anywhere else the status waits for the bar to be shown. (Rebuilding on every poll
+    // replaced the page under the pointer every few seconds.)
+    if (!stripElement?.isConnected || !visible) {
+      if (!visible || stripShown() || (page === 'visor' && replyChanged('visorMapStrip',
+        [stripStatus?.battery?.percent, stripStatus?.clock?.hour24, stripStatus?.clock?.zone]))) render();
+      return;
+    }
     patchStrip(stripElement, renderStrip());
     watchBar();
     if (bodyElement?.isConnected) reportLayout(bodyElement, looseStripNow);

@@ -1,3 +1,17 @@
+# FrameWork v1.1.1-beta.19 (beta) · One Monitors switch, smoother pointer
+
+- **One Monitors switch.** **Monitors** turns the Frame's Monitors module and this PC's capture
+  service on and off together; off also stops its start with SteamVR. In beta.18, switching it off
+  left the capture service running (the PC refused the combined change); now nothing of Monitors
+  runs while it is off. Should the two ever disagree, a **PC Capture Service** row offers **Start**
+  or **Stop**.
+- **Smoother hovering in the PC app.** The pages no longer rebuild every few seconds when nothing
+  they show has changed (the Command Bar's status, read every 5 seconds, redrew pages that do not
+  show the bar). Hover highlights and the pointer stay steady, and the app and the headset draw
+  less while idle.
+- **Close with the octagon ×.** The License, Third-Party Notices and What's New windows close with
+  the octagon button at their top right, as the Dashboard's cards do.
+
 # FrameWork v1.1.1-beta.18 (beta) · Systems, Top rail first, lighter when off
 
 - **Settings → Systems in the headset.** Settings has four tabs: **General**, **Systems**,

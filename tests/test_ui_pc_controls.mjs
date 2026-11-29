@@ -513,3 +513,54 @@ test('PC window: a slider or switch just used shows its change; a field being ty
   assert.equal(byLabel('Key roundness'), before, 'not redrawn while typing');
   window.FrameWorkUI.dispose();
 });
+
+test('idle polls never rebuild a page that does not show what changed', async () => {
+  // The Command Bar's status changes every few seconds (its clock, battery and levels). A page that
+  // does not draw the bar (the PC's settings pane, the Bracer, Visor and Monitors previews) used to
+  // rebuild on each poll, replacing whatever was under the pointer.
+  const open = (role, page) => {
+    const head = new Element('head'), body = new Element('body');
+    const document = {head, body, documentElement:new Element('html'), createElement:tag => new Element(tag),
+      createElementNS:(_, tag) => new Element(tag), addEventListener() {}, removeEventListener() {}};
+    const calls = [], polls = [];
+    let tick = 0;
+    const state = {config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:true}}},
+      themes:[], candidates:[], visor:{enabled:true, items:{clock:{on:true,place:'top-right',show:'always',opacity:90}}}};
+    const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:role, frameworkCall(raw) {
+      const req = JSON.parse(raw); calls.push(req.action);
+      // The bar's status: different on every read, as the live one is; the battery only now and then.
+      const value = req.action === 'strip_status' ? {battery:{percent:tick < 2 ? 80 : 79}, clock:{hour24:true}, audio:{volume:++tick}} : state;
+      queueMicrotask(() => window.FrameWorkUI?.receive(req.id, {ok:true, value}));
+    }};
+    vm.runInNewContext(source, {window, document, setInterval:(fn, ms) => { polls.push([fn, ms]); return 1; }, clearInterval() {},
+      setTimeout:() => 1, clearTimeout() {}, Date, Math, Promise, JSON});
+    window.FrameWorkUI.toggleMenu();
+    const panel = body.children.find(e => e.id === 'framework-main');
+    return {window, panel, calls, poll:async () => { for (const [fn, ms] of polls) if (ms === 5000) fn(); for (let i = 0; i < 4; i++) await flush(); }};
+  };
+  const content = panel => find(panel, e => e.className?.split?.(' ').includes('fw-content'));
+  // The PC's settings pane never shows the bar: it does not even ask for its status.
+  const controls = open('controls');
+  controls.window.FrameWorkUI.setView('visor'); await flush(); await flush();
+  const before = content(controls.panel);
+  for (let i = 0; i < 3; i++) await controls.poll();
+  assert.equal(controls.calls.filter(a => a === 'strip_status').length, 0, 'no bar, no bar status');
+  assert.equal(content(controls.panel), before, 'the page stays as drawn');
+  // The Bracer's preview: no bar there either.
+  const bracer = open('preview');
+  bracer.window.FrameWorkUI.setView('bracer'); await flush(); await flush();
+  await bracer.poll();
+  assert.equal(bracer.calls.filter(a => a === 'strip_status').length, 0);
+  // The Visor's map shows the bar's clock and battery: a new reading of anything else leaves it be;
+  // the battery changing redraws it.
+  const visor = open('preview');
+  visor.window.FrameWorkUI.setView('visor'); await flush(); await flush();
+  await visor.poll();
+  const drawn = content(visor.panel);
+  assert.ok(drawn && visor.calls.includes('strip_status'));
+  await visor.poll();
+  assert.equal(content(visor.panel), drawn, 'only the levels changed: kept');
+  await visor.poll();
+  assert.notEqual(content(visor.panel), drawn, 'the battery changed: redrawn');
+  for (const view of [controls, bracer, visor]) view.window.FrameWorkUI.dispose();
+});

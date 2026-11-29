@@ -158,16 +158,23 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
       bracer:{on:true,tracked:true,shown:true,open:true,module:'',panel:false}}};
   const calls = [], shared = [];
   const locks = [];
+  // This PC's Monitors setup, as the companion keeps it: an older setup left the capture service on.
+  const pcSetup = {service:true,autostart:false,default_fps:30};
   const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkShareMonitors:m=>shared.push(JSON.parse(m)),frameworkEditLock:m=>locks.push(JSON.parse(m)),frameworkCall(raw) {
     const req=JSON.parse(raw);calls.push(req);
     let value=state;
     if(req.action==='screens_service_status')value={enabled:true,running:true,note:'Enabled'};
     if(req.action==='license_text')value={text:req.arg.which==='license'?'GNU GENERAL PUBLIC LICENSE\nVersion 3':'# Third-party notices'};
     if(req.action==='screens_service_enabled')value={enabled:req.arg.enabled,running:true,note:'Quit SteamVR normally'};
+    // As companion.py's monitor_setup: one change at a time.
+    if(req.action==='pc_monitors_set'&&Object.keys(req.arg||{}).length!==1){
+      queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:false,error:'Invalid monitor setup change'}));return;}
+    if(req.action==='pc_monitors_set')Object.assign(pcSetup,req.arg);
+    if(req.action==='set_module_enabled')state.config.modules[req.arg.module_id].enabled=req.arg.enabled;
     if(req.action==='pc_monitors_status'||req.action==='pc_monitors_set')value={
-      service:{enabled:req.arg?.service??true,running:null,note:'Enabled for the next SteamVR session.'},
-      autostart:{available:true,enabled:req.arg?.autostart??false,note:'Close SteamVR before changing this.'},
-      default_fps:req.arg?.default_fps??30};
+      service:{enabled:pcSetup.service,running:null,note:'Enabled for the next SteamVR session.'},
+      autostart:{available:true,enabled:pcSetup.autostart,note:'Close SteamVR before changing this.'},
+      default_fps:pcSetup.default_fps};
     // This PC's displays: a wide monitor, and a virtual one to its right.
     const displays=[{id:'1',name:'DP-3',kind:'physical',x:0,y:0,width:3440,height:1440,pixels:[3440,1440],primary:true},
       {id:'2',name:'Virtual-FrameWork',kind:'virtual',x:3440,y:0,width:1920,height:1080,pixels:[1920,1080],primary:false}];
@@ -219,26 +226,37 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.setView('screens');await flush();await flush();await flush();
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Setup'));
     assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module'));
-    // Off, only the switch (and the PC's capture service while it still runs); its other settings hide.
-    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service'),'still running, so it shows');
-    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='Start Monitors with SteamVR'),'hidden while off');
-    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='Default monitor frame rate'),'hidden while off');
-    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();await flush();
-    const service=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
-    assert.ok(service,'the PC capture switch is on the Monitors page');
-    const autostart=find(panel,el=>el.attributes.get('aria-label')==='Start Monitors with SteamVR');
+    // One switch for Monitors: the module and this PC's capture service together. The module is off
+    // but the service still runs (an older setup), so it reads on, and one row puts it right.
+    const label=name=>find(panel,el=>el.attributes.get('aria-label')===name);
+    const button=text=>find(panel,el=>el.tag==='button'&&el.textContent===text);
+    assert.equal(label('Enable Monitors module').checked,true,'something of Monitors runs');
+    assert.match(panel.textContent,/PC Capture ServiceStill on\./);
+    assert.ok(!label('Start Monitors with SteamVR')&&!label('Default monitor frame rate'),'the module is off: no settings');
+    button('Stop').fire('click');await flush();await flush();await flush();
+    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false});
+    assert.equal(label('Enable Monitors module').checked,false);
+    assert.ok(!find(panel,el=>/PC Capture Service/.test(el.textContent)&&el.className==='fw-set-label'),'off: the switch alone');
+    // On: the module and the service both; then its settings show, and no second switch.
+    let switchMonitors=label('Enable Monitors module');switchMonitors.checked=true;switchMonitors.fire('change');
+    for(let i=0;i<6;i++)await flush();
+    assert.equal(state.config.modules.screens.enabled,true);assert.equal(pcSetup.service,true);
+    window.FrameWorkUI.receiveState(state);await flush();await flush();
+    assert.doesNotMatch(panel.textContent,/PC Capture Service/,'one switch');
+    const autostart=label('Start Monitors with SteamVR');
     assert.ok(autostart&&!autostart.checked);
-    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Default monitor frame rate'));
+    assert.ok(label('Default monitor frame rate'));
     autostart.checked=true;autostart.fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{autostart:true});
-    // Monitors off stops the PC's capture service and its start with SteamVR too: nothing left running.
-    const monitorsSwitch=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
-    monitorsSwitch.checked=false;monitorsSwitch.fire('change');await flush();await flush();await flush();
-    assert.deepEqual(calls.findLast(req=>req.action==='set_module_enabled').arg,{module_id:'screens',enabled:false});
-    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false,autostart:false});
-    state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();await flush();
-    service.checked=false;service.fire('change');await flush();await flush();
-    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{service:false});
+    // Off stops all of it: the module, the capture service and its start with SteamVR, one change
+    // at a time (the companion takes one).
+    const before=calls.length;
+    switchMonitors=label('Enable Monitors module');switchMonitors.checked=false;switchMonitors.fire('change');
+    for(let i=0;i<8;i++)await flush();
+    assert.deepEqual(calls.slice(before).filter(req=>req.action==='pc_monitors_set').map(req=>req.arg),[{service:false},{autostart:false}]);
+    assert.deepEqual(pcSetup,{service:false,autostart:false,default_fps:30},'nothing left running');
+    assert.equal(state.config.modules.screens.enabled,false);
+    assert.doesNotMatch(panel.textContent,/Invalid monitor setup change/,'no change was refused');
     assert.ok(!calls.some(req=>req.action.startsWith('screens_service_')),'the PC app asks its own companion');
     // The arrangement is beside it, in the preview; the names it shows come from here.
     assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Arrangement'),'the arrangement is the preview');
@@ -269,7 +287,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.equal(find(panel,el=>el.className==='fw-notes fw-legal').children[0].tag,'h4','a heading, its # dropped');
     assert.equal(find(panel,el=>el.className==='fw-notes fw-legal').textContent,'Third-party notices');
     find(panel,el=>el.tag==='button'&&el.textContent==='Third-Party Notices').fire('click');await flush();
-    assert.ok(!find(panel,el=>el.tag==='pre'),'a second click closes it');
+    assert.ok(!find(panel,el=>el.className==='fw-notes fw-legal'),'a second click closes it');
     openTab(panel,'manage:panel');await flush();
     const monitorsModule=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
     assert.ok(monitorsModule&&!monitorsModule.checked,'Monitors is switched on under Panel → Modules');
@@ -278,11 +296,13 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.openPage('screens');await flush();await flush();await flush();
     assert.ok(find(panel,el=>el.dataset?.fwGroup==='Setup'));
     assert.ok(calls.some(req=>req.action==='screens_service_status'),'the PC is asked through the Frame');
-    const master=find(panel,el=>el.attributes.get('aria-label')==='PC Capture Service');
-    assert.ok(master,'PC capture is set on the Monitors page');
-    master.checked=false;master.fire('change');await flush();await flush();
+    // One switch: off turns the module and the PC's capture service off together.
+    assert.doesNotMatch(panel.textContent,/PC Capture Service/,'no second switch');
+    const master=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
+    assert.ok(master&&master.checked,'Monitors is on');
+    master.checked=false;master.fire('change');for(let i=0;i<6;i++)await flush();
+    assert.equal(calls.findLast(req=>req.action==='set_module_enabled').arg.enabled,false);
     assert.equal(calls.findLast(req=>req.action==='screens_service_enabled').arg.enabled,false);
-    assert.match(panel.textContent,/Quit SteamVR normally/);
     // Monitors' preview: this PC's displays where the desktop has them, dragged beside one another,
     // with the Frame away too and no rail; it asks the settings pane for FrameWork's names.
     window.FrameWorkUI.setView('screens');await flush();await flush();await flush();

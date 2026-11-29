@@ -1282,6 +1282,57 @@ os._exit(0)
                          [True, True, False, True, True, True, False, True, True, False, True, True], done.stderr[-2000:])
 
 
+    def test_licence_windows_close_with_the_octagon_button_and_read_as_paragraphs(self):
+        """License, Third-Party Notices and What's New: the octagon close button at the top right (no
+        Close button box), and the licence's hard-wrapped lines joined into paragraphs."""
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QTextBrowser
+from unittest.mock import Mock, patch
+import framework_gui
+from pc_gui.widgets import OctagonButton
+app = QApplication([])
+def frame_view(win):
+    win.frame_view = Mock()
+with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(framework_gui.Window, 'open_window', Mock()), \
+        patch.object(framework_gui.Window, '_create_frame_view', frame_view), \
+        patch.object(framework_gui.Window, '_create_preview_view', Mock()):
+    win = framework_gui.Window(start_polling=False)
+    for timer in (win.status_timer, win.dashboard_timer, win.theme_timer):
+        timer.stop()
+    out = []
+    for which, name in (('license', 'Close FrameWork License'), ('notices', 'Close Third-Party Notices')):
+        win.show_legal(which); QCoreApplication.processEvents()
+        dialog = win.legal_dialog
+        close = [b for b in dialog.findChildren(OctagonButton) if b.accessibleName() == name]
+        text = dialog.findChild(QTextBrowser).toPlainText()
+        out.append([len(close), not dialog.findChildren(QDialogButtonBox), close[0].kind if close else None])
+        if which == 'license':
+            out.append(text.splitlines()[0])
+        close[0].click()
+        for _ in range(5):
+            QCoreApplication.sendPostedEvents(None, 0); QCoreApplication.processEvents()
+        out.append(win.legal_dialog is None)
+    print(json.dumps(out), flush=True)
+import os
+os._exit(0)
+'''
+        with tempfile.TemporaryDirectory() as base:
+            state = Path(base) / 'config/framework-pc'
+            state.mkdir(parents=True)
+            (state / 'gui.json').write_text(json.dumps({'frame_host': 'steamos@frame.invalid'}))
+            env = {**os.environ, 'HOME': base, 'XDG_CONFIG_HOME': str(Path(base) / 'config'),
+                   'XDG_DATA_HOME': str(Path(base) / 'data'), 'QT_QPA_PLATFORM': 'offscreen'}
+            done = subprocess.run([sys.executable, '-c', code, str(root / 'pc')], env=env, cwd=base,
+                                  text=True, capture_output=True, timeout=90)
+        self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
+                         [[1, True, 'close'], 'GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007', True,
+                          [1, True, 'close'], True], done.stderr[-2000:])
+
     def test_tabs_keep_their_place_on_the_rail_and_move_only_unlocked(self):
         """The tabs sit on their own rail across the window: the same place and size whichever tab is
         open, the VR Preview shown or not. They are rearranged only with the rail's lock open."""

@@ -21,8 +21,7 @@
     const pickerScroll = pickerListElement?.scrollTop || 0;
     syncBracerPoll();
     // The Visor's own Panel stands alone: the Command Bar is the Visor's own module there.
-    const withStrip = !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
-      ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
+    const withStrip = stripShown();
     const looseStrip = withStrip && !!window.frameworkPanel?.stripDetached;
     const panelClass = (withStrip ? 'fw-with-strip' : '') + (looseStrip ? ' fw-strip-detached' : '') +
       (looseStrip && barElsewhere() ? ' fw-bar-elsewhere' : '') +
