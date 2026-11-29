@@ -45,11 +45,11 @@ The AppImage targets 64-bit x86 Linux with glibc 2.35 or newer, a systemd deskto
 
 2. Open **FrameWork PC** from the desktop app menu. Choose **Settings → PC App → Frame Connection**. Keep the PC and Frame on the same network and the Frame awake.
 3. Select the discovered Frame or enter its SSH address. Approve the SteamOS pairing request on the Frame, or use **Use a Password** if you’ve enabled SSH and set a password on SteamOS. Compare the displayed SSH fingerprint with the one on your Frame before trusting it.
-4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → General** contains shared settings. **Settings → PC App** contains connection, directories, backups and other workstation controls. **About** lists the versions, the license and third-party notices (the copies installed with the app, so they open offline) and the repository.
+4. Use **Systems** to edit the Panel, Bar, Bracers, Visor or Monitors. The Command Bar preview reflects offline edits. To give the settings the whole window, select **<** at the left of the VR Preview's header; it folds the preview away until you select **>** at the right of the Systems tabs, and the app remembers your choice. The companion also keeps screenshot and VRChat settings in **Tweaks** and sends changes when the Frame reconnects. **Settings → General** contains shared settings. **Settings → PC App** contains connection, directories, backups and other workstation controls. **About** lists the versions, the license and third-party notices (the copies installed with the app, so they open offline) and the repository.
 
 ![The PC companion Dashboard showing a connected Frame](images/dashboard.png)
 
-The Dashboard shows connection and battery status and can show more modules. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
+The Dashboard shows connection and battery status and can show more modules. **Open Terminal**, under Connections, opens this PC's own terminal app signed in to the Frame over SSH, with the same key and host check the PC app uses. It is a full shell with your Frame user's rights, so take care with `sudo` there. Use **Add Widget**, drag cards by their top grips, and resize from a lower corner. With **Keep Running in the Tray** enabled, closing the window leaves the tray available. The PC app keeps the Frame’s last theme when the headset goes offline. Supported offline changes are queued on the PC and sent when the Frame reconnects. Live readings and actions need a connection.
 
 Under **Settings → PC App → This App**, turn **Start on Login** on to launch the app when you sign in. **Start Minimized** starts it in the tray, or minimizes the window if your desktop has no tray. Both settings are on by default after a fresh install. Opening FrameWork from the application menu brings the window up.
 
@@ -105,18 +105,18 @@ asks whether to remove your settings and pairing too. `Documents\FrameWork` is a
 | Action | Control |
 | --- | --- |
 | Open or close | Select the FrameWork octagon in Steam’s bar. Select a rail button to open its module. Select it again or use the module’s close control to fold the Panel back to the rail. |
-| Move, resize or dock | Grab the top handle to move or the corner to resize. Drop the Panel beside a window to dock where supported. Use Panel settings to adjust the gap or reset its placement. |
+| Move, resize or dock | Grab the top handle to move or the corner to resize. Drop the Panel beside a window to dock where supported. Use **Fit** in Panel settings to adjust the gap or reset its placement. |
 | Add an app or a folder | Open **Apps**, select **+**, then choose **App** or **Folder**. Pick a destination for the app and optionally give it a display name. |
-| Organize | Use the padlock to the left of **+** in Apps. Drag tiles to reorder or drop them on folders to move them. Hold an app tile to open its settings. Use the trash target to remove its assignment. |
+| Organize | Use the padlock to the left of **+** in Apps (on the PC, the lock in the VR Preview's header). Drag tiles to reorder or drop them on folders to move them. Hold an app tile to open its settings. Use the trash target to remove its assignment. |
 | Reorder modules | Open the same padlock, or on the PC the lock in the VR Preview's header, then drag a rail button up or down. Close the lock when done. |
-| Hide assigned Steam icons | In Panel settings, enable **Hide Original Icons**. It starts off. Turn it off to restore the original icons. |
-| Bring back an item you ignored | In Panel settings, expand **Ignored Apps** and select **Restore** next to the entry. |
+| Hide assigned Steam icons | In Panel settings, open **Behavior** and enable **Hide Original Icons**. It starts off. Turn it off to restore the original icons. |
+| Bring back an item you ignored | In Panel settings → **Behavior**, expand **Ignored Apps** and select **Restore** next to the entry. |
 
 Select an open app to bring it forward. A program from Steam’s launch menu can still be launched when closed. A tile for a transient window may be unavailable when that window is closed. Controller trigger selects items, the thumbstick scrolls, and text fields use SteamVR’s keyboard.
 
 ## Command Bar
 
-Use **Settings → Bar** on the Frame or **Systems → Bar** in the PC app. Choose which controls appear and where the Bar sits. Detach the Bar to move and resize it separately. Use **Return Command Bar** in Bar settings to recover it to the Panel.
+Use **Settings → Bar** on the Frame or **Systems → Bar** in the PC app. Panel, Bar, Bracers and Visor settings each have three tabs, so there is less to scroll. For the Bar, **Buttons** chooses which controls appear, **Fit** sets their sizes and where the Bar docks, and **Behavior** decides what happens to Steam's own bar. Detach the Bar to move and resize it separately. Use **Return Command Bar** in Bar settings to recover it to the Panel.
 
 The Bar can show battery and clock, audio and microphone controls, Steam notifications, and streaming controls and readings. Available actions depend on the current devices and streaming session. Marking notifications read or stopping streaming changes Steam state.
 
@@ -126,18 +126,23 @@ The Bar can show battery and clock, audio and microphone controls, Steam notific
 
 Use **Settings → Bracers** on the Frame or **Systems → Bracers** in the PC Companion. Each arm can have its own fit and buttons.
 
-1. Pick **Primary** or **Secondary**, choose an arm, and enable **Show This Bracer**.
+1. Under **Enable Bracers**, turn on the **Left** or **Right** Bracer, or both. Select an arm's tile to choose the Bracer you are setting up; the tile you are editing is highlighted.
 2. Use **Fit** to position and size the Bracer. **Easy Setup** can mirror the body fit to the other arm.
-3. Open **Buttons** to assign modules to the eight rails. Use **Panel** to set the wrist Panel’s size and text. Use **Behavior** to set retraction.
-4. In the headset, press the FrameWork button on the Bracer to extend or retract it. A module button opens that module above the arm. To arrange it by hand in the headset, open the lock on **Edit Bracer**. On the PC, the lock is in the VR Preview's header.
+3. Open **Buttons** to lay out the eight rails:
+   - Select a button to open its settings under its rail: its rotation, and a trash can to remove it. Then select an empty slot to move it there.
+   - Select an empty slot to add a button there. Choose a module, a **Quick Action** (such as passthrough, mic mute, media keys, screenshot or recenter), or one of **Your Own** commands. Hover over a choice to see what it does.
+   - **New Command** adds your own command: give it a name and the command to run, such as an app to start. It is saved with the Controls module's commands, so the aux button can use it too.
+   - **All Button Rotation** turns every button. At 0 they stand upright.
+4. Use **Panel** to set the wrist Panel's size and text. Use **Behavior** to set retraction.
+5. In the headset, press the FrameWork button on the Bracer to extend or retract it. A module button opens that module above the arm; an action button runs at once. To arrange it by hand in the headset, open the lock on **Edit Bracer**. On the PC, the lock is in the VR Preview's header.
 
 ![Bracer rail editing and preview from the connected Frame](images/bracer.png)
 
 ## Visor
 
-Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, choose its modules, then set their placement, opacity and visibility. A module you turn on opens its options under its row; the chevron beside its name folds them away. Visor content stays fixed in your field of view. To arrange cards in the headset, open the lock on **Move Modules**. On the PC, use the lock in the VR Preview's header, then drag cards on the map.
+Open **Settings → Visor** in the headset or **Systems → Visor** on the PC. Enable the Visor, then use its tabs: **Modules** chooses its cards and sets their placement, opacity and visibility; **Fit** sets its distance and edges; **Behavior** holds Look (eye tracking) and the button chord. A module you turn on opens its options under its row; the chevron beside its name folds them away. Visor content stays fixed in your field of view. To arrange cards in the headset, open the lock on **Move Modules**. On the PC, use the lock in the VR Preview's header, then drag cards on the map.
 
-On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as the headset shows it (the clock's time, the battery, the Command Bar, the Panel's button) where the headset puts it. Drag a module to place it, or drag the side of a Look module's shaded zone to resize the zone. A module's outline is solid when it always shows, dashed when it shows while interacting, and dotted when it shows on a look.
+On the PC, the Visor's VR Preview is a map of your view. Each module is drawn as the headset shows it (the clock's time, the battery, the Command Bar, the Panel's button) where the headset puts it. Drag a module to place it, or drag the side of a Look module's shaded zone to resize the zone. A module's outline is solid when it always shows, dashed when it shows while interacting, and dotted when it shows on a look. The dashed lines through the middle mark straight ahead; the faint grid is every 10°. The tags on the Visor's edges give how far each edge is from the middle of your view, in degrees.
 
 - Choose **Bind** and press the controller buttons together, then release them. Hold this **interaction chord** to bring up the input state and point at the Visor. Use the same chord to turn it off. The settings show the current buttons and hold time.
 - Set a card’s visibility to **Look** to reveal it with gaze. Enable eye tracking and use the calibration controls before relying on gaze. **Look Zone**, **Look For** and **Stays For** change the trigger area and timing.
@@ -177,7 +182,8 @@ sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh --resto
 In **Utilities**:
 
 - Use **Send to Frame** or **Get from Frame** to move text between clipboards.
-- Set each transfer folder above its file list. Use the arrows to copy selected files. **Cancel** saves the partial transfer, **Resume** continues it, and the SHA-256 check runs before the destination is replaced. When a filename already exists, choose **Replace**, **Keep Both** or **Skip**.
+- Browse with the path bar above each file list. It shows the folder you are in: type any folder and select **Go** (or press Enter) to open it, or select the up arrow to go to the folder above. On the Frame, new folders and deletions are kept to your home folder.
+- Each side opens on its Transfer folder, which **Settings → PC App → Folders** sets. Use the arrows to copy selected files. **Cancel** saves the partial transfer, **Resume** continues it, and the SHA-256 check runs before the destination is replaced. When a filename already exists, choose **Replace**, **Keep Both** or **Skip**.
 - Use **Pull Logs** to collect a ZIP of PC and Frame diagnostics. Review it before sharing.
 
 ### Monitors
@@ -186,7 +192,9 @@ With SteamVR closed, open **Systems → Monitors** in the PC app. At the top of 
 
 **Display Arrangement**, beside the Monitors settings where the other Systems tabs show their VR Preview, shows the PC’s displays as KDE Plasma’s or Windows’ display settings place them, virtual monitors included. Open the lock in its header to move them, then drag a display beside another, for example your monitor in the middle with a virtual monitor on each side. Displays snap to each other’s edges and middles and never overlap. Where you let go over another display, the dashed outline shows where it will land. The pointer crosses from one display to the next where they meet. **Undo** puts back the last change. Click a display to choose it; for a monitor FrameWork shows, that also chooses it in the settings beside it, and choosing a monitor there highlights it here. This works with SteamVR closed and the Frame away. On other Linux desktops, arrange displays in the desktop’s own settings.
 
-Choose a monitor under **Monitor** to set everything about it: visibility, priority, resolution, frame rate, size, curvature, tilt, linking and removal. **Add Virtual Monitor** makes another, and **Choose Monitors…** (**Restore Removed Monitors** on Windows) picks the PC's displays again. With SteamVR closed, every saved monitor is listed. Changes apply when SteamVR next starts, apart from resolution and linking, which need the monitors in view. You can still unlink. In the PC app this all works with the Frame away or not streaming. In VR, use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
+**All Monitors** lists every monitor on one line: its resolution (and a display's refresh rate) and the frame rate it is sent at in VR. The star marks the primary monitor, which gets the first share of the capture budget; select another monitor's star to make it the primary. The trash can removes a monitor (select it twice to confirm). Select a line to set everything else about that monitor under the list: visibility, resolution, frame rate, size, curvature, tilt and linking. **Add Virtual Monitor** makes another, and **Choose Monitors…** (**Restore Removed Monitors** on Windows) picks the PC's displays again.
+
+With SteamVR closed, the list also shows the PC's own displays (on KDE Plasma, with their resolutions), virtual monitors that will be made when SteamVR starts, and displays you removed, each with **Restore**. You can make one of the PC's displays the primary monitor before FrameWork has shown it. Changes apply when SteamVR next starts. A virtual monitor's resolution is kept for when it is made, and a PC display's changes at once. Linking needs the monitors in view, but you can still unlink. On Linux, **Choose Monitors…** opens the PC's sharing dialog the next time SteamVR starts. In the PC app this all works with the Frame away or not streaming. In VR, use the monitor handles and header controls to arrange, lock, hide, link or curve displays. Use **Bring In Front of Me** to recover a display that is out of reach. On Linux, virtual displays and controller input depend on the compositor, desktop portal and input stack. To turn the feature off, disable both integration and capture. Quit SteamVR normally to release the helper’s remaining resources.
 
 On Windows there is no sharing prompt: Monitors shows every display when SteamVR starts. A display you remove stays away until **Restore Removed Monitors**. **Add Virtual Monitor** needs the installer's **Install virtual monitor support**. Each virtual monitor joins your desktop while Monitors shows it and leaves when SteamVR quits. Pointer and keyboard input can't reach windows that run as administrator (Windows blocks this), so use the PC for those.
 

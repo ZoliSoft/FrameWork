@@ -573,6 +573,18 @@ class FrameWork(*MIXINS):
             games = [g for g in conf['knocks']['blocked_apps'] if g != key] + ([key] if blocked else [])
             store(controls_settings.apply_changes(conf, [[['knocks', 'blocked_apps'], games]]))
             return await self.controls_status()
+        if action == 'controls_bracer_run':
+            # A Bracer button set to a Controls action (rail key `run:<action>`), pressed in the
+            # headset or from the PC's preview: runs it as the aux button would, Controls on or off.
+            name = arg.get('action')
+            known = {item['id'] for item in controls_settings.catalog(self.controls_conf())}
+            if name not in known or name in controls_settings.HOLD_ONLY | controls_settings.AUX_ONLY | {'none'}:
+                raise ValueError('That Bracer action no longer exists')
+            try:
+                detail = await self.controls.run(name)
+            except (RuntimeError, OSError, TimeoutError) as exc:
+                raise ValueError(str(exc)) from exc
+            return {'result': detail or 'done'}
         if not self.controls_conf()['enabled']:
             raise ValueError('Controls is turned off')
         if action == 'controls_run':

@@ -135,7 +135,7 @@ class ApiTests(unittest.TestCase):
         settings={'schema_version':1,'screens':[]}
         with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value=receipt), \
                 patch.object(pc.screensctl,'configure',return_value=settings) as configure:
-            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget(),'links':[]})
+            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget(),'links':[],'closed':None})
             body={'action':'set','screen':'monitor-1','settings':{'curvature':0.15}}
             self.assertEqual(self.service.handle('POST','/screens/control',body)['settings'],settings)
             configure.assert_called_once_with('set',screen='monitor-1',value=None,settings={'curvature':0.15})
@@ -144,6 +144,11 @@ class ApiTests(unittest.TestCase):
             for action in ('enable','disable','register','launch','quit','arbitrary'):
                 with self.subTest(action=action),self.assertRaises(ValueError):
                     self.service.handle('POST','/screens/control',{'action':action})
+        # SteamVR closed: the list's data comes with the settings (screensctl.closed_workspace).
+        with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value={'connected':False}), \
+                patch.object(pc.screensctl,'closed_workspace',return_value={'displays':[]}) as away:
+            self.assertEqual(self.service.handle('GET','/screens/controls',{})['closed'],{'displays':[]})
+            away.assert_called_once_with(settings)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)

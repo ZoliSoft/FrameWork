@@ -81,6 +81,65 @@ class MonitorBudgetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 screensctl.configure('remove', screen='monitor-0')   # not confirmed
 
+    def test_closed_list_waiting_virtuals_displays_and_choosing(self):
+        """With SteamVR closed: the list's data (screensctl.closed_workspace) and what its rows do."""
+        outputs = [{'id': 1, 'name': 'DP-3', 'connected': True, 'enabled': True, 'priority': 1, 'pos': {'x': 0, 'y': 0},
+                    'currentModeId': '2', 'modes': [{'id': '1', 'name': '3440x1440@60', 'size': {'width': 3440, 'height': 1440}},
+                                                    {'id': '2', 'name': '3440x1440@144', 'size': {'width': 3440, 'height': 1440}}]},
+                   {'id': 2, 'name': 'HDMI-A-1', 'connected': True, 'enabled': True, 'pos': {'x': 3440, 'y': 0},
+                    'currentModeId': '5', 'modes': [{'id': '5', 'name': '1920x1080@60', 'size': {'width': 1920, 'height': 1080}}]},
+                   {'id': 3, 'name': 'Virtual-virtual-xdp-kde-steam', 'connected': True, 'enabled': True, 'pos': {'x': -1920, 'y': 0},
+                    'currentModeId': '9', 'modes': []}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(screensctl, 'state_dir', return_value=Path(tmp)), \
+                patch.object(screensctl.hostos, 'WINDOWS', False), \
+                patch.object(screensctl, 'status', return_value={'connected': False}), \
+                patch.object(screensctl, 'kde_outputs', return_value=outputs), \
+                patch('subprocess.run') as run:
+            state = Path(tmp)
+            # Everything removed, as the user had it: two virtual monitors still asked for, DP-3 left out.
+            screensctl.atomic_json(state / 'screens.json', {**screensctl.DEFAULTS, 'enabled': True, 'virtual_count': 2, 'selection_revision': 4})
+            screensctl.atomic_json(state / 'screens_removed.json', ['DP-3'])
+            screensctl.atomic_json(state / 'screens_token_meta.json', {'selection_revision': 4})
+            away = screensctl.closed_workspace(screensctl.read_config())
+            self.assertEqual([d['name'] for d in away['displays']], ['DP-3', 'HDMI-A-1'], 'FrameWork\'s virtual displays are not the PC\'s')
+            self.assertEqual(away['displays'][0]['pixels'], [3440, 1440])
+            self.assertEqual(away['displays'][0]['mode'], '2')
+            self.assertEqual(away['removed'], ['DP-3'])
+            self.assertEqual(away['virtual_waiting'], 2, 'the waiting virtual monitors are listed')
+            self.assertFalse(away['selection_pending'])
+            # Each waiting one can be removed, down to none; then there is nothing to cancel.
+            self.assertEqual(screensctl.configure('virtual_cancel')['virtual_count'], 1)
+            self.assertEqual(screensctl.configure('virtual_cancel').get('virtual_count', 0), 0)
+            self.assertEqual(screensctl.closed_workspace(screensctl.read_config())['virtual_waiting'], 0)
+            with self.assertRaisesRegex(ValueError, 'No new virtual monitor'):
+                screensctl.configure('virtual_cancel')
+            # A removed display comes back.
+            screensctl.configure('restore', value='DP-3')
+            self.assertEqual(json.loads((state / 'screens_removed.json').read_text()), [])
+            with self.assertRaisesRegex(ValueError, 'not removed'):
+                screensctl.configure('restore', value='DP-3')
+            # One of the PC's displays made primary before SteamVR starts: saved for it (the helper binds it by source).
+            config = screensctl.configure('primary', value='HDMI-A-1')
+            self.assertEqual(config['primary_screen'], 'monitor-0')
+            self.assertEqual(config['screens'][0]['source_id'], 'HDMI-A-1')
+            self.assertEqual(screensctl.configure('primary', value='HDMI-A-1')['screens'], config['screens'], 'saved once')
+            with self.assertRaisesRegex(ValueError, 'no longer connected'):
+                screensctl.configure('primary', value='DP-9')
+            # Its resolution: the PC display's own mode, set now through KDE.
+            screensctl.configure('resolution', screen='monitor-0', value='5')
+            self.assertEqual(run.call_args.args[0], ['kscreen-doctor', 'output.2.mode.5'])
+            # Choose Monitors works with SteamVR closed and the selection then opens when it starts.
+            self.assertEqual(screensctl.configure('select')['selection_revision'], 5)
+            self.assertTrue(screensctl.closed_workspace(screensctl.read_config())['selection_pending'])
+            # A virtual monitor's size is kept for when it is made.
+            screensctl.atomic_json(state / 'screens.json', {**screensctl.read_config(), 'screens': [
+                *screensctl.read_config()['screens'], {'id': 'monitor-1', 'source_id': 'managed-virtual:1'}]})
+            screensctl.configure('resolution', screen='monitor-1', value='2560x1440')
+            self.assertEqual(json.loads((state / 'screens_resolutions.json').read_text()), {'managed-virtual:1': [2560, 1440]})
+            self.assertEqual(screensctl.closed_workspace(screensctl.read_config())['virtual_sizes'], {'monitor-1': [2560, 1440]})
+            with self.assertRaisesRegex(ValueError, 'Unsupported'):
+                screensctl.configure('resolution', screen='monitor-1', value='999x999')
+
     def test_independent_120fps_persistence_and_primary_selection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screensctl, 'state_dir', return_value=Path(tmp)):
             screensctl.atomic_json(Path(tmp) / 'screens.json', {**screensctl.DEFAULTS, 'enabled': True, 'screens': [

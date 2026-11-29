@@ -4,7 +4,8 @@ from PySide6.QtCore import QPoint, QSignalBlocker, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QGridLayout, QLabel, QMenu, QProgressBar, QPushButton
 from pathlib import Path
-from .common import DASHBOARD_BREAKS, DASHBOARD_MODULES, DASHBOARD_READINGS, TAB_DASHBOARD
+from . import terminal
+from .common import DASHBOARD_BREAKS, DASHBOARD_MODULES, DASHBOARD_READINGS, SSH_SHARED, TAB_DASHBOARD
 from .widgets import card, OverviewBoard, ThemedSwitch, controls_widget, pill, row
 from .theme import polish_popup
 
@@ -42,6 +43,18 @@ class DashboardMixin:
             grid.addWidget(QLabel(caption, objectName='muted'), index, 0)
             grid.addWidget(label, index, 1)
         col.addLayout(grid)
+        # A shell on the Frame, in this PC's own terminal app, with the app's key.
+        self.terminal_button = QPushButton('Open Terminal')
+        self.terminal_button.setToolTip('Opens a terminal on this PC, signed in to the Frame over SSH as the PC App is.')
+        self.terminal_button.clicked.connect(self.open_frame_terminal)
+        self.terminal_label = QLabel('', objectName='muted')
+        self.terminal_label.setWordWrap(True)
+        self.terminal_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.terminal_label.hide()
+        terminal_row = row(self.terminal_button)
+        terminal_row.addStretch()
+        col.addLayout(terminal_row)
+        col.addWidget(self.terminal_label)
         self.refresh_button = self._symbol_button('refresh', 'Refresh connections', self.refresh_all)
         box.set_header_action(self.refresh_button)
         self.fixed_cards = {'connections': box}
@@ -98,6 +111,15 @@ class DashboardMixin:
         layout.addStretch()
         return page
 
+    def open_frame_terminal(self):
+        try:
+            terminal.launch(self.frame_host, SSH_SHARED)
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.terminal_label.setText(str(exc))
+            self.terminal_label.show()
+            return
+        self.terminal_label.hide()
+
     def _remove_widget_button(self, name):
         remove = QPushButton('×', objectName='cardRemove')
         remove.setFixedSize(30, 30)
@@ -114,6 +136,8 @@ class DashboardMixin:
             return self.fixed_cards[name]
         title, _target = DASHBOARD_MODULES[name]
         box, col = card(title)
+        if isinstance(getattr(self, 'colors', None), dict):
+            box.set_chevron_color(self.colors['accent'])
         box.card_id = 'widget_' + name
         box.default_units = 5
         box.headline = QLabel('—', objectName='metric')
@@ -316,7 +340,11 @@ class DashboardMixin:
                 ids = [(entry['id'], str(entry.get('name', ''))[:40]) for entry in saved]
                 selected = 'saved:' + active_saved if active_saved else profile
                 choices = [('Stock', 'stock'), ('Quiet', 'quiet'), ('Balanced', 'balanced'),
-                           ('Performance', 'performance'), ('Full', 'full'), ('Custom (unsaved)', 'custom')]
+                           ('Performance', 'performance'), ('Full', 'full')]
+                # As the Cooling module lists them: a custom curve not saved under a name is a
+                # choice only while it is the one in use (10-cooling.js).
+                if profile == 'custom' and not any(ident == active_saved for ident, _label in ids):
+                    choices.append(('Custom', 'custom'))
                 choices += [(label or 'Custom', 'saved:' + ident) for ident, label in ids]
                 with QSignalBlocker(item.profile_picker):
                     current = [(item.profile_picker.itemText(i), item.profile_picker.itemData(i))
@@ -328,7 +356,7 @@ class DashboardMixin:
                     item.profile_picker.setCurrentIndex(item.profile_picker.findData(selected))
                 saved_name = next((label for ident, label in ids if ident == active_saved), '')
                 if saved_name or profile == 'custom':
-                    show('profile', saved_name or 'Custom (unsaved)')
+                    show('profile', saved_name or 'Custom')
             elif name == 'customization':
                 data = live.get('customization', {})
                 headline = self.theme_name.replace('_', ' ').title()

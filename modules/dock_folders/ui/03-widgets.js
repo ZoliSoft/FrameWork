@@ -176,6 +176,7 @@
       microphone_off:'M26 19a6 6 0 0 1 12 0v12a6 6 0 0 1-12 0z M20 30a12 12 0 0 0 24 0 M32 42v7 M26 49h12 M16 49L48 15',
       bell:'M32 14a3 3 0 0 1 3 3v1.5a11 11 0 0 1 8 10.5v7l4 5v2H17v-2l4-5v-7a11 11 0 0 1 8-10.5V17a3 3 0 0 1 3-3z M28 46a4 4 0 0 0 8 0',
       check:'M20 33l8 8 16-17',
+      star:'M32 14l5.3 11.3 12.4 1.5-9.1 8.6 2.4 12.3L32 41.6l-11 6.1 2.4-12.3-9.1-8.6 12.4-1.5z',
       gift:'M17 26h30v8H17z M19 34h26v13H19z M32 26v21 M32 26c-4-8-12-6-9-1 M32 26c4-8 12-6 9-1',
       friend:'M32 17a7 7 0 1 1 0 14a7 7 0 1 1 0-14z M19 47a13 13 0 0 1 26 0',
       family:'M25 19a5 5 0 1 1 0 10a5 5 0 1 1 0-10z M40 21a4 4 0 1 1 0 8a4 4 0 1 1 0-8z M15 45a10 10 0 0 1 20 0 M33 45a8 8 0 0 1 16 0',
@@ -198,6 +199,16 @@
       haptic_feet:'M26 13h10v22l11 6v7H22V23z M27 42h2 M34 42h2 M41 42h2',
       haptic_face:'M14 26h36v9a7 7 0 0 1-7 7H21a7 7 0 0 1-7-7z M21 34h2 M31 34h2 M41 34h2',
       haptic_glove:'M24 48V31l-5-8 M24 31V17 M30 30V13 M36 30V15 M42 32V21 M24 48h16l2-16 M24 42h18',
+      // The Bracer's Controls actions (BRACER_RUN).
+      play_pause:'M18 21v22l15-11z M40 21v22 M47 21v22',
+      next_track:'M16 21v22l14-11z M30 21v22l14-11z M48 21v22',
+      previous_track:'M48 21v22L34 32z M34 21v22L20 32z M16 21v22',
+      camera:'M14 23h9l3-5h12l3 5h9v23H14z M32 27a7 7 0 1 1 0 14a7 7 0 1 1 0-14z',
+      recenter:'M32 18a14 14 0 1 1 0 28a14 14 0 1 1 0-28z M32 29a3 3 0 1 1 0 6a3 3 0 1 1 0-6z M32 11v7 M32 46v7 M11 32h7 M46 32h7',
+      graph:'M15 47h34 M17 41l9-11 7 6 13-16 M40 20h6v6',
+      brightness:'M32 24a8 8 0 1 1 0 16a8 8 0 1 1 0-16z M32 13v5 M32 46v5 M13 32h5 M46 32h5 M18.6 18.6l3.5 3.5 M41.9 41.9l3.5 3.5 M45.4 18.6l-3.5 3.5 M22.1 41.9l-3.5 3.5',
+      visor:'M12 26c6-5 13-7 20-7s14 2 20 7v9c-4 6-9 8-14 8l-6-6-6 6c-5 0-10-2-14-8z',
+      terminal:'M14 18h36v28H14z M21 27l7 5-7 5 M31 39h12',
     };
     if (kind === 'gear') {
       // A simple eight-tooth silhouette reads clearly at the header's small size.

@@ -89,6 +89,13 @@
   #framework-main.fw-bracer-view .fw-rail,#framework-main.fw-visor-view .fw-rail,#framework-main.fw-arrangement-view .fw-rail{display:none}
   #framework-main .fw-visor-map{display:block;width:100%;height:auto;margin:2px 0 6px}
   #framework-main .fw-visor-map text{font-family:inherit}
+  #framework-main .fw-visor-key{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:12px;color:var(--fw-inactive)}
+  #framework-main .fw-visor-key-item{display:inline-flex;align-items:center;gap:6px}
+  #framework-main .fw-visor-key-mark{display:inline-block;width:18px;height:10px;border-radius:3px}
+  #framework-main .fw-visor-key-mark.fw-key-edge{border:1.5px dashed var(--fw-accent)}
+  #framework-main .fw-visor-key-mark.fw-key-grid{background:linear-gradient(90deg,transparent 45%,var(--fw-border) 45% 55%,transparent 55%),
+    linear-gradient(0deg,transparent 40%,var(--fw-border) 40% 60%,transparent 60%);opacity:.7}
+  #framework-main .fw-visor-key-mark.fw-key-look{border:1px dashed var(--fw-text);background:color-mix(in srgb,var(--fw-accent) 14%,transparent)}
   #framework-main .fw-desk-map{display:block;width:100%;height:auto;max-height:340px;margin:6px 0 2px;touch-action:none;user-select:none}
   #framework-main.fw-arrangement-view .fw-desk-map{max-height:none;margin-top:0}
   #framework-main.fw-arrangement-view .fw-content{overflow:hidden;padding-bottom:16px}
@@ -122,6 +129,32 @@
   #framework-main .fw-cuff-map .fw-cuff-cell.fw-drop{border:2px solid #5aeba4;background:#5aeba422}
   #framework-main .fw-cuff-map .fw-cuff-cell.fw-swap{border:2px solid var(--fw-accent-blue);background:color-mix(in srgb,var(--fw-accent-blue) 18%,transparent)}
   #framework-main .fw-cuff-map .fw-cuff-cell.fw-blocked{border:2px solid #ff7878;background:#ff787822}
+  #framework-main .fw-cuff-map .fw-cuff-cell:not(.fw-filled):hover::after,#framework-main .fw-cuff-map .fw-cuff-cell.fw-target::after{content:'+';
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--fw-accent);font-size:20px;line-height:1;pointer-events:none}
+  #framework-main .fw-cuff-map .fw-cuff-cell.fw-movable:hover::after{content:'↧'}
+  #framework-main .fw-cuff-map .fw-cuff-cell.fw-target{border:2px solid var(--fw-accent);background:color-mix(in srgb,var(--fw-accent) 14%,transparent)}
+  #framework-main .fw-cuff-drawer{grid-column:1 / -1;touch-action:auto;user-select:text;margin:2px 0 6px;padding:10px 12px;
+    border:1px solid var(--fw-accent);border-radius:12px;background:color-mix(in srgb,var(--fw-accent) 7%,var(--fw-surface))}
+  #framework-main .fw-cuff-drawer .fw-block{margin:0}
+  #framework-main .fw-cuff-drawer .fw-set{padding-left:0;padding-right:0;border:0}
+  #framework-main .fw-cuff-drawer-head{display:flex;align-items:center;gap:10px}
+  #framework-main .fw-cuff-drawer-head>.fw-symbol{width:36px;height:36px;flex:none}
+  #framework-main .fw-cuff-drawer-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  #framework-main .fw-cuff-section{margin:10px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fw-inactive)}
+  #framework-main .fw-cuff-new .fw-symbol{opacity:.85}
+  #framework-main .fw-cuff-command{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  #framework-main .fw-cuff-command input{flex:1 1 12em;min-width:0}
+  #framework-main .fw-cuff-notice:empty{display:none}
+  #framework-main .fw-bracer-arms-row{border-bottom:0}
+  #framework-main .fw-bracer-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:10px;width:100%;margin-top:8px}
+  #framework-main .fw-bracer-arm-tile{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border:1px solid var(--fw-border);
+    border-radius:12px;background:var(--fw-surface)}
+  #framework-main .fw-bracer-arm-tile.fw-selected{border:2px solid var(--fw-accent);padding:3px 11px 3px 3px;background:color-mix(in srgb,var(--fw-accent) 12%,var(--fw-surface))}
+  #framework-main .fw-bracer-arm-tile .fw-bracer-arm-pick{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+    padding:8px 10px;border:0;background:transparent;box-shadow:none;text-align:left}
+  #framework-main .fw-bracer-arm-name{font-weight:700;font-size:15px}
+  #framework-main .fw-bracer-arm-state{font-size:12px;color:var(--fw-inactive)}
+  #framework-main .fw-bracer-arm-tile.fw-selected .fw-bracer-arm-state{color:var(--fw-accent)}
   #framework-main .fw-cuff-tray{display:flex;flex-wrap:wrap;gap:6px}
   #framework-main .fw-cuff-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px}
   #framework-main .fw-cuff-chip .fw-symbol{width:26px;height:26px}
@@ -612,8 +645,7 @@
   #framework-main .fw-fold{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:28px;
     margin:0 -4px 0 -6px;padding:0;min-width:0;min-height:0;border:0;border-radius:6px;background:transparent;color:var(--fw-accent)}
   #framework-main button.fw-fold:hover{background:var(--fw-control-hover)}
-  #framework-main button.fw-fold .fw-chevron{width:8px;height:8px;margin:0 2px 0 0;opacity:1}
-  #framework-main button.fw-fold .fw-chevron.fw-open{margin:-4px 0 0}
+  #framework-main button.fw-fold .fw-chevron{width:12px;height:12px;margin:0;opacity:1}
   #framework-main .fw-fold-text{cursor:pointer}
   #framework-main .fw-subsettings{background:color-mix(in srgb,var(--fw-surface) 70%,transparent);
     box-shadow:inset 3px 0 0 var(--fw-accent-soft)}
@@ -695,11 +727,24 @@
     text-align:left}
   #framework-main button.fw-dropdown[aria-expanded="true"],#framework-main button.fw-picker-toggle[aria-expanded="true"]{
     border-color:var(--fw-accent)}
-  #framework-main .fw-chevron{flex:none;display:inline-block;width:7px;height:7px;margin:-3px 3px 0 auto;border:solid currentColor;
-    border-width:0 2px 2px 0;opacity:.85;transform:rotate(45deg);transition:transform .15s ease,margin .15s ease}
-  #framework-main .fw-chevron.fw-open{transform:rotate(-135deg);margin-top:3px}
-  #framework-main .fw-chevron.fw-chevron-side{margin:0 4px 0 0;transform:rotate(-45deg)}
-  #framework-main .fw-chevron.fw-chevron-side.fw-open{transform:rotate(45deg);margin:-3px 4px 0 0}
+  /* A chevron is drawn centred in its own square (a masked SVG in the text colour), so it stays
+     centred in its button however it is turned: down, up when open; a side one right, down open. */
+  #framework-main .fw-chevron{flex:none;display:inline-block;width:12px;height:12px;margin:0 2px 0 auto;background:currentColor;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75 9.5 4.25' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.25 6 7.75 9.5 4.25' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100% no-repeat;opacity:.9;transition:transform .15s ease}
+  #framework-main .fw-chevron.fw-open{transform:rotate(180deg)}
+  #framework-main .fw-chevron.fw-chevron-side{margin:0 4px 0 0;transform:rotate(-90deg)}
+  #framework-main .fw-chevron.fw-chevron-side.fw-open{transform:none}
+  /* Monitors' list: a line per monitor (chosen: an accent edge), its star and trash can at the right. */
+  #framework-main .fw-monitor-row{padding:4px 8px 4px 4px;min-height:58px}
+  #framework-main .fw-monitor-row.fw-on{box-shadow:inset 3px 0 0 var(--fw-accent);background:color-mix(in srgb,var(--fw-selected) 55%,transparent)}
+  #framework-main .fw-monitor-row>.fw-set-text{padding:6px 8px}
+  #framework-main button.fw-monitor-pick{flex:1;min-width:0;display:flex;align-items:center;min-height:48px;padding:5px 8px;
+    border:0;background:transparent;text-align:left;border-radius:8px}
+  #framework-main button.fw-monitor-pick .fw-set-label{font-size:15.5px}
+  #framework-main .fw-monitor-row .fw-set-control{gap:2px}
+  #framework-main .fw-monitor-row button.fw-symbol-button{width:40px;min-width:40px;height:40px;min-height:40px}
+  #framework-main .fw-monitor-row .fw-symbol{width:30px;height:30px}
+  #framework-main button.fw-compact-action{min-height:36px;padding:5px 12px;font-size:14px}
   #framework-main .fw-block .fw-movie-options{max-height:240px}
   #framework-main .fw-set-control .fw-pill{font-size:13.5px}
   #framework-main .fw-legal{max-height:420px;font-size:.85em}

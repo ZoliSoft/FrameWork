@@ -140,11 +140,11 @@
       Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
     if (key === wristRailKey) return wristRailJson;
     wristRailKey = key;
-    return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(target => WRIST_GLYPHS[target]).map(target => {
-      let svg = new XMLSerializer().serializeToString(glyph(WRIST_GLYPHS[target]));
+    return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(bracerKnown).map(target => {
+      let svg = new XMLSerializer().serializeToString(glyph(bracerGlyph(target)));
       svg = svg.replace(/var\(--fw-surface\)/g, 'FWSURFACE')
         .replace(/var\((--fw-accent-blue|--fw-accent|--fw-surface-raised)\)/g, (_, name) => colours[name]);
-      return {page:target, enabled:BRACER_QUICK[target]?true:WRIST_ENABLED[target](), svg};
+      return {page:target, enabled:bracerInstant(target)||!WRIST_ENABLED[target]?true:WRIST_ENABLED[target](), svg};
     }));
   }
   const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,

@@ -151,7 +151,7 @@
   function bracerPress(next) {
     clearTimeout(bracerIdle); bracerIdle = 0;
     if ('open' in next) { bracerOpen = next.open; if (!next.open) bracerModule = ''; }
-    if ('page' in next && !BRACER_QUICK[next.page] && next.page!=='accessibility') { bracerModule = next.page; if (next.page) bracerOpen = true; }
+    if ('page' in next && !bracerInstant(next.page) && next.page!=='accessibility') { bracerModule = next.page; if (next.page) bracerOpen = true; }
     bracerSync();
     const live = bracerLive();
     if (bracerMirror && live?.on) {
@@ -239,7 +239,7 @@
     const host = panelControls();
     if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
     if (!host?.wristSettings || typeof host.wrist !== 'function') {
-      if(bracerSelection==='secondary'){group('Arms',bracerChooser);block(node('p','The secondary Bracer needs the updated Frame runtime.','fw-muted'));return;}
+      if(bracerSelection==='secondary'){group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime.','fw-muted'));return;}
       statusBanner('off', 'The Bracer needs the native panel', 'Install FrameWork 1.0.22 or newer on the Frame, with its native panel.');
       return;
     }
@@ -257,11 +257,11 @@
     }
     bracerLiveKey = liveKey;
     if(!desktopControls){
-    if (wrist.on === false) statusBanner('off', 'The Bracer is off', 'Turn on Bracer Button below.');
+    if (wrist.on === false) statusBanner('off', `The ${hand === 'right' ? 'Right' : 'Left'} Bracer is off`, 'Turn it on under Enable Bracers.');
     else if (!live) statusBanner('off', 'SteamVR is not running on the Frame', 'The preview and settings work now; the headset follows once SteamVR runs.');
     else if (!live.tracked) statusBanner('warn', `The ${hand} controller is not tracked`, 'Turn it on, or bring it into view.');
     else statusBanner('good', live.shown ? 'Showing on your wrist now' : `On your ${hand} wrist`,
-      live.module ? `${BRACER_NAMES[live.module] || live.module} is open` + (live.panel ? ' on its panel.' : '; turn your wrist toward you to see it.') :
+      live.module ? `${bracerName(live.module)} is open` + (live.panel ? ' on its panel.' : '; turn your wrist toward you to see it.') :
         live.open ? 'Its arm buttons are out.' : 'Turn your wrist toward you to see it.');
     }
     if (wrist.on !== false && window.FrameWorkDesktop && !desktopControls) {

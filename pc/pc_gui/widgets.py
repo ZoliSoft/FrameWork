@@ -4,7 +4,7 @@ from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSignalBlocker, 
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+                               QSizePolicy, QTabBar, QVBoxLayout, QWidget)
 from customization import CLASSIC_COLORS
 
 
@@ -47,10 +47,18 @@ ACTION_PATHS = {
                   '<path d="M16 14v9m-4.5-4.5h9"/>',
     'trash': '<path d="M7 9h18M11 9V6h10v3m-12 0 1 17h12l1-17M14 14v8m4-8v8"/>',
     'search': '<circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/>',
+    # Chevrons centred on the box's middle, so they sit centred in their buttons whichever way they point.
+    'chevron_down': '<path d="M9.5 12.75 16 19.25l6.5-6.5"/>',
+    'chevron_right': '<path d="M12.75 9.5 19.25 16l-6.5 6.5"/>',
+    'chevron_left': '<path d="M19.25 9.5 12.75 16l6.5 6.5"/>',
     # The shared UI's lock and unlock (ui/03-widgets.js, drawn in 64 units), at the same size here.
     'lock': '<g transform="translate(-9.6 -8.6) scale(.8)"><path d="M24 29V24a8 8 0 0 1 16 0v5 M22 29h20v17H22z M32 36v5"/></g>',
     'unlock': '<g transform="translate(-9.6 -8.6) scale(.8)"><path d="M24 29V24a8 8 0 0 1 15-4 M22 29h20v17H22z M32 36v5"/></g>',
 }
+
+
+# Symbol buttons drawn in the theme's accent; the rest in its text colour.
+ACCENT_ICONS = ('refresh', 'lock', 'chevron_left', 'chevron_right')
 
 
 def action_icon(name, color):
@@ -118,6 +126,42 @@ class SegmentedBattery(QWidget):
                 painter.restore()
             painter.setPen(QPen(QColor(self.colors['border']), 1))
             painter.drawPath(shape)
+        painter.end()
+
+
+class SeparatedTabBar(QTabBar):
+    """The PC app's tab buttons (its tabs, Systems' parts, Settings' two): each outlined in the
+    theme (the stylesheet), with a short line in the theme's colour between neighbours."""
+    def __init__(self, parent=None, objectName=''):
+        super().__init__(parent)
+        if objectName:
+            self.setObjectName(objectName)
+        self.setDrawBase(False)   # Qt's line along the bar: each tab has its own outline
+        self.separator_color = QColor('#7050b8')
+
+    def set_separator_color(self, color):
+        self.separator_color = QColor(color)
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.count() < 2:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(self.separator_color)
+        pen.setWidthF(1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        for index in range(self.count() - 1):
+            left, right = self.tabRect(index), self.tabRect(index + 1)
+            if right.left() < left.right():
+                continue  # moved past each other while a tab is dragged
+            x = (left.right() + right.left() + 1) / 2
+            # The tabs' margins: the line stands in the gap, as tall as a tab's middle part.
+            middle = left.center().y() - 3
+            reach = max(6, left.height() * 0.24)
+            painter.drawLine(QPointF(x, middle - reach), QPointF(x, middle + reach))
         painter.end()
 
 
@@ -303,8 +347,11 @@ class MovableCard(QFrame):
         self.handle.installEventFilter(self)
         header_row = QHBoxLayout()
         header_row.setSpacing(7)
-        self.chevron = QPushButton('⌄', objectName='cardChevron')
-        self.chevron.setFixedSize(27, 27)
+        self.chevron = QPushButton(objectName='cardChevron')
+        self.chevron.setFixedSize(28, 28)
+        self.chevron.setIconSize(QSize(22, 22))
+        self.chevron_color = '#a675ff'
+        self.chevron.setIcon(action_icon('chevron_down', self.chevron_color))
         self.chevron.setToolTip('Collapse card')
         self.chevron.setAccessibleName('Collapse ' + title)
         self.chevron.clicked.connect(self.toggle_collapse)
@@ -362,7 +409,7 @@ class MovableCard(QFrame):
         self.collapsed = bool(collapsed)
         self.body.setVisible(not self.collapsed)
         self.divider.setVisible(not self.collapsed)
-        self.chevron.setText('›' if self.collapsed else '⌄')
+        self.chevron.setIcon(action_icon('chevron_right' if self.collapsed else 'chevron_down', self.chevron_color))
         self.chevron.setToolTip(('Expand' if self.collapsed else 'Collapse') + ' card')
         self.chevron.setAccessibleName(('Expand ' if self.collapsed else 'Collapse ') + self.title)
         self.resize_handle.setVisible(not self.collapsed)
@@ -370,6 +417,11 @@ class MovableCard(QFrame):
             self.overview_board.reflow()
         if save and self.collapse_changed:
             self.collapse_changed()
+
+    def set_chevron_color(self, color):
+        """The theme's accent for the collapse chevron (ThemeMixin.apply_theme)."""
+        self.chevron_color = color
+        self.chevron.setIcon(action_icon('chevron_right' if self.collapsed else 'chevron_down', color))
 
     def toggle_collapse(self):
         self.set_collapsed(not self.collapsed)

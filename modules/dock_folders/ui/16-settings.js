@@ -31,21 +31,31 @@
     setting(label, stepControl(label, value.toFixed(1) + ' cm', () => set(value - 0.5), () => set(value + 0.5),
       {lessLabel:'smaller', moreLabel:'larger', canLess:value > 0, canMore:value < 15}));
   }
-  // The Command Bar: its own feature (Settings → Command Bar in the headset; Frame Controls →
-  // Command Bar on the PC): on or off, its sizes and items, and where it docks.
+  // The Command Bar: its own feature (Settings → Command Bar in the headset; Systems → Bar on the
+  // PC): on or off at the top, then as the Bracers' are, three tabs. Buttons: what it shows. Fit:
+  // its sizes and where it docks. Behavior: how it shares the bar with Steam.
   function renderBarSettings(panelHost) {
     leadGroup('Command Bar', () => {
       switchSetting('Command Bar', stripEnabled(), enabled => request('set_module_enabled', {module_id:'control_strip', enabled}),
         {aria:'Enable Command Bar module', hint:'Status and quick controls above the panel.'});
-      if (!stripEnabled()) return;
-      switchSetting('Hide Migrated System Tools', snapshot.config.modules.control_strip?.hide_tray !== false,
-        enabled => request('set_strip_hide_tray', {enabled}), {hint:"Hides Steam's own taskbar icons for the items the bar shows."});
-      setting('Clock Size', sizeControl('clock', clockSize(), size => request('set_clock_size', {size}), 'fwClockSize'),
-        '', {group:'Clock Size'});
-      setting('Battery Size', sizeControl('battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize'),
-        '', {group:'Battery Size'});
     });
     if (!stripEnabled()) return;
+    const section = subnav('bar', 'Command Bar sections', [['buttons', 'Buttons'], ['fit', 'Fit'], ['behavior', 'Behavior']]);
+    if (section === 'behavior') {
+      group('Steam’s Own Bar', () => switchSetting('Hide Migrated System Tools', snapshot.config.modules.control_strip?.hide_tray !== false,
+        enabled => request('set_strip_hide_tray', {enabled}), {hint:"Hides Steam's own taskbar icons for the items the bar shows."}));
+      return;
+    }
+    if (section === 'fit') {
+      group('Sizes', () => {
+        setting('Clock Size', sizeControl('clock', clockSize(), size => request('set_clock_size', {size}), 'fwClockSize'),
+          '', {group:'Clock Size'});
+        setting('Battery Size', sizeControl('battery', batterySize(), size => request('set_battery_size', {size}), 'fwBatterySize'),
+          '', {group:'Battery Size'});
+      });
+      if (panelHost) renderBarDocking(panelHost);
+      return;
+    }
     group('Command Bar Items', () => {
       switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
         ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
@@ -53,8 +63,8 @@
         .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
           {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
     });
-    if (!panelHost) return;
-    const native = panelHost;
+  }
+  function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
       // A Command Bar docked above the window can span the window's whole width (room for more controls).
@@ -146,17 +156,21 @@
     const visor = snapshot?.visor;
     if (!visor) { statusBanner('off', 'Visor unavailable', 'Update FrameWork on the Frame to use the Visor.'); return; }
     const off = !visor.enabled, chord = visor.chord || {buttons:[], hold_ms:2000};
+    // On or off at the top; then, as the Bracers' are, three tabs. Modules: what it shows and
+    // where. Fit: how far out and how wide. Behavior: the chord that turns interaction on, and Look.
     leadGroup('Visor', () => {
       switchSetting('Visor', visor.enabled, enabled => setVisor({enabled}), {aria:'Visor',
-        hint:'FrameWork held in view. Hold the button chord below to use it.'});
+        hint:'FrameWork held in view. Hold the button chord (under Behavior) to use it.'});
       if (!off && visor.armed) block(node('p', 'Interaction is on now.', 'fw-muted'));
-      // Moving modules: the lock (in the PC app, the one in the VR Preview's header).
-      if (!off && !desktopControls) setting('Move Modules', editLock(visor.unlocked === true, 'Visor modules',
-        () => request('visor_unlock', {on:visor.unlocked !== true})), 'Unlock to show every module: point at one, hold the trigger and move it.');
-      setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
-        distance => setVisor({distance}), off));
     });
-    group('Visor Edges', () => {
+    const section = subnav('visor', 'Visor sections', [['modules', 'Modules'], ['fit', 'Fit'], ['behavior', 'Behavior']]);
+    if (section === 'fit') {
+      group('Placement', () => {
+        setting('Distance', slideControl('Visor distance', 0.5, 2, 0.1, visor.distance, value => value.toFixed(1) + ' m',
+          distance => setVisor({distance}), off));
+      });
+    }
+    if (section === 'fit') group('Visor Edges', () => {
       const edges = visor.edges || {side:30, top:20, bottom:20};
       const degrees = value => value + '°';
       setting('Sides', slideControl('Visor side edges', 10, 60, 1, edges.side ?? 30, degrees,
@@ -166,8 +180,9 @@
       setting('Bottom', slideControl('Visor bottom edge', 5, 50, 1, edges.bottom ?? 20, degrees,
         bottom => setVisor({edges:{bottom}}), off));
     }, 'Degrees from the middle of view');
+    if (section === 'fit') return;
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
-    group('Look', () => {
+    if (section === 'behavior') group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
       block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
       // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
@@ -207,7 +222,7 @@
         value => value.toFixed(1) + ' s', value => setVisor({look:{linger_ms:Math.round(value * 10) * 100}}), off),
         'How long it stays after you look away.');
     });
-    group('Button Chord', () => {
+    if (section === 'behavior') group('Button Chord', () => {
       setting('Buttons', action(bindingChord ? 'Listening…' : 'Bind', bindVisorChord, '', off || frameOffline || bindingChord),
         bindingChord ? 'Press the controller buttons together, then release them.' :
         (chord.buttons || []).map(visorButtonName).join(' + '));
@@ -218,9 +233,13 @@
         value => value === 0 ? 'Never' : value + ' s', idle_seconds => setVisor({idle_seconds}), off),
         'Unused this long, the controllers go back to the game.');
     }, 'Turns interaction on and off');
+    if (section === 'behavior') return;
     // Every module as one row (its switch, and what it shows when on); while on, its options open
     // under it, folded away with the chevron left of its name (as the Dashboard's cards fold).
     group('Modules', () => {
+      // Moving modules: the lock (in the PC app, the one in the VR Preview's header).
+      if (!desktopControls) setting('Move Modules', editLock(visor.unlocked === true, 'Visor modules',
+        () => request('visor_unlock', {on:visor.unlocked !== true}), off), 'Unlock to show every module: point at one, hold the trigger and move it.');
       for (const [item, label, hint, slots] of VISOR_ITEMS) {
         // (An older FrameWork on the Frame has no such card.)
         if (VISOR_CARDS.includes(item) && !visor.items?.[item]) continue;
@@ -556,32 +575,31 @@
     };
     const points = corners => corners.map(([x, y]) => `${(x * U).toFixed(2)},${(-y * U).toFixed(2)}`).join(' ');
     append(svg, svgNode('rect', {x:left, y:top, width, height, rx:10, fill:'var(--fw-surface-raised)'}));
-    // Every 10 degrees from the middle, faintly, numbered along the top and left; the middle as a cross.
+    // A faint line every 10 degrees from the middle of view (unnumbered: the key under the map
+    // says so), the middle's two lines a little stronger, and a ring where you look straight ahead.
     const grid = {stroke:'var(--fw-border)', 'stroke-width':0.5, 'stroke-opacity':0.3};
-    // (No number next to an edge: the edge has its own.)
-    const clear = (v, ...edges) => edges.every(e => Math.abs(v - e) > 7);
     for (let a = -60; a <= 60; a += 10) {
-      const x = visorTan(a) * U, y = -visorTan(a) * U;
-      if (a && x > left + 6 && x < left + width - 6) {
-        svg.appendChild(svgNode('line', {x1:x, y1:top, x2:x, y2:top + height, ...grid}));
-        if (clear(x, -tans.side * U, tans.side * U, left + 10))
-          svg.appendChild(text(x, top + 6, Math.abs(a) + '°', {'font-size':5.5, fill:'var(--fw-inactive)'}));
-      }
-      if (a && y > top + 6 && y < top + height - 6) {
-        svg.appendChild(svgNode('line', {x1:left, y1:y, x2:left + width, y2:y, ...grid}));
-        if (clear(y, -tans.top * U, tans.bottom * U, top + 6, 0))
-          svg.appendChild(text(left + 7, y, Math.abs(a) + '°', {'font-size':5.5, fill:'var(--fw-inactive)'}));
-      }
+      const x = visorTan(a) * U, y = -visorTan(a) * U, axis = a === 0 ? {'stroke-opacity':0.6, 'stroke-dasharray':'1.5 1.5'} : {};
+      if (x > left + 2 && x < left + width - 2) svg.appendChild(svgNode('line', {x1:x, y1:top, x2:x, y2:top + height, ...grid, ...axis}));
+      if (y > top + 2 && y < top + height - 2) svg.appendChild(svgNode('line', {x1:left, y1:y, x2:left + width, y2:y, ...grid, ...axis}));
     }
-    append(svg, svgNode('line', {x1:-3, y1:0, x2:3, y2:0, stroke:'var(--fw-inactive)', 'stroke-width':0.6}),
-      svgNode('line', {x1:0, y1:-3, x2:0, y2:3, stroke:'var(--fw-inactive)', 'stroke-width':0.6}));
-    // The edges: the frame the headset shows.
+    append(svg, svgNode('circle', {cx:0, cy:0, r:2.2, fill:'none', stroke:'var(--fw-inactive)', 'stroke-width':0.6}));
+    // The edges: the frame the headset shows, each side's angle on a tag over its middle.
     append(svg, svgNode('rect', {x:-tans.side * U, y:-tans.top * U, width:2 * tans.side * U, height:(tans.top + tans.bottom) * U, rx:4,
-      fill:'none', stroke:'var(--fw-accent)', 'stroke-width':0.9, 'stroke-dasharray':'6 4'}),
-      text(tans.side * U + 2, 0, edges.side + '°', {'text-anchor':'start', fill:'var(--fw-accent)'}),
-      text(-tans.side * U - 2, 0, edges.side + '°', {'text-anchor':'end', fill:'var(--fw-accent)'}),
-      text(0, -tans.top * U - 5, edges.top + '°', {fill:'var(--fw-accent)'}),
-      text(0, tans.bottom * U + 5.5, edges.bottom + '°', {fill:'var(--fw-accent)'}));
+      fill:'none', stroke:'var(--fw-accent)', 'stroke-width':0.9, 'stroke-dasharray':'6 4'}));
+    const edgeTags = [];
+    const tag = (x, y, words, label) => {
+      const w = words.length * 3.3 + 5, h = 7.5;
+      edgeTags.push([x - w / 2, y - h / 2, x + w / 2, y + h / 2, '']);
+      const g = svgNode('g', {'data-fw-visor-edge':label});
+      g.appendChild(svgNode('title')).textContent = label;
+      append(svg, append(g, svgNode('rect', {x:x - w / 2, y:y - h / 2, width:w, height:h, rx:3.75, fill:'var(--fw-surface-raised)',
+        stroke:'var(--fw-accent)', 'stroke-width':0.6}), text(x, y + 0.3, words, {'font-size':5, fill:'var(--fw-accent)', 'font-weight':600})));
+    };
+    tag(0, -tans.top * U, '↑ ' + edges.top + '°', `Top edge: ${edges.top}° above the middle of view`);
+    tag(0, tans.bottom * U, '↓ ' + edges.bottom + '°', `Bottom edge: ${edges.bottom}° below the middle of view`);
+    tag(-tans.side * U, 0, '← ' + edges.side + '°', `Left edge: ${edges.side}° left of the middle of view`);
+    tag(tans.side * U, 0, edges.side + '° →', `Right edge: ${edges.side}° right of the middle of view`);
     // The plane under the pointer.
     const pointerAt = event => {
       const r = svg.getBoundingClientRect(), w = r.right - r.left, h = r.bottom - r.top;
@@ -711,7 +729,7 @@
     // A label that would lie over another module's picture (or another label) goes to the row's
     // other side, or is left off: the picture says what it is, and hovering names it.
     const labelKey = box => box.place === 'free' ? 'free:' + box.item : box.place;
-    const taken = boxes.map(b => [b.box[0] * U, -b.box[3] * U, b.box[1] * U, -b.box[2] * U, b.item]);
+    const taken = [...boxes.map(b => [b.box[0] * U, -b.box[3] * U, b.box[1] * U, -b.box[2] * U, b.item]), ...edgeTags];
     const size = 4.8;
     for (const key of new Set(boxes.map(labelKey))) {
       const row = boxes.filter(box => labelKey(box) === key), place = row[0].place, own = new Set(row.map(b => b.item));
@@ -730,6 +748,10 @@
         stroke:'var(--fw-surface-raised)', 'stroke-width':1.6, 'stroke-linejoin':'round', 'paint-order':'stroke'}));
     }
     block(svg);
+    // What the map's marks mean.
+    const key = (cls, words) => append(node('span', null, 'fw-visor-key-item'), node('span', null, 'fw-visor-key-mark ' + cls), node('span', words));
+    block(append(node('div', null, 'fw-visor-key'), key('fw-key-edge', 'Visor edges: degrees from the middle of view'),
+      key('fw-key-grid', 'Grid: every 10°'), ...(boxes.some(b => items[b.item]?.show === 'look') ? [key('fw-key-look', 'Look zone')] : [])));
   }
   // Settings → Updates (in the headset): FrameWork updating itself from GitHub, with no PC needed
   // (framework/frame_updates.py). Its steps run on the Frame; this asks how they are going every two
@@ -837,11 +859,35 @@
       });
       renderVrSettings();
     }else if(tab==='panel'){
-      // One pane, like the Command Bar's and the Bracers': how the panel looks, how it docks, its apps.
-      leadGroup('Panel Appearance', () => {
-        setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
-          'fwIconSize'), '', {group:'Icon Size'});
-        if (panelHost) {
+      // As the Bracers' are, three tabs. Buttons: the modules its rail offers, their icons and
+      // order. Fit: its text size and how it docks. Behavior: how it shares the view with Steam.
+      const section=subnav('panel','Panel sections',[['buttons','Buttons'],['fit','Fit'],['behavior','Behavior']]);
+      if(section==='buttons'){
+        // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
+        // only there while it is on).
+        group('Modules', () => switchGrid([
+          ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
+          ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
+          ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
+          ['customization', 'Customization', customizationEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
+        ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`}])));
+        group('Icons and Order', () => {
+          setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
+            'fwIconSize'), '', {group:'Icon Size'});
+          if (window.FrameWorkDesktop) {
+            block(node('p', 'Use the padlock in the VR Preview’s header to unlock the layout, then drag module buttons into order. Settings stays at the end.',
+              'fw-muted'));
+          } else if (appsEnabled()) {
+            block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
+              'fw-muted'));
+          } else {
+            setting('Layout Lock', layoutLockButton(), '',
+              {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
+          }
+        });
+      }else if(section==='fit'){
+        if (panelHost) group('Text', () => {
           // The panel's text magnification (kept by the native panel with its size and position).
           const native = panelHost;
           const level = typeof native.zoomLevel === 'number' ? native.zoomLevel : 0;
@@ -850,54 +896,41 @@
             if (native.zoomTo) native.zoomTo(TEXT_SIZES[size]);
             else if (level > 0) native.zoom?.(TEXT_SIZES[size] / level);
           }, 'fwTextSize'), '', {group:'Text Size'});
-        }
-        switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
-          enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
-            hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
-        if (appsEnabled()) {
-          block(node('p', 'In Apps, use the padlock next to + to unlock the layout, then drag module buttons into order. Settings stays at the end.',
-            'fw-muted'));
-        } else {
-          setting('Layout Lock', layoutLockButton(), '',
-            {group:'Layout Lock', hint:'Unlock the layout to drag module buttons into order. Settings stays at the end.'});
-        }
-      });
-      group('Docking', () => {
-        // Space between the active window and the docked panel.
-        gapSetting('dock_gap', 'Panel Gap');
-        if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
-        block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
-          'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
-          'docking is in its own settings.', 'fw-muted'));
-      });
-      group('Apps', () => {
-        switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
-          {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
-        const ignored = dock().ignored_apps || [];
-        const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
-        toggle.setAttribute('aria-label', 'Ignored Apps');
-        toggle.setAttribute('aria-expanded', String(ignoredOpen));
-        append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
-        setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
-        if (ignoredOpen) {
-          const body = block();
-          if (!ignored.length) body.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
-          for (const item of ignored) {
-            const restore = action('Restore', async () => { await request('restore_app', {key:item.key}); }, 'fw-restore');
-            restore.setAttribute('aria-label', 'Restore ' + item.label);
-            body.appendChild(append(node('div', null, 'fw-ignored-row'), node('span', item.label), restore));
+        });
+        group('Docking', () => {
+          // Space between the active window and the docked panel.
+          gapSetting('dock_gap', 'Panel Gap');
+          if (panelHost) actions(action('Reset Panel', () => panelHost.reset()));
+          block(node('p', panelHost?.remote ? 'These change the panel in the headset; dock it there by dropping it beside ' +
+            'the window.' : "Dock by dropping the panel beside the window's left or right edge. The Command Bar's " +
+            'docking is in its own settings.', 'fw-muted'));
+        });
+      }else{
+        group('Steam', () => {
+          switchSetting('Hide Over PC Tabs', dock().hide_over_pc_tabs !== false,
+            enabled => request('set_hide_over_pc_tabs', {enabled}), {aria:'Hide over the PC tabs',
+              hint:'While streaming, they step aside on the PC’s Desktop, Library and Settings tabs.'});
+        });
+        group('Apps', () => {
+          switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
+            {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
+          const ignored = dock().ignored_apps || [];
+          const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
+          toggle.setAttribute('aria-label', 'Ignored Apps');
+          toggle.setAttribute('aria-expanded', String(ignoredOpen));
+          append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
+          setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
+          if (ignoredOpen) {
+            const body = block();
+            if (!ignored.length) body.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
+            for (const item of ignored) {
+              const restore = action('Restore', async () => { await request('restore_app', {key:item.key}); }, 'fw-restore');
+              restore.setAttribute('aria-label', 'Restore ' + item.label);
+              body.appendChild(append(node('div', null, 'fw-ignored-row'), node('span', item.label), restore));
+            }
           }
-        }
-      });
-      // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
-      // only there while it is on).
-      group('Modules', () => switchGrid([
-        ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
-        ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-        ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-        ['customization', 'Customization', customizationEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-      ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-        {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`}])));
+        });
+      }
     }else if(tab==='bar'){
       renderBarSettings(panelHost);
     }else if(tab==='visor'){

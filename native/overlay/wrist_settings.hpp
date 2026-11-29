@@ -14,6 +14,16 @@
 // Modules the arm can hold, by the page's names (main_ui.js openPage), in the order offered.
 const QStringList kQuickActions={"bracer_lock","bracer_home","panel_toggle"};
 const QStringList kRailPages = QStringList{"home", "cooling", "diagnostics", "devices", "controls", "screens", "customization", "tweaks", "manage", "accessibility"}+kQuickActions;
+// A button that runs one of Controls' actions (the user's commands too): `run:<action>`. Its press
+// goes to the service (WristMenu::runAction); its artwork comes from the page like the others'.
+bool runPage(const QString &key) {
+  static const QRegularExpression pattern("^run:(command:)?[a-z0-9_-]{1,32}$");
+  return pattern.match(key).hasMatch();
+}
+bool railPage(const QString &key) { return kRailPages.contains(key) || runPage(key); }
+// The artwork's upright: every button is turned this much more than its rotation settings say,
+// so that 0 stands it upright on the arm (before FrameWork 1.1.1, -180 did).
+constexpr float kButtonUpright = 180.f;
 
 vr::HmdMatrix34_t compose(const vr::HmdMatrix34_t &a, const vr::HmdMatrix34_t &b) {
   vr::HmdMatrix34_t r{};
@@ -54,7 +64,7 @@ struct WristSettings {
   // The four-arrow handle's rail: a face (0-7), or -1 for the Bottom-inner rail of this fit.
   int handleFace=-1;bool handleGuide=true;
   float handleAlong=.5f,handleOffset=.025f,handleRotation=0;
-  float rotation(const QString &key)const{const auto found=buttonRotations.find(key);return buttonRotation+(found==buttonRotations.end()?0:found->second);}
+  float rotation(const QString &key)const{const auto found=buttonRotations.find(key);return kButtonUpright+buttonRotation+(found==buttonRotations.end()?0:found->second);}
   bracer::Shape shape() const {return {bracerRadius,bracerLength,bracerScale,bracerFlare,std::max(double(railStep),std::max(double(size),double(railSize))*1.08)};}
   bracer::Spot spot(const QString &page) const {
     const double size=page=="framework"?this->size:railSize;
@@ -169,7 +179,7 @@ struct WristSettings {
       std::map<QString,float> next;bool valid=true;const auto rotations=o.value("buttonRotations").toObject();
       for(auto it=rotations.begin();it!=rotations.end();++it){const double angle=it.value().toDouble(NAN);
         if(it.key()=="bracer_move")continue;
-        if((it.key()!="framework" && !kRailPages.contains(it.key())) || !std::isfinite(angle) || std::abs(angle)>180){valid=false;break;}
+        if((it.key()!="framework" && !railPage(it.key())) || !std::isfinite(angle) || std::abs(angle)>180){valid=false;break;}
         next[it.key()]=float(angle);
       }if(valid)buttonRotations=next;
     }
@@ -181,7 +191,7 @@ struct WristSettings {
       for(auto it=spots.begin();it!=spots.end();++it){
         if(it.key()=="bracer_move")continue;
         const auto v=it.value().toObject();const double face=v.value("face").toDouble(-1),along=v.value("along").toDouble(-1),across=v.value("across").toDouble(NAN);
-        if((it.key()!="framework" && !kRailPages.contains(it.key())) || v.size()!=3 || !std::isfinite(face) || face!=std::floor(face) || face<0 || face>7 ||
+        if((it.key()!="framework" && !railPage(it.key())) || v.size()!=3 || !std::isfinite(face) || face!=std::floor(face) || face<0 || face>7 ||
            !std::isfinite(along) || along<0 || along>.6 || !std::isfinite(across) || std::abs(across)>.12){valid=false;break;}
         next[it.key()]={int(face),along,across};
       }
@@ -215,7 +225,7 @@ struct WristSettings {
       for (const QJsonValue &v : o.value("rail").toArray()) {
         const QString page = v.toString();
         if(page=="bracer_move")continue;
-        if (!kRailPages.contains(page) || pages.contains(page)) return;
+        if (!railPage(page) || pages.contains(page)) return;
         pages << page;
       }
       rail = pages;
@@ -244,7 +254,7 @@ struct WristSettings {
                   {"place", watch ? "watch" : "inner"}};
     QJsonObject spots;for(const auto &[key,p]:placements)spots[key]=QJsonObject{{"face",p.face},{"along",p.along},{"across",p.across}};
     o["placements"]=spots;
-    o["handleFace"]=handleFace;o["handleGuide"]=handleGuide;o["buttonSizingKnown"]=true;o["handleKnown"]=true;
+    o["handleFace"]=handleFace;o["handleGuide"]=handleGuide;o["buttonSizingKnown"]=true;o["handleKnown"]=true;o["rotationKnown"]=true;
     QJsonObject rotations;for(const auto &[key,angle]:buttonRotations)rotations[key]=angle;o["buttonRotations"]=rotations;
     if (!otherSide.isEmpty()) o.insert("otherSide", otherSide);
     if (!homes.isEmpty()) o.insert("homes", homes);

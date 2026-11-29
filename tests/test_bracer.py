@@ -68,6 +68,34 @@ class BracerSettingsTests(unittest.TestCase):
             self.assertEqual(worker.load_placement()['wristSecondary']['handleFace'],-1)
         with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
 
+    def test_button_rotation_is_upright_at_zero_after_one_migration(self):
+        # Saved before rotationKnown, the buttons stood upright at -180: that becomes 0, and any other
+        # angle chosen by hand keeps its look (half a turn less, as the helper now adds one).
+        for before,after in ((-180,0),(180,0),(90,-90),(-90,90),(0,0)):
+            with tempfile.TemporaryDirectory() as folder:
+                worker=OverlayWorker(SimpleNamespace(store=Store(Path(folder)/'layout.json'),sessions={}))
+                wrist={**DEFAULT_WRIST,'buttonRotation':before};wrist.pop('rotationKnown')
+                worker.placement_path().write_text(json.dumps({'width':.48,'right':0,'up':0,'ahead':.55,'wrist':wrist,'wristSecondary':wrist}))
+                migrated=worker.load_placement()
+                for arm in ('wrist','wristSecondary'):
+                    self.assertEqual(migrated[arm]['buttonRotation'],after,before)
+                    self.assertTrue(migrated[arm]['rotationKnown'])
+                worker.save_placement(migrated)
+                # Saved since: the angle is the user's and stays.
+                self.assertEqual(worker.load_placement()['wrist']['buttonRotation'],after)
+        self.assertTrue(DEFAULT_WRIST['rotationKnown'])
+
+    def test_rail_takes_controls_actions_and_your_own_commands(self):
+        value={'rail':['home','run:screenshot','run:command:open-steam'],
+               'placements':{'run:screenshot':{'face':2,'along':.3,'across':0}},
+               'buttonRotations':{'run:command:open-steam':45}}
+        self.assertEqual(valid_wrist(value)['rail'],value['rail'])
+        for invalid in ('run:','run:Screenshot','run:../x','run:command:','run:'+'a'*33,'screenshot','run:command:a b'):
+            self.assertIsNone(valid_wrist({'rail':['home',invalid]}),invalid)
+        many=['run:a%d'%index for index in range(17)]
+        self.assertIsNone(valid_wrist({'rail':many}),'at most 16 action buttons')
+        self.assertIsNotNone(valid_wrist({'rail':many[:16]}))
+
     def test_eight_faces_fit_ranges_and_independent_launcher(self):
         for face in range(8):
             value={'placements':{'home':{'face':face,'along':.2,'across':.003}},'bracerScale':1.5,

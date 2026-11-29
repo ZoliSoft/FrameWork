@@ -259,6 +259,17 @@ class PcGuiTests(unittest.TestCase):
         fake._widget_rpc.assert_not_called()
         Window._choose_fan_profile(fake, item, item.profile_picker.currentIndex())
         fake._widget_rpc.assert_called_once_with('use_cooling_profile', {'id': 'night'})
+        # As in the Cooling module: no unsaved Custom choice while a saved profile or a preset is in use,
+        # and one named Custom only while an unsaved custom curve is.
+        self.assertEqual(item.profile_picker.findData('custom'), -1)
+        fake.frame_config['modules']['cooling']['profile'] = 'balanced'
+        Window._update_dashboard_widgets(fake)
+        self.assertEqual(item.profile_picker.findData('custom'), -1)
+        self.assertEqual(item.profile_picker.currentText(), 'Balanced')
+        fake.frame_config['modules']['cooling'].update(profile='custom', active_profile='')
+        Window._update_dashboard_widgets(fake)
+        self.assertEqual(item.profile_picker.currentText(), 'Custom')
+        self.assertNotIn('unsaved', ' '.join(item.profile_picker.itemText(i) for i in range(item.profile_picker.count())).lower())
         item.close()
 
     def test_controls_widget_says_what_controls_is_doing(self):
@@ -330,21 +341,53 @@ class PcGuiTests(unittest.TestCase):
         self.assertLess(button.mapTo(loose, button.rect().topLeft()).y(), 110)
         board.close()
 
-    def test_pc_file_browser_can_move_from_transfer_to_content_parent(self):
-        fake = SimpleNamespace(pc_browser_root='/tmp/FrameWork', pc_relative='Transfer',
-                               _refresh_files=lambda _side: None)
+    def test_pc_file_browser_goes_anywhere_on_the_pc(self):
+        fake = SimpleNamespace(pc_browse='/tmp/FrameWork/Transfer', _refresh_files=lambda _side: None)
         Window._file_up(fake, 'pc')
-        self.assertEqual(fake.pc_relative, '')
         self.assertEqual(Window._file_directory(fake, 'pc'), Path('/tmp/FrameWork'))
+        for _ in range(5):
+            Window._file_up(fake, 'pc')
+        self.assertEqual(fake.pc_browse, '/')  # up as far as the top, no further
         with tempfile.TemporaryDirectory() as root:
             refreshed = []
-            fake = SimpleNamespace(pc_browser_root=root, pc_relative='Transfer',
-                                   pc_folder_edit=SimpleNamespace(text=lambda: root),
+            fake = SimpleNamespace(pc_browse='/tmp', pc_folder_edit=SimpleNamespace(text=lambda: root),
+                                   message=SimpleNamespace(setText=self.fail),
                                    _refresh_pc_files=lambda: refreshed.append(True),
                                    save_pc_folder=lambda: self.fail('Browsing must not change the transfer default'))
             Window.go_pc_folder(fake)
-            self.assertEqual(fake.pc_relative, '')
+            self.assertEqual(fake.pc_browse, str(Path(root).resolve()))
             self.assertEqual(refreshed, [True])
+
+    def test_frame_file_browser_path_bar_shows_the_folder_shown(self):
+        from pc_gui.files import frame_absolute, frame_display
+        self.assertEqual(frame_absolute('~/Documents/FrameWork/'), '/home/steamos/Documents/FrameWork')
+        self.assertEqual(frame_absolute('/usr/../etc'), '/etc')
+        self.assertIsNone(frame_absolute('Documents'))
+        self.assertEqual(frame_display('/home/steamos/Documents/FrameWork/Backups'), '~/Documents/FrameWork/Backups')
+        self.assertEqual(frame_display('/etc'), '/etc')
+        shown, asked = [], []
+        fake = SimpleNamespace(frame_browse='/home/steamos/Documents/FrameWork/Transfer', frame_listing=None,
+                               frame_config={'modules': {'customization': {'transfer_folder': '~/Documents/FrameWork/Transfer'}}},
+                               frame_folder_edit=SimpleNamespace(hasFocus=lambda: False, setText=shown.append),
+                               frame_file_location=SimpleNamespace(hide=lambda: None, show=lambda: None, setText=lambda _t: None),
+                               frame_file_tree=None, _fill_file_tree=lambda *_args: None,
+                               _refresh_files=lambda side: asked.append(fake.frame_browse))
+        fake._frame_transfer_folder = lambda: Window._frame_transfer_folder(fake)
+        fake._frame_relative = lambda: Window._frame_relative(fake)
+        fake._valid_frame_folder = Window._valid_frame_folder
+        # Up from the transfer folder, and up again: past the content root.
+        Window._file_up(fake, 'frame')
+        Window._file_up(fake, 'frame')
+        self.assertEqual(asked, ['/home/steamos/Documents/FrameWork', '/home/steamos/Documents'])
+        self.assertEqual(Window._frame_target(fake), {'path': '/home/steamos/Documents'})
+        # Into a folder: the path bar shows it (no second line under it).
+        fake.frame_browse = '/home/steamos/Documents/FrameWork/Backups'
+        Window._fill_frame_listing(fake, {'path': '/home/steamos/Documents/FrameWork/Backups', 'directories': [], 'files': []},
+                                   '/home/steamos/Documents/FrameWork/Backups')
+        self.assertEqual(shown[-1], '~/Documents/FrameWork/Backups')
+        # Inside the transfer folder an older Frame is asked by its relative path too.
+        fake.frame_browse = '/home/steamos/Documents/FrameWork/Transfer/Old'
+        self.assertEqual(Window._frame_target(fake), {'path': '/home/steamos/Documents/FrameWork/Transfer/Old', 'relative': 'Old'})
 
     def test_card_titles_actions_and_move_bar_share_one_row(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -1050,6 +1093,62 @@ class PcGuiTests(unittest.TestCase):
                                  _run=Mock(side_effect=AssertionError('not sent to the Frame')))
         FrameBridge.request(bridge, json.dumps({'id': 4, 'action': 'framework_icon', 'arg': {}}))
         self.assertEqual(delivered, [(4, {'ok': True, 'value': app_icon.load(ICON_TEMPLATE)})])
+
+
+class SystemsLayoutTests(unittest.TestCase):
+    def test_preview_folds_away_and_back_and_tabs_are_outlined_and_centred(self):
+        """Systems' VR Preview: < folds it into the settings pane, > brings it back, and the choice is
+        kept in gui.json; the tab bars draw no base line and centre their tabs."""
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, Qt
+from PySide6.QtWidgets import QApplication
+from unittest.mock import Mock, patch
+import framework_gui
+from pc_gui.common import GUI_FILE, TAB_FRAME, read_settings
+from pc_gui.widgets import SeparatedTabBar
+app = QApplication([])
+def frame_view(win):
+    win.frame_view = Mock()
+def wait(win):
+    clock = QElapsedTimer(); clock.start()
+    while win._preview_slide is not None and clock.elapsed() < 5000:
+        QCoreApplication.processEvents()
+with patch.object(framework_gui.Window, 'refresh_theme', Mock()), patch.object(framework_gui.Window, 'open_window', Mock()), \
+        patch.object(framework_gui.Window, '_create_frame_view', frame_view), \
+        patch.object(framework_gui.Window, '_create_preview_view', Mock()):
+    win = framework_gui.Window(start_polling=False)
+    for timer in (win.status_timer, win.dashboard_timer, win.theme_timer):
+        timer.stop()
+    win.resize(1300, 860); win.show(); win.PREVIEW_SLIDE_MS = 30
+    win._select_tab(TAB_FRAME); QCoreApplication.processEvents()
+    out = [win.preview_area.isVisible(), win.preview_expand.isVisible()]
+    win.collapse_preview(); wait(win)
+    out += [win.preview_area.isVisible(), win.preview_expand.isVisible(), json.loads(GUI_FILE.read_text())['preview_collapsed'],
+            read_settings()['preview_collapsed']]
+    win._select_tab(framework_gui.TAB_DASHBOARD); win._select_tab(TAB_FRAME)
+    out.append(win.preview_area.isVisible())   # stays folded on coming back
+    win.expand_preview(); wait(win)
+    out += [win.preview_area.isVisible(), win.preview_area.width() > 300, json.loads(GUI_FILE.read_text())['preview_collapsed']]
+    bars = [win.tabs.tabBar(), win.settings_tabs.tabBar(), win.frame_switch]
+    out += [all(isinstance(b, SeparatedTabBar) and not b.drawBase() for b in bars), 'alignment: center' in win.styleSheet()]
+    print(json.dumps(out), flush=True)
+import os
+os._exit(0)
+'''
+        with tempfile.TemporaryDirectory() as base:
+            state = Path(base) / 'config/framework-pc'
+            state.mkdir(parents=True)
+            (state / 'gui.json').write_text(json.dumps({'frame_host': 'steamos@frame.invalid'}))
+            env = {**os.environ, 'HOME': base, 'XDG_CONFIG_HOME': str(Path(base) / 'config'),
+                   'XDG_DATA_HOME': str(Path(base) / 'data'), 'QT_QPA_PLATFORM': 'offscreen'}
+            done = subprocess.run([sys.executable, '-c', code, str(root / 'pc')], env=env, cwd=base,
+                                  text=True, capture_output=True, timeout=90)
+        self.assertEqual(json.loads((done.stdout.strip().splitlines() or ['null'])[-1]),
+                         [True, False, False, True, True, True, False, True, True, False, True, True], done.stderr[-2000:])
 
 
 class BackupRestoreTests(unittest.TestCase):

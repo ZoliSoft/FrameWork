@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -68,7 +69,7 @@ BAR_FULL_WIDTH = 8.0
 DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'angle': 45.0, 'side': -0.035,
                  'lift': 0.055, 'along': 0.19, 'tilt': 0.0, 'roll': 65.0, 'spin': 60.0, 'touch': 0.015,
                  'rail': ['home', 'cooling', 'diagnostics', 'manage', 'accessibility'], 'railSize': 0.045, 'railStep': 0.04,
-                 'buttonSizingKnown': True,
+                 'buttonSizingKnown': True, 'rotationKnown': True,
                  'railTurn': 0.0, 'panelWidth': 0.22, 'panelHeight': 0.16, 'panelZoom': 1.0, 'panelX': 0.0,
                  'panelY': 0.01, 'panelZ': 0.0, 'panelTilt': 0.0, 'panelTurn': 0.0, 'panelRoll': 0.0,
                  'panelInput': 'both', 'buttonInput': 'touch', 'locked': True, 'anim': 220.0,
@@ -98,6 +99,14 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
 WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
+# A button that runs one of Controls' actions (the user's own commands too): `run:<action>`.
+# The helper sends its press back as `controls_bracer_run` (WristMenu::runAction).
+WRIST_RUN = re.compile(r'^run:(command:)?[a-z0-9_-]{1,32}$')
+WRIST_RUN_LIMIT = 16
+
+
+def wrist_page(key):
+    return key in WRIST_PAGES or (isinstance(key, str) and bool(WRIST_RUN.fullmatch(key)))
 WRIST_INPUTS = ('touch', 'laser', 'both')
 # Which side of the wrist the button is on: the inner wrist, or the back like a watch. The other
 # side's own placement (these keys) is kept as `otherSide` for switching back.
@@ -112,10 +121,11 @@ WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
 def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
-                          'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown',
+                          'rotationKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown'):
+    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
@@ -155,19 +165,21 @@ def valid_wrist(value):
             result[key] = value[key]
     if 'rail' in value:
         rail = value['rail']
-        if not isinstance(rail, list) or not 0 <= len(rail) <= len(WRIST_PAGES)+len(WRIST_RETIRED_ACTIONS) or \
-                any(page not in (*WRIST_PAGES,*WRIST_RETIRED_ACTIONS) for page in rail) or len(set(rail)) != len(rail):
+        if not isinstance(rail, list) or not 0 <= len(rail) <= len(WRIST_PAGES)+len(WRIST_RETIRED_ACTIONS)+WRIST_RUN_LIMIT or \
+                any(not wrist_page(page) and page not in WRIST_RETIRED_ACTIONS for page in rail) or len(set(rail)) != len(rail) or \
+                sum(page.startswith('run:') for page in rail) > WRIST_RUN_LIMIT:
             return None
         result['rail'] = [page for page in rail if page not in WRIST_RETIRED_ACTIONS]
     if 'buttonRotations' in value:
         rotations=value['buttonRotations']
-        if not isinstance(rotations,dict) or set(rotations)-{'framework',*WRIST_PAGES,*WRIST_RETIRED_ACTIONS} or any(
+        if not isinstance(rotations,dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS
+                                                  for key in rotations) or any(
                 type(angle) not in (int,float) or not math.isfinite(angle) or not -180<=angle<=180 for angle in rotations.values()):
             return None
         result['buttonRotations']={key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS}
     if 'placements' in value:
         spots = value['placements']
-        if not isinstance(spots, dict) or set(spots) - {'framework', *WRIST_PAGES,*WRIST_RETIRED_ACTIONS}:
+        if not isinstance(spots, dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS for key in spots):
             return None
         clean = {}
         for key, spot in spots.items():
@@ -412,7 +424,12 @@ class OverlayWorker:
                         # it now starts on the Bottom-inner rail, facing the wearer.
                         if not saved.get('handleKnown'):
                             saved['handleFace']=-1
-                        wrist={**defaults,**saved,'buttonSizingKnown':True,'handleKnown':True}
+                        # Before rotationKnown, a button's artwork stood upright at -180 degrees; it
+                        # now does at 0 (the helper turns every button half a turn more). A rotation
+                        # chosen by hand keeps its look; the untouched 0 becomes upright.
+                        if not saved.get('rotationKnown') and isinstance(saved.get('buttonRotation'),(int,float)) and saved['buttonRotation']:
+                            saved['buttonRotation']=float(saved['buttonRotation']%360-180)
+                        wrist={**defaults,**saved,'buttonSizingKnown':True,'handleKnown':True,'rotationKnown':True}
                         try:placement[key]={**wrist,'placements':{**wrist.get('placements',{}),**pack_bracer_slots(wrist)}}
                         except ValueError:pass  # Retain an overfull saved layout for correction.
             return placement
@@ -423,6 +440,10 @@ class OverlayWorker:
         placement, path = valid_placement(value), self.placement_path()
         if not placement or not path:
             return False
+        # Saved by this FrameWork: its rotations are already upright at 0 (see load_placement).
+        for key in ('wrist', 'wristSecondary'):
+            if isinstance(placement.get(key), dict):
+                placement[key]['rotationKnown'] = True
         try:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             fd, name = tempfile.mkstemp(prefix='.native-panel-', suffix='.json', dir=path.parent)
@@ -757,7 +778,7 @@ class OverlayWorker:
             if bracer not in ('primary', 'secondary'):
                 raise ValueError('Choose the primary or secondary Bracer')
             buzz = arg.get('buzz', False)
-            if ('page' in arg and arg['page'] not in ('', *WRIST_PAGES)) or not isinstance(buzz, bool) or \
+            if ('page' in arg and arg['page'] != '' and not wrist_page(arg['page'])) or not isinstance(buzz, bool) or \
                     ('open' in arg and not isinstance(arg['open'], bool)) or \
                     not ('page' in arg or 'open' in arg or buzz):
                 raise ValueError('Choose a module to show on the Bracer')

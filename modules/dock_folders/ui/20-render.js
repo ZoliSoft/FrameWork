@@ -162,7 +162,8 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      ...(appPage ? [layoutLockButton(), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      // The PC app has one lock for the module order, in its VR Preview's header (toggleEditLock).
+      ...(appPage ? [...(window.FrameWorkDesktop ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     if (!systemsPane()) {
       content.appendChild(header);
       updateDiagnosticsTime();

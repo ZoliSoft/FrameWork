@@ -88,7 +88,11 @@
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
-  let bracerPreviewFace = null, bracerEditButton = 'framework';
+  let bracerPreviewFace = null, bracerEditButton = '';
+  // The Bracer layout's open slot (its choices under its rail), the new-command form and its
+  // draft, and Controls' actions for the Bracer's own buttons (asked for every 30 s at most).
+  let bracerSlotOpen = null, bracerCommandForm = false, bracerCommandDraft = {name:'', line:''};
+  let bracerControls = null, bracerControlsAt = 0;
   const bracerCameras={primary:{yaw:0,pitch:0,roll:0},secondary:{yaw:0,pitch:0,roll:0}};
   // The PC app's Frame Controls → Panel or Command Bar: the settings of that part only ("panel", "bar").
   let desktopPanelSetup = false;

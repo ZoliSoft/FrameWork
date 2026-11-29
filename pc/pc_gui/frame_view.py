@@ -2,13 +2,13 @@
 import json
 import sys
 import time
-from PySide6.QtCore import QPoint, QRect, QTimer, QUrl, Qt
+from PySide6.QtCore import QEasingCurve, QPoint, QRect, QTimer, QUrl, QVariantAnimation, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from .bridge import FrameBridge
-from .widgets import action_icon
+from .widgets import SeparatedTabBar, action_icon
 from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
 
@@ -29,16 +29,25 @@ class FrameViewMixin:
         self.frame_view = None
         self.frame_bridge = None
         # The Frame's parts set up from here: the FrameWork Panel, its Command Bar, the Bracer and the Visor.
+        # Centred, with > at the right while the VR Preview is folded away (a spacer as wide on the left).
         switch_row = QHBoxLayout()
         switch_row.setContentsMargins(4, 0, 4, 6)
-        self.frame_switch = QTabBar(objectName='frameSwitch')
+        self.frame_switch = SeparatedTabBar(objectName='frameSwitch')
         self.frame_switch.setDrawBase(False)
         self.frame_switch.setExpanding(False)
         for name, tip in self.FRAME_VIEWS.values():
             self.frame_switch.setTabToolTip(self.frame_switch.addTab(name), tip)
         self.frame_switch.currentChanged.connect(self._frame_view_switched)
+        self.preview_expand = self._symbol_button('chevron_right', 'Show the VR Preview', self.expand_preview)
+        self.preview_balance = QWidget()
+        self.preview_balance.setFixedSize(self.preview_expand.size())
+        switch_row.addWidget(self.preview_balance, 0, Qt.AlignmentFlag.AlignTop)
+        switch_row.addStretch(1)
         switch_row.addWidget(self.frame_switch)
         switch_row.addStretch(1)
+        switch_row.addWidget(self.preview_expand, 0, Qt.AlignmentFlag.AlignTop)
+        self.preview_expand.setVisible(self.preview_collapsed)
+        self.preview_balance.setVisible(self.preview_collapsed)
         layout.addLayout(switch_row)
         self.frame_surface = QWidget(objectName='frameSurface')
         self.frame_surface.setMinimumHeight(360)
@@ -79,8 +88,9 @@ class FrameViewMixin:
         tab = self._current_tab()
         # Monitors' settings sit beside the PC's display arrangement (12-monitors.js), as the other
         # parts sit beside their VR Preview.
-        preview = tab == TAB_FRAME
-        self.preview_area.setVisible(preview)
+        preview = tab == TAB_FRAME and not self.preview_collapsed
+        if self._preview_slide is None:
+            self.preview_area.setVisible(preview)
         if self.preview_view:
             self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(preview) + ')')
@@ -96,11 +106,13 @@ class FrameViewMixin:
         if tab == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
+            # Folded away, the preview is not made (no web view to keep drawing); > makes it.
             if preview:
                 self._create_preview_view()
-                self.preview_lock.hide()   # until this view's page says what its lock is
-                self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
-                                           self.FRAME_VIEWS[view][0] + ' · VR Preview')
+            self.preview_lock.hide()   # until this view's page says what its lock is
+            self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
+                                       self.FRAME_VIEWS[view][0] + ' · VR Preview')
+            if self.preview_view:
                 self.preview_view.page().runJavaScript(command)
         else:
             page = 'manage' if tab == TAB_SETTINGS else 'tweaks'
@@ -110,6 +122,71 @@ class FrameViewMixin:
         self._position_frame_view()
         self.frame_view.raise_()
         QTimer.singleShot(0, self._position_frame_view)
+
+    # ---- Folding the VR Preview away: < in its header slides it into the settings pane, which then
+    # has the window's width; > at the pane's right slides it out again. Remembered in gui.json. ----
+    _preview_slide = None
+    PREVIEW_SLIDE_MS = 220
+
+    def collapse_preview(self):
+        if self.preview_collapsed or self._preview_slide is not None:
+            return
+        self._set_preview_collapsed(True)
+        self._preview_width = self.preview_area.width()
+        self._slide_preview(self._preview_width, 0, lambda: (self.preview_area.hide(), self._activate_shared_page()))
+
+    def expand_preview(self):
+        if not self.preview_collapsed or self._preview_slide is not None:
+            return
+        self._set_preview_collapsed(False)
+        sizes = self.workspace_splitter.sizes()
+        target = getattr(self, '_preview_width', 0) or max(380, sum(sizes) * 2 // 5)
+        self.preview_area.setMaximumWidth(0)
+        self.preview_area.show()
+        self._activate_shared_page()
+        self._slide_preview(0, target, None)
+
+    def _set_preview_collapsed(self, collapsed):
+        self.preview_collapsed = collapsed
+        self.preview_expand.setVisible(collapsed)
+        self.preview_balance.setVisible(collapsed)
+        try:
+            self._save_settings()
+        except OSError:
+            pass
+
+    def _slide_preview(self, start, end, done):
+        """Narrows or widens the preview between `start` and `end` pixels (its minimum is lifted
+        meanwhile), the settings pane taking the rest, then puts its normal limits back."""
+        self.preview_surface.setMinimumWidth(0)
+        self.preview_area.setMinimumWidth(0)
+        slide = QVariantAnimation(self)
+        slide.setStartValue(int(start))
+        slide.setEndValue(int(end))
+        slide.setDuration(self.PREVIEW_SLIDE_MS)
+        slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        total = sum(self.workspace_splitter.sizes())
+
+        def step(width):
+            # Its maximum bounds the preview's own minimum size; the sizes move the split.
+            self.preview_area.setMaximumWidth(int(width))
+            self.workspace_splitter.setSizes([max(0, total - int(width)), int(width)])
+            self._position_frame_view()
+        slide.valueChanged.connect(step)
+
+        def finished():
+            self._preview_slide = None
+            self.preview_area.setMaximumWidth(16777215)
+            self.preview_surface.setMinimumWidth(360)
+            if done:
+                done()
+            else:
+                whole = sum(self.workspace_splitter.sizes())
+                self.workspace_splitter.setSizes([max(0, whole - int(end)), int(end)])
+            QTimer.singleShot(0, self._position_frame_view)
+        slide.finished.connect(finished)
+        self._preview_slide = slide
+        slide.start()
 
     def _edit_lock(self, view, unlocked, label):
         """The preview page's lock for `view` (None: it has none): shown in the preview's header."""

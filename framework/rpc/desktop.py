@@ -4,7 +4,7 @@ import itertools
 from .. import __version__ as VERSION, backup, splash
 from ..config import validate as validate_config
 from ..customization import save_movie_folder
-from ..desktop_utilities import CONTENT_SUBFOLDERS, content_folders, create_directory, delete_entries, list_files as list_transfer_files, transfer_folder, validate_pc_folder
+from ..desktop_utilities import CONTENT_SUBFOLDERS, content_folders, create_directory, delete_entries, list_files as list_transfer_files, list_path, transfer_folder, validate_pc_folder, writable_path
 from ..diagnostics import collect as diagnostic_collect, _battery as frame_battery
 from ..fan_probe import hottest
 from ..overlay import valid_placement
@@ -85,11 +85,21 @@ class DesktopActions:
 
     @rpc_action('list_transfer_files', which=('main',))
     async def _rpc_list_transfer_files(self, action, arg, which):
+        # `path`: any folder on the Frame (the PC's Files pane); else a folder in the transfer folder.
+        if 'path' in arg:
+            return await asyncio.to_thread(list_path, arg['path'])
         folder = self.store.state['modules']['customization'].get('transfer_folder')
         return list_transfer_files(folder, arg.get('relative', ''))
 
     @rpc_action('create_transfer_directory', 'delete_transfer_entries', which=('main',))
     async def _rpc_transfer_entries(self, action, arg, which):
+        if 'path' in arg:
+            root = await asyncio.to_thread(writable_path, arg['path'])
+            if action == 'create_transfer_directory':
+                await asyncio.to_thread(create_directory, root, '', arg.get('name'))
+            else:
+                await asyncio.to_thread(delete_entries, root, '', arg.get('names'))
+            return await asyncio.to_thread(list_path, str(root))
         folder = self.store.state['modules']['customization'].get('transfer_folder')
         root = transfer_folder(folder, create=True)
         relative = arg.get('relative', '')

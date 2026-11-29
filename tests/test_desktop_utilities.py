@@ -6,10 +6,28 @@ from unittest.mock import patch
 
 from framework.config import default, validate
 from framework.desktop_utilities import (DEFAULT_TRANSFER_FOLDER, browser_directory, create_directory,
-                                         delete_entries, list_files, transfer_folder, validate_pc_folder)
+                                         delete_entries, list_files, list_path, transfer_folder, validate_pc_folder,
+                                         writable_path)
 
 
 class DesktopUtilitiesTests(unittest.TestCase):
+    def test_files_pane_browses_anywhere_and_writes_only_under_home(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as elsewhere:
+            with patch('pathlib.Path.home', return_value=Path(home)):
+                (Path(home) / 'Documents').mkdir()
+                (Path(elsewhere) / 'notes.txt').write_text('hi')
+                shown = list_path('~/Documents')
+                self.assertEqual((shown['path'], shown['writable']), (str((Path(home) / 'Documents').resolve()), True))
+                outside = list_path(elsewhere)
+                self.assertEqual(([f['name'] for f in outside['files']], outside['writable']), (['notes.txt'], False))
+                self.assertEqual(Path(list_path('~')['path']), Path(home).resolve())
+                for raw in ('Documents', '~/../x', '/nope/missing', '', 'a\nb'):
+                    with self.subTest(raw=raw), self.assertRaises(ValueError):
+                        list_path(raw)
+                self.assertEqual(writable_path('~/Documents'), (Path(home) / 'Documents').resolve())
+                with self.assertRaises(ValueError):
+                    writable_path(elsewhere)
+
     def test_transfer_folder_and_file_list(self):
         with tempfile.TemporaryDirectory() as home:
             with patch('pathlib.Path.home', return_value=Path(home)):

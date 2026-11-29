@@ -1,3 +1,70 @@
+# FrameWork v1.1.1-beta.14 (beta) · A simpler Monitors list, and Bracer buttons added in place
+
+- **Add Bracer buttons where they go.** In Bracers → Buttons, select an empty slot to choose
+  what goes there: a module, a **Quick Action** or one of **Your Own** commands. Hover over a
+  choice to see what it does. Select a button to open its settings under its rail: its rotation,
+  and a trash can to remove it. Then select an empty slot to move the button there. The **Add
+  Buttons** list, and the "Selected:" line with its help text, are gone.
+- **Bracer buttons that do things.** Besides modules, a button can now run any Controls
+  action, such as passthrough, mic mute, media keys, a screenshot, recenter, Steam's dashboard
+  or the Visor's switches. It can also run a command of your own: **New Command** takes a name
+  and the command to run (an app, say), and saves it with Controls' commands. These run when
+  pressed, whether or not Controls is on. Up to 16 per Bracer.
+- **Enable Bracers: Left and Right.** "Show This Bracer" and the Primary/Secondary and arm
+  choices are replaced by two tiles, **Left Bracer** and **Right Bracer**. Each has its own
+  switch, and selecting a tile chooses the Bracer you are setting up.
+- **Buttons stand upright at 0°.** **All Button Rotation** was -180° for upright buttons; that is
+  now 0°. Saved Bracers are moved over once, and any other angle you chose keeps its look.
+- **The Controller mark lines up with the Bracer's opening** in its VR Preview. It sits on the
+  Bracer's axis, with a dashed line from the opening to where the controller is held.
+- **Tabs for Panel, Bar and Visor too**, as the Bracers have, so there is less to scroll:
+  - **Panel:** Buttons (its modules, icon size and order), Fit (text size and docking) and
+    Behavior (Steam and Apps).
+  - **Bar:** Buttons (its items), Fit (sizes and docking) and Behavior (Steam's own bar).
+  - **Visor:** Modules, Fit (distance and edges) and Behavior (Look and the button chord).
+- **A clearer Visor map.** The numbered grid is gone. The middle of your view is marked with
+  dashed lines and a ring, and the faint grid is every 10°. Each edge has one tag giving its
+  angle from the middle (↑ 25°, ↓ 15°, ← 45°, 45° →), and a key under the map explains them.
+- **Files go anywhere.** Utilities → Files was kept inside each side's Transfer folder. Now
+  both sides go up to any folder with the up arrow, or open one typed into the path bar with
+  **Go** or Enter. The path bar shows the folder you are in, and the extra line under it is
+  gone. On the Frame, new folders and deletions are kept to your home folder.
+- **Tweaks:** the screenshot setting "Also in Steam" is now **Save to Steam**.
+- **Open Terminal.** The Dashboard's Connections card has an **Open Terminal** button. It opens
+  your PC's own terminal app (Konsole, GNOME Terminal and others on Linux; a console window,
+  or Windows Terminal, on Windows), signed in to the Frame over SSH with the PC app's key. If
+  the connection fails, the window stays open so you can read why.
+- **Monitors are one list.** Each monitor has one line with its resolution, its refresh rate
+  for the PC's displays, and the frame rate it is sent at in VR. A star marks the primary
+  monitor, and a trash can removes the monitor (select it twice to confirm). Select a line to
+  set the rest under the list. This replaces the **Monitor** dropdown, and the **Priority** and
+  **Remove** rows. The headset's Monitors module gets the same list.
+- **Monitors with SteamVR closed.**
+  - The list shows the PC's own displays and any you removed (with **Restore**).
+  - It also shows virtual monitors still to be made when SteamVR starts, each with its own
+    trash can. Before, after removing every monitor the page could still say "2 new virtual
+    monitors are made when SteamVR starts", with no way to remove them.
+  - You can make one of the PC's displays the primary monitor before FrameWork has shown it.
+  - You can set a virtual monitor's resolution, or a KDE display's.
+- **Fixed: Choose Monitors… did nothing with every monitor removed.** It now always works. On
+  Linux the page says the sharing dialog opens when SteamVR next starts.
+- **Systems' VR Preview folds away.** Select **<** at its left to slide it into the settings,
+  which then fill the window. **>** at the right of the Systems tabs brings it back. The app
+  remembers your choice.
+- **Tabs and frames.**
+  - The PC app's tabs and Systems' parts are now centred.
+  - Each tab is outlined in the theme, with a line between neighbours.
+  - The VR Preview has a rounded frame in the theme's accent.
+  - All seven tabs fit beside the preview.
+- **One lock on the Panel preview.** The padlock beside **+** in the preview's Apps is gone. The
+  lock in the VR Preview's header is the one.
+- **Polish.**
+  - Chevrons are centred in their buttons, on the Dashboard and in Systems.
+  - Settings → PC App, Updates and About fill their width, as Tweaks and Settings → General do.
+- **Fixed: the Dashboard's Cooling widget offered "Custom (unsaved)"** even when no such profile
+  existed. Like the Cooling module, it now shows **Custom** only while an unsaved custom curve is
+  in use.
+
 # FrameWork v1.1.1-beta.13 (beta) · Every monitor setting, anytime
 
 - **Monitors are fully configurable from the PC app.** Choose a monitor to set its visibility,

@@ -25,6 +25,11 @@
        pane, an editor rather than a headset view, is flush: no backdrop, no rounded card. */
     html { background:transparent!important; }
     body { border-radius:10px; }
+    /* The VR Preview's frame: rounded, in the theme's accent (applyTheme sets --fw-preview-frame),
+       drawn over the headset's cards so its corners are never square under them. */
+    html[data-role="preview"] body { border-radius:14px; }
+    html[data-role="preview"] body::after { content:''; position:fixed; inset:0; z-index:2147483647; pointer-events:none;
+      border:1.5px solid var(--fw-preview-frame, #a675ff); border-radius:14px; }
     html[data-role="controls"] body { background:transparent!important; }
     html[data-role="controls"] #framework-main,
     html[data-role="controls"] #framework-main .fw-body { border-radius:0!important; }

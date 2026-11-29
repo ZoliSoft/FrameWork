@@ -36,10 +36,10 @@ from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOAR
                            free_name, pairing_summary, parse_frame_status, parse_frame_theme, pc_timeline,
                            read_backup, read_settings, replace_pc_files, ssh_shared_options,
                            streaming_from_this_pc, write_backup)  # noqa: F401
-from pc_gui.widgets import (ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
+from pc_gui.widgets import (ACCENT_ICONS, ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
                             GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, GRID_ROW, MovableCard,
                             OverviewBoard, PowerMark, ResizeGrip, STATE_COLORS, SegmentedBattery,
-                            SettingsGroup, ThemedSwitch, action_icon, battery_fill_levels, card,
+                            SeparatedTabBar, SettingsGroup, ThemedSwitch, action_icon, battery_fill_levels, card,
                             controls_widget, frame_glyph, grid_overlap, pill, render_icon, row, set_color,
                             set_pill, setting_row, settle_grid, themed_svg)  # noqa: F401
 from pc_gui.bridge import FrameBridge  # noqa: F401
@@ -84,6 +84,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.dashboard_widgets = settings['dashboard_widgets']
         self.close_to_tray = settings['close_to_tray']
         self.start_minimized = settings['start_minimized']
+        self.preview_collapsed = settings['preview_collapsed']
         self.update_channel = settings['update_channel']
         self.window_geometry = settings['window_geometry']
         self.tab_order = settings['tab_order']
@@ -118,9 +119,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._frame_view_ready = False
         self._waiting_to_show = False
         self.utility_processes = set()
-        self.pc_browser_root = str(Path(self.pc_folder).parent)
-        self.pc_relative = Path(self.pc_folder).name
-        self.frame_relative = ''
+        # The folders the Files panes show: the transfer folders until another is opened.
+        self.pc_browse = self.pc_folder
+        self.frame_browse = None
         self._pc_folder_pending = None
         self._frame_folder_pending = None
         self.frame_listing = None
@@ -218,6 +219,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         outer.addWidget(self.update_banner)
 
         self.tabs = QTabWidget()
+        self.tabs.setTabBar(SeparatedTabBar())
         self.tabs.setObjectName('navigation')
         self.tabs.installEventFilter(self)
         navigation_shell = QFrame(objectName='navigationShell')
@@ -234,7 +236,11 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         # (frame_view.py _edit_lock): the preview page says whether it has one and its state.
         self.preview_lock = self._symbol_button('lock', 'Unlock', self._toggle_edit_lock)
         self.preview_lock.hide()
+        # < folds the preview into the settings pane; > at the pane's right brings it back (frame_view.py).
+        self.preview_collapse = self._symbol_button('chevron_left', 'Hide the VR Preview', self.collapse_preview)
         preview_head = QHBoxLayout()
+        preview_head.setSpacing(8)
+        preview_head.addWidget(self.preview_collapse)
         preview_head.addWidget(self.preview_title, 1)
         preview_head.addWidget(self.preview_lock)
         preview_layout.addLayout(preview_head)
@@ -273,8 +279,13 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_refresh_button = self._symbol_button('refresh', 'Refresh the Frame’s settings', self.refresh_frame)
         action_row.addWidget(self.frame_refresh_button)
         self.tabs.setCornerWidget(navigation_actions, Qt.Corner.TopRightCorner)
+        # As wide as the buttons on the right, so the tabs are centred on the window (_balance_tabs).
+        self.tabs_balance = QWidget()
+        self.tabs.setCornerWidget(self.tabs_balance, Qt.Corner.TopLeftCorner)
+        self.navigation_actions = navigation_actions
         self.frame_refresh_button.hide()
         self.tabs.currentChanged.connect(self._tab_changed)
+        QTimer.singleShot(0, self._balance_tabs)
         self.message = QLabel('', objectName='muted')
         self.message.setWordWrap(True)
         outer.addWidget(self.message)
@@ -283,7 +294,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         button = QPushButton(objectName='symbolAction')
         button.setFixedSize(38, 38)
         button.setIconSize(QSize(22, 22))
-        button.setIcon(action_icon(kind, self.colors['accent'] if kind in ('refresh', 'lock') else self.colors['text']))
+        button.setIcon(action_icon(kind, self.colors['accent'] if kind in ACCENT_ICONS else self.colors['text']))
         button.setToolTip(label)
         button.setAccessibleName(label)
         button.clicked.connect(callback)
@@ -321,6 +332,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'update_channel': self.update_channel,
                                     'window_geometry': self.window_geometry,
                                     'tab_order': self.tab_order,
+                                    'preview_collapsed': self.preview_collapsed,
                                     'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
@@ -362,6 +374,10 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)
+        QTimer.singleShot(0, self._balance_tabs)
+
+    def _balance_tabs(self):
+        self.tabs_balance.setFixedSize(self.navigation_actions.sizeHint().width(), 1)
 
     def closeEvent(self, event: QCloseEvent):
         # The window is its own process: closing it ends the process, which gives back the web

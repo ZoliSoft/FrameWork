@@ -187,6 +187,8 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
   assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
     'notifications', 'battery']);
+  // Its sizes and docking are under Fit (Buttons, Fit and Behavior, as the Bracers' are).
+  openTab(panel, 'bar:fit');
   // Clock Size: three steps; the chosen one is pressed.
   const clockChoice = size => find(panel, el => el.tag === 'button' && el.dataset?.fwClockSize === size);
   assert.equal(clockChoice('small').attributes.get('aria-pressed'), 'true');
@@ -203,7 +205,8 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.equal(find(bar(), el => el.tag === 'span' && el.dataset?.fwBatterySize).dataset.fwBatterySize, 'medium');
   assert.equal(bar().fwVars['--fw-battery-scale'], String(34 / 28));
   assert.equal(batteryChoice('medium').attributes.get('aria-pressed'), 'true');
-  // The bar's items are listed in two columns of switches under the Command Bar.
+  // The bar's items are listed in two columns of switches under Buttons.
+  openTab(panel, 'bar:buttons');
   const itemGroup = find(panel, el => el.dataset?.fwGroup === 'Command Bar Items');
   assert.ok(find(itemGroup, el => el.className === 'fw-set-grid' && find(el, item => item.dataset?.fwStripItem === 'audio')));
   const audioSwitch = byLabel('Show Audio on the Command Bar');
@@ -227,13 +230,13 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   native.stripPlace = place => { calls.push(['stripPlace', place]); native.stripDetached = true; native.stripDock = place; };
   native.stripDock = -1;
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage:panel');
+  openTab(panel, 'manage:panel'); openTab(panel, 'panel:fit');
   byLabel('Panel Gap: larger').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {dock_gap:3.5}]);
   assert.ok(!byLabel('Command Bar Gap: smaller'), 'the Command Bar docks from its own settings');
   assert.match(panel.textContent, /dropping the panel beside the window/);
-  // Settings → Command Bar: its own gap and width.
-  openTab(panel, 'manage:bar');
+  // Settings → Command Bar → Fit: its own gap and width.
+  openTab(panel, 'manage:bar'); openTab(panel, 'bar:fit');
   byLabel('Command Bar Gap: smaller').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['set_panel_gaps', {bar_gap:2.5}]);
   assert.ok(!find(panel, el => el.dataset?.fwBarPlace), 'no Command Bar position buttons');
@@ -250,10 +253,11 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   const wristGroup = label => find(panel, el => el.attributes.get('role') === 'group' && el.attributes.get('aria-label') === label);
   const pressed = group => find(group, el => el.tag === 'button' && el.attributes.get('aria-pressed') === 'true').textContent;
   const lastWrist = () => calls.findLast(call => call[0] === 'wrist')[1];
-  assert.equal(pressed(wristGroup('Arm')), 'Left');
-  assert.equal(byLabel('Show This Bracer').attributes.get('role'), 'switch');
-  find(wristGroup('Arm'), el => el.tag === 'button' && el.textContent === 'Right').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['wrist', {hand:'right'}]));
+  // Enable Bracers: a tile for each arm, its switch, and which one is being edited.
+  assert.equal(byLabel('Enable the Left Bracer').attributes.get('role'), 'switch');
+  assert.equal(byLabel('Edit the Left Bracer').attributes.get('aria-pressed'), 'true');
+  assert.equal(byLabel('Edit the Right Bracer').disabled, true, 'no second Bracer on this runtime');
+  assert.ok(!wristGroup('Arm'), 'the arm is chosen by its tile');
   assert.ok(!find(panel, el => el.dataset?.fwTab === 'bracer-fit-primary:handle'), 'no third level of tabs');
   // Buttons: the layout names each rail for where it faces, the wrist end where it is when you look at the arm.
   const layout = byLabel('Bracer layout');
@@ -268,11 +272,12 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.equal(lastWrist().size, 0.06); assert.ok(lastWrist().placements.framework);
   byLabel('Small module buttons').fire('click');
   assert.equal(lastWrist().railSize, 0.035);
-  // Adding from the tray puts a button in the first free slot, nearest the FrameWork button.
+  // Adding: an empty slot offers what is not on the Bracer, and puts the one pressed there.
+  find(layout, el => el.attributes.get('aria-label')?.startsWith('Add a button: ')).fire('click');
+  assert.ok(find(panel, el => el.attributes.get('aria-label')?.startsWith('Add Edit / Lock Bracer')), 'quick actions are added the same way');
   byLabel('Add Devices').fire('click');
   assert.equal(JSON.stringify(lastWrist().rail), JSON.stringify(['home', 'cooling', 'diagnostics', 'manage', 'devices']));
   assert.equal(Object.keys(lastWrist().placements).length, 6, 'every button keeps its place');
-  assert.ok(byLabel('Add Edit / Lock Bracer'), 'quick actions are added the same way');
   // Behavior: how it responds.
   openTab(panel, 'bracer-primary:behavior');
   byLabel('Viewing Angle: more').fire('click');
@@ -341,10 +346,11 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   for (const kept of ['hand', 'place', 'rail', 'panelInput', 'anim', 'on', 'homes']) assert.ok(!(kept in change), kept + ' stays');
   native.wristSettings = {...native.wristSettings, on:false};
   window.handlers['fw-panel-state'](); await flush();
-  assert.ok(!wristGroup('Arm'), 'switched off, only the switch shows');
-  assert.ok(byLabel('Show This Bracer'));
+  assert.ok(!find(panel, el => el.dataset?.fwTab?.startsWith('bracer-')), 'switched off, only the switches show');
+  assert.equal(byLabel('Enable the Left Bracer').checked, false);
+  assert.match(panel.textContent, /The Left Bracer is off/);
   window.FrameWorkUI.receiveState(state); await flush();
-  openTab(panel, 'manage:bar');
+  openTab(panel, 'manage:bar'); openTab(panel, 'bar:fit');
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   byLabel('Command Bar as wide as the panel').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['stripPlace', 1]);

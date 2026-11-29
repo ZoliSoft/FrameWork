@@ -341,6 +341,8 @@ constexpr float kVisorBarDensity = 1600.0f;  // pixels per metre at a metre away
 // The Visor's Panel page's requests go out as 3 x kWristRpc + kVisorPanelRpc + id (an int: id
 // stays under 40 million); the Visor's bar page uses the ids below kVisorPanelRpc.
 constexpr int kVisorPanelRpc = 300000000;
+// The reply to a Bracer action button's request (below the Visor's own kRpcId); nothing waits for it.
+constexpr int kBracerRunRpc = 599999998;
 struct VisorBarPage {
   std::unique_ptr<QWebEngineView> view;
   BridgePage *page = nullptr;
@@ -2101,6 +2103,11 @@ int main(int argc, char **argv) {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
   };
   wrist.showKeyboard=[&](){showDesktopKeyboard(true);};
+  // A Bracer button set to a Controls action: the service runs it (its reply is not waited for).
+  wrist.runAction=[&](const QString &action){
+    sendLine(QJsonObject{{"type","rpc"},{"request",QJsonObject{{"id",kBracerRunRpc},{"action","controls_bracer_run"},
+      {"arg",QJsonObject{{"action",action}}}}}});
+  };
   // Moved by hand, or locked from the panel's handle: kept, and Settings shows the new values.
   wrist.changed = [&]() { savePlacement(); pushPanelState(); };
   wrist.togglePanel=[&](){

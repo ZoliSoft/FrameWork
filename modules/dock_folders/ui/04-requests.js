@@ -51,6 +51,7 @@
       const backdrop = `color-mix(in srgb, ${colors.surface || THEME_DEFAULTS.surface} 55%, #000)`;
       document.documentElement.style.background = backdrop;
       document.body.style.background = backdrop;
+      setVar(document.documentElement, '--fw-preview-frame', colors.accent || THEME_DEFAULTS.accent || '');
     }
     // The native panel's move and resize marks sit outside the panel element.
     const themed = window.frameworkPanel && document.documentElement?.style ? [panel, document.documentElement] : [panel];

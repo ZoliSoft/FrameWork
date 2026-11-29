@@ -434,6 +434,7 @@ def set_resolution(screen,mode):
     if not isinstance(screen,str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])',screen):raise ValueError('Invalid monitor')
     if not isinstance(mode,str):raise ValueError('Choose a monitor resolution')
     report=status()
+    if report.get('connected') is False:return set_saved_resolution(screen,mode)
     if not report.get('features',{}).get('resolution'):raise ValueError('Restart SteamVR to load resolution controls')
     target=next((s for s in report.get('screens',[]) if s.get('id')==screen),None)
     if target is None:raise ValueError('Monitor unavailable')
@@ -454,10 +455,150 @@ def set_resolution(screen,mode):
     return read_config()
 
 
+def set_saved_resolution(screen,mode):
+    """SteamVR is off: a virtual monitor's size is kept for when the helper makes it (it reads
+    screens_resolutions.json); one of the PC's displays (KDE) changes now, as its display settings would."""
+    import subprocess
+    config=read_config()
+    target=next((s for s in config['screens'] if s['id']==screen),None)
+    if target is None:raise ValueError('Monitor unavailable')
+    if is_virtual(target):
+        supported={f'{w}x{h}':[w,h] for w,h in VIRTUAL_MODES}
+        if mode not in supported:raise ValueError('Unsupported virtual monitor resolution')
+        path=state_dir()/'screens_resolutions.json'
+        try:
+            saved=json.loads(path.read_text()) if path.is_file() and not path.is_symlink() and path.stat().st_size<=16384 else {}
+        except (OSError,ValueError):
+            saved={}
+        if not isinstance(saved,dict):saved={}
+        saved[target['source_id']]=supported[mode]
+        atomic_json(path,saved)
+        return config
+    output=next((o for o in kde_outputs() if target.get('source_id') and o.get('name')==target['source_id']),None) if not hostos.WINDOWS else None
+    if output is None or not any(str(m.get('id'))==mode for m in output.get('modes',[])):
+        raise ValueError('Start SteamVR to change this monitor’s resolution here')
+    subprocess.run(['kscreen-doctor',f"output.{output['id']}.mode.{mode}"],check=True,capture_output=True,text=True,timeout=8)
+    return config
+
+
+def kde_outputs():
+    """kscreen-doctor's connected outputs, run as the desktop's own program (never the offscreen
+    Qt platform a caller may have: it then sees no outputs)."""
+    import subprocess
+    env={k:v for k,v in os.environ.items() if k not in ('QT_QPA_PLATFORM','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH')}
+    try:
+        result=subprocess.run(['kscreen-doctor','-j'],capture_output=True,text=True,timeout=4,check=True,env=env)
+        outputs=json.loads(result.stdout).get('outputs',[])
+    except (OSError,ValueError,AttributeError,subprocess.SubprocessError):
+        return []
+    return [o for o in outputs if isinstance(o,dict) and o.get('connected') and o.get('enabled',True) and type(o.get('id')) is int]
+
+
+def pc_displays():
+    """This PC's own displays, for Monitors' list while SteamVR is closed: [{'name', 'pixels', 'position',
+    'primary', 'modes', 'mode', 'source'}]. On KDE an output's name is the capture source the helper
+    saves (DP-3); Windows' sources are device paths, so there `source` is None. FrameWork's virtual
+    displays are left out: they are listed as virtual monitors."""
+    if hostos.WINDOWS:
+        import desktop_layout
+        layout=desktop_layout.read()
+        return [{'name':d['name'],'pixels':d['pixels'],'position':[d['x'],d['y']],'primary':d['primary'],'modes':[],'mode':'','source':None}
+                for d in layout['displays'] if d['kind']=='physical']
+    displays=[]
+    for output in kde_outputs():
+        name=str(output.get('name') or '')
+        if not name or len(name)>256 or name.lower().startswith('virtual'):continue
+        modes=[{'id':str(m['id']),'label':m.get('name',str(m['id'])),'size':[m['size']['width'],m['size']['height']]}
+               for m in output.get('modes',[]) if isinstance(m,dict) and isinstance(m.get('size'),dict)]
+        current=next((m for m in modes if m['id']==str(output.get('currentModeId',''))),None)
+        pos=output.get('pos') or {}
+        displays.append({'name':name,'pixels':current['size'] if current else [0,0],'position':[pos.get('x',0),pos.get('y',0)],
+                         'primary':output.get('priority')==1,'modes':modes,'mode':current['id'] if current else '','source':name})
+    return displays
+
+
+def virtual_size(item):
+    """The size a saved virtual monitor is made at: the one chosen for it, or the helper's 1920 × 1080."""
+    try:
+        path=state_dir()/'screens_resolutions.json'
+        saved=json.loads(path.read_text()) if path.is_file() and not path.is_symlink() and path.stat().st_size<=16384 else {}
+        size=saved.get(item.get('source_id','')) if isinstance(saved,dict) else None
+        if isinstance(size,list) and len(size)==2 and all(type(v) is int for v in size):return size
+    except (OSError,ValueError):
+        pass
+    return [1920,1080]
+
+
+def selection_pending(config):
+    """Linux: whether the PC's sharing dialog opens again when SteamVR next starts (Choose Monitors,
+    or a removed display): the helper reuses the last approval only for the same selection."""
+    if hostos.WINDOWS:return False
+    try:
+        meta=json.loads((state_dir()/'screens_token_meta.json').read_text())
+        return not isinstance(meta,dict) or meta.get('selection_revision')!=config['selection_revision']
+    except (OSError,ValueError):
+        return True
+
+
+def closed_workspace(config):
+    """What Monitors' list shows while the helper is not running: this PC's displays, which of them
+    are left out, each saved virtual monitor's size, and the virtual monitors still to be made."""
+    try:
+        removed=read_json_list(state_dir()/'screens_removed.json')
+    except (OSError,ValueError):
+        removed=[]
+    saved_virtual=sum(is_virtual(item) for item in config['screens'])
+    return {'displays':pc_displays(),'removed':removed,'selection_pending':selection_pending(config),
+            'virtual_waiting':max(0,config['virtual_count']-saved_virtual),
+            'virtual_sizes':{item['id']:virtual_size(item) for item in config['screens'] if is_virtual(item)},
+            'virtual_modes':[mode_choice(size) for size in VIRTUAL_MODES]}
+
+
+def adopt_display(config, source):
+    """A saved monitor for one of this PC's displays FrameWork has not shown yet, placed as the
+    helper places a new one (screens_config.hpp bindScreen), so it can be chosen as the primary
+    before SteamVR starts. The helper binds it by its source when it captures that display."""
+    if hostos.WINDOWS:raise ValueError('Start SteamVR once to show this display, then choose it')
+    if not any(d['source']==source for d in pc_displays()):raise ValueError('That display is no longer connected')
+    found=next((item for item in config['screens'] if item.get('source_id')==source),None)
+    if found:return found
+    if len(config['screens'])>=32:raise ValueError('Too many saved monitors')
+    slot=0
+    while any(item['id']==f'monitor-{slot}' for item in config['screens']):slot+=1
+    item={'id':f'monitor-{slot}','source_id':source,'visible':True,'locked':False,
+          **{key:config[key] for key in ('width','x','y','z','yaw','pitch','roll','opacity','curvature')}}
+    if slot:
+        side=1 if slot%2 else -1
+        rank=(slot+1)//2
+        radians=math.radians(config['yaw'])
+        offset=side*min(rank*2.1,8.0)
+        item['x']=max(-10.0,min(10.0,config['x']+offset*math.cos(radians)))
+        item['z']=max(-10.0,min(10.0,config['z']-offset*math.sin(radians)+0.25*rank))
+        item['yaw']=math.remainder(config['yaw']-side*min(30.0*rank,75.0),360.0)
+    config['screens'].append(item)
+    return item
+
+
 def configure(action, *, screen=None, value=None, settings=None):
     """Validated user actions shared by the CLI and workstation controls."""
     config = read_config()
     previous=copy.deepcopy(config)
+    if action=='restore':
+        # One of the PC's displays left out by Remove: shown again from the next session.
+        if not isinstance(value,str) or screen is not None or settings not in (None,{}):raise ValueError('Choose a removed display')
+        removed_path=state_dir()/'screens_removed.json'
+        removed=read_json_list(removed_path)
+        if value not in removed:raise ValueError('That display is not removed')
+        atomic_json(removed_path,[source for source in removed if source!=value])
+        return config
+    if action=='virtual_cancel':
+        # SteamVR is off: one fewer of the new virtual monitors still to be made.
+        if screen is not None or value is not None or settings not in (None,{}):raise ValueError('Invalid virtual monitor request')
+        if status().get('connected'):raise ValueError('Remove the monitor itself while SteamVR runs')
+        if config['virtual_count']<=sum(is_virtual(item) for item in config['screens']):raise ValueError('No new virtual monitor is waiting')
+        config['virtual_count']-=1
+        clean=validate(config);save_config(clean)
+        return clean
     if action=='remove':
         import re
         if not isinstance(screen,str) or not re.fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])',screen) or value is not True or settings not in (None,{}):raise ValueError('Confirm monitor removal first')
@@ -548,6 +689,9 @@ def configure(action, *, screen=None, value=None, settings=None):
             if not isinstance(settings, dict) or not settings or set(settings) - {'secondary_fps', 'pixel_budget_mpps'}:
                 raise ValueError('Invalid monitor budget setting')
             config.update(settings)
+        elif target is None and isinstance(value, str) and not live.get('connected'):
+            # SteamVR is off: one of the PC's displays not shown yet becomes a saved monitor.
+            config['primary_screen'] = adopt_display(config, value)['id']
         elif target is None:
             raise ValueError('Choose the primary monitor')
         else:
@@ -606,9 +750,8 @@ def configure(action, *, screen=None, value=None, settings=None):
         live = status()
         if live.get('connected') and live.get('features', {}).get('multi_monitor') is not True:
             raise ValueError('Restart SteamVR normally to load the multi-monitor update before selecting monitors')
-        if not live.get('connected') and not config['screens']:
-            raise ValueError('Start the multi-monitor helper once to select your monitors')
-        config['selection_revision'] += 1
+        # With SteamVR off too, and with no monitors saved: the selection opens when it next starts.
+        config['selection_revision'] = min(1000000, config['selection_revision'] + 1)
     elif action in ('enable', 'disable'):
         config['enabled'] = action == 'enable'
         if action=='enable':config['visible']=True

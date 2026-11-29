@@ -829,7 +829,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(panel.style['--fw-tile-min'], '70px');
   assert.equal(panel.style['--fw-tile-icon'], '28px');
   assert.equal(panel.style['--fw-rail-icon'], '27px');
-  assert.ok(panel.textContent.includes('Ignored Apps'), 'Apps is in the same pane');
+  openTab(panel,'panel:behavior');
+  assert.ok(panel.textContent.includes('Ignored Apps'), 'Apps is under Panel → Behavior');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
   assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').getAttribute('aria-expanded'), 'true');
@@ -1114,7 +1115,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Choose folder'));
   assert.ok(!byLabel('Create folder'));
   assert.ok(!panel.textContent.includes('Hold the bar at the top centre'));
-  openTab(panel,'manage:panel');
+  openTab(panel,'manage:panel'); openTab(panel,'panel:fit');
   assert.ok(panel.textContent.includes('Text Size'));
   assert.ok(!panel.textContent.includes('T  Text size'));
   assert.ok(!panel.textContent.includes('Panel Larger'));
@@ -1125,15 +1126,16 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   byLabel('Small text').fire('click'); byLabel('Large text').fire('click');
   assert.deepEqual(zooms, [0.70,0.96]);
   assert.ok(!byLabel('Decrease text size') && !byLabel('Increase text size'), 'no step buttons');
-  // Settings is in tabs: icon and text sizes under General's Interface, the bar's under Panel.
-  const interfaceGroup = find(panel, el => el.dataset?.fwGroup === 'Panel Appearance');
-  for (const label of ['Icon Size', 'Text Size'])
-    assert.ok(find(interfaceGroup, el => el.attributes.get('aria-label') === label), label + ' is in Interface');
-  openTab(panel, 'manage:bar');
-  const barGroup = find(panel, el => el.dataset?.fwGroup === 'Command Bar');
+  // Settings is in tabs: the panel's text size under Panel → Fit, its icon size under Buttons,
+  // the bar's sizes under Bar → Fit.
+  assert.ok(find(find(panel, el => el.dataset?.fwGroup === 'Text'), el => el.attributes.get('aria-label') === 'Text Size'));
+  openTab(panel,'panel:buttons');
+  assert.ok(find(find(panel, el => el.dataset?.fwGroup === 'Icons and Order'), el => el.attributes.get('aria-label') === 'Icon Size'));
+  openTab(panel, 'manage:bar'); openTab(panel, 'bar:fit');
+  const barGroup = find(panel, el => el.dataset?.fwGroup === 'Sizes');
   for (const label of ['Clock Size', 'Battery Size'])
     assert.ok(find(barGroup, el => el.attributes.get('aria-label') === label), label + ' is with the Command Bar');
-  openTab(panel,'manage:panel');
+  openTab(panel,'manage:panel'); openTab(panel,'panel:fit');
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel').fire('click');
   assert.equal(resets, 1);
   openTab(panel, 'manage-system:about');
@@ -1298,6 +1300,7 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
   strip.stream_links = 2;
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   assert.equal(pips(), 2, 'two glowing pips on Multi-Link');
+  openTab(panel, 'bar:behavior');
   assert.match(panel.textContent, /Hide Migrated System Tools/);
   assert.ok(!panel.textContent.includes('Room View, Playspace and Streaming in the SteamVR tray'));
   openTab(panel, 'manage-system:storage');

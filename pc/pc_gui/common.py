@@ -251,6 +251,8 @@ def read_settings(path=GUI_FILE):
             'window_geometry': geometry if isinstance(geometry := (data.get('window_geometry') if isinstance(data, dict) else None), str)
                                and len(geometry) <= 4096 else '',
             'dismissed_update': dismissed,
+            # Systems' VR Preview folded away into the settings pane (frame_view.py).
+            'preview_collapsed': isinstance(data, dict) and data.get('preview_collapsed') is True,
             'tab_order': tab_order(data.get('tab_order') if isinstance(data, dict) else None)}
 
 

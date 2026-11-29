@@ -71,7 +71,7 @@ class WristMenu {
       const QString page = request.value("page").toString();
       if (page.isEmpty()) wanted.clear();
       else if (settings.rail.contains(page)) {
-        if(kQuickActions.contains(page) || page=="accessibility"){
+        if(kQuickActions.contains(page) || page=="accessibility" || runPage(page)){
           for(size_t i=0;i<items.size();++i)if(items[i].page==page){pressItem(vr::VRSystem(),i,vr::k_unTrackedDeviceIndexInvalid,"preview");break;}
         }else{expanded = true; wanted = page;}
       }
@@ -84,6 +84,8 @@ class WristMenu {
   // Settings changed here (something was moved, or the handle locked them): save them.
   std::function<void()> changed;
   std::function<void()> togglePanel;
+  // A `run:` button pressed: its Controls action, run by the service.
+  std::function<void(const QString &)> runAction;
   std::function<void()> showKeyboard;
   // SteamVR's keyboard is up (set by the owner each frame). SteamVR keeps the controllers' places
   // from other apps while it is (its typing privacy), so the Bracer works from where the arm and
@@ -108,7 +110,7 @@ class WristMenu {
     std::vector<Item> next;
     for (const QJsonValue &value : list) {
       const QJsonObject o = value.toObject();
-      if (!o.value("enabled").toBool() || !kRailPages.contains(o.value("page").toString())) continue;
+      if (!o.value("enabled").toBool() || !railPage(o.value("page").toString())) continue;
       Item item;
       item.page = o.value("page").toString();
       item.svg = o.value("svg").toString();
@@ -887,6 +889,11 @@ class WristMenu {
       if(cue)cue("tap");
       return;
     }
+    if(runPage(item.page)){
+      if(runAction)runAction(item.page.mid(4));
+      if(cue)cue("tap");
+      return;
+    }
     if(kQuickActions.contains(item.page)){
       if(item.page=="bracer_lock")settings.locked=!settings.locked;
       else if(item.page=="bracer_home"){
@@ -1091,7 +1098,7 @@ class WristMenu {
     // Released: a quick click without moving is a press.
     const Grab was = grab;
     if (hit.type == vr::VREvent_MouseButtonUp && !grabMoved && uptime.elapsed() - grabSince < 400 &&
-        (settings.buttonInput != WristSettings::Touch || (was==Grab::Rail && kQuickActions.contains(items[grabItem].page)))) {
+        (settings.buttonInput != WristSettings::Touch || (was==Grab::Rail && (kQuickActions.contains(items[grabItem].page) || runPage(items[grabItem].page))))) {
       settings = grabUndo; grab = Grab::None;
       if (was == Grab::Button) pressButton(system, grabDevice, wristPose, headPose, "laser");
       else if (was == Grab::Rail) pressItem(system, grabItem, grabDevice, "laser");

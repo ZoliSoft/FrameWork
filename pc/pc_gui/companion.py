@@ -4,12 +4,12 @@ import hostos
 import screensctl
 import threading
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 from pathlib import Path
 from . import common
 from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
-from .widgets import SettingsGroup, ThemedSwitch, row, setting_row
+from .widgets import SeparatedTabBar, SettingsGroup, ThemedSwitch, row, setting_row
 
 
 class Results(QObject):
@@ -78,6 +78,7 @@ class CompanionMixin:
 
     def _settings(self):
         self.settings_tabs = QTabWidget()
+        self.settings_tabs.setTabBar(SeparatedTabBar())
         self.settings_surface = QWidget()
         if (self.settings_tabs.addTab(self.settings_surface, 'General') != SETTINGS_FRAMEWORK or
                 self.settings_tabs.addTab(self._pc_settings(), 'PC App') != SETTINGS_PC):
@@ -86,18 +87,13 @@ class CompanionMixin:
         return self.settings_tabs
 
     def _settings_column(self):
-        """A scroll page whose content is a centred column, like the Frame's settings pages."""
+        """A scroll page of cards that fill its width, as Tweaks' and Settings → General's do."""
         page, outer = self._scroll_page()
-        line = QHBoxLayout()
         column = QWidget()
-        column.setMaximumWidth(880)
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
-        line.addStretch(1)
-        line.addWidget(column, 100)
-        line.addStretch(1)
-        outer.addLayout(line)
+        outer.addWidget(column)
         outer.addStretch()
         return page, layout
 

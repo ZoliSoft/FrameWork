@@ -26,16 +26,19 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   window.FrameWorkUI.connection(true);window.FrameWorkUI.receiveState(state);await flush();
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
   window.FrameWorkUI.setView('panel');await flush();
-  // The Panel's settings are one pane: appearance, docking and apps, with no section tabs.
-  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'),'Panel settings recover too');
-  for(const name of ['Docking','Apps'])assert.ok(find(panel,e=>e.dataset?.fwGroup===name),name+' is in the same pane');
-  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage-panel')),'no Panel section tabs');
+  // The Panel's settings, in the Bracers' three tabs: Buttons, Fit and Behavior.
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Icons and Order'),'Panel settings recover too');
+  openTab(panel,'panel:fit');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Docking'),'Docking is under Fit');
+  openTab(panel,'panel:behavior');await flush();
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Apps'),'Apps is under Behavior');
+  assert.ok(!find(panel,e=>e.dataset?.fwTab?.startsWith('manage-panel')),'no old Panel section tabs');
+  openTab(panel,'panel:fit');await flush();
   assert.doesNotMatch(panel.textContent,/NavBar Side/);
   // Systems tabs start with their first card: no title (the tab names it), and the first group's
   // title, which repeated it, left off; the groups after it keep theirs.
   const titles=()=>descendants(panel).filter(e=>e.className==='fw-group-title').map(e=>e.textContent);
   assert.ok(!find(panel,e=>e.className==='fw-head-title'),'no Settings title');
-  assert.ok(!titles().includes('Panel Appearance'));
   assert.ok(titles().includes('Docking'));
   window.FrameWorkUI.setView('bracer');await flush();
   assert.ok(!find(panel,e=>e.className==='fw-head-title'),'no Bracers title');
@@ -46,7 +49,7 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Enable Command Bar module'));
   assert.ok(!titles().includes('Command Bar'),'no Command Bar subheader');
   window.FrameWorkUI.setView('panel');await flush();
-  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Docking'),'the Panel opens on the tab it was left on');
   assert.doesNotMatch(panel.textContent,/Waiting for Frame settings/);
   // Chromium reports the page hidden while the PC window is minimized or the screen sleeps. The
   // window decides when it shows; the page stays drawn (it went blank for good before).
@@ -58,7 +61,7 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   clock+=70000;for(const [fn,ms] of intervals)if(ms===4000)fn();await flush();
   assert.ok(window.FrameWorkUI,'not closed by its watchdog');
   assert.equal(panel.style.display,'flex');
-  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Panel Appearance'));
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Docking'));
   window.FrameWorkUI.dispose();
 });
 
@@ -132,7 +135,7 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
   const byLabel = label => find(panel, el => el.attributes.get('aria-label') === label);
-  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel');
+  byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:panel'); openTab(panel, 'panel:fit'); await flush();
   // The headset's own settings, not a PC-only imitation.
   assert.equal(byLabel('Medium text').attributes.get('aria-pressed'), 'true');
   byLabel('Large text').fire('click'); await flush(); await flush();
@@ -141,8 +144,9 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   assert.ok(byLabel('Panel Gap: larger'), 'docking is in the same pane');
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Reset Panel'));
   // Settings → Command Bar: on or off, its items, and its own docking.
-  openTab(panel, 'manage:bar');
+  openTab(panel, 'manage:bar'); openTab(panel, 'bar:buttons'); await flush();
   assert.ok(byLabel('Enable Command Bar module') && byLabel('Show Clock on the Command Bar'));
+  openTab(panel, 'bar:fit'); await flush();
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Command Bar Gap: larger') && !byLabel('Panel Gap: larger'));
   assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Return Command Bar'));
@@ -246,8 +250,11 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   const [controls, pane] = open('controls');
   controls.FrameWorkUI.setView('visor'); await flush();
   assert.ok(!find(pane, e => e.dataset?.fwTab?.startsWith('manage')));
-  for (const name of ['Visor', 'Visor Edges', 'Look', 'Button Chord', 'Modules'])
-    assert.ok(find(pane, e => e.dataset?.fwGroup === name), name + ' settings');
+  // Its three tabs: Modules, Fit and Behavior.
+  for (const [tab, names] of [['fit', ['Visor', 'Visor Edges']], ['modules', ['Visor', 'Modules']], ['behavior', ['Visor', 'Look', 'Button Chord']]]) {
+    openTab(pane, 'visor:' + tab); await flush();
+    for (const name of names) assert.ok(find(pane, e => e.dataset?.fwGroup === name), name + ' settings under ' + tab);
+  }
   // Move Modules is the headset's: on the PC the lock sits in the VR Preview's header.
   assert.doesNotMatch(pane.textContent, /Move Modules/);
   // Eye tracking calibration: started in the headset; while it runs, Cancel and its progress.
@@ -279,6 +286,7 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   find(pane, e => e.attributes?.get('aria-label') === 'Reset the eye tracking calibration').click(); await flush();
   assert.deepEqual(calls.findLast(([name]) => name === 'set_visor')[1].changes, {look:{calibration:null}});
   controls.FrameWorkUI.receiveState(state); await flush();
+  openTab(pane, 'visor:modules'); await flush();
   // A module that is on has its options open under its row.
   assert.equal(find(pane, e => e.attributes?.get('aria-label') === 'Clock options').getAttribute('aria-expanded'), 'true');
   // A Look module's zone: one slider for every side.

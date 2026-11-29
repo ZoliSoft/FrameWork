@@ -1,6 +1,7 @@
 """The Utilities tab: clipboard, content folders, the file browser and transfers."""
 import io
 import os
+import posixpath
 import subprocess
 import zipfile
 import hostos
@@ -16,6 +17,24 @@ from .common import (FRAME_UTILITY_COMMAND, INCIDENT_FILE, MAX_TRANSFER_FILE, PA
                      TRANSFER_STALL_MS, free_name, pc_timeline, streaming_from_this_pc)
 from .transfer import Transfer, TransferTask
 from .widgets import SettingsGroup, setting_row
+
+# The Frame's home folder (its user is steamos): `~` in the Files pane's path bar.
+FRAME_HOME = '/home/steamos'
+
+
+def frame_display(path):
+    """A Frame folder as the path bar shows it: under home as ~/…."""
+    return '~' + path[len(FRAME_HOME):] if path == FRAME_HOME or path.startswith(FRAME_HOME + '/') else path
+
+
+def frame_absolute(text):
+    """What was typed in the Frame's path bar as an absolute folder, or None."""
+    text = (text or '').strip()
+    if text == '~' or text.startswith('~/'):
+        text = FRAME_HOME + text[1:]
+    if not text.startswith('/') or len(text) > 1024 or any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None
+    return posixpath.normpath(text)
 
 
 class FilesMixin:
@@ -52,10 +71,11 @@ class FilesMixin:
             pane = QVBoxLayout()
             pane.setSpacing(7)
             pane.addWidget(QLabel('This PC' if side == 'pc' else 'Frame', objectName='filePaneTitle'))
+            # The folder shown below, always: type another and press Go (or Enter) to open it.
             folder_edit = QLineEdit(self.pc_folder if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
-            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
-            folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' transfer folder')
-            folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.save_frame_folder)
+            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else '~/Documents')
+            folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' folder')
+            folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.go_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
             folder_controls = QHBoxLayout()
             up = self._symbol_button('up', 'Up one folder',
@@ -66,8 +86,8 @@ class FilesMixin:
                 browse = self._symbol_button('search', 'Browse PC folders', self.browse_pc_folder)
                 folder_controls.addWidget(browse)
             apply_folder = QPushButton('Go')
-            apply_folder.setToolTip('Use this folder for transfers')
-            apply_folder.clicked.connect(self.go_pc_folder if side == 'pc' else self.save_frame_folder)
+            apply_folder.setToolTip('Open this folder')
+            apply_folder.clicked.connect(self.go_pc_folder if side == 'pc' else self.go_frame_folder)
             folder_controls.addWidget(apply_folder)
             pane.addLayout(folder_controls)
             location = QLabel('', objectName='muted')
@@ -165,7 +185,7 @@ class FilesMixin:
         self._ssh(FRAME_UTILITY_COMMAND + 'clipboard-get', done)
 
     def browse_pc_folder(self):
-        dialog = QFileDialog(self, 'Choose PC transfer folder', self.pc_folder)
+        dialog = QFileDialog(self, 'Open a PC folder', self.pc_browse)
         dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         dialog.setOption(QFileDialog.Option.ShowDirsOnly, True)
         dialog.setFileMode(QFileDialog.FileMode.Directory)
@@ -175,20 +195,25 @@ class FilesMixin:
             self.go_pc_folder()
 
     def go_pc_folder(self):
+        """Opens the folder typed in the PC's path bar (anywhere on this PC)."""
         path = Path(self.pc_folder_edit.text().strip()).expanduser()
-        root = Path(self.pc_browser_root)
-        if not path.is_absolute() or '..' in path.parts or len(str(path)) > 512 or path.is_symlink():
-            self.message.setText('Choose an absolute PC folder without .. or a symbolic link.')
+        if not path.is_absolute() or len(str(path)) > 1024:
+            self.message.setText('Type a PC folder starting with / or ~/.')
             return
-        if path.resolve().is_relative_to(root.resolve()):
-            if not path.is_dir():
-                self.message.setText('PC folder is unavailable.')
-                return
-            relative = path.relative_to(root)
-            self.pc_relative = '' if relative == Path('.') else relative.as_posix()
-            self._refresh_pc_files()
+        if not path.is_dir():
+            self.message.setText('That PC folder does not exist.')
             return
-        self.save_pc_folder()
+        self.pc_browse = str(path.resolve())
+        self._refresh_pc_files()
+
+    def go_frame_folder(self):
+        """Opens the folder typed in the Frame's path bar (anywhere on the Frame)."""
+        path = frame_absolute(self.frame_folder_edit.text())
+        if not path:
+            self.message.setText('Type a Frame folder starting with / or ~/.')
+            return
+        self.frame_browse = path
+        self._refresh_frame_files()
 
     def _pc_content_path(self, kind):
         return Path(self.pc_content_folders[kind]).expanduser()
@@ -235,11 +260,8 @@ class FilesMixin:
             self.frame_config = state['config']
             self._pc_folder_pending = None
             self._frame_folder_pending = None
-            self.pc_folder_edit.setText(pc_transfer)
-            self.frame_folder_edit.setText(frame_transfer)
-            self.pc_browser_root = str(Path(pc_transfer).parent)
-            self.pc_relative = Path(pc_transfer).name
-            self.frame_relative = ''
+            self.pc_browse = pc_transfer
+            self.frame_browse = frame_absolute(frame_transfer)
             self._save_settings()
             self._refresh_pc_files()
             self._refresh_frame_files()
@@ -266,8 +288,7 @@ class FilesMixin:
             self.pc_folder = str(path)
             self.pc_content_folders['transfer'] = self.pc_folder
             self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
-            self.pc_browser_root = str(path.parent)
-            self.pc_relative = path.name
+            self.pc_browse = str(path)
             self._save_settings()
             self._refresh_pc_files()
             self.message.setText('PC transfer folder saved.')
@@ -291,34 +312,17 @@ class FilesMixin:
         if not path.is_absolute() or path.is_symlink() or '..' in path.parts:
             return
         if str(path) != self.pc_folder:
+            # Showing the old transfer folder: the new one is shown instead.
+            if self.pc_browse == self.pc_folder:
+                self.pc_browse = str(path)
             self.pc_folder = str(path)
             self.pc_content_folders['transfer'] = self.pc_folder
             if not self.content_folder_edits['pc']['transfer'].hasFocus():
                 self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
-            self.pc_browser_root = str(path.parent)
-            self.pc_relative = path.name
             if not self.pc_folder_edit.hasFocus():
                 self.pc_folder_edit.setText(self.pc_folder)
             self._save_settings()
             self._refresh_pc_files()
-
-    def save_frame_folder(self):
-        folder = self.frame_folder_edit.text().strip()
-        if folder.startswith('/home/steamos/'):
-            folder = '~/' + folder.removeprefix('/home/steamos/')
-        if not self._valid_frame_folder(folder):
-            self.message.setText('Use a Frame folder under home, starting with ~/ and without ..')
-            return
-        self.frame_folder_edit.setText(folder)
-        self._frame_folder_pending = folder
-        def done(state):
-            self._frame_folder_pending = None
-            self.frame_config = state['config']
-            self.frame_relative = ''
-            self._refresh_frame_files()
-            self.message.setText('Frame transfer folder saved.')
-        self._frame_rpc('set_transfer_folder', {'path': folder}, done,
-                        on_error=lambda _exc: setattr(self, '_frame_folder_pending', None))
 
     @staticmethod
     def _valid_frame_folder(folder):
@@ -339,12 +343,33 @@ class FilesMixin:
                 not any(ord(char) < 32 or ord(char) == 127 for char in name))
 
     def _file_directory(self, side):
-        root = Path(self.pc_browser_root)
-        relative = self.pc_relative if side == 'pc' else self.frame_relative
-        directory = root.joinpath(*relative.split('/')) if relative else root
-        if side == 'pc' and (directory.is_symlink() or not directory.resolve().is_relative_to(root.resolve())):
-            raise ValueError('PC transfer folder must stay inside its configured root')
-        return directory
+        """The PC folder shown (`side` 'pc'); the Frame's is `frame_browse`."""
+        return Path(self.pc_browse)
+
+    def _frame_home_default(self):
+        """Until a Frame folder is opened, its transfer folder is shown."""
+        if not getattr(self, 'frame_browse', None):
+            try:
+                self.frame_browse = frame_absolute(self._frame_transfer_folder())
+            except ValueError:
+                self.frame_browse = frame_absolute(DEFAULT_TRANSFER_FOLDER)
+        if not self.frame_folder_edit.hasFocus():
+            self.frame_folder_edit.setText(frame_display(self.frame_browse))
+
+    def _frame_relative(self):
+        """The shown Frame folder inside the transfer folder (for a Frame from before 1.1.1, which
+        lists only there), or None outside it."""
+        try:
+            root = frame_absolute(self._frame_transfer_folder())
+        except ValueError:
+            return None
+        path = self.frame_browse or root
+        return '' if path == root else path[len(root) + 1:] if path.startswith(root + '/') else None
+
+    def _frame_target(self):
+        """The Frame folder shown, as the requests name it (old Frames: within the transfer folder)."""
+        relative = self._frame_relative()
+        return {'path': self.frame_browse, **({'relative': relative} if relative is not None else {})}
 
     def _refresh_files(self, side):
         self._refresh_pc_files() if side == 'pc' else self._refresh_frame_files()
@@ -369,7 +394,8 @@ class FilesMixin:
     def _refresh_pc_files(self):
         try:
             directory = self._file_directory('pc')
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if str(directory) == self.pc_folder:
+                directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             directories, files = [], []
             for path in sorted(directory.iterdir(), key=lambda entry: entry.name.casefold()):
                 if len(directories) + len(files) >= 300:
@@ -388,43 +414,66 @@ class FilesMixin:
             self.pc_file_location.hide()
         except (OSError, ValueError) as exc:
             self.pc_file_tree.clear()
+            if not self.pc_folder_edit.hasFocus():
+                self.pc_folder_edit.setText(str(self.pc_browse))
             self.pc_file_location.setText('PC folder unavailable')
             self.pc_file_location.show()
             self.message.setText(str(exc)[:200])
 
     def _refresh_frame_files(self):
-        relative = self.frame_relative
+        self._frame_home_default()
+        asked = self.frame_browse
         self.frame_file_location.setText('Loading…')
         self.frame_file_location.show()
         self.frame_file_tree.clear()
         self.frame_listing = None
         def failed(_exc):
-            if relative == self.frame_relative:
+            if asked == self.frame_browse:
                 self.frame_file_location.setText('Frame folder unavailable')
-        self._frame_rpc('list_transfer_files', {'relative': relative}, self._fill_frame_listing, failed)
+        self._frame_rpc('list_transfer_files', self._frame_target(),
+                        lambda listing: self._fill_frame_listing(listing, asked), failed)
 
-    def _fill_frame_listing(self, listing):
-        if not isinstance(listing, dict) or listing.get('relative') != self.frame_relative:
+    def _fill_frame_listing(self, listing, asked=None):
+        if not isinstance(listing, dict) or (asked or self.frame_browse) != self.frame_browse:
+            return
+        if 'path' in listing:
+            # (The Frame's own name for it: symbolic links followed.)
+            if isinstance(listing['path'], str) and listing['path'].startswith('/'):
+                self.frame_browse = listing['path']
+        elif listing.get('relative') != self._frame_relative():
+            # A Frame from before 1.1.1 lists only inside its transfer folder.
+            self.frame_file_location.setText('Update FrameWork on the Frame to open this folder')
+            self.frame_file_location.show()
             return
         self.frame_listing = listing
         self._fill_file_tree(self.frame_file_tree, listing.get('directories', []), listing.get('files', []))
-        self.frame_file_location.setText(str(listing.get('folder', '')) +
-                                         ('/' + self.frame_relative if self.frame_relative else '') if self.frame_relative else '')
-        self.frame_file_location.setVisible(bool(self.frame_relative))
+        if not self.frame_folder_edit.hasFocus():
+            self.frame_folder_edit.setText(frame_display(self.frame_browse))
+        self.frame_file_location.hide()
 
     def _file_open(self, side, item):
         data = item.data(0, Qt.ItemDataRole.UserRole)
         if not isinstance(data, dict) or data.get('kind') != 'directory' or not self._file_name_ok(data.get('name')):
             return
-        field = side + '_relative'
-        current = getattr(self, field)
-        setattr(self, field, current + '/' + data['name'] if current else data['name'])
+        if side == 'pc':
+            self.pc_browse = str(Path(self.pc_browse) / data['name'])
+        else:
+            self.frame_browse = posixpath.join(self.frame_browse, data['name'])
         self._refresh_files(side)
 
     def _file_up(self, side):
-        field = side + '_relative'
-        current = getattr(self, field)
-        setattr(self, field, current.rpartition('/')[0])
+        """One folder up, as far as the top of the drive."""
+        if side == 'pc':
+            current = Path(self.pc_browse)
+            if current.parent == current:
+                return
+            self.pc_browse = str(current.parent)
+        else:
+            current = self.frame_browse or ''
+            parent = posixpath.dirname(current.rstrip('/')) or '/'
+            if not current or parent == current:
+                return
+            self.frame_browse = parent
         self._refresh_files(side)
 
     def _new_file_folder(self, side):
@@ -436,16 +485,15 @@ class FilesMixin:
         if not self._file_name_ok(name):
             self.message.setText('Use a folder name without slashes or control characters.')
             return
-        relative = getattr(self, side + '_relative')
         if side == 'pc':
             try:
-                create_directory(Path(self.pc_browser_root), relative, name)
+                create_directory(Path(self.pc_browse), '', name)
                 self._refresh_pc_files()
                 self.message.setText('Created PC folder ' + name + '.')
             except (OSError, ValueError) as exc:
                 self.message.setText(str(exc)[:200])
         else:
-            self._frame_rpc('create_transfer_directory', {'relative': relative, 'name': name},
+            self._frame_rpc('create_transfer_directory', {**self._frame_target(), 'name': name},
                             lambda listing: (self._fill_frame_listing(listing),
                                              self.message.setText('Created Frame folder ' + name + '.')))
 
@@ -464,16 +512,15 @@ class FilesMixin:
                                       QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
-        relative = getattr(self, side + '_relative')
         if side == 'pc':
             try:
-                delete_entries(Path(self.pc_browser_root), relative, names)
+                delete_entries(Path(self.pc_browse), '', names)
                 self._refresh_pc_files()
                 self.message.setText(f'Deleted {len(names)} item(s) from this PC.')
             except (OSError, ValueError) as exc:
                 self.message.setText(str(exc)[:200])
         else:
-            self._frame_rpc('delete_transfer_entries', {'relative': relative, 'names': names},
+            self._frame_rpc('delete_transfer_entries', {**self._frame_target(), 'names': names},
                             lambda listing: (self._fill_frame_listing(listing),
                                              self.message.setText(f'Deleted {len(names)} item(s) from the Frame.')))
 
@@ -522,14 +569,19 @@ class FilesMixin:
             plan.append((name, target))
         return plan
 
+    def _frame_destination(self):
+        """The Frame folder shown, once it has been listed: files are sent only into home."""
+        if not self.frame_listing or not self.frame_browse:
+            raise ValueError('Wait for the Frame folder to load')
+        return self.frame_browse
+
     def _send_selected_to_frame(self):
         files = self._selected_files('pc')
         if not files:
             return
         try:
-            folder = self._frame_transfer_folder()
             root = self._file_directory('pc').resolve()
-            remote = '/home/steamos/' + folder[2:] + ('/' + self.frame_relative if self.frame_relative else '')
+            remote = self._frame_destination()
             sources = {}
             for file in files:
                 source = Path(file['path'])
@@ -540,6 +592,8 @@ class FilesMixin:
             listing = self.frame_listing or {}
             existing = {item['name'] for item in listing.get('files', [])} | \
                        {item['name'] for item in listing.get('directories', [])}
+            if remote != FRAME_HOME and not remote.startswith(FRAME_HOME + '/'):
+                raise ValueError('Send files to a folder in your home folder on the Frame (~/…)')
             for name, target in self._plan_transfers(list(sources), existing, 'the Frame'):
                 self._queue_transfer({'label': name, 'side': 'Frame', 'local': str(sources[name]),
                                       'remote': remote + '/' + target})
@@ -551,10 +605,8 @@ class FilesMixin:
         if not files:
             return
         try:
-            folder = self._frame_transfer_folder()
-            remote = '/home/steamos/' + folder[2:] + ('/' + self.frame_relative if self.frame_relative else '')
+            remote = self._frame_destination()
             target = self._file_directory('pc')
-            target.mkdir(mode=0o700, parents=True, exist_ok=True)
             paths = {}
             for file in files:
                 name = file['name']

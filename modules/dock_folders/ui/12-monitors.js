@@ -66,7 +66,7 @@
     if(!visible || page!=='screens')return;
     screensStatus=reply.ok?reply.value:{error:reply.error||'Monitors unavailable'};
     const live=screensStatus.status||{};
-    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
+    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
       (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
@@ -139,11 +139,17 @@
   // The settings pane's names for the monitors it shows, [[x, y], id, name], with where they are on the desktop.
   function desktopNamesFromStatus(){
     const live=screensStatus?.status?.screens||[],conf=screensStatus?.settings?.screens||[],names=[];
+    // With SteamVR closed, a saved display of the PC's sits where KDE has it (screensStatus.closed).
+    const closed=screensStatus?.status?.connected?null:screensStatus?.closed;
+    const virtualOf=saved=>String(saved.source_id||'').startsWith('managed-virtual:');
     for(const kind of ['physical','virtual']){
       let n=0;
       for(const saved of conf){
-        const item=live.find(s=>s.id===saved.id);if(!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
-        n++;if(Array.isArray(item.desktop_position))names.push([item.desktop_position.slice(0,2),saved.id,(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n]);
+        const item=closed?null:live.find(s=>s.id===saved.id);
+        if(closed?virtualOf(saved)!==(kind==='virtual'):!item||(item.kind==='virtual')!==(kind==='virtual'))continue;
+        n++;
+        const at=closed?closed.displays?.find(d=>d.source&&d.source===saved.source_id)?.position:item.desktop_position;
+        if(Array.isArray(at))names.push([at.slice(0,2),saved.id,(kind==='virtual'?'Virtual Monitor ':'Monitor ')+n]);
       }
     }
     return names;
@@ -335,6 +341,40 @@
       block(node('p', 'Both off turns Monitors off completely; quit SteamVR to free their resources.', 'fw-muted'));
     });
   }
+  // A display mode as KDE names it (3440x1440@120), as people read it: 3440 × 1440 · 120 Hz.
+  function modeText(label){
+    const m=/^(\d+)\s*[x×]\s*(\d+)(?:\s*@\s*(\d+(?:\.\d+)?))?/.exec(String(label||''));
+    return m?`${m[1]} × ${m[2]}`+(m[3]?` · ${Math.round(Number(m[3]))} Hz`:''):String(label||'');
+  }
+  // Monitors' list: one line for each monitor FrameWork shows, or makes when SteamVR next starts,
+  // with its size, refresh and frame rate, a star for the primary and a trash can to remove it.
+  // Choosing a line opens that monitor's settings under the list.
+  function monitorRow({name,detail,selected=false,select=null,controls=[]}){
+    const text=append(node('span',null,'fw-set-text'),node('span',name,'fw-set-label'));
+    if(detail)text.appendChild(node('span',detail,'fw-set-hint'));
+    let pick=text;
+    if(select){pick=action(null,select,'fw-monitor-pick');pick.appendChild(text);
+      pick.setAttribute('aria-pressed',String(selected));pick.setAttribute('aria-label',name+(detail?', '+detail:''));}
+    const row=append(node('div',null,'fw-set fw-monitor-row'+(selected?' fw-on':'')),pick);
+    const list=controls.filter(Boolean);
+    if(list.length)row.appendChild(append(node('span',null,'fw-set-control'),...list));
+    return content.appendChild(row);
+  }
+  // A remove button that asks for a second tap; `key` names what it removes.
+  function removeButton(key,label,run,disabled=false){
+    const armed=screensRemoveArmed===key;
+    return trashButton(label,()=>{
+      clearTimeout(screensRemoveTimer);
+      if(armed){screensRemoveArmed=null;run();return;}
+      screensRemoveArmed=key;screensRemoveTimer=setTimeout(()=>{screensRemoveArmed=null;renderSoon();},4000);render();
+    },disabled,armed);
+  }
+  function primaryStar(primary,name,choose,disabled=false){
+    const star=iconAction('star',primary?name+' is the primary monitor':'Make '+name+' the primary monitor',()=>{if(!primary)choose();},
+      'fw-state fw-monitor-star'+(primary?' fw-on':''));
+    star.setAttribute('aria-pressed',String(primary));star.disabled=!!disabled;
+    return star;
+  }
   function renderScreens() {
     if (desktopControls) {
       renderMonitorSetup();
@@ -348,8 +388,11 @@
     const windows=live.platform==='windows';   // the helper's own system: Windows capture asks no approval
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
     // With SteamVR closed, the saved monitors: changed here, they take effect when it next starts
-    // (screensctl.configure saves them), all but what needs the monitors in view.
+    // (screensctl.configure saves them), all but what needs the monitors in view. The PC's service
+    // adds what the list shows then (screensctl.closed_workspace): the PC's own displays, the ones
+    // left out, and the virtual monitors still to be made.
     const connected=!!live.connected,closed=!connected;
+    const away=closed?screensStatus.closed||{}:{};
     const kindOf=s=>current.get(s.id)?.kind||(String(s.source_id||'').startsWith('managed-virtual:')?'virtual':'physical');
     const monitors=(conf.screens||[]).filter(s=>closed||current.has(s.id));
     const savedLinks=screensStatus.links||[];
@@ -363,48 +406,67 @@
     statusBanner(live.connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':live.connected?
       monitors.length+' '+(monitors.length===1?'monitor':'monitors'):'SteamVR is closed',
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
-        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?(monitors.length?'Changes here apply when SteamVR next starts.':'Start SteamVR on your PC to find its monitors.'):''));
-    if(monitors.length>1)dropdownSetting('Monitor','Choose a monitor',name(screensSelected),screensPickerOpen,
-      ()=>{screensPickerOpen=!screensPickerOpen;render();},options=>{
-        for(const saved of monitors){
-          const button=action(name(saved.id),()=>{screensSelected=saved.id;screensPickerOpen=false;render();},
-            screensSelected===saved.id?'fw-on':'');
-          button.setAttribute('role','option');button.setAttribute('aria-selected',String(screensSelected===saved.id));
-          options.appendChild(button);
-        }
-      });
+        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
     // Docking is the Frame's: the PC app answers the rest itself and reads it from the Frame's settings.
     const dockSaved=screensStatus.dock||(desktopControls&&!frameOffline&&snapshot?.config?{screen:null,side:'right',bar:'across',...snapshot.config.modules?.screens?.dock}:null);
     const docked=dockSaved||{screen:null,side:'right',bar:'across'};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
-    const virtuals=Math.max(conf.virtual_count||0,monitors.filter(s=>kindOf(s)==='virtual').length);
-    const waiting=closed?virtuals-monitors.filter(s=>kindOf(s)==='virtual').length:0;   // made when SteamVR starts
-    actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
-      virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8),
-      ...!connected?[]:[action(streaming?'Stop Desktop Sharing':'Resume Desktop Sharing',()=>screenAction(streaming?'pause':'resume'),streaming?'':'fw-on',screensBusy||!live.connected||!features.stream_pause),
-      // Monitors keep their place in the playspace; after a new playspace or a reset they come
-      // into view on their own, and this brings them there on demand.
-      action('Bring In Front of Me',()=>screenAction('center_view'),'',screensBusy||!live.connected||!features.center_view||!monitors.length)]);
-    if(waiting>0)block(node('p',waiting+(waiting===1?' new virtual monitor is':' new virtual monitors are')+' made when SteamVR starts.','fw-muted'));
+    const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
+    const waiting=closed?Math.max(0,away.virtual_waiting??((conf.virtual_count||0)-savedVirtual)):0;   // made when SteamVR starts
+    const virtuals=savedVirtual+waiting;
+    const displays=away.displays||[],removedSources=away.removed||[];
+    const primaryId=conf.primary_screen||monitors[0]?.id;
+    const canRemove=closed||features.monitor_remove,canPrimary=closed||features.monitor_budget;
+    const rate=s=>s.fps?s.fps+' FPS in VR':'Auto, '+(conf.fps||30)+' FPS in VR';
+    // A saved monitor's size (and a display's refresh): as the helper shows it, or with SteamVR
+    // closed, the size its virtual monitor is made at or the PC's display mode.
+    const displayOf=s=>displays.find(d=>d.source&&d.source===s.source_id);
+    const sizeOf=s=>{
+      if(connected){const live=current.get(s.id)||{};
+        return modeText(live.resolution_modes?.find(m=>m.id===live.resolution_current)?.label)||(live.width?`${live.width} × ${live.height}`:'');}
+      if(kindOf(s)==='virtual'){const size=away.virtual_sizes?.[s.id]||[1920,1080];return `${size[0]} × ${size[1]}`;}
+      const d=displayOf(s);
+      return d?modeText(d.modes.find(m=>m.id===d.mode)?.label)||`${d.pixels[0]} × ${d.pixels[1]}`:'';
+    };
+    group('All Monitors',()=>{
+      for(const s of monitors){
+        const label=name(s.id),physical=kindOf(s)!=='virtual',d=physical&&displayOf(s);
+        const detail=[sizeOf(s),rate(s),d?d.name:'',
+          closed&&physical&&s.source_id&&displays.length&&!d&&!windows?'not connected':'',(connected?current.get(s.id)?.visible:s.visible)===false?'hidden':''].filter(Boolean).join(' · ');
+        monitorRow({name:label,detail,selected:s.id===screensSelected,
+          select:()=>{if(screensSelected!==s.id){screensSelected=s.id;screensResolutionOpen=false;render();}},
+          controls:[canPrimary&&primaryStar(s.id===primaryId,label,()=>screenAction('primary',{screen:s.id}),screensBusy),
+            canRemove&&removeButton(s.id,'Remove '+label,()=>screenAction('remove',{screen:s.id,value:true}),screensBusy)]});
+      }
+      // Virtual monitors asked for while SteamVR was closed: made when it starts.
+      for(let n=0;n<waiting;n++)monitorRow({name:'Virtual Monitor '+(savedVirtual+n+1),detail:'1920 × 1080 · Auto, '+(conf.fps||30)+' FPS in VR · made when SteamVR starts',
+        controls:[removeButton('waiting-'+n,'Remove the new virtual monitor',()=>screenAction('virtual_cancel'),screensBusy)]});
+      // The PC's displays FrameWork does not show yet, or that were removed (SteamVR closed).
+      // Windows names its capture sources by device, so there only a first start's displays show.
+      const shown=new Set(monitors.map(s=>s.source_id).filter(Boolean));
+      const others=displays.filter(d=>d.source?!shown.has(d.source):windows&&!monitors.some(s=>kindOf(s)!=='virtual'));
+      for(const d of others){
+        const removed=!!d.source&&removedSources.includes(d.source);
+        const note=removed?'Removed':!d.source?'Shown in VR when SteamVR starts':away.selection_pending?'Choose it in the sharing dialog when SteamVR starts':'Not shown in VR: use Choose Monitors';
+        monitorRow({name:d.name,detail:[modeText(d.modes?.find(m=>m.id===d.mode)?.label)||`${d.pixels[0]} × ${d.pixels[1]}`,note].join(' · '),
+          controls:[removed?action('Restore',()=>screenAction('restore',{value:d.source}),'fw-compact-action',screensBusy):
+            d.source&&primaryStar(false,d.name,()=>screenAction('primary',{value:d.source}),screensBusy)]});
+      }
+      if(!monitors.length&&!waiting&&!others.length)block(node('p',closed?'No monitors yet. Add a virtual monitor, or start SteamVR on your PC to find its displays.':'No monitors are shown.','fw-muted'));
+      actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
+        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8),
+        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
+      const choosing=connected?live.selection_pending:away.selection_pending&&!windows;
+      if(choosing)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'You choose which displays to show in the PC’s sharing dialog when SteamVR next starts.','fw-muted'));
+      else if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
+    },'',false);
     if(pending)statusBanner('warn',windows?'Adding the new monitor':'Approve the new monitor',
       windows?'Windows is adding a virtual monitor to your desktop.':'Confirm the sharing dialog on your PC.');
     for(const session of live.virtual_sessions||[])if(session.error)block(node('p',session.error,'fw-error'));
     const linkedNow=item.linked_left||item.linked_right||item.linked_above||item.linked_below;
     const linked=!!(connected?linkedNow:saved&&savedLinks.some(edge=>edge.includes(saved.id)));
     if(saved)group(name(saved.id),()=>{
-      if(features.monitor_budget||closed){
-        const primary=(conf.primary_screen||monitors[0]?.id)===saved.id;
-        setting('Priority',primary?node('span','Primary monitor','fw-set-value'):
-          action('Use as Primary',()=>screenAction('primary',{screen:saved.id}),'',screensBusy),
-          'Primary gets the first share of the capture budget. Additional monitors are capped independently.');
-        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15 FPS'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS']],conf.secondary_fps||30,
-          secondary_fps=>screenAction('budget',{settings:{secondary_fps}}),screensBusy), 'Additional monitors share the remaining capture budget and never inherit the primary monitor’s high frame rate automatically.');
-        const budget=live.rate_budget||{},transport=budget.transport||{};
-        if(connected)block(node('p',`${budget.pixel_budget_mpps||800} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||15} FPS. `+
-          (transport.measured?`Measured stream capacity: ${transport.measured_mbps} Mbit/s; safe ceiling: ${budget.stream_limit_mbps||transport.usable_mbps} Mbit/s. `:transport.note||'Awaiting measured connection capacity. ')+
-          'Multi-Link does not automatically multiply this budget.','fw-muted'));
-      }
       switchSetting('Visible',!!saved.visible,on=>screenAction(on?'show':'hide',{screen:saved.id}),{disabled:screensBusy});
       if(features.workspace_visibility||closed){
         switchSetting('Keep Visible in Games',saved.pinned??conf.pinned??true,
@@ -426,13 +488,18 @@
           appearance?'SteamVR settings are unavailable.':'Reading SteamVR settings…'});
       }
       if(item.input_error)block(node('p',item.input_error,'fw-error'));
-      if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'Each monitor’s own sizes show once SteamVR finds it.');
-      else if(features.resolution && item.resolution_modes?.length)dropdownSetting('Resolution','Screen resolution',
-        item.resolution_modes.find(mode=>mode.id===item.resolution_current)?.label||`${item.width||0} × ${item.height||0}`,screensResolutionOpen,
+      // Sizes: while SteamVR runs, the monitor's own; closed, a virtual monitor's size for when it is
+      // made, or (KDE) the PC display's own modes.
+      const display=closed&&kindOf(saved)!=='virtual'&&displayOf(saved);
+      const modes=connected?(features.resolution?item.resolution_modes||[]:[]):kindOf(saved)==='virtual'?away.virtual_modes||[]:display?display.modes:[];
+      const chosen=connected?item.resolution_current:kindOf(saved)==='virtual'?(away.virtual_sizes?.[saved.id]||[1920,1080]).join('x'):display?.mode;
+      if(modes.length)dropdownSetting('Resolution','Screen resolution',
+        modeText(modes.find(mode=>mode.id===chosen)?.label)||sizeOf(saved)||'—',screensResolutionOpen,
         ()=>{screensResolutionOpen=!screensResolutionOpen;render();},options=>{
-          for(const mode of item.resolution_modes){const button=action(mode.label,()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===item.resolution_current?'fw-on':'',screensBusy);
-            button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===item.resolution_current));options.appendChild(button);}
+          for(const mode of modes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
+            button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===chosen));options.appendChild(button);}
         });
+      else if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'This display’s own sizes show once SteamVR finds it.');
       if(features.per_monitor_fps||closed) {
         // Stacked: nine choices across the card, and the live rates as one line under the label.
         const options=[[0,'Auto','Default ('+(conf.fps||30)+' FPS)'],[15,'15'],[30,'30'],[45,'45'],[60,'60'],[72,'72'],[90,'90'],[120,'120'],[144,'144']];
@@ -469,11 +536,6 @@
       }
       if(connected && features.vertical_linking && item.vertical_linked)setting('Vertical bend',slideControl('Linked row inward bend',0,60,1,Number(item.vertical_bend||0),v=>Math.round(v)+'°',
         value=>screenAction('vertical_curve',{screen:saved.id,value}),screensBusy||locked),'Brings the outer top and bottom edges inward around the center of the stack.',{stack:true});
-      if(features.monitor_remove||closed)setting('Remove',action(screensRemoveArmed===saved.id?'Confirm Remove Monitor':'Remove Monitor',()=>{
-        if(screensRemoveArmed===saved.id){screensRemoveArmed=null;clearTimeout(screensRemoveTimer);screenAction('remove',{screen:saved.id,value:true});}
-        else{screensRemoveArmed=saved.id;clearTimeout(screensRemoveTimer);screensRemoveTimer=setTimeout(()=>{screensRemoveArmed=null;renderSoon();},4000);render();}
-      },screensRemoveArmed===saved.id?'fw-danger':'',screensBusy),
-        kindOf(saved)==='virtual'?'FrameWork stops making this virtual monitor.':'Leaves this display out until Choose Monitors or Restore Removed Monitors.');
       if(item.error)block(node('p',item.error,'fw-error'));
       if(connected)block(node('p',live.input?.desktop_control?'Trigger to click · joystick to scroll.':windows?'Desktop control starts with the monitor’s capture.':
         'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
@@ -500,8 +562,18 @@
     });
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
-      actions(connected&&action('Lock All',()=>screenAction('lock',{value:true}),'',screensBusy),
-        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
-      if(live.selection_pending)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'The new selection opens next time SteamVR starts.','fw-muted'));
+      if(canPrimary&&monitors.length>1){
+        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15 FPS'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS']],conf.secondary_fps||30,
+          secondary_fps=>screenAction('budget',{settings:{secondary_fps}}),screensBusy),'The primary monitor (the star) gets the first share of the capture budget; the others are capped here.');
+        const budget=live.rate_budget||{},transport=budget.transport||{};
+        if(connected)block(node('p',`${budget.pixel_budget_mpps||800} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||15} FPS. `+
+          (transport.measured?`Measured stream capacity: ${transport.measured_mbps} Mbit/s; safe ceiling: ${budget.stream_limit_mbps||transport.usable_mbps} Mbit/s. `:transport.note||'Awaiting measured connection capacity. ')+
+          'Multi-Link does not automatically multiply this budget.','fw-muted'));
+      }
+      if(connected)actions(action(streaming?'Stop Desktop Sharing':'Resume Desktop Sharing',()=>screenAction(streaming?'pause':'resume'),streaming?'':'fw-on',screensBusy||!features.stream_pause),
+        // Monitors keep their place in the playspace; after a new playspace or a reset they come
+        // into view on their own, and this brings them there on demand.
+        action('Bring In Front of Me',()=>screenAction('center_view'),'',screensBusy||!features.center_view||!monitors.length),
+        action('Lock All',()=>screenAction('lock',{value:true}),'',screensBusy));
     });
   }

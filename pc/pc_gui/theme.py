@@ -7,13 +7,12 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox
 import hostos
-from desktop_utilities import DEFAULT_TRANSFER_FOLDER
 from .common import (BACKGROUND_POLL_SECONDS, ICON_TEMPLATE,
                      frame_state_serial, parse_frame_status, parse_frame_theme)
 from .frame_link import frame_link
 from .offline import offline_frame, offline_sync
 from .saved_theme import install_icon, save_theme
-from .widgets import ICON_COLOURS, action_icon, render_icon, themed_svg
+from .widgets import ACCENT_ICONS, ICON_COLOURS, SeparatedTabBar, action_icon, render_icon, themed_svg
 
 
 
@@ -216,8 +215,7 @@ class ThemeMixin:
             QPushButton:disabled { color: %(inactive)s; }
             QPushButton#danger { border-color: %(accent)s; }
             QPushButton#symbolAction { padding: 0; }
-            QPushButton#cardChevron { padding: 0; border: 0; background: transparent;
-                                      font-size: 24px; color: %(accent)s; }
+            QPushButton#cardChevron { padding: 0; border: 0; border-radius: 7px; background: transparent; }
             QPushButton#cardChevron:hover { background: %(control-hover)s; }
             QPushButton#transferArrow { font-size: 22px; font-weight: 700; color: %(accent)s;
                                         padding: 0; border-color: %(accent)s; }
@@ -225,12 +223,17 @@ class ThemeMixin:
             QLineEdit, QDoubleSpinBox { background: %(control)s; border: 1px solid %(border)s;
                         border-radius: 7px; padding: 7px; }
             QTabWidget::pane { background: %(surface)s; border: 0; }
-            QTabBar::tab { background: transparent; color: %(inactive)s; padding: 9px 22px;
-                           margin-right: 4px; margin-bottom: 6px; border: 1px solid transparent;
+            QTabWidget::tab-bar { alignment: center; }
+            QTabBar::tab { background: %(surface-raised)s; color: %(inactive)s; padding: 8px 14px;
+                           margin: 0 5px 6px 5px; border: 1px solid %(accent-soft)s;
                            border-radius: 9px; font-size: 14px; font-weight: 650; }
-            QTabBar::tab:selected { color: %(text)s; background: %(selected)s; border: 1px solid %(accent-soft)s;
+            QTabBar::tab:selected { color: %(text)s; background: %(selected)s; border: 1px solid %(accent)s;
                                     border-bottom: 3px solid %(accent)s; }
-            QTabBar::tab:hover:!selected { color: %(text)s; background: %(surface-raised)s; }
+            QTabBar::tab:hover:!selected { color: %(text)s; border-color: %(accent)s; }
+            QTabBar QToolButton { background: %(control)s; border: 1px solid %(accent-soft)s; border-radius: 7px;
+                                  margin: 2px 1px 8px 1px; }
+            QTabBar QToolButton:hover { background: %(control-hover)s; }
+            QTabBar QToolButton:disabled { background: %(surface)s; border-color: %(border)s; }
             QWidget#settingsGroup, QWidget#groupBlock { background: transparent; }
             QLabel#groupTitle { color: %(inactive)s; font-size: 11px; font-weight: 750; letter-spacing: 1px; }
             QLabel#groupAside { color: %(inactive)s; font-size: 12px; }
@@ -264,8 +267,11 @@ class ThemeMixin:
         self.overview_board.setProperty('marker_edge', colors['focus'])
         for item in self.overview_board.cards:
             item.resize_handle.update()
+            item.set_chevron_color(colors['accent'])
+        for bar in self.findChildren(SeparatedTabBar):
+            bar.set_separator_color(colors['accent-soft'])
         for button, kind in self._symbol_buttons:
-            button.setIcon(action_icon(kind, colors['accent'] if kind in ('refresh', 'lock') else colors['text']))
+            button.setIcon(action_icon(kind, colors['accent'] if kind in ACCENT_ICONS else colors['text']))
         self.power_mark.set_state(*self.power_mark.state, colors)
         if save:
             self._saved_theme = applied
@@ -299,9 +305,8 @@ class ThemeMixin:
                     edit = self.content_folder_edits['frame'][kind]
                     if not edit.hasFocus():
                         edit.setText(value)
-            if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
-                self.frame_folder_edit.setText(custom.get(
-                    'transfer_folder', DEFAULT_TRANSFER_FOLDER))
+            if not self._frame_folder_pending:
+                self._frame_home_default()
             self._sync_pc_folder(state['config'])
             if folders_changed:
                 self._save_settings()
@@ -351,8 +356,8 @@ class ThemeMixin:
                 name, colors = parse_frame_theme(json.dumps(self.frame_config).encode())
             self.apply_theme(name, colors, save=True)
             self._set_frame_status(True, battery)
-            if not self.frame_folder_edit.hasFocus() and not self._frame_folder_pending:
-                self.frame_folder_edit.setText(self._frame_transfer_folder())
+            if not self._frame_folder_pending:
+                self._frame_home_default()
             self._sync_pc_folder(self.frame_config)
             if first:
                 # The widgets' readings need the Frame's settings: fetch them as soon as they

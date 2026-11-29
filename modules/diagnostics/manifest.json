@@ -2,7 +2,7 @@
   "id": "diagnostics",
   "name": "Diagnostics",
   "icon": "heartbeat",
-  "version": "1.1.1-beta.13",
+  "version": "1.1.1-beta.14",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

@@ -220,12 +220,14 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,null);
     assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'free');
     const removedBefore=calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length;
-    button('Remove Monitor').fire('click');await flush();
-    assert.ok(button('Confirm Remove Monitor').className.includes('fw-danger'));
+    // The list's trash can, with a second tap to confirm.
+    assert.match(find(panel,el=>String(el.className).includes('fw-monitor-row')).textContent,/^Monitor 11920 × 1080 · Auto, 30 FPS in VR/);
+    control('Remove Monitor 1').fire('click');await flush();
+    assert.ok(control('Tap again to confirm: Remove Monitor 1').className.includes('fw-armed'));
     assert.equal(calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length,removedBefore);
-    button('Confirm Remove Monitor').fire('click');await flush();await flush();
+    control('Tap again to confirm: Remove Monitor 1').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'remove',screen:'monitor-0',value:true}]);
-    assert.equal(button('Remove Monitor'),undefined);
+    assert.equal(control('Remove Monitor 1'),undefined);
     window.FrameWorkUI.wristShow('accessibility');await flush();
     assert.equal(find(panel,el=>el.className==='fw-head-title')?.textContent,'Accessibility');
     button('Show Desktop Keyboard').fire('click');await flush();
@@ -242,11 +244,19 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
     addEventListener(){},removeEventListener(){}};
   const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
   // What the PC's service reports with the helper not running: the saved monitors and their links
-  // (one of the PC's displays and a virtual one, with one more virtual monitor still to be made).
+  // (one of the PC's displays and a virtual one, with one more virtual monitor still to be made),
+  // and from screensctl.closed_workspace the PC's displays: DP-1 (saved) and HDMI-A-1 (removed).
+  const mode=(id,label,w,h)=>({id,label,size:[w,h]});
   const receipt={settings:{enabled:true,visible:true,fps:30,virtual_count:2,secondary_fps:30,screens:[
       {id:'monitor-0',source_id:'DP-1',visible:true,locked:true,width:2,curvature:0,pitch:0,fps:120},
       {id:'monitor-1',source_id:'managed-virtual:1',visible:false,locked:true,width:1.5,curvature:0,pitch:0}]},
-    status:{connected:false},links:[['monitor-0','monitor-1']]};
+    status:{connected:false},links:[['monitor-0','monitor-1']],
+    closed:{displays:[
+        {name:'DP-1',source:'DP-1',pixels:[3440,1440],position:[0,0],primary:true,mode:'2',modes:[mode('1','3440x1440@60',3440,1440),mode('2','3440x1440@144',3440,1440)]},
+        {name:'HDMI-A-1',source:'HDMI-A-1',pixels:[1920,1080],position:[3440,0],primary:false,mode:'5',modes:[mode('5','1920x1080@60',1920,1080)]},
+        {name:'DP-2',source:'DP-2',pixels:[2560,1440],position:[-2560,0],primary:false,mode:'7',modes:[mode('7','2560x1440@165',2560,1440)]}],
+      removed:['HDMI-A-1'],selection_pending:false,virtual_waiting:1,virtual_sizes:{'monitor-1':[2560,1440]},
+      virtual_modes:[mode('1920x1080','1920 × 1080',1920,1080),mode('2560x1440','2560 × 1440',2560,1440)]}};
   const calls=[];
   const window={frameworkCall(payload){
     const req=JSON.parse(payload);calls.push([req.action,req.arg]);
@@ -260,35 +270,69 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   const last=()=>calls.findLast(c=>c[0]==='screens_action');
   assert.match(panel.textContent,/SteamVR is closed/);
   assert.match(panel.textContent,/Changes here apply when SteamVR next starts/);
-  assert.match(panel.textContent,/1 new virtual monitor is made when SteamVR starts/);
-  // Both saved monitors, named as when SteamVR runs; the first chosen.
+  // One list: each monitor with its size, refresh and frame rate, a star and a trash can; the
+  // first chosen, its settings under the list.
+  const rows=()=>descendants(panel).filter(el=>String(el.className).split(' ').includes('fw-monitor-row'));
+  const text=row=>rows().find(el=>el.textContent.startsWith(row))?.textContent;
+  assert.equal(control('Choose a monitor'),undefined,'the list replaces the monitor dropdown');
+  assert.equal(text('Monitor 1'),'Monitor 13440 × 1440 · 144 Hz · 120 FPS in VR · DP-1');
+  assert.equal(text('Virtual Monitor 1'),'Virtual Monitor 12560 × 1440 · Auto, 30 FPS in VR · hidden');
+  assert.match(text('Virtual Monitor 2'),/made when SteamVR starts/,'a virtual monitor still to be made is listed');
+  assert.match(text('HDMI-A-1'),/1920 × 1080 · 60 Hz · Removed/);
+  assert.match(text('DP-2'),/Not shown in VR/);
   assert.ok(find(panel,el=>el.dataset?.fwGroup==='Monitor 1'));
-  control('Choose a monitor').fire('click');await flush();
-  assert.ok(button('Virtual Monitor 1'));
-  // Its frame rate, visibility, size, shape and priority: saved for the next session.
+  assert.equal(control('Monitor 1 is the primary monitor').attributes.get('aria-pressed'),'true','the first is primary until another is chosen');
+  // Its frame rate, visibility, size, shape and resolution: saved for the next session.
   control('Monitor frame rate').children.find(el=>el.textContent==='45').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{fps:45}}]);
   control('Monitor width').value=2.5;control('Monitor width').fire('change');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{width:2.5}}]);
   control('Monitor curvature').value=10;control('Monitor curvature').fire('change');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.1}}]);
-  assert.match(panel.textContent,/Primary monitor/,'the first is primary until another is chosen');
   const visible=find(panel,el=>el.tag==='input'&&el.attributes.get('aria-label')==='Visible');
   visible.checked=false;visible.fire('change');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'hide',screen:'monitor-0'}]);
-  // Unlinking forgets the saved link; linking and resolution wait for SteamVR, as does moving in VR.
+  control('Screen resolution').fire('click');await flush();
+  button('3440 × 1440 · 60 Hz').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'resolution',screen:'monitor-0',value:'1'}],'the PC display’s own modes');
+  // Unlinking forgets the saved link; linking waits for SteamVR, as does moving in VR.
   button('Unlink Monitor').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'unlink',screen:'monitor-0'}]);
-  assert.match(panel.textContent,/While SteamVR runs/);
   assert.equal(control('Lock placement'),undefined);
   assert.equal(button('Lock All'),undefined,'placement locks are for VR');
   assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking needs the Frame');
-  // Adding a virtual monitor and removing one are saved for the next session too.
+  // Choosing another line opens its settings: a virtual monitor's sizes are FrameWork's.
+  control('Virtual Monitor 1, 2560 × 1440 · Auto, 30 FPS in VR · hidden').fire('click');await flush();
+  assert.ok(find(panel,el=>el.dataset?.fwGroup==='Virtual Monitor 1'));
+  control('Screen resolution').fire('click');await flush();
+  button('1920 × 1080').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'resolution',screen:'monitor-1',value:'1920x1080'}]);
+  // The star makes a monitor primary, or one of the PC's displays not shown yet (saved for it).
+  control('Make Virtual Monitor 1 the primary monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'primary',screen:'monitor-1'}]);
+  control('Make DP-2 the primary monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'primary',value:'DP-2'}]);
+  button('Restore').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'restore',value:'HDMI-A-1'}]);
+  // Adding a virtual monitor, and removing one (made or still to be made): saved for the next session.
   button('Add Virtual Monitor').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'virtual_add'}]);
-  button('Remove Monitor').fire('click');await flush();
-  button('Confirm Remove Monitor').fire('click');await flush();await flush();
+  const before=calls.length;
+  control('Remove the new virtual monitor').fire('click');await flush();
+  assert.equal(calls.length,before,'a trash can asks for a second tap');
+  control('Tap again to confirm: Remove the new virtual monitor').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'virtual_cancel'}]);
+  control('Remove Monitor 1').fire('click');await flush();
+  control('Tap again to confirm: Remove Monitor 1').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'remove',screen:'monitor-0',value:true}]);
+  // With nothing saved, Choose Monitors still works, and says when the choice comes.
+  receipt.settings.screens=[];receipt.settings.virtual_count=0;
+  Object.assign(receipt.closed,{virtual_waiting:0,virtual_sizes:{},selection_pending:true,removed:[]});
+  button('Choose Monitors…').fire('click');await flush();await flush();
+  assert.deepEqual(last(),['screens_action',{action:'select'}]);
+  assert.match(panel.textContent,/choose which displays to show in the PC’s sharing dialog when SteamVR next starts/);
+  assert.match(text('DP-1'),/Choose it in the sharing dialog when SteamVR starts/);
+  assert.equal(find(panel,el=>/new virtual monitor/.test(el.textContent||'')&&el.tag==='p'),undefined);
   window.FrameWorkUI.dispose();
 });
 
@@ -354,6 +398,8 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
     buttons:{left:['grip','trigger','thumbstick'],right:['grip','trigger','thumbstick','a']}};
   window.FrameWorkUI.receiveState(state);window.FrameWorkUI.openPage('manage');await flush();await flush();
   openTab(panel,'manage:visor');await flush();await flush();
+  // Modules, Fit and Behavior, as the Bracers' tabs are: the chord is under Behavior.
+  openTab(panel,'visor:behavior');await flush();
   assert.ok(!byLabel('Left L3'), 'physical binding replaces the button list');
   assert.equal(byLabel('Chord hold time').value,2);
   find(panel,e=>e.tag==='button' && e.textContent==='Bind').fire('click');await flush();await flush();
@@ -365,6 +411,7 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{chord:{hold_ms:0}}});
   // A module that is on has its options open under its row (its summary first); the chevron left
   // of its name folds them away, and opens them again.
+  openTab(panel,'visor:modules');await flush();
   assert.ok(find(panel,e=>e.textContent==='Top right · Always · 90%'),'the clock row says where it is');
   assert.equal(byLabel('Clock options').getAttribute('aria-expanded'),'true');
   assert.ok(byLabel('Visor place for clock'),'on: its options are open');
@@ -386,7 +433,8 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.ok(!byLabel('Visor place for panel')&&!byLabel('Visor place for bar'),'slots, not the place grid');
   assert.ok(!byLabel('Visor follow'),'always fixed in view');
   assert.doesNotMatch(panel.textContent,/controllers are with the game|side places sit/);
-  // The edges, in degrees, out to where the wearer sees.
+  // The edges, in degrees, out to where the wearer sees (under Fit).
+  openTab(panel,'visor:fit');await flush();
   assert.equal(byLabel('Visor side edges').value,30);
   const side=byLabel('Visor side edges');side.value='48';side.fire('input');
   assert.ok(find(side.parentElement||panel,e=>e.textContent==='48°'));
@@ -395,9 +443,12 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   const bottom=byLabel('Visor bottom edge');bottom.value='35';bottom.fire('change');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{edges:{bottom:35}}});
   // Visible on a look (eye tracking), and the look's timing and state.
+  openTab(panel,'visor:behavior');await flush();
   assert.ok(find(panel,e=>e.textContent.startsWith('Set a module’s Visible to Look')),'no Look modules yet');
+  openTab(panel,'visor:modules');await flush();
   find(byLabel('Clock visible'),e=>e.getAttribute('aria-label')==='Shown when you look toward it').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{clock:{show:'look'}}}});
+  openTab(panel,'visor:behavior');await flush();
   const dwell=byLabel('Look time');dwell.value='0';dwell.fire('input');
   assert.ok(find(dwell.parentElement||panel,e=>e.textContent==='Instant'));
   dwell.fire('change');await flush();
@@ -412,12 +463,14 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   find(byLabel('Show the gaze ring'),e=>e.textContent==='Always').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{look:{ring_show:'always'}}});
   // Which way the Visor's Panel opens from its button.
+  openTab(panel,'visor:modules');await flush();
   find(byLabel('Panel opens up or down'),e=>e.textContent==='Up').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{expand:{y:'up'}}}}});
   find(byLabel('Panel opens across'),e=>e.textContent==='Right').fire('click');await flush();
   assert.deepEqual(calls.findLast(c=>c.action==='set_visor').arg,{changes:{items:{panel:{expand:{x:'right'}}}}});
   window.FrameWorkUI.receiveState({...state,visor:{...state.visor,items:{...state.visor.items,clock:{...state.visor.items.clock,show:'look'}},
     gaze:'tracking'}});await flush();await flush();
+  openTab(panel,'visor:behavior');await flush();
   assert.ok(find(panel,e=>e.textContent==='Eye tracking is working.'));
   window.FrameWorkUI.dispose();
 });

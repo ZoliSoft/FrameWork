@@ -482,5 +482,29 @@ class WorkerTest(unittest.TestCase):
             asyncio.run(worker.helper('recenter'))
 
 
+class BracerRunTests(unittest.TestCase):
+    """A Bracer button set to a Controls action runs it, with Controls itself on or off."""
+    def test_bracer_buttons_run_controls_actions(self):
+        from types import SimpleNamespace
+        from framework.server import FrameWork
+        ran = []
+        async def run(name):
+            ran.append(name)
+            return 'shot saved' if name == 'screenshot' else None
+        conf = controls.merged({'enabled': False, 'commands': [{'id': 'open-steam', 'name': 'Steam', 'argv': ['steam']}]})
+        fake = SimpleNamespace(controls_conf=lambda: conf, controls=SimpleNamespace(run=run))
+        call = lambda arg: asyncio.run(FrameWork.controls_rpc(fake, 'controls_bracer_run', arg))
+        with mock.patch.object(controls, 'command_folder_entries', return_value=[]):
+            self.assertEqual(call({'action': 'screenshot'}), {'result': 'shot saved'})
+            self.assertEqual(call({'action': 'command:open-steam'}), {'result': 'done'})
+            for refused in ('passthrough_peek', 'original_aux', 'none', 'command:gone', 'rm -rf', None):
+                with self.assertRaisesRegex(ValueError, 'no longer exists'):
+                    call({'action': refused})
+            # The rest of Controls still waits for Controls to be on.
+            with self.assertRaisesRegex(ValueError, 'turned off'):
+                asyncio.run(FrameWork.controls_rpc(fake, 'controls_run', {'action': 'screenshot'}))
+        self.assertEqual(ran, ['screenshot', 'command:open-steam'])
+
+
 if __name__ == '__main__':
     unittest.main()

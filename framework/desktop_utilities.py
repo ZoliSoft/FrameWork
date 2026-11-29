@@ -102,9 +102,48 @@ def delete_entries(root, relative, names):
 PARTIAL_DIR = '.framework-partial'
 
 
+def browse_path(raw):
+    """A folder anywhere on the Frame, for the PC's Files pane: `~`, `~/…` or an absolute path."""
+    if not isinstance(raw, str) or not raw or len(raw) > 1024 or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        raise ValueError('Invalid folder')
+    if raw == '~' or raw.startswith('~/'):
+        path = Path.home().joinpath(*[part for part in raw[2:].split('/') if part])
+    elif raw.startswith('/'):
+        path = Path(raw)
+    else:
+        raise ValueError('Use a folder starting with / or ~/')
+    if '..' in path.parts:
+        raise ValueError('Invalid folder')
+    path = path.resolve()
+    if not path.is_dir():
+        raise ValueError('That folder does not exist on the Frame')
+    return path
+
+
+def writable_path(raw):
+    """New folders and deletions stay under the home folder (the rest of SteamOS is the system's)."""
+    path = browse_path(raw)
+    if not path.is_relative_to(Path.home().resolve()):
+        raise ValueError('New folders and deletions on the Frame are kept to your home folder')
+    return path
+
+
+def list_path(raw):
+    target = browse_path(raw)
+    try:
+        listing = _listing(target)
+    except PermissionError:
+        raise ValueError('That folder cannot be read') from None
+    return {'path': str(target), 'writable': target.is_relative_to(Path.home().resolve()), **listing}
+
+
 def list_files(folder, relative=''):
     root = transfer_folder(folder, create=True)
     target = browser_directory(root, relative)
+    return {'folder': folder, 'relative': relative, **_listing(target)}
+
+
+def _listing(target):
     files = []
     directories = []
     for path in sorted(target.iterdir(), key=lambda item: item.name.casefold()):
@@ -122,7 +161,7 @@ def list_files(folder, relative=''):
         size = path.stat().st_size
         if 0 <= size <= MAX_TRANSFER_FILE:
             files.append({'name': path.name, 'path': str(path), 'size': size})
-    return {'folder': folder, 'relative': relative, 'directories': directories, 'files': files}
+    return {'directories': directories, 'files': files}
 
 
 def _command_text(args):

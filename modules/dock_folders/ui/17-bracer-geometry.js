@@ -17,7 +17,7 @@
     const capacity=cuffSlots(wrist),index=Math.max(0,(wrist.rail||[]).indexOf(key))+1;
     return {face:Math.floor(index/capacity)%8,along:cuffAlong(wrist,index%capacity),across:0};
   }
-  function cuffKeys(wrist) { return [...(wrist.frameworkButton!==false?['framework']:[]),...(wrist.rail||[]).filter(key=>BRACER_NAMES[key])]; }
+  function cuffKeys(wrist) { return [...(wrist.frameworkButton!==false?['framework']:[]),...(wrist.rail||[]).filter(bracerKnown)]; }
   function cuffPoint(spot,wrist) {
     const s=cuffShape(wrist),t=spot.face*Math.PI/4,r=s.radius+s.flare*spot.along/s.length;
     return [(Math.sin(t)*r+Math.cos(t)*spot.across)*s.scale,spot.along*s.scale,
@@ -46,12 +46,16 @@
   function cuffBodyPoint(point,wrist,basis=cuffBasis(wrist)){
     const {add,mul}=cuffMath;return add(basis.root,add(mul(basis.circum,point[0]),add(mul(basis.down,point[1]),mul(basis.face,point[2]))));
   }
+  // Every button's artwork is turned half a turn more than its rotation settings say, as the
+  // helper does (kButtonUpright): 0 stands it upright on the arm. A Frame from before then
+  // (no rotationKnown) still turns it by its settings alone.
+  const BUTTON_UPRIGHT=180;
   function cuffButtonFrame(spot,wrist,key,basis=cuffBasis(wrist)){
     const {add,mul,cross,unit,turn}=cuffMath,t=spot.face*Math.PI/4,slope=(wrist.bracerFlare||0)/(wrist.bracerLength||.36);
     const radial=unit(add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t))));
     const face=unit(add(radial,mul(basis.down,-slope))),down=unit(add(basis.down,mul(radial,slope)));
     let up=unit(cross(face,down)),across=cross(up,face);
-    [across,up]=turn(across,up,(wrist.buttonRotation||0)+(wrist.buttonRotations?.[key]||0));
+    [across,up]=turn(across,up,(wrist.rotationKnown?BUTTON_UPRIGHT:0)+(wrist.buttonRotation||0)+(wrist.buttonRotations?.[key]||0));
     return {origin:cuffBodyPoint(cuffPoint(spot,wrist),wrist,basis),face,down,up,across};
   }
   function cuffFree(spot,key,wrist) {
@@ -99,7 +103,7 @@
   }
   function cuffSize(wrist,key){return key==='framework'?(wrist.size||.045):(wrist.railSize||.045);}
   function cuffSlotOf(wrist,spot){const n=cuffSlots(wrist);return Math.max(0,Math.min(n-1,Math.floor(spot.along/cuffShape(wrist).length*n)));}
-  function cuffLabel(key){return key==='framework'?'FrameWork button':BRACER_NAMES[key]||key;}
+  function cuffLabel(key){return key==='framework'?'FrameWork button':bracerName(key);}
   function cuffWhere(wrist,spot,rails=cuffRails(wrist)){return `${rails[spot.face].name} rail, slot ${cuffSlotOf(wrist,spot)+1} from the wrist`;}
   // Where everything goes if `key` is put on a rail's slot: an empty slot takes it, a button there
   // swaps places with it, and a button not yet on this Bracer is added. Every button's place is
@@ -172,7 +176,7 @@
     return Math.abs(angle)<.5?0:Math.round(angle*10)/10;
   }
   function buttonArt(wrist,key){
-    const art=key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'),angle=cuffArtAngle(wrist,key);
+    const art=key==='framework'?frameworkGlyph():glyph(bracerGlyph(key)),angle=cuffArtAngle(wrist,key);
     if(angle)art.style.transform=`rotate(${angle}deg)`;
     return art;
   }

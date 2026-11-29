@@ -1,11 +1,15 @@
   // The layout: the Bracer unrolled, one row per rail named for where it faces, Top first. Its
   // columns run along the arm as you see it held in front of you: on the left arm the wrist end
-  // is on the right, on the right arm on the left. Choose a button, then an empty slot to move it
-  // there (or another button to swap with); or drag it. Works the same by touch, laser or mouse.
+  // is on the right, on the right arm on the left. A button is chosen by pressing it (its options
+  // open under its rail) and moved by choosing an empty slot, or dragged onto a slot (onto another
+  // button swaps the two). An empty slot, pressed with nothing chosen, offers what can go there.
+  // Works the same by touch, laser or mouse.
   function renderCuffEditor(native,wrist) {
     const keys=cuffKeys(wrist),slots=cuffSlots(wrist),rails=cuffRails(wrist),right=wrist.hand==='right';
-    if(!keys.includes(bracerEditButton))bracerEditButton=keys[0]||'';
+    if(bracerEditButton&&!keys.includes(bracerEditButton))bracerEditButton='';
+    if(bracerSlotOpen&&(bracerSlotOpen.face>7||bracerSlotOpen.slot>=slots))bracerSlotOpen=null;
     const occupant={};for(const key of keys){const spot=cuffSpot(wrist,key);occupant[spot.face+':'+cuffSlotOf(wrist,spot)]=key;}
+    if(bracerSlotOpen&&occupant[bracerSlotOpen.face+':'+bracerSlotOpen.slot])bracerSlotOpen=null;
     const columns=Array.from({length:slots},(_,i)=>right?i:slots-1-i);
     const board=node('div',null,'fw-cuff-map');board.setAttribute('role','group');board.setAttribute('aria-label','Bracer layout');
     board.style.gridTemplateColumns=`minmax(96px,auto) repeat(${slots},minmax(30px,1fr))`;
@@ -15,8 +19,11 @@
     const pick=(face,slot)=>{
       if(Date.now()-dragEnd<400)return;
       const key=occupant[face+':'+slot];
-      if(key&&key!==bracerEditButton){bracerEditButton=key;render();return;}
-      if(!key&&bracerEditButton)cuffMove(native,wrist,bracerEditButton,face,slot);
+      if(key){bracerEditButton=key===bracerEditButton?'':key;bracerSlotOpen=null;render();return;}
+      // Empty: the chosen button moves here; with none chosen, what can be added here is offered.
+      if(bracerEditButton){cuffMove(native,wrist,bracerEditButton,face,slot);return;}
+      const same=bracerSlotOpen?.face===face&&bracerSlotOpen?.slot===slot;
+      bracerSlotOpen=same?null:{face,slot};bracerCommandForm=false;render();
     };
     for(let order=0;order<8;order++){
       const rail=rails.find(r=>r.order===order);
@@ -25,19 +32,29 @@
       board.appendChild(name);
       for(const slot of columns){
         const key=occupant[rail.face+':'+slot],where=`${rail.name} rail, slot ${slot+1} from the wrist`;
-        const cell=action(null,()=>pick(rail.face,slot),'fw-cuff-cell'+(key?' fw-filled':'')+(key&&key===bracerEditButton?' fw-selected':''));
+        const target=!key&&bracerSlotOpen?.face===rail.face&&bracerSlotOpen?.slot===slot;
+        const cell=action(null,()=>pick(rail.face,slot),'fw-cuff-cell'+(key?' fw-filled':'')+(key&&key===bracerEditButton?' fw-selected':'')+
+          (target?' fw-target':'')+(!key&&bracerEditButton?' fw-movable':''));
         cell.dataset.face=String(rail.face);cell.dataset.slot=String(slot);
-        if(key){cell.appendChild(buttonArt(wrist,key));cell.title=cuffLabel(key);
+        if(key){cell.appendChild(buttonArt(wrist,key));cell.title=cuffLabel(key)+(bracerTip(key)?' · '+bracerTip(key):'');
           cell.setAttribute('aria-label',`${cuffLabel(key)}: ${where}`);cell.setAttribute('aria-pressed',String(key===bracerEditButton));}
-        else cell.setAttribute('aria-label',`Empty: ${where}`);
+        else{cell.title=bracerEditButton?'Move '+cuffLabel(bracerEditButton)+' here':'Add a button here';
+          cell.setAttribute('aria-label',(bracerEditButton?'Move '+cuffLabel(bracerEditButton)+' to ':'Add a button: ')+where);
+          cell.setAttribute('aria-expanded',String(target));}
         cells.push(cell);board.appendChild(cell);
       }
+      // What was chosen on this rail opens under it: the button's options, or the slot's choices.
+      const chosen=bracerEditButton&&cuffSpot(wrist,bracerEditButton).face===rail.face;
+      if(chosen||bracerSlotOpen?.face===rail.face){
+        const drawer=node('div',null,'fw-cuff-drawer'),outer=content;content=drawer;
+        try{if(chosen)renderCuffButton(native,wrist,bracerEditButton);else renderCuffPicker(native,wrist,rail,bracerSlotOpen.slot);}
+        finally{content=outer;}
+        board.appendChild(drawer);
+      }
     }
+    // While dragging: where it would go (the slot under the pointer is marked green when it fits,
+    // blue to swap, red when there is no room).
     const notice=node('p',null,'fw-muted fw-cuff-notice');notice.setAttribute('aria-live','polite');
-    const selected=bracerEditButton?cuffSpot(wrist,bracerEditButton):null;
-    notice.textContent=!keys.length?'Add buttons below.':`${cuffLabel(bracerEditButton)} is selected (${cuffWhere(wrist,selected,rails)}). `+
-      'Choose a slot to move it, or drag it onto a button to swap.';
-    // Dragging: the slot under the pointer is marked green (fits), blue (swap) or red (no room).
     let drag=null;
     const target=event=>cells.find(cell=>{const r=cell.getBoundingClientRect?.();
       return r&&event.clientX>=r.left&&event.clientX<r.left+r.width&&event.clientY>=r.top&&event.clientY<r.top+r.height;});
@@ -62,44 +79,102 @@
     });
     const finish=(event,cancel)=>{
       if(!drag||(event.pointerId!=null&&event.pointerId!==drag.id))return;
-      const done=drag;drag=null;mark(null);board.classList.remove('fw-dragging');
+      const done=drag;drag=null;mark(null);board.classList.remove('fw-dragging');notice.textContent='';
       if(!done.moved)return;
       dragEnd=Date.now();board.releasePointerCapture?.(done.id);
       const cell=cancel?null:target(event)||done.cell;
-      if(cell){bracerEditButton=done.key;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
+      if(cell){bracerEditButton=done.key;bracerSlotOpen=null;cuffMove(native,wrist,done.key,Number(cell.dataset.face),Number(cell.dataset.slot));}
       releaseRender();
     };
     board.addEventListener('pointerup',event=>finish(event,false));
     board.addEventListener('pointercancel',event=>finish(event,true));
     board.addEventListener('lostpointercapture',event=>finish(event,true));
     block(board);block(notice);
-    if(!bracerEditButton)return;
-    const key=bracerEditButton;
-    setting('Selected: '+cuffLabel(key),key==='framework'?null:action('Remove',()=>cuffRemove(native,wrist,key),'fw-danger'),
-      key==='framework'?'Hide it with FrameWork Button above; the other buttons then stay out.':'Removing puts it back under Add Buttons.');
-    setting('Selected Button Rotation',slideControl('Selected Button Rotation',-180,180,15,wrist.buttonRotations?.[key]||0,
-      value=>Math.round(value)+'°',value=>native.wrist({buttonRotations:{...(wrist.buttonRotations||{}),[key]:value}})),
-      'Turns only this button’s artwork.',{stack:true});
   }
-  // Modules and quick actions not on this Bracer yet: one press puts each in the first free slot.
-  function renderCuffTray(native,wrist){
-    const rail=wrist.rail||[],missing=Object.keys(BRACER_NAMES).filter(id=>!rail.includes(id));
-    if(!missing.length){block(node('p','Everything is on this Bracer.','fw-muted'));return;}
-    for(const [title,quick] of [['Modules',false],['Quick Actions',true]]){
-      const ids=missing.filter(id=>!!BRACER_QUICK[id]===quick);if(!ids.length)continue;
-      const chips=ids.map(id=>{
-        const chip=action(null,()=>{
-          const spot=cuffFirstFree(wrist,id);
-          if(!spot){setError('There is no free slot. Make the Bracer longer, the buttons smaller, or remove a button.');return;}
-          bracerEditButton=id;cuffMove(native,wrist,id,spot.face,spot.slot);
-        },'fw-cuff-chip');
-        append(chip,glyph(WRIST_GLYPHS[id]||'settings'),node('span',BRACER_NAMES[id]));
-        chip.setAttribute('aria-label','Add '+BRACER_NAMES[id]);if(BRACER_QUICK[id])chip.title=BRACER_QUICK[id];
-        return chip;
-      });
-      setting(title,null,quick?'Direct controls that act when pressed (hover for details).':'');
-      block(append(node('div',null,'fw-cuff-tray'),...chips));
+  // A chosen button's options, under its rail: what it is, its own rotation, and removing it.
+  function renderCuffButton(native,wrist,key){
+    const close=iconAction('close','Done with '+cuffLabel(key),()=>{bracerEditButton='';render();},'fw-cuff-drawer-close','close');
+    const remove=key==='framework'?null:trashButton('Remove '+cuffLabel(key),()=>{bracerEditButton='';cuffRemove(native,wrist,key);});
+    block(append(node('div',null,'fw-cuff-drawer-head'),buttonArt(wrist,key),
+      append(node('span',null,'fw-cuff-drawer-text'),node('strong',cuffLabel(key)),
+        node('span',key==='framework'?'Brings the other buttons out and puts them away.':bracerTip(key)||'Opens '+cuffLabel(key)+' on the Bracer’s panel.','fw-set-hint')),
+      ...(remove?[remove]:[]),close));
+    setting('Rotation',slideControl(cuffLabel(key)+' rotation',-180,180,15,wrist.buttonRotations?.[key]||0,
+      value=>Math.round(value)+'°',value=>native.wrist({buttonRotations:{...(wrist.buttonRotations||{}),[key]:value}})),
+      'Choose an empty slot to move it there.');
+  }
+  // An empty slot's choices, under its rail: every module, quick action and command not on this
+  // Bracer yet (hover or point at one for what it does), and a new command of the user's own.
+  function renderCuffPicker(native,wrist,rail,slot){
+    const close=iconAction('close','Close',()=>{bracerSlotOpen=null;bracerCommandForm=false;render();},'fw-cuff-drawer-close','close');
+    block(append(node('div',null,'fw-cuff-drawer-head'),
+      append(node('span',null,'fw-cuff-drawer-text'),node('strong','Add a Button'),node('span',`${rail.name} rail, slot ${slot+1} from the wrist`,'fw-set-hint')),close));
+    const on=new Set(wrist.rail||[]),add=key=>{bracerSlotOpen=null;bracerCommandForm=false;cuffMove(native,wrist,key,rail.face,slot);};
+    const chip=(key,label=bracerName(key),tip=bracerTip(key))=>{
+      const button=action(null,()=>add(key),'fw-cuff-chip');
+      append(button,glyph(bracerGlyph(key)),node('span',label));
+      button.setAttribute('aria-label','Add '+label+(tip?': '+tip:''));if(tip)button.title=tip;
+      return button;
+    };
+    const section=(title,chips)=>{if(chips.length)block(node('div',title,'fw-cuff-section'),append(node('div',null,'fw-cuff-tray'),...chips));};
+    section('Modules',Object.keys(BRACER_NAMES).filter(id=>!BRACER_QUICK[id]&&!on.has(id)).map(id=>chip(id)));
+    section('Quick Actions',[...Object.keys(BRACER_QUICK),...Object.keys(BRACER_RUN).map(id=>'run:'+id)].filter(key=>!on.has(key)).map(key=>chip(key)));
+    // The user's own: Controls' commands (programs or command lines run on the Frame).
+    const catalog=bracerCatalog();
+    const commands=(catalog?.status?.catalog||[]).filter(item=>item.id.startsWith('command:')&&!on.has('run:'+item.id));
+    const own=commands.map(item=>chip('run:'+item.id,item.label,'Runs '+item.label+' on the Frame.'));
+    const create=action(null,()=>{bracerCommandForm=!bracerCommandForm;render();},'fw-cuff-chip fw-cuff-new'+(bracerCommandForm?' fw-on':''));
+    append(create,glyph('plus'),node('span','New Command'));create.setAttribute('aria-expanded',String(bracerCommandForm));
+    create.title='A program or command line of your own, run on the Frame when the button is pressed: another app, a script, anything.';
+    section('Your Own',[...own,create]);
+    if(!catalog)block(node('p','Reading your commands…','fw-muted'));
+    else if(catalog.error)block(node('p',catalog.error,'fw-error'));
+    if(bracerCommandForm)renderCommandForm(native,wrist,rail,slot,catalog);
+  }
+  // A new command: a name for its button and what to run. Saved with Controls' commands (Controls
+  // → More lists them too), then put on this slot.
+  function renderCommandForm(native,wrist,rail,slot,catalog){
+    const name=field('Name, as on its button',bracerCommandDraft.name,'bracer-command-name');name.maxLength=40;name.setAttribute('aria-label','Command name');
+    const line=field('Command, e.g. flatpak run org.example.App',bracerCommandDraft.line,'bracer-command-line');line.maxLength=512;line.setAttribute('aria-label','Command to run');
+    // (Kept as it is typed: the page is drawn again whenever the Frame's state changes.)
+    name.addEventListener('input',()=>{bracerCommandDraft.name=name.value;});line.addEventListener('input',()=>{bracerCommandDraft.line=line.value;});
+    const save=action('Add Command',async()=>{
+      const label=name.value.trim(),argv=splitCommand(line.value);
+      if(!label||!argv.length){setError('Give the command a name and something to run.');return;}
+      const list=catalog?.settings?.commands||[],taken=new Set((catalog?.status?.catalog||[]).map(item=>item.id.replace(/^command:/,'')));
+      if(list.length>=16){setError('Controls keeps up to 16 commands. Remove one under Controls → More.');return;}
+      let id=label.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,28)||'command';
+      for(let n=2,base=id;taken.has(id);n++)id=base+'-'+n;
+      const reply=await call('set_controls',{changes:[[['commands'],[...list,{id,name:label,argv}]]]},15000);
+      if(!reply.ok){setError(reply.error||'The command was not saved');return;}
+      bracerControls=reply.value;bracerCommandForm=false;bracerSlotOpen=null;bracerCommandDraft={name:'',line:''};
+      cuffMove(native,wrist,'run:command:'+id,rail.face,slot);
+    },'fw-primary');
+    block(append(node('div',null,'fw-cuff-command'),name,line,save));
+    block(node('p','Runs on the Frame as you, without a shell: a program and its arguments. Put a script in ~/.config/framework/commands for more.','fw-muted'));
+  }
+  // A command line as a program and its arguments: split at spaces, "quoted" or 'quoted' parts kept whole.
+  function splitCommand(text){
+    const out=[];let word='',quote='',started=false;
+    for(const ch of String(text||'').trim()){
+      if(quote){if(ch===quote)quote='';else word+=ch;continue;}
+      if(ch==='"'||ch==="'"){quote=ch;started=true;continue;}
+      if(/\s/.test(ch)){if(started||word){out.push(word);word='';started=false;}continue;}
+      word+=ch;
     }
+    if(started||word)out.push(word);
+    return out.filter(part=>part.length).slice(0,16);
+  }
+  // Controls' settings and actions (its commands), asked for when the Bracer's buttons are shown.
+  function bracerCatalog(){
+    if(Date.now()-bracerControlsAt>30000&&!frameOffline){
+      bracerControlsAt=Date.now();
+      call('controls_status').then(reply=>{
+        const next=reply.ok?reply.value:{error:reply.error||'Controls did not answer'};
+        if(JSON.stringify(next)!==JSON.stringify(bracerControls)){bracerControls=next;renderSoon();}
+      });
+    }
+    return bracerControls;
   }
   // The PC's 3D preview: the Bracer to scale, turned with the mouse. Every button shows: those on
   // the far side faintly, and the arm's buttons faintly while the Bracer is retracted. Each rail's
@@ -190,6 +265,10 @@
       surfaces.push({face,polygon,points,label,labelAt:end(shape.length+.012),labelFrom:end(shape.length),
         radial:unit(add(mul(basis.circum,Math.sin(t)),mul(basis.face,Math.cos(t)))),centre:point(cuffPoint({face,along:shape.length/2,across:0},wrist))});
     }
+    // The controller, where the hand holds it: on the arm's line out of the Bracer's wrist opening,
+    // as far out as the controller is from it (the fit moves the Bracer along and around the arm).
+    const mouth=basis.root,reachOut=Math.min(-.03,dot(sub([0,0,0],mouth),basis.down)),handPoint=add(mouth,mul(basis.down,reachOut));
+    const handLine=svgNode('line',{stroke:'var(--fw-inactive)','stroke-width':1.5,'stroke-dasharray':'3 4','stroke-linecap':'round'});svg.appendChild(handLine);
     const hand=svgNode('circle',{r:7,fill:'none',stroke:'var(--fw-inactive)','stroke-width':2});svg.appendChild(hand);
     const originLabel=svgNode('text',{fill:'var(--fw-inactive)','font-size':12,'text-anchor':'middle'});originLabel.textContent='Controller';svg.appendChild(originLabel);
     for(const surface of surfaces)svg.appendChild(surface.label);
@@ -208,8 +287,8 @@
       const retracted=key!=='framework'&&!bracerOpen;
       button.className='fw-bracer-arm'+((key==='framework'?bracerOpen:bracerModule===key)?' fw-active':'')+(retracted?' fw-retracted':'');
       const artwork=key==='framework'&&frameworkIconTree?'framework:icon':key;   // drawn again once the icon arrives
-      if(button.dataset.fwArtwork!==artwork){button.replaceChildren(key==='framework'?frameworkGlyph():glyph(WRIST_GLYPHS[key]||'settings'));button.dataset.fwArtwork=artwork;}
-      button.setAttribute('aria-label',key==='framework'?'FrameWork button: '+(bracerOpen?'retract the Bracer':'open the Bracer'):BRACER_NAMES[key]||key);
+      if(button.dataset.fwArtwork!==artwork){button.replaceChildren(key==='framework'?frameworkGlyph():glyph(bracerGlyph(key)));button.dataset.fwArtwork=artwork;}
+      button.setAttribute('aria-label',key==='framework'?'FrameWork button: '+(bracerOpen?'retract the Bracer':'open the Bracer'):bracerName(key));
       button.setAttribute('aria-pressed',String(key==='framework'?bracerOpen:bracerModule===key));
       button.title=cuffLabel(key)+' · '+cuffWhere(wrist,cuffSpot(wrist,key),rails)+(retracted?' (retracted: press the FrameWork button)':'');
       const frame=cuffButtonFrame(cuffSpot(wrist,key),wrist,key,basis);
@@ -233,7 +312,7 @@
       for(const surface of [...surfaces].sort((a,b)=>dot(sub(a.centre,b.centre),z))){
         surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
         surface.polygon.setAttribute('stroke-opacity',surface.face===viewFace?'.8':'.3');
-        svg.insertBefore(surface.polygon,hand);
+        svg.insertBefore(surface.polygon,handLine);
         const facing=dot(surface.radial,z),at=project(surface.labelAt),from=project(surface.labelFrom);
         surface.label.setAttribute('x',at[0]);surface.label.setAttribute('y',at[1]+4);
         surface.label.setAttribute('text-anchor',Math.abs(at[0]-from[0])<2?'middle':at[0]<from[0]?'end':'start');
@@ -241,7 +320,9 @@
         surface.label.setAttribute('fill',surface.face===viewFace?'var(--fw-accent)':'var(--fw-inactive)');
       }
       // The controller (it can stand past the model): kept at the stage's edge then.
-      const handAt=project([0,0,0]);hand.setAttribute('cx',Math.max(8,Math.min(width-8,handAt[0])));hand.setAttribute('cy',Math.max(top+8,Math.min(height-8,handAt[1])));
+      const handAt=project(handPoint),mouthAt=project(mouth),cx=Math.max(8,Math.min(width-8,handAt[0])),cy=Math.max(top+8,Math.min(height-8,handAt[1]));
+      hand.setAttribute('cx',cx);hand.setAttribute('cy',cy);
+      handLine.setAttribute('x1',mouthAt[0]);handLine.setAttribute('y1',mouthAt[1]);handLine.setAttribute('x2',cx);handLine.setAttribute('y2',cy);
       originLabel.setAttribute('x',Math.max(40,Math.min(width-40,handAt[0])));originLabel.setAttribute('y',Math.max(top+18,Math.min(height-8,handAt[1]+24)));
       for(const {key,button,frame,size,enabled,retracted} of buttons){
         const facing=dot(frame.face,z)>=Math.cos(Math.min(85,(wrist.angle??45)+(key==='framework'?0:10))*Math.PI/180);
@@ -326,9 +407,9 @@
   // the layout, what is on it, sizes. Fit: the body and where it sits. Behavior: how it responds.
   function wristSettings(native) {
     const wrist = native.wristSettings;
-    if(!wrist){if(!desktopPreview)group('Arms',bracerChooser);block(node('p','The secondary Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
+    if(!wrist){if(!desktopPreview)group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
     if(typeof wrist.bracerRadius!=='number'){
-      if(!desktopPreview)group('Arms',bracerChooser);
+      if(!desktopPreview)group('',bracerArms);
       statusBanner('warn','Frame update ready','Quit SteamVR normally on the Frame to load the Bracer controls.');return;
     }
     if(typeof wrist.bracerFlare!=='number' || typeof wrist.buttonRotation!=='number' || typeof wrist.handleAlong!=='number' || !wrist.buttonSizingKnown)
@@ -374,15 +455,10 @@
       setting(label, sizeControl(noun, names[index], size => fitCuff(native,wrist,key,values[names.indexOf(size)]), 'fwWristSize'),
         `${cm(current??values[1])} across${index<0?' (a custom size)':''}.`, {group:label});
     };
+    const armName=wrist.hand==='right'?'Right':'Left';
     group('', () => {
-      if(!desktopPreview)bracerChooser();
-      switchSetting('Show This Bracer', wrist.on !== false, on => native.wrist({on}),
-        {hint:'Off hides this Bracer and all of its buttons.'});
-      if (wrist.on === false) return;
-      choice('Arm', [['left', 'Left'], ['right', 'Right']], wrist.hand === 'right' ? 'right' : 'left', hand => native.wrist({hand}),
-        'The other Bracer uses the other arm.');
-      switchSetting('FrameWork Button',wrist.frameworkButton!==false,frameworkButton=>native.wrist({frameworkButton}),
-        {hint:'The launcher that brings the other buttons out and puts them away. Off: they stay out.'});
+      if(!desktopPreview)bracerArms();
+      if (wrist.on === false) { block(node('p',`The ${armName} Bracer is off. Turn it on above to set it up.`,'fw-muted')); return; }
       // Editing by hand: the lock (in the PC app, the one in the VR Preview's header).
       if(!desktopControls)setting('Edit Bracer',editLock(wrist.locked===false,'the Bracer',()=>native.wrist({locked:wrist.locked===false})),
         wrist.locked===false?'Unlocked: hold a button to move it, or the four-arrow handle to move the whole Bracer. Lock it when done.':
@@ -391,8 +467,11 @@
     if (wrist.on === false) return;
     const section=subnav('bracer-'+bracerSelection,'Bracer sections',[['buttons','Buttons'],['fit','Fit'],['behavior','Behavior']]);
     if(section==='buttons'){
-      group('Layout',()=>renderCuffEditor(native,wrist),'Choose a button, then a slot');
-      group('Add Buttons',()=>renderCuffTray(native,wrist));
+      group('Layout',()=>{
+        renderCuffEditor(native,wrist);
+        switchSetting('FrameWork Button',wrist.frameworkButton!==false,frameworkButton=>native.wrist({frameworkButton}),
+          {hint:'The launcher that brings the other buttons out and puts them away. Off: they stay out.'});
+      },'Press an empty slot to add a button');
       group('Size and Spacing',()=>{
         metreSizes('FrameWork Button Size','Framework button',[.035,.045,.06],wrist.size,'size');
         metreSizes('Other Button Size','module buttons',[.035,.045,.06],wrist.railSize,'railSize');
@@ -404,13 +483,14 @@
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
       const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
       if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        const onSecondary=bracerSelection==='secondary';
-        setting(onSecondary?'Mirror the Primary Bracer':'Mirror onto the Secondary Bracer',
-          action(onSecondary?'Mirror Primary':'Mirror to Secondary',()=>{
+        // (The primary is the one copied: mirrored onto the secondary, or the secondary from it.)
+        const onSecondary=bracerSelection==='secondary',other=armName==='Left'?'Right':'Left';
+        setting(onSecondary?`Mirror the ${other} Bracer`:`Mirror onto the ${other} Bracer`,
+          action(onSecondary?'Mirror '+other:'Mirror to '+other,()=>{
             const change=mirroredBracer(primary);
             if(onSecondary)native.wrist(change);else pair.wrist({...change,bracer:'secondary'});
           }),
-          (onSecondary?'Places this Bracer':'Places the secondary Bracer')+' as the mirror image of the primary on the other arm: '+
+          (onSecondary?'Places this Bracer':`Places the ${other} Bracer`)+` as the mirror image of the ${onSecondary?other:armName} one: `+
           'where it sits, its body and its handle. Buttons and behavior stay as they are.');
       });
       group('Body',()=>{
@@ -521,6 +601,41 @@
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
     customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+  // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
+  // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
+  const BRACER_RUN={
+    passthrough_toggle:['Passthrough','room_view','Turns passthrough on or off.'],
+    passthrough_style:['Passthrough Style','eye','Switches passthrough between see-through and room only.'],
+    mic_mute_toggle:['Mute Mic','microphone_off','Mutes or unmutes the headset’s microphone.'],
+    vrchat_mute:['VRChat Mute','microphone_off','Sends VRChat’s mute over OSC to the PC.'],
+    media_play_pause:['Play / Pause','play_pause','Plays or pauses the media playing on the Frame.'],
+    media_next:['Next Track','next_track','Skips to the next track.'],
+    media_previous:['Previous Track','previous_track','Goes back to the previous track.'],
+    screenshot:['Screenshot','camera','Takes a screenshot (saved as set in Tweaks → Screenshots).'],
+    recenter:['Recenter','recenter','Recenters the view on where you are facing.'],
+    dashboard_open:['SteamVR Dashboard','vr_headset','Opens the SteamVR dashboard.'],
+    perf_graph_toggle:['Performance Graph','graph','Shows or hides SteamVR’s performance graph.'],
+    brightness_cycle:['Brightness','brightness','Steps through the brightness levels set in Controls.'],
+    visor_access:['Visor Access','visor','Turns interaction with the Visor on or off.'],
+    visor_unlock:['Move Visor Modules','move','Unlocks or locks the Visor’s modules for moving.'],
+    visor_diagnostics:['Visor Diagnostics','module:diagnostics','Shows or hides the Visor’s Diagnostics card.'],
+    visor_toggle:['Visor On/Off','visor','Turns the Visor on or off.'],
+    visor_quick_check:['Eye Tracking Check','eye','Starts the eye tracking Quick Check.']};
+  const BRACER_RUN_KEY=/^run:(command:)?[a-z0-9_-]{1,32}$/;
+  function bracerRunId(key){return typeof key==='string'&&key.startsWith('run:')?key.slice(4):'';}
+  function bracerKnown(key){return !!BRACER_NAMES[key]||BRACER_RUN_KEY.test(key);}
+  // Pressed, it acts at once: nothing opens on the Bracer's panel.
+  function bracerInstant(key){return !!BRACER_QUICK[key]||!!bracerRunId(key);}
+  function bracerName(key){
+    const id=bracerRunId(key);if(!id)return BRACER_NAMES[key]||key;
+    if(BRACER_RUN[id])return BRACER_RUN[id][0];
+    return (bracerControls?.status?.catalog||[]).find(item=>item.id===id)?.label||id.replace(/^command:/,'');
+  }
+  function bracerGlyph(key){const id=bracerRunId(key);return id?BRACER_RUN[id]?.[1]||'terminal':WRIST_GLYPHS[key]||'settings';}
+  function bracerTip(key){
+    const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
+    return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
+  }
   const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','tweaks'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];

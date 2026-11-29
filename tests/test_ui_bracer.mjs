@@ -179,12 +179,14 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
   const panel=body.children.find(child=>child.id==='framework-main');
   window.FrameWorkUI.setView('bracer');await flush();await flush();
   const stage=find(panel,el=>el.className.split(' ').includes('fw-bracer-stage'));
-  const settings=find(panel,el=>el.attributes.get('aria-label')==='Show This Bracer');
+  const settings=find(panel,el=>el.attributes.get('aria-label')==='Enable the Left Bracer');
   assert.equal(!!stage,role==='preview');
   assert.equal(!!settings,role==='controls');
   window.FrameWorkUI.setView('panel');await flush();
   if(role==='controls') {
-    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Panel Appearance'));
+    // Buttons, Fit and Behavior, as the Bracers' are.
+    assert.ok(find(panel,el=>el.dataset?.fwTab==='panel:buttons'));
+    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Icons and Order'));
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
     // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC App and
@@ -429,11 +431,12 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.match(mark.getAttribute('class'),/fw-framework-icon/);
   assert.equal(mark.children[0].getAttribute('d'),'M8 8H56V56H8Z');
   assert.equal(mark.children[0].getAttribute('fill'),'var(--fw-icon-blue,#30b9ff)');
-  // Choose Apps, then an empty slot: it moves there and every other button keeps its place.
+  // Choose Apps (its options open under its rail, with no 'Selected:' row), then an empty slot:
+  // it moves there and every other button keeps its place.
   cell('Apps: ').fire('click');await flush();
   assert.equal(cell('Apps: ').getAttribute('aria-pressed'),'true');
-  assert.match(panel.textContent,/Apps is selected/);
-  cell('Empty: Bottom rail, slot 5 from the wrist').fire('click');await flush();await flush();
+  assert.ok(byLabel('Apps rotation'));assert.doesNotMatch(panel.textContent,/Selected:|is selected/);
+  cell('Move Apps to Bottom rail, slot 5 from the wrist').fire('click');await flush();await flush();
   let placements=state.panel_state.wrist.placements;
   assert.equal(placements.home.face,3);assert.ok(Math.abs(placements.home.along-4.5*.36/7)<1e-5);assert.equal(placements.home.across,0);
   assert.equal(placements.framework.face,0);assert.equal(placements.manage.face,0);
@@ -454,23 +457,34 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(state.panel_state.wrist.railSize,.06);
   cell('Settings: ').fire('click');await flush();
   const count=wristCalls();
-  cell('Empty: Inner rail, slot 1 from the wrist').fire('click');await flush();
+  cell('Move Settings to Inner rail, slot 1 from the wrist').fire('click');await flush();
   assert.equal(wristCalls(),count,'no room: nothing is written');
   assert.match(panel.textContent,/no room there/);
   // Artwork rotation, for all buttons and the selected one, leaves places alone.
   byLabel('All Button Rotation').value='90';byLabel('All Button Rotation').fire('change');await flush();await flush();
-  byLabel('Selected Button Rotation').value='45';byLabel('Selected Button Rotation').fire('change');await flush();await flush();
+  byLabel('Settings rotation').value='45';byLabel('Settings rotation').fire('change');await flush();await flush();
   assert.equal(state.panel_state.wrist.buttonRotation,90);assert.equal(state.panel_state.wrist.buttonRotations.manage,45);
   assert.equal(state.panel_state.wrist.placements.manage.face,3,'artwork rotation leaves placement alone');
   byLabel('Large Framework button').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.size,.06,'Large launcher sizing applies with a safe slot layout');
-  // Add Buttons: one press puts a quick action in a free slot and selects it; Remove takes it off again.
+  // Adding: with nothing chosen, an empty slot offers what is not on the Bracer yet (each with what
+  // it does), and puts the one pressed there; the trash can takes it off again.
+  cell('Settings: ').fire('click');await flush();
+  assert.ok(!find(panel,e=>e.className==='fw-cuff-drawer'),'pressed again, it is put down');
+  const empty=find(panel,e=>e.className.split(' ').includes('fw-cuff-cell')&&e.getAttribute('aria-label').startsWith('Add a button: '));
+  const slot=empty.getAttribute('aria-label').replace('Add a button: ','');
+  empty.fire('click');await flush();
+  assert.equal(cell('Add a button: '+slot).getAttribute('aria-expanded'),'true');
   assert.ok(!byLabel('Add Apps'),'only what is not on the Bracer is offered');
-  byLabel('Add Edit / Lock Bracer').fire('click');await flush();await flush();
-  assert.ok(state.panel_state.wrist.rail.includes('bracer_lock'));assert.ok(state.panel_state.wrist.placements.bracer_lock);
-  assert.equal(cell('Edit / Lock Bracer: ').getAttribute('aria-pressed'),'true');
-  find(panel,e=>e.tag==='button'&&e.textContent==='Remove').fire('click');await flush();await flush();
-  assert.ok(!state.panel_state.wrist.rail.includes('bracer_lock'));assert.ok(byLabel('Add Edit / Lock Bracer'));
+  const lock=find(panel,e=>e.attributes.get('aria-label')?.startsWith('Add Edit / Lock Bracer: Toggle editing'));
+  assert.match(lock.title,/Toggle editing/,'a tooltip says what it does');
+  assert.ok(find(panel,e=>e.attributes.get('aria-label')?.startsWith('Add Screenshot: ')),'Controls actions are offered too');
+  lock.fire('click');await flush();await flush();
+  assert.ok(state.panel_state.wrist.rail.includes('bracer_lock'));
+  assert.equal(cell('Edit / Lock Bracer: ').getAttribute('aria-label'),'Edit / Lock Bracer: '+slot,'it goes where it was asked for');
+  cell('Edit / Lock Bracer: ').fire('click');await flush();
+  byLabel('Remove Edit / Lock Bracer').fire('click');await flush();await flush();
+  assert.ok(!state.panel_state.wrist.rail.includes('bracer_lock'));
   // Fit: body, position, handle and saved position on one page.
   openTab(panel,'bracer-primary:fit');byLabel('Overall Scale').value='1.5';byLabel('Overall Scale').fire('change');await flush();await flush();
   assert.equal(state.panel_state.wrist.bracerScale,1.5);
@@ -490,15 +504,17 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   find(panel,e=>e.attributes.get('role')==='option'&&e.textContent==='Bottom-inner (default)').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wrist.handleFace,-1,'the default follows the fit');
   // The second Bracer keeps its own everything.
-  find(panel,e=>e.tag==='button'&&e.textContent==='Secondary').fire('click');await flush();
-  const enable=byLabel('Show This Bracer');assert.equal(enable.checked,false);enable.checked=true;enable.fire('change');await flush();await flush();
+  assert.equal(byLabel('Enable the Right Bracer').checked,false);
+  byLabel('Edit the Right Bracer').fire('click');await flush();
+  assert.match(panel.textContent,/The Right Bracer is off/);
+  const enable=byLabel('Enable the Right Bracer');enable.checked=true;enable.fire('change');await flush();await flush();
   const launcher=byLabel('FrameWork Button');assert.equal(launcher.checked,false);launcher.checked=true;launcher.fire('change');await flush();await flush();
   assert.equal(calls.findLast(r=>r.arg?.action==='wrist').arg.bracer,'secondary');
   assert.equal(state.panel_state.wristSecondary.frameworkButton,true);assert.equal(state.panel_state.wristSecondary.bracerScale,1);
   openTab(panel,'bracer-secondary:buttons');await flush();
   assert.match(byLabel('Bracer layout').textContent,/◂ Wrist.*Elbow ▸/,'on the right arm the wrist end is on the left');
   cell('Apps: ').fire('click');await flush();
-  cell('Empty: Bottom rail, slot 3 from the wrist').fire('click');await flush();await flush();
+  cell('Move Apps to Bottom rail, slot 3 from the wrist').fire('click');await flush();await flush();
   assert.equal(state.panel_state.wristSecondary.placements.home.face,5,'the right arm names its own rails');
   assert.equal(state.panel_state.wrist.placements.home.face,0,'right-arm editing does not overwrite the left');
   const beforeKeyboard=calls.filter(r=>r.action==='panel_action').length;
@@ -507,9 +523,9 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(calls.filter(r=>r.action==='panel_action').length,beforeKeyboard,'direct keyboard adds no menu or Bracer module');
   // Easy Setup: the secondary Bracer as the primary's mirror image.
   state.panel_state.wrist.handleFace=2;state.panel_state.wrist.side=-.06;state.panel_state.wrist.roll=40;
-  window.FrameWorkUI.receiveState(state);find(panel,e=>e.tag==='button'&&e.textContent==='Primary').fire('click');await flush();
+  window.FrameWorkUI.receiveState(state);byLabel('Edit the Left Bracer').fire('click');await flush();
   openTab(panel,'bracer-primary:fit');await flush();
-  find(panel,e=>e.tag==='button'&&e.textContent==='Mirror to Secondary').fire('click');await flush();await flush();
+  find(panel,e=>e.tag==='button'&&e.textContent==='Mirror to Right').fire('click');await flush();await flush();
   const mirrored=calls.findLast(call=>call.action==='panel_action').arg;
   assert.equal(mirrored.bracer,'secondary');assert.equal(mirrored.side,-.06);assert.equal(mirrored.roll,40);
   assert.equal(mirrored.handleFace,6,'rail 2 on one arm is rail 6 on the other');

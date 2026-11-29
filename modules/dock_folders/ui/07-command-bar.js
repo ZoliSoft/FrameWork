@@ -342,14 +342,36 @@
   function selectBracer(which,notify=true) {
     if(!['primary','secondary'].includes(which) || which===bracerSelection)return;
     bracerSelection=which;dropBracerStage();bracerContent=null;bracerLiveKey='';bracerModule='';bracerTarget=null;
-    bracerEditButton='framework';bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
+    bracerEditButton='';bracerSlotOpen=null;bracerCommandForm=false;bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
     if(notify)window.frameworkSelectBracer?.(which);
     render();
   }
-  function bracerChooser() {
-    setting('Bracer',segmented('Choose Bracer',[['primary','Primary'],['secondary','Secondary']],bracerSelection,
-      which=>selectBracer(which)), 'Each arm keeps its own buttons, fit and Framework button.');
+  // The two Bracers by arm (the primary and secondary are always on different arms): which are
+  // on, and which one the settings below are for. Each arm's tile is pressed to edit that
+  // Bracer; its switch turns it on or off.
+  function bracerArms() {
+    const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
+    const leftIs=primary?.hand==='right'?'secondary':'primary';
+    const tiles=node('div',null,'fw-bracer-arms');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Enable Bracers');
+    for(const [hand,name] of [['left','Left'],['right','Right']]){
+      const which=hand==='left'?leftIs:leftIs==='primary'?'secondary':'primary',wrist=which==='primary'?primary:secondary;
+      const on=!!wrist&&wrist.on!==false,editing=which===bracerSelection;
+      const tile=node('div',null,'fw-bracer-arm-tile'+(editing?' fw-selected':'')+(on?'':' fw-off'));
+      const pick=action(null,()=>selectBracer(which),'fw-bracer-arm-pick',!wrist);
+      append(pick,node('span',name+' Bracer','fw-bracer-arm-name'),
+        node('span',!wrist?'Needs the updated Frame runtime':editing?(on?'Editing':'Off · Editing'):on?'On':'Off','fw-bracer-arm-state'));
+      pick.setAttribute('aria-pressed',String(editing));pick.setAttribute('aria-label','Edit the '+name+' Bracer');
+      const toggle=switchInput(on,'Enable the '+name+' Bracer');toggle.disabled=!wrist||typeof pair?.wrist!=='function';
+      toggle.addEventListener('change',()=>{
+        toggle.disabled=true;
+        pair.wrist({on:toggle.checked,...(which==='secondary'?{bracer:'secondary'}:{})});
+        if(toggle.checked&&!editing)selectBracer(which);
+      });
+      tiles.appendChild(append(tile,pick,toggle));
+    }
+    setting('Enable Bracers',null,'Choose an arm to set up its Bracer.',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
   }
+  const bracerChooser=bracerArms;
   function tickClock() {
     if (!clockElement?.isConnected) return;
     const text = clockText();
