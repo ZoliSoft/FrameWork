@@ -1,0 +1,13 @@
+{
+  "id": "capture",
+  "name": "Capture",
+  "icon": "record",
+  "version": "1.1.2",
+  "api_version": 1,
+  "built_in": true,
+  "contexts": {},
+  "components": ["framework.recorder", "framework.screenshots"],
+  "permissions": ["framework.capture.record"],
+  "privileged": false,
+  "notes": "Records what the wearer sees (SteamVR's composited view of the headset) with the Frame's sound on the Frame's hardware encoder, saves it on the Frame and optionally copies it to the paired PC; and holds the Screenshot settings."
+}

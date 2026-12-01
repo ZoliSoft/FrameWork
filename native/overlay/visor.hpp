@@ -65,6 +65,7 @@ class Visor {
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
   bool enabled = false, armed = false, unlocked = false;
+  bool veiled = false;  // left out of a recording (Capture): hidden from the wearer too
   bool armedByUnlock = false;  // interaction was turned on by unlocking (and goes off with it)
   // The id of the Visor's own set_visor requests (a dropped module), below the Bracers' range.
   static constexpr int kRpcId = 599999999;
@@ -504,7 +505,7 @@ class Visor {
   void update(vr::IVRSystem *system) {
     const qint64 dt = std::clamp<qint64>(sinceStep.restart(), 1, 100);
     vrSystem = system;
-    if (!enabled) { hideAll(); return; }
+    if (!enabled || veiled) { hideAll(); return; }
     if (armed && !unlocked && idleSeconds > 0 && !panelOpen && sinceUsed.elapsed() > idleSeconds * 1000LL) {
       log(QString("Visor interaction off after %1 s unused").arg(idleSeconds));
       setArmed(false);

@@ -39,6 +39,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
+#include <fcntl.h>
+#include <mutex>
+#include <pthread.h>
+#include <sstream>
+#include <thread>
+#include <unistd.h>
 #include <cmath>
 #include <chrono>
 #include <csignal>
@@ -302,6 +310,7 @@ struct Placement {
 };
 
 #include "overlay/vulkan_upload.hpp"
+#include "overlay/capture.hpp"
 
 #include "overlay/panel_pose.hpp"
 }
@@ -510,6 +519,8 @@ int main(int argc, char **argv) {
   QElapsedTimer sinceResize; sinceResize.start();
   VulkanUploader uploader;
   uploader.init(kPageW, kTexH);
+  HeadsetRecorder recorder;  // Capture's recording (capture.hpp)
+  int recordingReported = -1;
   // The Visor's buttons, cards, ring and frame: each its own pair of images (made on its first
   // picture), so a repaint never flashes.
   std::map<vr::VROverlayHandle_t, int> visorSlots;
@@ -570,7 +581,11 @@ int main(int argc, char **argv) {
   // the panel and the Command Bar are put away like `stowed`, a free bar too, until the FrameWork
   // button lifts it.
   bool covered = false, coverLifted = false;
-  auto coverHides = [&]() { return covered && !coverLifted && !panelPose.monitorRequested() && !barMonitorOn && !barSteamOn; };
+  // Recording with the Panel and Command Bar left out (Capture): hidden like over the PC's tabs,
+  // until the FrameWork button brings them back on purpose.
+  bool veilPanel = false;
+  auto coverHides = [&]() { return (veilPanel && !coverLifted) ||
+                                   (covered && !coverLifted && !panelPose.monitorRequested() && !barMonitorOn && !barSteamOn); };
   auto independentBar=[&](){return stripDetached;};
   auto barAvailable=[&](){return barBinding.available(barMonitorFresh(),!barSteamOn || panelPose.steamSpan()>0);};
   QPoint lastMouse(300, 360);
@@ -1093,7 +1108,7 @@ int main(int argc, char **argv) {
   };
   auto setOpen = [&](bool next) {
     if (next && !open) {
-      coverLifted = covered;  // opened on purpose over the PC's tabs: shown there
+      coverLifted = covered || veilPanel;  // opened on purpose over the PC's tabs (or while recording): shown
       panelPose.placeFromSaved();
       // A detached Bar already has a world pose this session. Reopening the
       // Panel must not replace that pose with its clamped gaze-relative save.
@@ -1479,6 +1494,24 @@ int main(int argc, char **argv) {
       else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
       else if(type=="desktop_keyboard"){
         showDesktopKeyboard(object.value("on").toBool());
+      }else if(type=="capture_start"){
+        HeadsetRecorder::Settings wanted;
+        wanted.fps=object.value("fps").toInt(30);wanted.width=object.value("width").toInt(1920);
+        wanted.height=object.value("height").toInt(1056);wanted.fifo=object.value("fifo").toString().toStdString();
+        const bool started=recorder.start(uploader.vulkanInstance(),uploader.vulkanPhysical(),wanted);
+        recordingReported=-1;
+        if(!started)sendLine(QJsonObject{{"type","capture_state"},{"running",false},{"frames",0},
+                                         {"error",QString::fromStdString(recorder.error())}});
+      }else if(type=="capture_stop"){
+        recorder.stop();
+      }else if(type=="capture_veil"){
+        // Left out of the recording: hidden from the wearer too (SteamVR's view has every layer).
+        const bool panelNow=object.value("panel").toBool();
+        if(panelNow && !veilPanel)coverLifted=false;
+        if(!panelNow && veilPanel && !covered)coverLifted=false;
+        veilPanel=panelNow;
+        wrist.veiled=secondaryWrist.veiled=object.value("bracers").toBool();
+        visor.veiled=object.value("visor").toBool();
       }else if(type=="monitor_watch")monitorWatch=object.value("on").toBool();
       else if(type=="monitor_dock") {
         const bool requested=object.value("requested").toBool();
@@ -2594,6 +2627,18 @@ int main(int argc, char **argv) {
     if (eventTimer.interval() != (still ? 250 : 16)) eventTimer.setInterval(still ? 250 : 16);
     syncTimers();
     wrist.keyboardUp = secondaryWrist.keyboardUp = keyboardShown || systemKeyboardUp;
+    // The recording: reported when it starts or stops, with what it wrote.
+    if (int(recorder.running()) != recordingReported) {
+      recordingReported = int(recorder.running());
+      sendLine(QJsonObject{{"type", "capture_state"}, {"running", recordingReported == 1}, {"frames", double(recorder.frames())},
+                           {"repeated", double(recorder.repeated())}, {"error", QString::fromStdString(recorder.error())}});
+    }
+    // The FrameWork Keyboard sends desktop keys (F-keys, chords) only while the desktop keyboard is up.
+    static int desktopKeyboardReported = -1;
+    if (int(desktopKeyboard && keyboardShown) != desktopKeyboardReported) {
+      desktopKeyboardReported = int(desktopKeyboard && keyboardShown);
+      sendLine(QJsonObject{{"type", "desktop_keyboard_state"}, {"on", desktopKeyboardReported == 1}});
+    }
     wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
     if (pollWristLaser) pollWristLaser();
     visor.update(vr::VRSystem());
@@ -2770,7 +2815,8 @@ int main(int argc, char **argv) {
         if(!independentBar())endGrabs();
         if (shown) { overlay->HideOverlay(handle); shown = false; }
         if (!independentBar() && (stripDock >= 0 || !stripDetached || coverHides())) hideStrip();
-        sendLine(QJsonObject{{"type", "log"}, {"text", coverHides() ? "Panel and Command Bar hidden over the PC's tabs" :
+        sendLine(QJsonObject{{"type", "log"}, {"text", veilPanel && coverHides() ? "Panel and Command Bar left out of the recording" :
+                                                  coverHides() ? "Panel and Command Bar hidden over the PC's tabs" :
                                                                   "Docked panel hidden: its window closed"}});
       }
       previousImageHash.clear(); previousStripHash.clear();
@@ -2820,6 +2866,7 @@ int main(int argc, char **argv) {
   eventTimer.start();
 
   const int result = app.exec();
+  recorder.stop();  // finishes the recording file before SteamVR's client goes
   if (gaze.state() != QProcess::NotRunning) {
     gazeStopAskedAt = 0; gaze.closeWriteChannel();
     if (!gaze.waitForFinished(1500)) { gaze.kill(); gaze.waitForFinished(500); }

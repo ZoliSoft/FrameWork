@@ -143,7 +143,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.1-beta.19'
+VERSION='v1.1.2'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -197,6 +197,8 @@ mkdir -p "$STAGE/modules/diagnostics"
 cp "$SOURCE_DIR/modules/diagnostics/manifest.json" "$STAGE/modules/diagnostics/"
 mkdir -p "$STAGE/modules/tweaks"
 cp "$SOURCE_DIR/modules/tweaks/manifest.json" "$STAGE/modules/tweaks/"
+mkdir -p "$STAGE/modules/capture"
+cp "$SOURCE_DIR/modules/capture/manifest.json" "$STAGE/modules/capture/"
 mkdir -p "$STAGE/modules/devices"
 cp "$SOURCE_DIR/modules/devices/manifest.json" "$STAGE/modules/devices/"
 mkdir -p "$STAGE/modules/control_strip"
@@ -207,7 +209,8 @@ mkdir -p "$STAGE/modules/screens"
 cp "$SOURCE_DIR/modules/screens/manifest.json" "$STAGE/modules/screens/"
 mkdir -p "$STAGE/modules/customization"
 cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" \
-   "$SOURCE_DIR/modules/customization/keyboard_theme.js" "$STAGE/modules/customization/"
+   "$SOURCE_DIR/modules/customization/keyboard_theme.js" "$SOURCE_DIR/modules/customization/framework_keyboard.js" \
+   "$SOURCE_DIR/modules/customization/keyboard_layouts.json" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
    "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/framework_gaze.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \

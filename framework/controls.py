@@ -44,6 +44,7 @@ ACTIONS = {
     'media_next': ('Next track', 'Audio'),
     'media_previous': ('Previous track', 'Audio'),
     'screenshot': ('Screenshot', 'SteamVR'),
+    'record_toggle': ('Start or stop recording', 'Capture'),
     'recenter': ('Recenter the view', 'SteamVR'),
     'dashboard_open': ('Open the SteamVR dashboard', 'SteamVR'),
     'perf_graph_toggle': ("SteamVR's performance graph", 'SteamVR'),

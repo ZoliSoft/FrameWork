@@ -106,7 +106,7 @@
     if (page === 'tweaks') refreshTweaks();
   }
   function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage','accessibility'].includes(target)) return;
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
     desktopPanelSetup = false;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
@@ -119,4 +119,5 @@
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
+    if (target === 'capture') refreshControls();  // the screenshot settings
   }

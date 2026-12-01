@@ -127,7 +127,8 @@
     bracer_lock:'lock', bracer_home:'reset', panel_toggle:'apps',
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
-    devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
+    devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
+    tweaks:tweaksEnabled, manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';
@@ -137,7 +138,7 @@
     const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff',
       '--fw-surface-raised':value('--fw-surface-raised') || '#101c2b'};
     const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
-      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
+      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]()), !!captureState().recording]);
     if (key === wristRailKey) return wristRailJson;
     wristRailKey = key;
     return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(bracerKnown).map(target => {

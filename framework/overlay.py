@@ -12,6 +12,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
+from .desktop_keys import decode as decode_desktop_keys, split_unfinished
 from .visor import GAZE_STATES
 
 LOG = logging.getLogger('framework.overlay')
@@ -98,7 +99,7 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
-WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
+WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'capture', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
 # A button that runs one of Controls' actions (the user's own commands too): `run:<action>`.
 # The helper sends its press back as `controls_bracer_run` (WristMenu::runAction).
 WRIST_RUN = re.compile(r'^run:(command:)?[a-z0-9_-]{1,32}$')
@@ -599,6 +600,16 @@ class OverlayWorker:
                         try:queue.put_nowait(text)
                         except asyncio.QueueFull:LOG.warning('Desktop keyboard queue full')
                     continue
+                if kind == 'capture_state':
+                    recorder = getattr(self.app, 'recorder', None)
+                    if recorder is not None:
+                        recorder.native_state(message)
+                    continue
+                if kind == 'desktop_keyboard_state':
+                    keyboard = getattr(self.app, 'framework_keyboard', None)
+                    if keyboard is not None:
+                        keyboard.set_mode('desktop' if message.get('on') is True else 'text')
+                    continue
                 if kind == 'monitor_snap':
                     asyncio.create_task(self._monitor_snap(message.get('arg')))
                     continue
@@ -682,12 +693,24 @@ class OverlayWorker:
                 await self.app.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.setMenuOpen(false)')
 
     async def _desktop_keys(self):
+        pending=''
         try:
             while True:
-                text=await self.desktop_keys.get()
-                try:await self.app.rpc('main',{'action':'desktop_key','arg':{'text':text}})
+                if pending:
+                    # The rest of a sequence comes at once; a lone Escape is just Escape.
+                    try:text=await asyncio.wait_for(self.desktop_keys.get(),.15)
+                    except TimeoutError:text=None
+                else:text=await self.desktop_keys.get()
+                if text is None:chunk,pending=pending,''
+                else:
+                    self.desktop_keys.task_done()
+                    chunk,pending=split_unfinished(pending+text)
+                    if len(pending)>16:chunk,pending=chunk+pending,''
+                try:
+                    # Escape sequences (arrows, F-keys, chords) become key presses (desktop_keys.py).
+                    for request in decode_desktop_keys(chunk):
+                        await self.app.rpc('main',{'action':'desktop_key','arg':request})
                 except (OSError,RuntimeError,ValueError) as exc:LOG.warning('Desktop keyboard: %s',exc)
-                finally:self.desktop_keys.task_done()
         except asyncio.CancelledError:
             pass
 

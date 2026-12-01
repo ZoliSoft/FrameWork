@@ -622,8 +622,8 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, ...saved,
-      colors:{...(saved.colors || {})}};
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75',
+      ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
     const chosen = overrides[role] || theme['keyboard-' + role];
@@ -670,16 +670,62 @@
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
+  // The FrameWork Keyboard's chosen layout (modules/customization/keyboard_layouts.json), drawn as
+  // framework_keyboard.js draws it in the headset: keys placed in key units, in the keyboard's look.
+  function layoutPreview(keyboard) {
+    const catalog = snapshot.keyboard_layouts, layout = catalog?.layouts?.[keyboard.layout];
+    if (!layout) return keyboardPreview(keyboard);
+    const preview = node('div', null, 'fw-kb-preview'), grid = preview.appendChild(node('div', null, 'fw-kbl-grid'));
+    preview.setAttribute('role', 'img');
+    preview.setAttribute('aria-label', (catalog.names[keyboard.layout] || keyboard.layout) + ' keyboard preview');
+    const placed = [];
+    let y = 0, widest = 0;
+    for (const row of layout.rows) {
+      let x = 0;
+      for (const item of Array.isArray(row) ? row : row.keys) {
+        if (item && !Array.isArray(item) && typeof item === 'object') { x += item.gap; continue; }
+        const [id, w = 1, h = 1] = Array.isArray(item) ? item : [item];
+        placed.push([id, x, y, w, h]);
+        x += w;
+      }
+      widest = Math.max(widest, x);
+      y += 1 + (Array.isArray(row) ? 0 : row.gap_after || 0);
+    }
+    grid.style.aspectRatio = `${widest} / ${y}`;
+    grid.style.setProperty('--kbl-units', widest);
+    for (const [id, x, top, w, h] of placed) {
+      const single = [...id].length === 1;
+      const text = single ? id.toUpperCase() : catalog.labels[id] ?? id;
+      // F is pointed at, J pressed (as on the simple preview).
+      const kind = id === 'f' ? ' fw-kb-focus' : id === 'j' ? ' fw-kb-pressed' : single || /^KP_\d|^KP_Decimal$/.test(id) || id === 'Space' ? '' : ' fw-kb-special';
+      const key = node('span', text, 'fw-kb-key fw-kbl-key' + kind);
+      const gap = .08;
+      Object.assign(key.style, {left:(x + gap / 2) / widest * 100 + '%', top:(top + gap / 2) / y * 100 + '%',
+        width:(w - gap) / widest * 100 + '%', height:(h - gap) / y * 100 + '%'});
+      if (text.length > 4) key.classList.add('fw-kbl-long');
+      grid.appendChild(key);
+    }
+    for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
+    return preview;
+  }
   function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
+    const catalog = snapshot.keyboard_layouts;
+    const status = customizationStatus?.framework_keyboard;
     let preview = null;
     group('Keyboard', () => {
-      switchSetting('Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
-        {hint:"Steam's headset keyboard in FrameWork's style and colors. Off gives Steam's keyboard back."});
-      preview = keyboardPreview(keyboard);
-      block(preview, node('p', off ? 'A preview: switch on to use it on the keyboard.' :
-        'Shown on Steam\'s keyboard the next time it opens, and at once if it is open.', 'fw-muted'));
+      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
+        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
+      if (keyboard.takeover && catalog)
+        setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
+          layout => setKeyboard({layout}), false, true), '', {stack:true});
+      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
+        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+      switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
+        {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});
+      preview = keyboard.takeover ? layoutPreview(keyboard) : keyboardPreview(keyboard);
+      block(preview, !keyboard.takeover && off ? node('p', 'A preview: switch one on to use it.', 'fw-muted') : null);
     });
     // The preview follows a slider as it moves; the keyboard itself once it is let go.
     const showOnPreview = name => value => {

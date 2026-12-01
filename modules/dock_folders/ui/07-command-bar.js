@@ -446,6 +446,15 @@
         () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
+    // Capture's record button: lit (a stop square) while recording.
+    if (captureEnabled() && stripItem('record')) {
+      const recording = !preview && !!captureState().recording;
+      const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
+        'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
+        () => stripAction('record', 'capture_toggle', {}));
+      if (recording) record.classList.add('fw-recording');
+      strip.appendChild(record);
+    }
     if (!preview && status.pc_stuck) {
       const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
@@ -453,11 +462,12 @@
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
     const barHost = panelControls();
     if (barHost?.strip && !visorBarView) {
+      // Lit while the Bar is docked on the Panel, as the Panel's own dock button is while docked.
       const loose = !!barHost.stripDetached;
-      strip.appendChild(stripButton('popout', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
+      strip.appendChild(stripButton('dock_bar', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
         'Detach the Command Bar in the headset' :
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
-        loose, () => barHost.strip(!loose)));
+        !loose, () => barHost.strip(!loose)));
     }
     if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);

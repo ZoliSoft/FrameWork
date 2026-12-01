@@ -43,6 +43,7 @@ from .customization import (theme_catalog, theme_colors, passthrough_hue, movie_
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from .keyboard_theme import KeyboardTheme, keyboard_config
+from .framework_keyboard import FrameworkKeyboard, layout_catalog
 from .visor import BUTTONS as VISOR_BUTTONS, ChordDetector, pressed_buttons, visor_settings
 from .screen_docking import validate_snapshot as validate_screen_docking
 from .screen_docking import (validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target,
@@ -52,6 +53,8 @@ from .rpc import MIXINS, ROUTES
 from .rpc.common import LAUNCH_SECONDS, LOG, PANEL, TRAY_NAMES
 from .desktop_utilities import transfer_folder
 from .screenshot_copy import ScreenshotCopier
+from .recording_copy import RecordingCopier
+from .recorder import Recorder
 from .frame_updates import FrameUpdates
 
 STRIP_CACHE = 4  # seconds; the Control Strip polls every 5 s while the panel is open
@@ -133,6 +136,10 @@ class FrameWork(*MIXINS):
         self.updates = FrameUpdates()  # Settings → Updates: FrameWork updating itself
         self.screenshots = ScreenshotCopier(self.pc, self.store.path.parent / 'screenshots_sent.json',
                                             self.screenshot_copy_settings)
+        # Capture's recording, and its copy to the PC (Copy to PC).
+        self.recorder = Recorder(self)
+        self.recordings = RecordingCopier(self.pc, self.store.path.parent / 'recordings_sent.json',
+                                          self.recording_copy_settings)
         self.pc_stuck = False  # last PC Desktop capture verdict, for the Tweaks badge
         # The PC's streaming settings as last read, shown (read-only) while the PC is unreachable.
         self.pc_vr_path = self.store.path.parent / 'pc_vr_saved.json'
@@ -147,6 +154,7 @@ class FrameWork(*MIXINS):
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
         self.keyboard_theme = KeyboardTheme()
+        self.framework_keyboard = FrameworkKeyboard()
         self.update_system_theme()
         self.visor_chord = ChordDetector()
         self.visor_wake = asyncio.Event()
@@ -186,6 +194,8 @@ class FrameWork(*MIXINS):
                                      'available': self.overlay.native_available()},
                 'panel_state': self.overlay.panel_summary(placement),
                 'themes': theme_catalog(self.store.state['modules'].get('customization', {})),
+                'keyboard_layouts': layout_catalog(),
+                'capture': self.capture_status(),
                 'active_window_keys': self.active_window_keys,
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
@@ -339,6 +349,8 @@ class FrameWork(*MIXINS):
         self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
         # The keyboard theme has its own switch, and follows the theme's colours too.
         self.keyboard_theme.want(keyboard_config(conf, theme_colors(conf), self.module_enabled('customization')))
+        # FrameWork's own keyboard in place of Steam's (its own switch), in the keyboard theme's look.
+        self.framework_keyboard.configure(conf, theme_colors(conf), self.module_enabled('customization'))
 
     def theme_tint(self):
         """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""
@@ -386,14 +398,16 @@ class FrameWork(*MIXINS):
                     'folder_error': folder_error, 'selection': selected,
                     'selection_available': True, 'owned_error': owned_error,
                     'system_theme': self.system_theme.status(),
-                    'keyboard_theme': self.keyboard_theme.status()}
+                    'keyboard_theme': self.keyboard_theme.status(),
+                    'framework_keyboard': self.framework_keyboard.status()}
         except (OSError, ConnectionError, TimeoutError, RuntimeError, ValueError) as exc:
             LOG.warning('Startup movie selection unavailable: %s', exc)
             return {'movies': movies, 'importable': importable, 'movie_folder': folder,
                     'folder_error': folder_error, 'selection_available': False,
                     'selection_error': 'Steam startup settings are unavailable right now',
                     'system_theme': self.system_theme.status(),
-                    'keyboard_theme': self.keyboard_theme.status()}
+                    'keyboard_theme': self.keyboard_theme.status(),
+                    'framework_keyboard': self.framework_keyboard.status()}
 
     @staticmethod
     async def cooling_status():
@@ -506,6 +520,23 @@ class FrameWork(*MIXINS):
         """Where screenshots are saved (~/ form): the chosen folder, or Screenshots in the root."""
         folder = controls_settings.merged(self.store.state['modules'].get('controls'))['screenshots']['folder']
         return folder or self.content_root() + '/Screenshots'
+
+    def recording_copy_settings(self):
+        """(folder, Copy to PC on, the recording being made) for framework/recording_copy.py."""
+        status = self.recorder.status()
+        on = self.module_enabled('capture') and self.recorder.settings()['to_pc']
+        return os.path.expanduser(self.recorder.folder()), on, status['file']
+
+    def capture_status(self):
+        """Capture's page: the recording, its copy to the PC, and where screenshots and recordings go."""
+        return {**self.recorder.status(), 'copy': self.recordings.status(), 'screenshot_folder': self.screenshot_folder()}
+
+    def recording_changed(self):
+        """A recording started or stopped: the record buttons light or go out."""
+        asyncio.get_running_loop().create_task(self.publish())
+
+    def recording_saved(self, path):
+        self.recordings.nudge()
 
     def screenshot_copy_settings(self):
         conf = controls_settings.merged(self.store.state['modules'].get('controls'))
@@ -1278,14 +1309,17 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.watch_connection()))
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
+        tasks.append(asyncio.create_task(self.framework_keyboard.watch(self.stop)))
         tasks.append(asyncio.create_task(self.watch_visor()))
         tasks.append(asyncio.create_task(self.watch_visor_cards()))
         tasks.append(asyncio.create_task(self.screenshots.run(self.stop)))
+        tasks.append(asyncio.create_task(self.recordings.run(self.stop)))
         tasks.append(asyncio.create_task(desktop_rpc.serve(self, self.stop)))
         try:
             await self.stop.wait()
         finally:
             await self.controls.stop_helper()
+            await self.recorder.stop()  # finishes the file while the panel is still there
             await self.overlay.stop()
             for which in TARGETS:
                 await self.send_js(which, CLEAN[which])
@@ -1295,6 +1329,7 @@ class FrameWork(*MIXINS):
             await asyncio.gather(*tasks, return_exceptions=True)
             await self.system_theme.restore()  # leave Steam with its own colors
             await self.keyboard_theme.restore()  # and its own keyboard
+            await self.framework_keyboard.restore()
             self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
 

@@ -59,6 +59,7 @@
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
     if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
+    if (page === 'capture' && !captureEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';

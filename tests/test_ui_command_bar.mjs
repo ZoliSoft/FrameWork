@@ -186,7 +186,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
   assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
-    'notifications', 'battery']);
+    'record', 'notifications', 'battery']);
   // Its sizes and docking are under Fit (Buttons, Fit and Behavior, as the Bracers' are).
   openTab(panel, 'bar:fit');
   // Clock Size: three steps; the chosen one is pressed.
@@ -389,7 +389,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('Apps').fire('click');
   byLabel('Unlock layout').fire('click');
   byLabel('Monitors').fire('keydown',{key:'ArrowUp',altKey:true});await flush();await flush();
-  const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','tweaks'];
+  const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','capture','tweaks'];
   assert.deepEqual(calls.findLast(c=>c[0]==='set_module_order'),['set_module_order',{order:reordered}]);
   const rail=find(panel,el=>el.className==='fw-rail');
   const labels=rail.children.map(el=>el.attributes.get('aria-label'));

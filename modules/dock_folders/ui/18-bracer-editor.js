@@ -649,7 +649,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -660,7 +660,8 @@
     media_play_pause:['Play / Pause','play_pause','Plays or pauses the media playing on the Frame.'],
     media_next:['Next Track','next_track','Skips to the next track.'],
     media_previous:['Previous Track','previous_track','Goes back to the previous track.'],
-    screenshot:['Screenshot','camera','Takes a screenshot (saved as set in Tweaks → Screenshots).'],
+    screenshot:['Screenshot','camera','Takes a screenshot (saved as set in Capture → Screenshots).'],
+    record_toggle:['Record','record','Starts or stops recording what you see (Capture).'],
     recenter:['Recenter','recenter','Recenters the view on where you are facing.'],
     dashboard_open:['SteamVR Dashboard','vr_headset','Opens the SteamVR dashboard.'],
     perf_graph_toggle:['Performance Graph','graph','Shows or hides SteamVR’s performance graph.'],
@@ -680,12 +681,16 @@
     if(BRACER_RUN[id])return BRACER_RUN[id][0];
     return (bracerControls?.status?.catalog||[]).find(item=>item.id===id)?.label||id.replace(/^command:/,'');
   }
-  function bracerGlyph(key){const id=bracerRunId(key);return id?BRACER_RUN[id]?.[1]||'terminal':WRIST_GLYPHS[key]||'settings';}
+  function bracerGlyph(key){
+    const id=bracerRunId(key);
+    if(id==='record_toggle'&&captureState().recording)return 'record_stop';  // recording: the button stops it
+    return id?BRACER_RUN[id]?.[1]||'terminal':WRIST_GLYPHS[key]||'settings';
+  }
   function bracerTip(key){
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));

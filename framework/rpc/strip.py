@@ -4,7 +4,7 @@ import json
 from .. import audio, notifications
 from ..config import CLOCK_SIZES, STRIP_ITEMS
 from ..stream_indicator import press_stop, start_stream
-from .common import TRAY_NAMES, clean_icon, rpc_action
+from .common import LOG, TRAY_NAMES, clean_icon, rpc_action
 
 
 class StripActions:
@@ -23,6 +23,21 @@ class StripActions:
         hour24 = clock.get('hour24') if isinstance(clock, dict) and isinstance(clock.get('hour24'), bool) else None
         if tray != self.tray or hour24 != self.clock_hour24:
             self.tray, self.clock_hour24, self._strip = tray, hour24, None
+        return {'ok': True}
+
+    @rpc_action('tray_drift', which=('bar',))
+    async def _rpc_tray_drift(self, action, arg, which):
+        """Steam's bar reports status icons it could not consolidate, or found only by elimination
+        (modules/dock_folders/bar.js reportDrift): logged once per change, for the next release."""
+        def clean(values, most):
+            values = values if isinstance(values, list) else []
+            return [''.join(c for c in v[:40] if c.isprintable()) for v in values[:most] if isinstance(v, str)]
+        left = clean(arg.get('left') if isinstance(arg, dict) else None, 8)
+        inferred = clean(arg.get('inferred') if isinstance(arg, dict) else None, 4)
+        if left:
+            LOG.warning("Steam's Quick Access still shows items the Command Bar carries: %s", '; '.join(left))
+        if inferred:
+            LOG.info("Steam's Quick Access icons found by elimination: %s", '; '.join(inferred))
         return {'ok': True}
 
     @rpc_action('strip_action', which=('main',))

@@ -146,8 +146,9 @@ DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_captur
 TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES = (
     'dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates')
 TAB_ABOUT = 'about'
-TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
-TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_TWEAKS: 'Tweaks',
+TAB_CAPTURE = 'capture'  # Capture's page (recording, screenshots), as the headset shows it
+TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_CAPTURE, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
+TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_CAPTURE: 'Capture', TAB_TWEAKS: 'Tweaks',
              TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates', TAB_ABOUT: 'About'}
 SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 
@@ -164,7 +165,7 @@ def tab_order(saved):
             order.insert(order.index(before[-1]) + 1 if before else 0, name)
     return order
 # Tabs that show the shared Frame page (and its Refresh button).
-SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS)
+SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_CAPTURE, TAB_TWEAKS)
 
 
 # A restart after a PC companion update brings the window back: the tray service starts hidden

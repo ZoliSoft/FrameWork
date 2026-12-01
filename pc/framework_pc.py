@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.1-beta.19'
+VERSION = '1.1.2'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -55,6 +55,9 @@ GUI_FILE = STATE_DIR / 'gui.json'  # the window's settings: its FrameWork root (
 DEFAULT_CONTENT_ROOT = hostos.documents() / 'FrameWork'
 SCREENSHOT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._ -]{0,118}\.(png|jpg|jpeg)$', re.IGNORECASE)
 MAX_SCREENSHOT = 64 * 1024 * 1024
+RECORDING_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._ -]{0,118}\.(mp4|mkv)$', re.IGNORECASE)
+MAX_RECORDING_CHUNK = 16 * 1024 * 1024
+MAX_RECORDING = 256 * 1024 ** 3
 
 
 def content_root(gui_file=None):
@@ -65,6 +68,73 @@ def content_root(gui_file=None):
         root = None
     path = Path(root) if isinstance(root, str) and len(root) <= 480 else None
     return path if path is not None and path.is_absolute() and '..' not in path.parts else DEFAULT_CONTENT_ROOT
+
+
+# Keys the desktop keyboard can press on the PC (pc/native/framework_screens.cpp keeps the same names).
+DESKTOP_KEYS = frozenset(('Backspace', 'Tab', 'Enter', 'Escape', 'Left', 'Up', 'Right', 'Down', 'Home', 'End',
+                          'PageUp', 'PageDown', 'Insert', 'Delete', 'PrintScreen', 'Pause', 'ScrollLock', 'CapsLock',
+                          'NumLock', 'Menu', 'KP_Enter', 'KP_Decimal', 'KP_Add', 'KP_Subtract', 'KP_Multiply', 'KP_Divide',
+                          *('F%d' % n for n in range(1, 13)), *('KP_%d' % n for n in range(10))))
+DESKTOP_MODIFIERS = ('shift', 'ctrl', 'alt', 'super')
+
+
+def valid_desktop_key(body):
+    """A desktop keyboard request: {'text'} to type, or {'key', 'mods'} to press a named key or one
+    character with modifiers held (or only modifiers, with an empty key)."""
+    if not isinstance(body, dict) or not body or set(body) - {'text', 'key', 'mods'} or ('text' in body) == ('key' in body):
+        raise ValueError('Invalid desktop key')
+    if 'text' in body:
+        if 'mods' in body or not isinstance(body['text'], str) or not 0 < len(body['text']) <= 32:
+            raise ValueError('Invalid desktop text')
+        return {'text': body['text']}
+    key, mods = body['key'], body.get('mods', [])
+    if (not isinstance(mods, list) or len(mods) > 4 or len(set(mods)) != len(mods)
+            or any(mod not in DESKTOP_MODIFIERS for mod in mods)):
+        raise ValueError('Invalid desktop modifiers')
+    if not isinstance(key, str) or not (key in DESKTOP_KEYS or (len(key) == 1 and key.isprintable()) or (key == '' and mods)):
+        raise ValueError('Invalid desktop key')
+    return {'key': key, **({'mods': mods} if mods else {})}
+
+
+def save_recording_chunk(name, offset, total, data, root=None):
+    """Keeps a piece of a recording from the Frame (framework/recording_copy.py) in the root's
+    Recordings folder. Pieces arrive in order and resume where the PC's copy ends: a piece that
+    doesn't start there writes nothing, and the reply says where to carry on. The whole file takes
+    its name once every byte is there."""
+    if not isinstance(name, str) or not RECORDING_NAME.fullmatch(name):
+        raise ValueError('Invalid recording name')
+    if type(offset) is not int or type(total) is not int or not 0 < total <= MAX_RECORDING or not 0 <= offset <= total:
+        raise ValueError('Invalid recording piece')
+    folder = (root or content_root()) / 'Recordings'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if folder.is_symlink():
+        raise ValueError('The Recordings folder is a symbolic link')
+    target = folder / name
+    try:
+        if target.stat().st_size == total:
+            return {'have': total, 'done': True, 'saved': str(target)}
+    except FileNotFoundError:
+        pass
+    part = folder / ('.' + name + '.part')
+    have = part.stat().st_size if part.exists() else 0
+    if have > total:
+        part.unlink()
+        have = 0
+    if data and offset == have:
+        with open(part, 'ab') as out:
+            out.write(data[:total - have])
+        have = part.stat().st_size
+    if have < total:
+        return {'have': have, 'done': False}
+    stem, dot, extension = name.rpartition('.')
+    for number in range(2, 100):
+        if not target.exists():
+            break
+        target = folder / f'{stem}_{number}{dot}{extension}'
+    else:
+        raise ValueError('Too many recordings of that name')
+    os.replace(part, target)
+    return {'have': total, 'done': True, 'saved': str(target)}
 
 
 def save_screenshot(name, data, root=None):
@@ -923,10 +993,7 @@ class Service:
             screensctl.configure(body['action'],screen=body.get('screen'),value=body.get('value'),settings=body.get('settings'))
             return self.screens_report()
         if method=='POST' and path=='/screens/keyboard':
-            if not isinstance(body,dict) or set(body) not in ({'text'},{'key'}):raise ValueError('Invalid desktop key')
-            if 'text' in body and (not isinstance(body['text'],str) or not 0<len(body['text'])<=32):raise ValueError('Invalid desktop text')
-            if 'key' in body and body['key'] not in ('Backspace','Tab','Enter','Escape','Left','Up','Right','Down'):raise ValueError('Invalid desktop key')
-            return screensctl.request({'action':'keyboard',**body})
+            return screensctl.request({'action':'keyboard',**valid_desktop_key(body)})
         if method == 'POST' and path == '/screens/theme':
             return screensctl.set_theme(body)
         if method in ('GET','POST') and path == '/screens/docking':
@@ -1079,6 +1146,21 @@ def make_handler(service, tls=None):
             if not hmac.compare_digest(supplied.encode(), service.token.encode()):
                 return self._reply(401, {'error': 'Not paired'})
             body = {}
+            if method == 'POST' and self.path == '/recordings':
+                # A piece of a recording from the Frame (framework/recording_copy.py), as raw bytes.
+                length = int(self.headers.get('Content-Length') or 0)
+                if not 0 <= length <= MAX_RECORDING_CHUNK:
+                    return self._reply(413, {'error': 'Recording piece too large'})
+                data = self.rfile.read(length) if length else b''
+                if len(data) != length:
+                    return self._reply(400, {'error': 'Incomplete recording piece'})
+                try:
+                    offset = int(self.headers.get('X-FrameWork-Offset', ''))
+                    total = int(self.headers.get('X-FrameWork-Total', ''))
+                    return self._reply(200, save_recording_chunk(self.headers.get('X-FrameWork-Name', ''), offset,
+                                                                 total, data))
+                except (ValueError, OSError) as exc:
+                    return self._reply(400, {'error': str(exc)[:200]})
             if method == 'POST' and self.path == '/screenshots':
                 # A screenshot from the Frame (framework/screenshot_copy.py), as raw bytes.
                 length = int(self.headers.get('Content-Length') or 0)

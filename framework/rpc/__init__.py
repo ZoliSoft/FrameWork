@@ -1,6 +1,7 @@
 """FrameWork's RPC actions, by area. Each module holds one mixin of FrameWork's methods, each
 marked with @rpc_action; ROUTES maps every action name to its method (see FrameWork.rpc)."""
 from .apps import AppsActions
+from .capture import CaptureActions
 from .appearance import AppearanceActions
 from .common import Route
 from .desktop import DesktopActions
@@ -11,7 +12,7 @@ from .system import SystemActions
 from .updates import UpdatesActions
 from .visor import VisorActions
 
-MIXINS = (AppsActions, AppearanceActions, DesktopActions, PanelActions, ScreensActions, StripActions, SystemActions,
+MIXINS = (AppsActions, AppearanceActions, CaptureActions, DesktopActions, PanelActions, ScreensActions, StripActions, SystemActions,
           UpdatesActions, VisorActions)
 ROUTES = {}
 for _mixin in MIXINS:

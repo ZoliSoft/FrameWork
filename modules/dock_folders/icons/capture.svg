@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+  xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+  width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Capture</title>
+  <defs>
+    <linearGradient id="mark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#30b9ff"/>
+      <stop offset="100%" stop-color="#9d66ff"/>
+    </linearGradient>
+  </defs>
+  <g id="artwork" inkscape:groupmode="layer" inkscape:label="Module artwork">
+    <path id="camera-body" d="M13 22h26v20H13z M39 29l12-7v20l-12-7"
+      fill="none" stroke="url(#mark)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="record-dot" d="M26 28a4 4 0 1 1 0 8a4 4 0 1 1 0-8z"
+      fill="url(#mark)" stroke="none"/>
+  </g>
+</svg>

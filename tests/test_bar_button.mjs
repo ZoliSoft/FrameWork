@@ -185,6 +185,11 @@ test("Steam's clock, battery, Wi-Fi, volume and notification icons hide only for
   api.set(true, all);
   api.hideTray({});
   assert.equal(menu.shown(), true, 'an icon FrameWork does not carry keeps it');
+  assert.deepEqual(calls.at(-1), ['tray_drift', {left:['icon M1 1'], inferred:[]}],
+    'what keeps Quick Access showing is reported once, for the log');
+  const reported = calls.length;
+  api.hideTray({});
+  assert.equal(calls.length, reported, 'the same leftover is not reported again');
   svgs = [battery.svg, wifi.svg, volume.svg, bell.svg];
   api.hideTray({});
   assert.equal(menu.shown(), false, 'with everything in the Command Bar, the empty Quick Access area is hidden');

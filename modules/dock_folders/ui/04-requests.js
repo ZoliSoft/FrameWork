@@ -35,12 +35,13 @@
   function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
   function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
   function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
+  function captureEnabled() { return snapshot?.config?.modules?.capture?.enabled !== false; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
   function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
-      customizationEnabled() ? 'customization' : tweaksEnabled() ? 'tweaks' : 'manage';
+      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : tweaksEnabled() ? 'tweaks' : 'manage';
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {

@@ -1,0 +1,271 @@
+"""FrameWork Keyboard: its settings, layouts, the watcher, and the script in a stand-in for Steam's
+keyboard page (typing through Steam's keyboard manager, desktop keys, falling back to Steam's)."""
+import asyncio
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+from framework.customization import theme_colors
+from framework.desktop_keys import decode, split_unfinished
+from framework.framework_keyboard import (KEYBOARD_LAYOUTS, LAYOUT_IDS, FrameworkKeyboard, layout_catalog,
+                                          takeover_config)
+from framework.keyboard_theme import change_keyboard, keyboard_config, validate_keyboard
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / 'modules/customization/framework_keyboard.js'
+
+HARNESS = r'''
+const fs = require('fs');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const steps = JSON.parse(process.argv[2]);
+class Node {}
+class El extends Node {
+  constructor(tag) {
+    super(); this.tag = tag; this.children = []; this.parent = null; this.dataset = {}; this.style = {};
+    this.handlers = {}; this.attrs = {}; this.cls = new Set(); this.text = '';
+    this.classList = {add: n => this.cls.add(n), remove: n => this.cls.delete(n), contains: n => this.cls.has(n),
+      toggle: (n, on) => { (on ?? !this.cls.has(n)) ? this.cls.add(n) : this.cls.delete(n); return this.cls.has(n); }};
+  }
+  set className(v) { this.cls = new Set(String(v).split(' ').filter(Boolean)); }
+  get className() { return [...this.cls].join(' '); }
+  get isConnected() { let e = this; while (e.parent) e = e.parent; return e === doc.documentElement; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this.text = String(v); this.children = []; }
+  appendChild(c) { c.remove?.(); c.parent = this; this.children.push(c); return c; }
+  replaceChildren(...cs) { this.children = []; this.text = ''; cs.forEach(c => this.appendChild(c)); }
+  remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  setAttribute(n, v) { this.attrs[n] = String(v); }
+  addEventListener(t, f) { (this.handlers[t] ||= []).push(f); }
+  removeEventListener(t, f) { this.handlers[t] = (this.handlers[t] || []).filter(g => g !== f); }
+  closest(sel) { for (let e = this; e; e = e.parent) if (sel === '#' + e.id) return e; return null; }
+  all() { return this.children.flatMap(c => c instanceof El ? [c, ...c.all()] : []); }
+}
+const typed = [];
+const manager = {HandleVirtualKeyDown: k => { if (manager.broken) throw new Error('gone'); typed.push(k); },
+                 SetVirtualKeyboardHidden() {}, GetEnterKeyLabel: () => 'Search'};
+const doc = {documentElement: new El('html')};
+doc.head = doc.documentElement.appendChild(new El('head'));
+doc.body = doc.documentElement.appendChild(new El('body'));
+const steam = doc.body.appendChild(new El('div')); steam.id = 'popup_target';
+const steamKey = steam.appendChild(new El('div'));
+// Steam's keys: the manager sits a few fibers up, in props, as in Steam's keyboard.
+let fiber = {memoizedProps: {}, return: null};
+const top = {memoizedProps: {2: {props: {VirtualKeyboardManager: manager}}}, return: null};
+fiber.return = {memoizedProps: {className: 'x'}, return: top};
+const docHandlers = {};
+Object.assign(doc, {
+  getElementById: id => doc.documentElement.all().find(e => e.id === id) || null,
+  querySelectorAll: sel => sel === 'body *' ? doc.body.all() : [],
+  createElement: tag => new El(tag), createTextNode: t => { const e = new El('#text'); e.text = t; return e; },
+  addEventListener: (t, f) => { (docHandlers[t] ||= []).push(f); }, removeEventListener() {},
+});
+global.Node = Node; global.document = doc;
+global.window = {addEventListener() {}, removeEventListener() {}};
+global.innerWidth = 854; global.innerHeight = 280;
+global.MutationObserver = class { constructor(f) { this.f = f; } observe() {} disconnect() {} };
+const run = config => eval('(' + source + ')')(config);
+const key = id => doc.documentElement.all().find(e => e.dataset.key === id);
+const out = [];
+for (const step of steps) {
+  if (step.config !== undefined) {
+    if (step.steamless) { steamKey.remove(); }
+    else if (!steamKey.parent) steam.appendChild(steamKey);
+    steamKey['__reactFiber$abc'] = fiber;
+    if (step.forget) window.__frameworkKeyboard.manager = null;
+    out.push({result: run(step.config), root: !!doc.getElementById('framework-keyboard'),
+              keys: doc.documentElement.all().filter(e => e.dataset.key).length});
+  } else if (step.press) {
+    for (const id of step.press) {
+      const k = key(id);
+      if (!k) { out.push({missing: id}); continue; }
+      (k.handlers.pointerdown || []).forEach(f => f({preventDefault() {}}));
+      (k.handlers.pointerup || []).forEach(f => f({}));
+    }
+    out.push({typed: typed.splice(0)});
+  } else if (step.look) {
+    const k = key(step.look);
+    out.push({label: k && k.textContent, off: k && k.cls.has('off'), on: k && k.cls.has('on')});
+  } else if (step.break) manager.broken = true;
+}
+console.log(JSON.stringify(out));
+'''
+
+
+def run_page(steps):
+    out = subprocess.run(['node', '-e', HARNESS, str(SOURCE), json.dumps(steps)], capture_output=True, text=True)
+    if out.returncode:
+        raise AssertionError(out.stderr)
+    return json.loads(out.stdout)
+
+
+def config_for(layout='60', mode='text', **settings):
+    conf = {'theme': 'ember', 'keyboard': {'takeover': True, 'layout': layout, **settings}}
+    return takeover_config(conf, theme_colors(conf), True, mode)
+
+
+class SettingsTest(unittest.TestCase):
+    def test_off_by_default_and_on_with_its_own_switch(self):
+        conf = {'theme': 'ember'}
+        self.assertIsNone(takeover_config(conf, theme_colors(conf)))
+        change_keyboard(conf, {'takeover': True, 'layout': 'tkl'})
+        config = takeover_config(conf, theme_colors(conf))
+        self.assertEqual((config['layout_id'], config['mode']), ('tkl', 'text'))
+        self.assertEqual(config['layout'], KEYBOARD_LAYOUTS['layouts']['tkl'])
+        self.assertIsNone(keyboard_config(conf, theme_colors(conf)), 'the keyboard theme keeps its own switch')
+        self.assertIsNone(takeover_config(conf, theme_colors(conf), enabled=False), 'Customization off')
+        self.assertNotEqual(takeover_config(conf, theme_colors(conf), mode='desktop')['hash'], config['hash'])
+        # The keyboard theme's look, even with the theme switch off.
+        change_keyboard(conf, {'style': 'outline', 'colors': {'highlight': '#ff0000'}})
+        look = takeover_config(conf, theme_colors(conf))['look']
+        self.assertEqual((look['style'], look['colors']['highlight'], look['colors']['hover']), ('outline', '#ff0000', '#ff0000'))
+
+    def test_validation(self):
+        validate_keyboard({'takeover': True, 'layout': '100'})
+        for bad in ({'takeover': 'yes'}, {'layout': '65'}, {'layout': 75}):
+            with self.assertRaises(ValueError):
+                validate_keyboard(bad)
+        self.assertEqual(LAYOUT_IDS, ('40', '60', '75', 'tkl', '1800', '100'))
+
+    def test_every_layout_is_a_clean_grid(self):
+        """Every row of a layout ends at the same width (allowing for keys two rows tall), every key
+        the script can draw has a label or is a character, and each layout has the keys it should."""
+        labels = KEYBOARD_LAYOUTS['labels']
+        must = {'40': {'Escape', 'Fn', 'Hide'}, '60': {'1', 'Fn'}, '75': {'F12', 'Home', 'Up'},
+                'tkl': {'F12', 'Insert', 'PageDown', 'Up', 'Menu'}, '1800': {'F12', 'KP_Enter', 'NumLock', 'Up'},
+                '100': {'F12', 'Insert', 'KP_Enter', 'NumLock', 'ScrollLock', 'Pause'}}
+        for layout_id, layout in KEYBOARD_LAYOUTS['layouts'].items():
+            widths, carried, ids, xs = [], [0.0] * 10, set(), {}
+            for index, row in enumerate(layout['rows']):
+                items = row['keys'] if isinstance(row, dict) else row
+                width = 0.0
+                for item in items:
+                    if isinstance(item, dict):
+                        width += item['gap']
+                        continue
+                    key, w, h = (item + [1, 1])[:3] if isinstance(item, list) else (item, 1, 1)
+                    ids.add(key)
+                    xs[key] = width
+                    width += w
+                    if h == 2:
+                        carried[index + 1] += w
+                    self.assertTrue(len(key) == 1 or key in labels or key.startswith('F'), (layout_id, key))
+                widths.append(width + carried[index])  # a key two rows tall ends the row above
+            self.assertEqual(widths[-1], max(widths), (layout_id, widths))
+            self.assertEqual(xs.get('Up'), xs.get('Down'), (layout_id, 'Up sits over Down'))
+            self.assertLessEqual(must[layout_id], ids, layout_id)
+            self.assertIn('Hide', ids, 'every layout can close the keyboard')
+            for key, mapped in layout.get('fn', {}).items():
+                self.assertIn(key, ids, (layout_id, key))
+        self.assertEqual(set(layout_catalog()['layouts']), set(LAYOUT_IDS))
+
+
+class PageTest(unittest.TestCase):
+    def test_types_through_steams_keyboard(self):
+        config = config_for('60')
+        out = run_page([{'config': config}, {'press': ['h', 'ShiftL', 'i', 'Space', 'Backspace', 'Enter', 'Hide']},
+                        {'look': 'Enter'}, {'look': 'AltL'},
+                        {'press': ['CtrlL', 'v', 'CtrlL', 'a']}, {'config': config}, {'config': None}])
+        self.assertEqual(out[0], {'result': {'active': True, 'layout': '60', 'mode': 'text'}, 'root': True, 'keys': 61})
+        self.assertEqual(out[1]['typed'], ['h', 'I', ' ', 'Backspace', 'Enter', 'VKClose'])
+        self.assertEqual(out[2]['label'], 'Search', "Enter says what Steam's field calls it")
+        self.assertTrue(out[3]['off'], 'Alt means nothing to a text field')
+        self.assertEqual(out[4]['typed'], ['VKPaste'], 'Ctrl+V pastes; Ctrl+A does nothing in a text field')
+        self.assertEqual(out[5]['result'], {'active': True, 'unchanged': True})
+        self.assertEqual(out[6], {'result': {'active': False, 'restored': True}, 'root': False, 'keys': 0})
+
+    def test_shift_lock_caps_and_fn(self):
+        out = run_page([{'config': config_for('40')},
+                        {'press': ['ShiftL', 'ShiftL', 'a', 'b', 'ShiftL', 'c', 'Fn', 'q', 'q', 'Fn', 'h']},
+                        {'look': 'F1'}])
+        # Shift twice locks it; Fn lasts one key (q types 1 then q); Fn+h is Left.
+        self.assertEqual(out[1]['typed'], ['A', 'B', 'c', '1', 'q', 'ArrowLeft'])
+
+    def test_text_mode_leaves_out_keys_a_field_has_no_use_for(self):
+        out = run_page([{'config': config_for('100')}, {'press': ['F5', 'Home', 'KP_7', 'KP_Add', 'KP_Enter', 'Up']},
+                        {'look': 'F5'}])
+        self.assertEqual(out[1]['typed'], ['7', '+', 'Enter', 'ArrowUp'])
+        self.assertTrue(out[2]['off'])
+
+    def test_desktop_keys_round_trip_through_the_frames_decoder(self):
+        out = run_page([{'config': config_for('100', 'desktop')},
+                        {'press': ['F5', 'F1', 'Home', 'Delete', 'KP_7', 'KP_Enter', 'Escape', 'a', 'Tab']},
+                        {'press': ['CtrlL', 'ShiftL', 't', 'AltL', 'F4', 'ShiftL', 'Tab', 'SuperL', 'SuperL',
+                                   'CtrlL', 'Left', 'Space', 'Hide']}])
+        first = out[1]['typed']
+        self.assertEqual(first[:4], ['\x1b[15~', '\x1bOP', '\x1b[H', '\x1b[3~'])
+        self.assertEqual([r for k in first for r in decode(k)],
+                         [{'key': 'F5'}, {'key': 'F1'}, {'key': 'Home'}, {'key': 'Delete'}, {'key': 'KP_7'},
+                          {'key': 'KP_Enter'}, {'key': 'Escape'}, {'text': 'a'}, {'key': 'Tab'}])
+        chords = out[2]['typed']
+        self.assertEqual(chords[-1], 'VKClose')
+        self.assertEqual([r for k in chords[:-1] for r in decode(k)],
+                         [{'key': 't', 'mods': ['shift', 'ctrl']}, {'key': 'F4', 'mods': ['alt']},
+                          {'key': 'Tab', 'mods': ['shift']}, {'key': '', 'mods': ['super']},
+                          {'key': 'Left', 'mods': ['ctrl']}, {'text': ' '}])
+
+    def test_falls_back_to_steams_keyboard(self):
+        config = config_for('75')
+        out = run_page([{'config': config, 'steamless': True}, {'config': config},
+                        {'break': True}, {'press': ['a']}, {'config': config, 'forget': True}])
+        self.assertEqual(out[0], {'result': {'active': False, 'error': 'Steam keyboard not found'}, 'root': False, 'keys': 0},
+                         'never hides Steam\'s keyboard without a way to type')
+        self.assertTrue(out[1]['result']['active'], 'takes over once Steam\'s keyboard is there')
+        self.assertEqual(out[2]['typed'], [])
+        self.assertTrue(out[3]['result']['active'], 'heals on the next check')
+
+
+class DesktopChunksTest(unittest.TestCase):
+    def test_sequences_split_by_steamvr_join_up(self):
+        self.assertEqual(split_unfinished('ab\x1b[574'), ('ab', '\x1b[574'))
+        self.assertEqual(split_unfinished('\x1b'), ('', '\x1b'))
+        self.assertEqual(split_unfinished('\x1bO'), ('', '\x1bO'))
+        self.assertEqual(split_unfinished('a\x1b[A'), ('a\x1b[A', ''))
+        whole = '\x1b[57399;5u'
+        done, rest = split_unfinished(whole[:8])
+        self.assertEqual((done, decode(rest + whole[8:])), ('', [{'key': 'KP_0', 'mods': ['ctrl']}]))
+
+
+class WatcherTest(unittest.TestCase):
+    def test_mode_follows_the_desktop_keyboard_and_status_reports_failures(self):
+        keyboard = FrameworkKeyboard(list_pages=None)
+        conf = {'theme': 'ember', 'keyboard': {'takeover': True}}
+        keyboard.configure(conf, theme_colors(conf))
+        self.assertEqual(keyboard.wanted['mode'], 'text')
+        keyboard.set_mode('desktop')
+        self.assertEqual(keyboard.wanted['mode'], 'desktop')
+        keyboard.results = {('p', 'k'): {'active': False, 'error': 'Steam keyboard not found'}}
+        self.assertEqual(keyboard.status(), {'wanted': True, 'active': False, 'error': 'Steam keyboard not found',
+                                             'mode': 'desktop'})
+        keyboard.results = {('p', 'k'): {'active': True}}
+        self.assertEqual(keyboard.status()['active'], True)
+
+    def test_a_page_that_did_not_take_is_tried_again(self):
+        tab = {'type': 'page', 'id': 'kb', 'webSocketDebuggerUrl': 'ws://x/devtools/page/kb',
+               'url': 'about:blank?vrOverlayKey=valve.steam.gamepadui.keyboard'}
+
+        async def list_pages(port):
+            return [tab]
+        keyboard = FrameworkKeyboard(list_pages=list_pages)
+        conf = {'keyboard': {'takeover': True}}
+        keyboard.configure(conf, theme_colors(conf))
+        answers = [{'active': False, 'error': 'Steam keyboard not found'}, {'active': True}]
+
+        async def fake(self_, tab_, port, config):
+            return answers.pop(0)
+        from framework.system_theme import SystemTheme
+        original = SystemTheme.evaluate
+        SystemTheme.evaluate = fake
+        try:
+            asyncio.run(keyboard.sync(0, force=True))
+            self.assertEqual(keyboard.applied, {})
+            self.assertFalse(keyboard.status()['active'])
+            asyncio.run(keyboard.sync(1))
+            self.assertTrue(keyboard.status()['active'])
+            self.assertEqual(len(keyboard.applied), 1)
+        finally:
+            SystemTheme.evaluate = original
+
+
+if __name__ == '__main__':
+    unittest.main()

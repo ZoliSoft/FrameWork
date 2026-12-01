@@ -131,7 +131,7 @@ The first install builds a few native helpers on the Frame, using the compiler a
 4. Select the gear at the bottom of the rail to open **Settings**. Under **Systems** you'll find the Panel, Bar, Bracers, Visor and Monitors - turn on whichever you want to try.
 5. Want buttons on your wrist? Turn on a Bracer under **Settings → Systems → Bracers**, then turn your wrist toward you. See [Bracers](#bracers).
 
-Controller trigger selects things, the thumbstick scrolls, and text fields open SteamVR's keyboard.
+Controller trigger selects things, the thumbstick scrolls, and text fields open the keyboard (Steam's, or FrameWork's own once you turn it on in [Customization](#customization)).
 
 ## Getting around the PC App
 
@@ -183,7 +183,7 @@ Panel settings are under **Settings → Systems → Panel** in the headset, or *
 
 ![Command Bar settings and the Bar in the VR Preview](images/bar.png)
 
-The **Command Bar** sits above the Panel with the clock, battery, Wi-Fi, Bluetooth, airplane mode, audio, Room View, playspace, PC streaming and Steam notifications. What each control can do depends on your devices and whether you're streaming - marking notifications read or stopping a stream changes things in Steam too.
+The **Command Bar** sits above the Panel with the clock, battery, Wi-Fi, Bluetooth, airplane mode, audio, Room View, playspace, PC streaming, recording and Steam notifications. What each control can do depends on your devices and whether you're streaming - marking notifications read or stopping a stream changes things in Steam too.
 
 Open **Settings → Systems → Bar** in the headset or **Systems → Bar** in the PC App:
 
@@ -215,7 +215,7 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 - **FrameWork Button** at the top of the Layout turns the launcher on or off. With it off, the buttons just stay out.
 - **Add a button:** select an empty slot (or right-click it → **Add a Button Here**). Choose a **Module**, a **Quick Action**, or one of **Your Own** commands. Hover over a choice to see what it does.
-- **Quick Actions** include Edit / Lock Bracer, Reset Bracer, Toggle Panel, Passthrough, Passthrough Style, Mute Mic, VRChat Mute, Play / Pause, Next and Previous Track, Screenshot, Recenter, SteamVR Dashboard, Performance Graph, Brightness, and Visor controls. There's also a **Keyboard** button with SteamVR's desktop keyboard and a few desktop keys.
+- **Quick Actions** include Edit / Lock Bracer, Reset Bracer, Toggle Panel, Passthrough, Passthrough Style, Mute Mic, VRChat Mute, Play / Pause, Next and Previous Track, Screenshot, Record, Recenter, SteamVR Dashboard, Performance Graph, Brightness, and Visor controls. There's also a **Keyboard** button with SteamVR's desktop keyboard and a few desktop keys.
 - **New Command** adds your own: give it a name and the command to run, like an app to start. It's saved with the Controls module's commands, so the aux button can use it too.
 - **Move a button:** select it, then select an empty slot - or just drag it there.
 - **Button options:** selecting a button opens its options under its rail - its rotation, and the trash can to remove it. Right-click works too.
@@ -268,8 +268,9 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Devices** | Your controllers, trackers and Bluetooth devices. |
 | **Controls** | What the aux button, controller knocks and headset taps do. |
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
-| **Customization** | Themes, the SteamVR keyboard's look, passthrough and boundary colours, startup videos and splash images. |
-| **Tweaks** | Desktop capture, screenshots, OSC and SteamVR fixes. |
+| **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
+| **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |
+| **Tweaks** | Desktop capture, OSC and SteamVR fixes. |
 
 ### Customization
 
@@ -278,7 +279,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 Customization has four tabs:
 
 - **Theme** - select a theme to preview it, then the save button to apply it. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. **Edit Theme** lets you change a theme's colours, grouped by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - restyle SteamVR's keyboard and its colours. Choose **Off** to put it back to normal.
+- **Keyboard** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset. Pick a **Layout**: **40%**, **60%**, **75%**, **TKL**, **1800** or **100%** - the preview shows it. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both.
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
 - **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then preview and select them here.
 
@@ -320,13 +321,22 @@ Live readings from SteamVR and the Frame: CPU and GPU load and temperature, memo
 
 Shows your controllers, trackers and other devices and whether they're connected. Under **Bluetooth Devices**, **Search for devices** to pair something new, and connect, disconnect or forget the ones you have.
 
+### Capture
+
+Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved.
+
+- **Recording** - **Record** starts and **Stop** ends it. You can also put **Record** on the Command Bar (**Systems → Bar → Buttons**), on a Bracer button, or on a Controls binding. Pick the **Frame Rate** (30 or 60), **Quality** and **Format** (HEVC is smaller, H.264 plays almost anywhere), and whether to **Record Sound** and **Record Microphone**. **Copy to PC** sends each finished recording to your PC's `Recordings` folder, and picks up where it left off if the connection drops.
+- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record, so your room stays out of it, and back on afterwards.
+- **Leave Out** - leave the **Panel & Command Bar**, **Bracers** or **Visor** out of a recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
+- **Save Folder** - where recordings go on the Frame. Blank means the `Recordings` folder in FrameWork's root. Recording stops by itself if the Frame runs low on space, and a recording that gets cut off still plays.
+- **Screenshots** - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
+
 ### Tweaks
 
 ![The PC App's Tweaks tab](images/tweaks.png)
 
 - **Desktop Capture** (PC App) - **Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture. The Dashboard's Desktop Capture card has the same switch, plus **Auto-Restart When Stuck** and **Restart Steam and SteamVR**.
 - **SteamVR Compatibility** - **Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears. It fully applies after SteamVR restarts.
-- **Screenshots** - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
 - **OSC** - where VRChat's mute action is sent (**Auto** uses the paired PC - turn on OSC in VRChat too), and whether to share tracking and face tracking with OSC apps on the PC.
 
 ## Settings
@@ -347,7 +357,7 @@ Shows your controllers, trackers and other devices and whether they're connected
 
 - **Frame Connection** - the Frame's SSH address, **Connect…** to run the connection wizard again, and **Pair Again**.
 - **This App** - **Start on Login**, **Start Minimized** and **Keep Running in the Tray**.
-- **Folders** - the root folder on this PC and on the Frame. Transfer, Logs, Boot Videos, Splash Images and Screenshots are kept inside them. **Apply Folders** saves changes.
+- **Folders** - the root folder on this PC and on the Frame. Transfer, Logs, Boot Videos, Splash Images, Screenshots and Recordings are kept inside them. **Apply Folders** saves changes.
 - **Backup** - **Back Up Configuration** and **Restore Backup…**. See [Backups and where things live](#backups-and-where-things-live).
 - **Compatibility** - **Check Conflicts** looks for other tools that clash with FrameWork.
 
@@ -428,7 +438,7 @@ If the Frame can't download an update itself, update from the PC App, or downloa
 | --- | --- |
 | Your Frame setup: layout, modules, theme | `~/.config/framework/` on the Frame. If the file is ever damaged, FrameWork falls back to the last good copy. |
 | PC App settings and pairing | `~/.config/framework-pc/` on Linux, `%LOCALAPPDATA%\framework-pc` on Windows. |
-| Your files | `~/Documents/FrameWork` on each device (`Documents\FrameWork` on Windows), with `Transfer`, `Logs`, `Backups`, `Boot_Videos`, `Splash_Images` and `Screenshots` inside. Change the roots under **Settings → PC App → Folders**. |
+| Your files | `~/Documents/FrameWork` on each device (`Documents\FrameWork` on Windows), with `Transfer`, `Logs`, `Backups`, `Boot_Videos`, `Splash_Images`, `Screenshots` and `Recordings` inside. Change the roots under **Settings → PC App → Folders**. |
 
 Keep your pairing files and backups private - they hold what lets your PC talk to your Frame.
 

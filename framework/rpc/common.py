@@ -8,7 +8,7 @@ LAUNCH_SECONDS = 30
 TRAY_NAMES = ('room_view', 'playspace', 'streaming')  # SteamVR tray buttons the strip carries
 SVG_PATH = re.compile(r'^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]{1,6000}$')
 PANEL = '@panel'
-PANEL_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage')
+PANEL_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'capture', 'tweaks', 'manage')
 
 
 def clean_icon(paths):

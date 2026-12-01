@@ -15,6 +15,7 @@
     "module:controls": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"direction-pad","d":"M25 13h14v12h12v14H39v12H25V39H13V25h12z","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linejoin":"round"},[]],["path",{"id":"arrows","d":"M32 16.5l-4.5 5.5h9z M32 47.5l-4.5-5.5h9z M16.5 32l5.5-4.5v9z M47.5 32l-5.5-4.5v9z","fill":"url(#mark)"},[]]]]]],
     "module:screens": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"screen-and-stand","d":"M14 17h36v25H14z M26 48h12 M32 42v6","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]],
     "module:customization": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"transform":"translate(7.7 7.7) scale(0.76)"},[["path",{"id":"palette-outline","d":"M32 9C19 9 9 19 9 32s10 23 23 23h5c5 0 7-4 4-8-2-3 0-6 4-6h5c8 0 12-5 12-12C62 18 48 9 32 9Z","fill":"none","stroke":"url(#mark)","stroke-width":"3.5","stroke-linejoin":"round"},[]],["circle",{"id":"paint-well-left","cx":"20","cy":"32","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-upper-left","cx":"26","cy":"20","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-upper-right","cx":"40","cy":"18","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-right","cx":"50","cy":"29","r":"3","fill":"url(#mark)"},[]],["circle",{"id":"paint-well-lower","cx":"30","cy":"44","r":"3","fill":"url(#mark)"},[]]]]]]]],
+    "module:capture": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"camera-body","d":"M13 22h26v20H13z M39 29l12-7v20l-12-7","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]],["path",{"id":"record-dot","d":"M26 28a4 4 0 1 1 0 8a4 4 0 1 1 0-8z","fill":"url(#mark)","stroke":"none"},[]]]]]],
     "module:tweaks": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"wrench","d":"M44 15a10 10 0 0 0-12 13L16 44l4 4 16-16a10 10 0 0 0 13-12l-6 6-6-1-1-6z","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[]]]]]],
     "module:manage": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","x1":"0%","y1":"0%","x2":"100%","y2":"100%"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["path",{"id":"gear-outline","d":"M29 14h6l1.4 5.2 4.1 1.7 4.7-2.7 4.2 4.2-2.7 4.7 1.7 4.1L54 32v6l-5.2 1.4-1.7 4.1 2.7 4.7-4.2 4.2-4.7-2.7-4.1 1.7L35 57h-6l-1.4-5.2-4.1-1.7-4.7 2.7-4.2-4.2 2.7-4.7-1.7-4.1L10 38v-6l5.2-1.4 1.7-4.1-2.7-4.7 4.2-4.2 4.7 2.7 4.1-1.7z","fill":"none","stroke":"url(#mark)","stroke-width":"2.5","stroke-linejoin":"round","transform":"translate(0 -3) scale(.84) translate(6 6)"},[]],["circle",{"id":"gear-center","cx":"32","cy":"32","r":"5.5","fill":"none","stroke":"url(#mark)","stroke-width":"2.5"},[]]]]]],
     "module:accessibility": ["svg",{"viewBox":"0 0 64 64"},[["defs",{},[["linearGradient",{"id":"mark","gradientUnits":"userSpaceOnUse","x1":"0","y1":"0","x2":"1","y2":"1","gradientTransform":"matrix(36 0 0 20 14 22)"},[["stop",{"offset":"0%","stop-color":"var(--fw-accent-blue)"},[]],["stop",{"offset":"100%","stop-color":"var(--fw-accent)"},[]]]]]],["g",{"id":"artwork"},[["g",{"id":"keyboard","fill":"none","stroke":"url(#mark)","stroke-width":"4","stroke-linecap":"round","stroke-linejoin":"round"},[["path",{"id":"case","d":"M14 22h36v20H14z"},[]],["path",{"id":"key-1","d":"M20 28h2"},[]],["path",{"id":"key-2","d":"M27 28h2"},[]],["path",{"id":"key-3","d":"M34 28h2"},[]],["path",{"id":"key-4","d":"M41 28h2"},[]],["path",{"id":"spacebar","d":"M22 36h20"},[]]]]]]]],
@@ -266,6 +267,11 @@
   #framework-main .fw-symbol{width:var(--fw-action-icon);height:var(--fw-action-icon);display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
+  /* Recording: the record buttons and Capture's rail tab glow red. */
+  #framework-main button.fw-record-button{display:inline-flex;align-items:center;gap:6px}
+  #framework-main button.fw-record-button .fw-symbol{width:24px;height:24px}
+  #framework-main .fw-recording .fw-symbol path:not(:first-of-type),#framework-main button.fw-recording .fw-symbol path:not(:first-of-type){stroke:#ff5a5f}
+  #framework-main .fw-rail-tab.fw-recording,#framework-main button.fw-strip-btn.fw-recording{box-shadow:0 0 0 2px #ff5a5f;border-radius:9px}
   #framework-main .fw-rail-tab.fw-attention{box-shadow:0 0 0 2px var(--fw-theme-danger-edge,#915166);border-radius:9px}
   #framework-main .fw-device{display:flex;align-items:center;gap:10px;background:var(--fw-surface-raised);
     padding:8px 10px;border-radius:9px;margin:6px 0;min-width:0}
@@ -508,6 +514,9 @@
   #framework-main .fw-kb-space{flex:0 1 220px}
   #framework-main .fw-kb-focus{background:var(--kb-hi);color:var(--kb-on-hi);box-shadow:var(--kb-shadow-hi)}
   #framework-main .fw-kb-pressed{background:var(--kb-pressed);color:var(--kb-on-pressed);box-shadow:var(--kb-shadow-pressed)}
+  #framework-main .fw-kbl-grid{position:relative;container-type:inline-size;width:100%}
+  #framework-main .fw-kbl-key{position:absolute;height:auto;min-width:0;box-sizing:border-box;font-size:10px;font-size:calc(100cqw / var(--kbl-units) * .3);overflow:hidden;white-space:nowrap}
+  #framework-main .fw-kbl-long{font-size:8px;font-size:calc(100cqw / var(--kbl-units) * .22)}
   #framework-main .fw-kb-color-name{display:flex;flex-direction:column;min-width:0}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
@@ -701,6 +710,9 @@
   #framework-main .fw-set-grid .fw-set{min-height:48px}
   #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main .fw-set-label.fw-set-iconic{display:flex;align-items:center;gap:8px;min-width:0}
+  #framework-main .fw-set-iconic .fw-symbol{flex:none;width:22px;height:22px}
+  #framework-main .fw-set-iconic .fw-set-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
   #framework-main .fw-set-grid .fw-set:nth-child(n+3){border-top:1px solid #ffffff17}
   #framework-main .fw-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}
@@ -995,6 +1007,10 @@
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
   const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
+  // The recording's running time on the Capture page (the state only changes when it starts or stops).
+  const recordingClock = setInterval(() => {
+    if (captureTimerElement?.isConnected && captureState().recording) captureTimerElement.textContent = 'Recording ' + recordingTime();
+  }, 1000);
   let screensRemoveArmed=null,screensRemoveTimer=null;
   let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false;
   const screensPoll=setInterval(()=>{if(visible && page==='screens')refreshScreens();},2000);
@@ -1153,7 +1169,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
-      popout:'M20 26v18h24V26 M26 34h12 M32 30V16 M26 22l6-6 6 6',
+      // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
+      dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
@@ -1211,6 +1228,9 @@
       next_track:'M16 21v22l14-11z M30 21v22l14-11z M48 21v22',
       previous_track:'M48 21v22L34 32z M34 21v22L20 32z M16 21v22',
       camera:'M14 23h9l3-5h12l3 5h9v23H14z M32 27a7 7 0 1 1 0 14a7 7 0 1 1 0-14z',
+      // Capture's record button: a ring with a dot to start, a square to stop.
+      record:'M32 16a16 16 0 1 1 0 32a16 16 0 1 1 0-32z M32 26a6 6 0 1 1 0 12a6 6 0 1 1 0-12z',
+      record_stop:'M32 16a16 16 0 1 1 0 32a16 16 0 1 1 0-32z M27 27h10v10H27z',
       recenter:'M32 18a14 14 0 1 1 0 28a14 14 0 1 1 0-28z M32 29a3 3 0 1 1 0 6a3 3 0 1 1 0-6z M32 11v7 M32 46v7 M11 32h7 M46 32h7',
       graph:'M15 47h34 M17 41l9-11 7 6 13-16 M40 20h6v6',
       brightness:'M32 24a8 8 0 1 1 0 16a8 8 0 1 1 0-16z M32 13v5 M32 46v5 M13 32h5 M46 32h5 M18.6 18.6l3.5 3.5 M41.9 41.9l3.5 3.5 M45.4 18.6l-3.5 3.5 M22.1 41.9l-3.5 3.5',
@@ -1428,7 +1448,7 @@
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'tweaks'].includes(page);
+    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);
@@ -1443,7 +1463,10 @@
     const list = [].concat(controls ?? []).filter(Boolean);
     const row = node(options.label ? 'label' : 'div', null, 'fw-set' + (options.stack ? ' fw-stack' : '') +
       (options.locked ? ' fw-locked' : '') + (options.cls ? ' ' + options.cls : ''));
-    const text = append(node('span', null, 'fw-set-text'), node('span', label, 'fw-set-label'));
+    // `icon`: a glyph before the label (the module switches show each module's rail icon).
+    const name = node('span', options.icon ? null : label, 'fw-set-label' + (options.icon ? ' fw-set-iconic' : ''));
+    if (options.icon) append(name, glyph(options.icon), node('span', label, 'fw-set-name'));
+    const text = append(node('span', null, 'fw-set-text'), name);
     if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
     if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
     row.appendChild(text);
@@ -1453,7 +1476,7 @@
   }
   // A setting that is on or off: the usual slider switch at the row's right.
   const switchChanges = new Map();
-  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}} = {}) {
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = ''} = {}) {
     const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
     const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
@@ -1509,7 +1532,7 @@
         }
       }
     });
-    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row'});
+    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row', icon});
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].
@@ -1596,12 +1619,13 @@
   function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
   function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
   function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
+  function captureEnabled() { return snapshot?.config?.modules?.capture?.enabled !== false; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
   function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
-      customizationEnabled() ? 'customization' : tweaksEnabled() ? 'tweaks' : 'manage';
+      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : tweaksEnabled() ? 'tweaks' : 'manage';
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {
@@ -1913,7 +1937,7 @@
     if (page === 'tweaks') refreshTweaks();
   }
   function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage','accessibility'].includes(target)) return;
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
     desktopPanelSetup = false;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
@@ -1926,6 +1950,7 @@
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
+    if (target === 'capture') refreshControls();  // the screenshot settings
   }
   // ── ui/07-command-bar.js ──
   function chip(kind, label, click, pressed, busyName, title) {
@@ -2376,6 +2401,15 @@
         () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
     }
     if (stripItem('streaming')) strip.appendChild(streamButton(status));
+    // Capture's record button: lit (a stop square) while recording.
+    if (captureEnabled() && stripItem('record')) {
+      const recording = !preview && !!captureState().recording;
+      const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
+        'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
+        () => stripAction('record', 'capture_toggle', {}));
+      if (recording) record.classList.add('fw-recording');
+      strip.appendChild(record);
+    }
     if (!preview && status.pc_stuck) {
       const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
@@ -2383,11 +2417,12 @@
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
     const barHost = panelControls();
     if (barHost?.strip && !visorBarView) {
+      // Lit while the Bar is docked on the Panel, as the Panel's own dock button is while docked.
       const loose = !!barHost.stripDetached;
-      strip.appendChild(stripButton('popout', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
+      strip.appendChild(stripButton('dock_bar', loose ? 'Return the Command Bar to the panel' : barHost.remote ?
         'Detach the Command Bar in the headset' :
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
-        loose, () => barHost.strip(!loose)));
+        !loose, () => barHost.strip(!loose)));
     }
     if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
@@ -2463,6 +2498,7 @@
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
     if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
+    if (page === 'capture' && !captureEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -4276,6 +4312,60 @@
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
     }
   }
+  // Capture: recording what the wearer sees (framework/recorder.py), and the screenshot settings.
+  const CAPTURE_QUALITY=[['high','High'],['medium','Medium'],['low','Low']];
+  function captureState(){return snapshot?.capture||{};}
+  function recordingTime(state=captureState()){
+    const seconds=state.recording?Math.max(0,Math.floor(Date.now()/1000-(state.since||Date.now()/1000))):0;
+    const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
+    return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
+  }
+  let captureTimerElement=null;
+  function setRecording(changes){return request('set_recording',{changes});}
+  function toggleRecording(){return request('capture_toggle',{});}
+  function renderCapture(){
+    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+      block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
+      ...(snapshot?.config?.modules?.capture?.recording||{})};
+    captureTimerElement=null;
+    group('Recording',()=>{
+      const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
+      append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
+      button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
+      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
+      const text=row.children[0];
+      if(state.recording)captureTimerElement=text.children[text.children.length-1];
+      const copy=state.copy||{};
+      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
+      setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
+      setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),
+        '',{why:rec.codec==='hevc'?'':'Larger files; plays everywhere.'});
+      switchSetting('Record Sound',rec.audio,audio=>setRecording({audio}),{disabled:state.recording});
+      switchSetting('Record Microphone',rec.microphone,microphone=>setRecording({microphone}),{disabled:state.recording});
+      switchSetting('Copy to PC',rec.to_pc,to_pc=>setRecording({to_pc}),
+        {hint:'To the Recordings folder in FrameWork’s folder on the paired PC.',aria:'Copy recordings to PC'});
+    });
+    group('Privacy',()=>{
+      switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
+        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
+    });
+    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
+    group('Leave Out',()=>{
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
+        hint:'Hidden while recording. The FrameWork button brings them back.'});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+    });
+    group('Save Folder',()=>{
+      const inRoot=contentRoot()+'/Recordings';
+      const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
+      block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
+    });
+    renderControlIntegration('screenshots');
+  }
   // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
@@ -4285,7 +4375,8 @@
       group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
-    renderControlIntegration('screenshots');
+    // Screenshots live in Capture; here only while Capture is switched off.
+    if(!captureEnabled())renderControlIntegration('screenshots');
     // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
     const vr=tweaksStatus?vrContext():null;
     group('OSC',()=>{
@@ -5031,8 +5122,8 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, ...saved,
-      colors:{...(saved.colors || {})}};
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75',
+      ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
     const chosen = overrides[role] || theme['keyboard-' + role];
@@ -5079,16 +5170,62 @@
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
+  // The FrameWork Keyboard's chosen layout (modules/customization/keyboard_layouts.json), drawn as
+  // framework_keyboard.js draws it in the headset: keys placed in key units, in the keyboard's look.
+  function layoutPreview(keyboard) {
+    const catalog = snapshot.keyboard_layouts, layout = catalog?.layouts?.[keyboard.layout];
+    if (!layout) return keyboardPreview(keyboard);
+    const preview = node('div', null, 'fw-kb-preview'), grid = preview.appendChild(node('div', null, 'fw-kbl-grid'));
+    preview.setAttribute('role', 'img');
+    preview.setAttribute('aria-label', (catalog.names[keyboard.layout] || keyboard.layout) + ' keyboard preview');
+    const placed = [];
+    let y = 0, widest = 0;
+    for (const row of layout.rows) {
+      let x = 0;
+      for (const item of Array.isArray(row) ? row : row.keys) {
+        if (item && !Array.isArray(item) && typeof item === 'object') { x += item.gap; continue; }
+        const [id, w = 1, h = 1] = Array.isArray(item) ? item : [item];
+        placed.push([id, x, y, w, h]);
+        x += w;
+      }
+      widest = Math.max(widest, x);
+      y += 1 + (Array.isArray(row) ? 0 : row.gap_after || 0);
+    }
+    grid.style.aspectRatio = `${widest} / ${y}`;
+    grid.style.setProperty('--kbl-units', widest);
+    for (const [id, x, top, w, h] of placed) {
+      const single = [...id].length === 1;
+      const text = single ? id.toUpperCase() : catalog.labels[id] ?? id;
+      // F is pointed at, J pressed (as on the simple preview).
+      const kind = id === 'f' ? ' fw-kb-focus' : id === 'j' ? ' fw-kb-pressed' : single || /^KP_\d|^KP_Decimal$/.test(id) || id === 'Space' ? '' : ' fw-kb-special';
+      const key = node('span', text, 'fw-kb-key fw-kbl-key' + kind);
+      const gap = .08;
+      Object.assign(key.style, {left:(x + gap / 2) / widest * 100 + '%', top:(top + gap / 2) / y * 100 + '%',
+        width:(w - gap) / widest * 100 + '%', height:(h - gap) / y * 100 + '%'});
+      if (text.length > 4) key.classList.add('fw-kbl-long');
+      grid.appendChild(key);
+    }
+    for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
+    return preview;
+  }
   function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
+    const catalog = snapshot.keyboard_layouts;
+    const status = customizationStatus?.framework_keyboard;
     let preview = null;
     group('Keyboard', () => {
-      switchSetting('Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
-        {hint:"Steam's headset keyboard in FrameWork's style and colors. Off gives Steam's keyboard back."});
-      preview = keyboardPreview(keyboard);
-      block(preview, node('p', off ? 'A preview: switch on to use it on the keyboard.' :
-        'Shown on Steam\'s keyboard the next time it opens, and at once if it is open.', 'fw-muted'));
+      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
+        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
+      if (keyboard.takeover && catalog)
+        setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
+          layout => setKeyboard({layout}), false, true), '', {stack:true});
+      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
+        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+      switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
+        {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});
+      preview = keyboard.takeover ? layoutPreview(keyboard) : keyboardPreview(keyboard);
+      block(preview, !keyboard.takeover && off ? node('p', 'A preview: switch one on to use it.', 'fw-muted') : null);
     });
     // The preview follows a slider as it moves; the keyboard itself once it is let go.
     const showOnPreview = name => value => {
@@ -5247,7 +5384,8 @@
     group('Command Bar Items', () => {
       switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
         ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-        ['streaming', 'PC Streaming'], ['notifications', 'Notifications'], ['battery', 'Battery']]
+        ['streaming', 'PC Streaming'], ...(captureEnabled() ? [['record', 'Record']] : []), ['notifications', 'Notifications'],
+        ['battery', 'Battery']]
         .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
           {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
     });
@@ -5701,7 +5839,8 @@
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
       const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
-        ['room_view','room_view'], ['playspace','playspace'], ['notifications','bell']].filter(([key]) => stripItem(key)).map(([, kind]) => kind);
+        ['room_view','room_view'], ['playspace','playspace'], ['record','record'], ['notifications','bell']]
+        .filter(([key]) => stripItem(key) && (key !== 'record' || captureEnabled())).map(([, kind]) => kind);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
       const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
@@ -6094,13 +6233,14 @@
       if(section==='buttons'){
         // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
         // only there while it is on).
+        // Each with its rail icon, so the switch and the button it adds look alike.
         group('Modules', () => switchGrid([
-          ['dock_folders', 'Apps', appsEnabled()], ['cooling', 'Cooling', coolingEnabled()],
+          ['dock_folders', 'Apps', appsEnabled(), 'home'], ['cooling', 'Cooling', coolingEnabled()],
           ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
           ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-          ['customization', 'Customization', customizationEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-        ].map(([id, label, enabled]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`}])));
+          ['customization', 'Customization', customizationEnabled()], ['capture', 'Capture', captureEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
+        ].map(([id, label, enabled, rail = id]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}])));
         group('Icons and Order', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
@@ -7062,7 +7202,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -7073,7 +7213,8 @@
     media_play_pause:['Play / Pause','play_pause','Plays or pauses the media playing on the Frame.'],
     media_next:['Next Track','next_track','Skips to the next track.'],
     media_previous:['Previous Track','previous_track','Goes back to the previous track.'],
-    screenshot:['Screenshot','camera','Takes a screenshot (saved as set in Tweaks → Screenshots).'],
+    screenshot:['Screenshot','camera','Takes a screenshot (saved as set in Capture → Screenshots).'],
+    record_toggle:['Record','record','Starts or stops recording what you see (Capture).'],
     recenter:['Recenter','recenter','Recenters the view on where you are facing.'],
     dashboard_open:['SteamVR Dashboard','vr_headset','Opens the SteamVR dashboard.'],
     perf_graph_toggle:['Performance Graph','graph','Shows or hides SteamVR’s performance graph.'],
@@ -7093,12 +7234,16 @@
     if(BRACER_RUN[id])return BRACER_RUN[id][0];
     return (bracerControls?.status?.catalog||[]).find(item=>item.id===id)?.label||id.replace(/^command:/,'');
   }
-  function bracerGlyph(key){const id=bracerRunId(key);return id?BRACER_RUN[id]?.[1]||'terminal':WRIST_GLYPHS[key]||'settings';}
+  function bracerGlyph(key){
+    const id=bracerRunId(key);
+    if(id==='record_toggle'&&captureState().recording)return 'record_stop';  // recording: the button stops it
+    return id?BRACER_RUN[id]?.[1]||'terminal':WRIST_GLYPHS[key]||'settings';
+  }
   function bracerTip(key){
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));
@@ -7165,7 +7310,7 @@
     } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','tweaks','manage'].includes(panelPage)) page = panelPage;
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage'].includes(panelPage)) page = panelPage;
       leavePage(); error = '';
       if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
       render();
@@ -7525,6 +7670,11 @@
       leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
     }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
     tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
+    const captureTab = captureEnabled() ? iconAction('module:capture', captureState().recording ? 'Capture: recording' : 'Capture', () => {
+      if (collapseIfOpen(page === 'capture')) return;
+      openPage('capture');
+    }, 'fw-rail-tab' + (page === 'capture' ? ' fw-active' : '') + (captureState().recording ? ' fw-recording' : ''), 'tab') : null;
+    captureTab?.setAttribute('aria-current', page === 'capture' ? 'page' : 'false');
     // Dock beside the active window: a toggle above Settings (it was on the Command Bar).
     const native = window.frameworkPanel;
     const canDock = !!native || !!snapshot?.panel_attachment;
@@ -7543,7 +7693,7 @@
     }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
-      controls:controlsTab,screens:screensTab,customization:customizationTab,tweaks:tweaksTab};
+      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab,tweaks:tweaksTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
     append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
@@ -7568,7 +7718,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -7605,6 +7755,7 @@
     else if (page === 'accessibility') renderAccessibility();
     else if (page === 'screens') renderScreens();
     else if (page === 'customization') renderCustomization();
+    else if (page === 'capture') renderCapture();
     else if (page === 'bracer') renderBracer();
     else if (page === 'visor') renderVisorMap();
     else if (page === 'add') renderAdd();
@@ -7641,7 +7792,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(recordingClock); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     for (const change of switchChanges.values()) clearTimeout(change.timer);
@@ -7790,7 +7941,8 @@
     bracer_lock:'lock', bracer_home:'reset', panel_toggle:'apps',
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
-    devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, tweaks:tweaksEnabled, manage:() => true};
+    devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
+    tweaks:tweaksEnabled, manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';
@@ -7800,7 +7952,7 @@
     const colours = {'--fw-accent-blue':value('--fw-accent-blue') || '#30b9ff', '--fw-accent':value('--fw-accent') || '#9d66ff',
       '--fw-surface-raised':value('--fw-surface-raised') || '#101c2b'};
     const key = JSON.stringify([pages, colours, typeof window.frameworkPanel?.wristSettings?.bracerRadius,
-      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]())]);
+      Object.keys(WRIST_ENABLED).map(name => WRIST_ENABLED[name]()), !!captureState().recording]);
     if (key === wristRailKey) return wristRailJson;
     wristRailKey = key;
     return wristRailJson = JSON.stringify((typeof window.frameworkPanel?.wristSettings?.bracerRadius==='number'?(Array.isArray(pages)?pages:[]):[...(Array.isArray(pages) ? pages : []).filter(p=>p!=='accessibility'),'accessibility']).filter(bracerKnown).map(target => {

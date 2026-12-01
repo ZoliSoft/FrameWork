@@ -270,7 +270,8 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(meter.children.map(el => el.style['--fw-battery-fill']),
     ['100%', '100%', '100%', '92%'], 'the last section shows the exact partial charge');
   const stripButtons = () => descendants(stripCard()).filter(el => el.className?.includes?.('fw-strip-btn'));
-  assert.deepEqual(stripButtons().map(el => el.children[0].tag), Array(6).fill('svg'), 'six icon-only buttons');
+  assert.deepEqual(stripButtons().map(el => el.children[0].tag), Array(7).fill('svg'), 'seven icon-only buttons (Record too)');
+  assert.ok(find(stripCard(), el => el.attributes?.get?.('aria-label') === 'Record what you see'), "Capture's record button");
   assert.ok(stripButtons().every(el => el.children[0].children[1].attributes.get('d') === 'M20 3H44L61 20V44L44 61H20L3 44V20Z'),
     'each sits in the octagon frame');
   assert.ok(stripButtons().every(el => !el.ownText), 'no text labels');
@@ -340,14 +341,15 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(rail.children[5].attributes.get('aria-label'), 'Customization');
   assert.ok(descendants(rail.children[5]).filter(el => el.tag === 'circle').length >= 5,
     'Customization uses a painter palette with paint wells');
-  assert.equal(rail.children[6].attributes.get('aria-label'), 'Tweaks');
-  for (const tab of rail.children.slice(0, 7))
+  assert.equal(rail.children[6].attributes.get('aria-label'), 'Capture');
+  assert.equal(rail.children[7].attributes.get('aria-label'), 'Tweaks');
+  for (const tab of rail.children.slice(0, 8))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
   // A break, then Settings (Dock just above Settings when available).
-  assert.equal(rail.children[7].className, 'fw-rail-break fw-rail-bottom');
-  assert.equal(rail.children[8].attributes.get('aria-label'), 'FrameWork settings');
-  assert.equal(rail.children[8].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+  assert.equal(rail.children[8].className, 'fw-rail-break fw-rail-bottom');
+  assert.equal(rail.children[9].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[9].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
     'Settings has the same octagon frame');
 
   rail.children[5].fire('click'); await flush(); await flush();
@@ -978,7 +980,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   reenable.checked = true; reenable.fire('change'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
-  for (const label of ['Apps','Cooling','Diagnostics','Devices','Monitors','Customization','Tweaks']) {
+  for (const label of ['Apps','Cooling','Diagnostics','Devices','Monitors','Customization','Capture','Tweaks']) {
     openTab(panel,'manage-system:modules');
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();
@@ -1352,13 +1354,15 @@ test('closed module, detachable Command Bar, streaming marks, and Root directory
   assert.equal(find(panel, el => el.className === 'fw-head-title')?.textContent, 'Apps');
   byLabel('Apps').fire('click'); await flush();
   assert.ok(collapsed(), 'a second tap on the open module collapses it');
-  byLabel('Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there').fire('click');
+  const docked = byLabel('Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there');
+  assert.equal(docked.getAttribute('aria-pressed'), 'true', "the Bar's dock button is lit while it is docked, as the Panel's is");
+  docked.fire('click');
   assert.deepEqual(strips, [true]);
   native.stripDetached = true;
   byLabel('FrameWork settings').fire('click'); await flush();
   assert.match(panel.className, /fw-strip-detached/);
   assert.deepEqual(layouts.at(-1), [false, 82, 90, null], 'bar and panel rows are reported once detached');
-  assert.ok(byLabel('Return the Command Bar to the panel'));
+  assert.equal(byLabel('Return the Command Bar to the panel').getAttribute('aria-pressed'), 'false', 'and unlit once detached');
   // Across the window the bar has a page of its own: this page hides its bar, reports no split,
   // hands out a copy, and acts on taps passed back only for the button they were meant for.
   native.barView = true;

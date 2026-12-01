@@ -146,7 +146,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
-      popout:'M20 26v18h24V26 M26 34h12 M32 30V16 M26 22l6-6 6 6',
+      // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
+      dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
       trash:'M20 20h24 M25 20l2 31h10l2-31 M28 16h8 M30 26v18 M34 26v18',
       apps:'M17 17h12v12H17z M35 17h12v12H35z M17 35h12v12H17z M35 35h12v12H35z',
@@ -204,6 +205,9 @@
       next_track:'M16 21v22l14-11z M30 21v22l14-11z M48 21v22',
       previous_track:'M48 21v22L34 32z M34 21v22L20 32z M16 21v22',
       camera:'M14 23h9l3-5h12l3 5h9v23H14z M32 27a7 7 0 1 1 0 14a7 7 0 1 1 0-14z',
+      // Capture's record button: a ring with a dot to start, a square to stop.
+      record:'M32 16a16 16 0 1 1 0 32a16 16 0 1 1 0-32z M32 26a6 6 0 1 1 0 12a6 6 0 1 1 0-12z',
+      record_stop:'M32 16a16 16 0 1 1 0 32a16 16 0 1 1 0-32z M27 27h10v10H27z',
       recenter:'M32 18a14 14 0 1 1 0 28a14 14 0 1 1 0-28z M32 29a3 3 0 1 1 0 6a3 3 0 1 1 0-6z M32 11v7 M32 46v7 M11 32h7 M46 32h7',
       graph:'M15 47h34 M17 41l9-11 7 6 13-16 M40 20h6v6',
       brightness:'M32 24a8 8 0 1 1 0 16a8 8 0 1 1 0-16z M32 13v5 M32 46v5 M13 32h5 M46 32h5 M18.6 18.6l3.5 3.5 M41.9 41.9l3.5 3.5 M45.4 18.6l-3.5 3.5 M22.1 41.9l-3.5 3.5',
@@ -421,7 +425,7 @@
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'tweaks'].includes(page);
+    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);
@@ -436,7 +440,10 @@
     const list = [].concat(controls ?? []).filter(Boolean);
     const row = node(options.label ? 'label' : 'div', null, 'fw-set' + (options.stack ? ' fw-stack' : '') +
       (options.locked ? ' fw-locked' : '') + (options.cls ? ' ' + options.cls : ''));
-    const text = append(node('span', null, 'fw-set-text'), node('span', label, 'fw-set-label'));
+    // `icon`: a glyph before the label (the module switches show each module's rail icon).
+    const name = node('span', options.icon ? null : label, 'fw-set-label' + (options.icon ? ' fw-set-iconic' : ''));
+    if (options.icon) append(name, glyph(options.icon), node('span', label, 'fw-set-name'));
+    const text = append(node('span', null, 'fw-set-text'), name);
     if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
     if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
     row.appendChild(text);
@@ -446,7 +453,7 @@
   }
   // A setting that is on or off: the usual slider switch at the row's right.
   const switchChanges = new Map();
-  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}} = {}) {
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = ''} = {}) {
     const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
     const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
@@ -502,7 +509,7 @@
         }
       }
     });
-    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row'});
+    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row', icon});
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].

@@ -127,3 +127,34 @@ test('FrameWork audio controls are never hidden as Steam system icons',()=>{
   const audio={props:{tooltip:'Volume'},closest:()=>({}),querySelector:()=>({})};
   assert.equal(readSystemIcons([audio]).audio,undefined);
 });
+const quickAccess=(icons)=>{
+  const menu={props:{tooltip:'Quick Access Menu'},closest:()=>null};
+  const svgs=icons.map(([description,d,label])=>{
+    const holder={parentElement:menu};
+    if(description)holder.__reactFiber$x={memoizedProps:{description},return:null};
+    if(label)holder.getAttribute=name=>name==='aria-label'?label:null;
+    return {parentElement:holder,querySelectorAll:()=>[{getAttribute:()=>d}]};
+  });
+  menu.querySelectorAll=selector=>selector==='svg'?svgs:[];
+  return {menu,holders:svgs.map(svg=>svg.parentElement)};
+};
+test("Steam's late-2026 speaker drawing is recognised",()=>{
+  const {menu,holders}=quickAccess([['Power Settings','M-2 20C7 22'],['','M14.15 6.00818L14.16 6H14.15V6.00818Z'],['Internet Settings','M3 33H10.54']]);
+  const out=readSystemIcons([menu]);
+  assert.equal(out.audio.node,holders[1]);assert.equal(out.audio.inferred,undefined);assert.equal(out.unknown.length,0);
+});
+test('a redrawn status icon is found by elimination when it is the only one missing',()=>{
+  const {menu,holders}=quickAccess([['Power Settings','M-2 20C7 22'],['','M9 9C1 2 3 4'],['Internet Settings','M3 33H10.54']]);
+  const out=readSystemIcons([menu]);
+  assert.equal(out.audio.node,holders[1]);assert.equal(out.audio.inferred,true);assert.equal(out.unknown.length,0);
+});
+test('elimination never guesses between several unrecognised icons',()=>{
+  const {menu}=quickAccess([['Power Settings','M-2 20C7 22'],['','M9 9C1 2 3 4'],['','M1 1'],['Internet Settings','M3 33H10.54']]);
+  const out=readSystemIcons([menu]);
+  assert.equal(out.audio,undefined);assert.equal(out.unknown.length,2);
+});
+test('an icon whose label names it is recognised whatever its description says',()=>{
+  const {menu,holders}=quickAccess([['','M0 0','Headset Battery 80%'],['','M1 1','Wi-Fi connected'],['','M2 2','Volume 40%']]);
+  const out=readSystemIcons([menu]);
+  assert.deepEqual([out.battery.node,out.wifi.node,out.audio.node],holders);
+});

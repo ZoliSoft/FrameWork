@@ -9,7 +9,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from .bridge import FrameBridge
 from .widgets import SeparatedTabBar, action_icon
-from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+from .common import HERE, SETTINGS_FRAMEWORK, TAB_CAPTURE, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
 
 
 class FrameViewMixin:
@@ -59,6 +59,8 @@ class FrameViewMixin:
             return self.settings_surface
         if tab == TAB_TWEAKS:
             return self.tweaks_surface
+        if tab == TAB_CAPTURE:
+            return self.capture_surface
         return None
 
     def _position_frame_view(self):
@@ -103,7 +105,7 @@ class FrameViewMixin:
             if self.preview_view:
                 self.preview_view.page().runJavaScript(command)
         else:
-            page = 'manage' if tab == TAB_SETTINGS else 'tweaks'
+            page = 'manage' if tab == TAB_SETTINGS else 'capture' if tab == TAB_CAPTURE else 'tweaks'
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
         if self._frame_view_ready:
             self.frame_view.page().runJavaScript(command)

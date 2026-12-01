@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_CAPTURE, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
                            TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
@@ -266,8 +266,9 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._paint_preview_handle()
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tweaks_surface = QWidget()
+        self.capture_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
-                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
+                 TAB_CAPTURE: self.capture_surface, TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
                  TAB_ABOUT: self._about_page()}
         # In the user's order; dragging a tab moves it, and the order is kept for the next start.
         self.tab_pages = {}

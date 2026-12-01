@@ -363,6 +363,9 @@ class InputWorker:
                                      '1' if conf['screenshots']['to_steam'] else '0', timeout=8)
             self.app.screenshots.nudge()  # copied to the PC (Copy to PC), when it is on
             return Path(path).name
+        if action == 'record_toggle':
+            name = await self.app.recorder.toggle()
+            return ('recording ' if self.app.recorder.recording() else 'saved ') + name
         if action == 'recenter':
             return await self.helper('recenter')
         if action == 'dashboard_open':

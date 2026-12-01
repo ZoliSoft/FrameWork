@@ -92,6 +92,7 @@ class WristMenu {
   // head last were (SteamVR still carries it on the hand): it stays as it was instead of
   // retracting, touch waits (the other hand cannot be seen) and its buttons take the laser.
   bool keyboardUp = false;
+  bool veiled = false;  // left out of a recording (Capture): hidden from the wearer too
   bool handsHidden() const { return hidden; }
   // Theme colours: the button's face, its edge (gradient from `blue` to `accent`), and the
   // face when touched or open.
@@ -179,9 +180,9 @@ class WristMenu {
       }
       system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses, vr::k_unMaxTrackedDeviceCount);
       const auto &wrist = poses[hand], &head = poses[vr::k_unTrackedDeviceIndex_Hmd];
-      poseOk = placedDevice == hand && wrist.bPoseIsValid && wrist.bDeviceIsConnected && head.bPoseIsValid;
+      poseOk = !veiled && placedDevice == hand && wrist.bPoseIsValid && wrist.bDeviceIsConnected && head.bPoseIsValid;
       // SteamVR's keyboard hiding the hands: the last places they were seen at.
-      hidden = !poseOk && keyboardUp && lastSeen && placedDevice == hand;
+      hidden = !veiled && !poseOk && keyboardUp && lastSeen && placedDevice == hand;
       if (hidden != hiddenLogged) {
         hiddenLogged = hidden;
         log(hidden ? "Bracer: SteamVR's keyboard hides the hands; the Bracer stays as it was and takes the laser"

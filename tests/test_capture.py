@@ -1,0 +1,207 @@
+"""Capture: recording settings, the encoder's command, saved layouts gaining Capture, the PC's
+resumable copy of a recording, and a whole recording with a stand-in encoder and native panel."""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from framework.config import MODULE_PAGES, Store, complete_module_order, default, validate, validate_module_order
+from framework.recorder import Recorder, change_recording, encoder_command, recording_settings, validate_capture
+from framework.recording_copy import RecordingCopier, pending
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'pc'))
+import framework_pc  # noqa: E402
+
+
+class SettingsTest(unittest.TestCase):
+    def test_defaults_and_changes(self):
+        settings = recording_settings(None)
+        self.assertEqual((settings['fps'], settings['codec'], settings['block_passthrough'], settings['to_pc']),
+                         (30, 'hevc', True, False), 'the room stays out by default')
+        capture = change_recording({'enabled': True}, {'fps': 60, 'hide_visor': True, 'folder': '~/Videos/VR/'})
+        self.assertEqual(capture['recording'], {'fps': 60, 'hide_visor': True, 'folder': '~/Videos/VR'})
+        for bad in ({'fps': 45}, {'quality': 'ultra'}, {'codec': 'av1'}, {'audio': 'yes'}, {'folder': 'Videos'},
+                    {'folder': '~/../etc'}, {'colour': 'red'}):
+            with self.assertRaises(ValueError, msg=bad):
+                change_recording({'enabled': True}, bad)
+        with self.assertRaises(ValueError):
+            validate_capture({'enabled': 'yes'})
+
+    def test_encoder_command(self):
+        settings = recording_settings({})
+        command = encoder_command(settings, '/run/fifo', '/v/out.mp4')
+        self.assertEqual(command[command.index('-video_size') + 1], '1920x1056', 'height a multiple of 32')
+        self.assertIn('hevc_v4l2m2m', command)
+        self.assertIn('@DEFAULT_MONITOR@', command, "the Frame's sound")
+        self.assertNotIn('@DEFAULT_SOURCE@', command)
+        self.assertEqual(command[command.index('-b:v') + 1], '30M')
+        self.assertIn('+frag_keyframe+empty_moov+default_base_moof', command, 'playable if cut off')
+        both = encoder_command({**settings, 'microphone': True, 'codec': 'h264', 'fps': 60, 'quality': 'low'}, 'f', 't')
+        self.assertIn('h264_v4l2m2m', both)
+        self.assertIn('[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]', both)
+        self.assertEqual(both[both.index('-b:v') + 1], '15M')
+        silent = encoder_command({**settings, 'audio': False}, 'f', 't')
+        self.assertNotIn('-c:a', silent)
+        self.assertNotIn('pulse', silent)
+
+
+class LayoutTest(unittest.TestCase):
+    def test_saved_layouts_gain_capture(self):
+        old_order = ['home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks']
+        validate_module_order(old_order)
+        self.assertEqual(complete_module_order(old_order), list(MODULE_PAGES), 'placed before Tweaks')
+        self.assertEqual(complete_module_order(['tweaks', *old_order[:-1]])[:2], ['capture', 'tweaks'])
+        with self.assertRaises(ValueError):
+            validate_module_order(old_order[:-1])
+        with self.assertRaises(ValueError):
+            validate_module_order(old_order + ['home'])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.json'
+            saved = default()
+            del saved['modules']['capture']
+            saved['modules']['dock_folders']['module_order'] = old_order
+            path.write_text(json.dumps(saved))
+            store = Store(path)
+            self.assertFalse(store.recovered)
+            self.assertEqual(store.state['modules']['capture'], {'enabled': True})
+            self.assertEqual(store.state['modules']['dock_folders']['module_order'], list(MODULE_PAGES))
+            validate(store.state)
+
+
+class PcCopyTest(unittest.TestCase):
+    def test_pieces_resume_and_finish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            data = os.urandom(3000)
+            save = lambda offset, piece: framework_pc.save_recording_chunk('FrameWork_1.mp4', offset, len(data), piece, root)
+            self.assertEqual(save(0, b''), {'have': 0, 'done': False}, 'an empty piece asks how much is there')
+            self.assertEqual(save(0, data[:1000]), {'have': 1000, 'done': False})
+            self.assertEqual(save(0, data[:1000]), {'have': 1000, 'done': False}, 'a repeat writes nothing')
+            self.assertEqual(save(2000, data[2000:]), {'have': 1000, 'done': False}, 'out of order: says where to go on')
+            done = save(1000, data[1000:])
+            self.assertTrue(done['done'])
+            self.assertEqual((root / 'Recordings' / 'FrameWork_1.mp4').read_bytes(), data)
+            self.assertTrue(save(0, b'')['done'], 'already there')
+            self.assertEqual(list((root / 'Recordings').glob('.*.part')), [])
+            for name, offset, total in (('../x.mp4', 0, 10), ('a.exe', 0, 10), ('a.mp4', 11, 10), ('a.mp4', 0, 0)):
+                with self.assertRaises(ValueError):
+                    framework_pc.save_recording_chunk(name, offset, total, b'', root)
+
+    def test_copier_sends_in_pieces_and_carries_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            frame, pc = Path(folder) / 'frame', Path(folder) / 'pc'
+            frame.mkdir()
+            data = os.urandom(50_000)
+            (frame / 'FrameWork_2.mp4').write_bytes(data)
+            os.utime(frame / 'FrameWork_2.mp4', (1, 1))
+            (frame / 'FrameWork_3.mp4').write_bytes(b'busy')
+            os.utime(frame / 'FrameWork_3.mp4', (1, 1))
+            calls = []
+
+            class Companion:
+                fail_after = 2
+
+                def paired(self):
+                    return True
+
+                def send_file(self, route, name, piece, extra):
+                    calls.append(len(piece))
+                    if len(calls) == self.fail_after:
+                        raise ConnectionError('Wi-Fi gone')
+                    return framework_pc.save_recording_chunk(name, int(extra['X-FrameWork-Offset']),
+                                                             int(extra['X-FrameWork-Total']), piece, pc)
+            import framework.recording_copy as recording_copy
+            original = recording_copy.CHUNK
+            recording_copy.CHUNK = 20_000
+            try:
+                copier = RecordingCopier(Companion(), Path(folder) / 'sent.json', lambda: (str(frame), True, 'FrameWork_3.mp4'))
+                self.assertFalse(asyncio.run(copier.copy_pending()), 'cut off')
+                self.assertIn('Wi-Fi gone', copier.status()['error'])
+                self.assertTrue(asyncio.run(copier.copy_pending()), 'carries on')
+            finally:
+                recording_copy.CHUNK = original
+            self.assertEqual((pc / 'Recordings' / 'FrameWork_2.mp4').read_bytes(), data)
+            self.assertEqual(copier.sent, ['FrameWork_2.mp4'], 'the recording being made is left alone')
+            self.assertEqual(pending(str(frame), set(copier.sent), 'FrameWork_3.mp4'), [])
+
+
+FAKE_FFMPEG = r'''#!/usr/bin/env python3
+import sys
+args = sys.argv[1:]
+fifo = args[args.index('-i') + 1]
+with open(fifo, 'rb') as source:
+    data = source.read()
+with open(args[-1], 'wb') as out:
+    out.write(b'MP4' + data)
+'''
+
+
+class RecorderTest(unittest.TestCase):
+    def test_start_and_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / 'bin').mkdir()
+            ffmpeg = folder / 'bin' / 'ffmpeg'
+            ffmpeg.write_text(FAKE_FFMPEG)
+            ffmpeg.chmod(0o755)
+            sent, saved, room = [], [], {'on': True}
+
+            class Overlay:
+                writer = None
+
+                async def send(self, message):
+                    sent.append(message)
+                    if message['type'] == 'capture_start':
+                        self.writer = await asyncio.to_thread(open, message['fifo'], 'wb')
+                        self.writer.write(b'frames')
+                        self.writer.flush()
+                    elif message['type'] == 'capture_stop' and self.writer:
+                        self.writer.close()
+
+            class Controls:
+                async def room_view_now(self):
+                    return room['on']
+
+                async def passthrough(self, on):
+                    room['on'] = on
+
+            capture = {'enabled': True, 'recording': {'folder': str(folder / 'Recordings'), 'hide_bracers': True}}
+            app = SimpleNamespace(store=SimpleNamespace(state={'modules': {'capture': capture}}), overlay=Overlay(),
+                                  controls=Controls(), module_enabled=lambda name: True, content_root=lambda: str(folder),
+                                  recording_changed=lambda: None, recording_saved=saved.append)
+
+            async def scenario():
+                recorder = Recorder(app)
+                name = await recorder.start()
+                self.assertTrue(recorder.recording())
+                self.assertFalse(room['on'], 'Block Passthrough: the room went off')
+                self.assertEqual(recorder.status()['file'], name)
+                await asyncio.sleep(0.1)
+                last = await recorder.stop()
+                self.assertEqual(last, name)
+                self.assertFalse(recorder.recording())
+                return name
+
+            path = os.environ['PATH']
+            os.environ['PATH'] = str(folder / 'bin') + os.pathsep + path
+            try:
+                name = asyncio.run(scenario())
+            finally:
+                os.environ['PATH'] = path
+            self.assertEqual((folder / 'Recordings' / name).read_bytes(), b'MP4frames')
+            self.assertTrue(room['on'], 'the room comes back after')
+            self.assertEqual(saved, [folder / 'Recordings' / name])
+            kinds = [message['type'] for message in sent]
+            self.assertEqual(kinds, ['capture_veil', 'capture_start', 'capture_stop', 'capture_veil'])
+            self.assertEqual(sent[0], {'type': 'capture_veil', 'panel': False, 'bracers': True, 'visor': False})
+            self.assertEqual(sent[1]['width'], 1920)
+            self.assertFalse(any(sent[-1][k] for k in ('panel', 'bracers', 'visor')), 'everything shown again')
+
+
+if __name__ == '__main__':
+    unittest.main()

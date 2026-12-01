@@ -366,14 +366,20 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   window.FrameWorkUI.openPage('tweaks');await flush();await flush();
   assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
   openTab(panel,'tweaks:screenshots');await flush();await flush();
-  // Tweaks is one pane; screenshots go to Screenshots in the root folder unless one is chosen.
+  // Tweaks is one pane (the integrations); screenshots live in Capture while it is on.
+  assert.ok(byLabel('VRChat PC address'),'the integrations are in Tweaks');
+  assert.ok(!byLabel('Screenshot folder'),'screenshots are Capture\'s');
+  window.FrameWorkUI.openPage('capture');await flush();await flush();
+  // Screenshots go to Screenshots in the root folder unless one is chosen.
   assert.equal(byLabel('Screenshot folder').value,'');
   assert.equal(byLabel('Screenshot folder').placeholder,'~/Documents/FrameWork/Screenshots');
-  assert.ok(byLabel('VRChat PC address'),'the integrations are in the same pane');
+  assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
+  assert.ok(byLabel('Recording folder'));
   byLabel('Copy to PC').checked=false;byLabel('Copy to PC').fire('change');await flush();await flush();
   assert.equal(conf.screenshots.to_pc,false);
   byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
+  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
   openTab(panel,'tweaks:integrations');await flush();await flush();
   assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
   // Desktop Capture is one group, Capture Protection first.

@@ -200,6 +200,10 @@
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
   const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
+  // The recording's running time on the Capture page (the state only changes when it starts or stops).
+  const recordingClock = setInterval(() => {
+    if (captureTimerElement?.isConnected && captureState().recording) captureTimerElement.textContent = 'Recording ' + recordingTime();
+  }, 1000);
   let screensRemoveArmed=null,screensRemoveTimer=null;
   let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false;
   const screensPoll=setInterval(()=>{if(visible && page==='screens')refreshScreens();},2000);

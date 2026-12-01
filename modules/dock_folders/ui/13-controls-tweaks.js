@@ -316,6 +316,60 @@
         {changes:[[['osc','host'],host.value.trim()||'auto'],[['osc','port'],Number(port.value)]]}))));
     }
   }
+  // Capture: recording what the wearer sees (framework/recorder.py), and the screenshot settings.
+  const CAPTURE_QUALITY=[['high','High'],['medium','Medium'],['low','Low']];
+  function captureState(){return snapshot?.capture||{};}
+  function recordingTime(state=captureState()){
+    const seconds=state.recording?Math.max(0,Math.floor(Date.now()/1000-(state.since||Date.now()/1000))):0;
+    const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
+    return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
+  }
+  let captureTimerElement=null;
+  function setRecording(changes){return request('set_recording',{changes});}
+  function toggleRecording(){return request('capture_toggle',{});}
+  function renderCapture(){
+    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+      block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
+      ...(snapshot?.config?.modules?.capture?.recording||{})};
+    captureTimerElement=null;
+    group('Recording',()=>{
+      const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
+      append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
+      button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
+      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
+      const text=row.children[0];
+      if(state.recording)captureTimerElement=text.children[text.children.length-1];
+      const copy=state.copy||{};
+      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
+      setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
+      setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),
+        '',{why:rec.codec==='hevc'?'':'Larger files; plays everywhere.'});
+      switchSetting('Record Sound',rec.audio,audio=>setRecording({audio}),{disabled:state.recording});
+      switchSetting('Record Microphone',rec.microphone,microphone=>setRecording({microphone}),{disabled:state.recording});
+      switchSetting('Copy to PC',rec.to_pc,to_pc=>setRecording({to_pc}),
+        {hint:'To the Recordings folder in FrameWork’s folder on the paired PC.',aria:'Copy recordings to PC'});
+    });
+    group('Privacy',()=>{
+      switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
+        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
+    });
+    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
+    group('Leave Out',()=>{
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
+        hint:'Hidden while recording. The FrameWork button brings them back.'});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+    });
+    group('Save Folder',()=>{
+      const inRoot=contentRoot()+'/Recordings';
+      const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
+      block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
+    });
+    renderControlIntegration('screenshots');
+  }
   // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
@@ -325,7 +379,8 @@
       group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
     }
-    renderControlIntegration('screenshots');
+    // Screenshots live in Capture; here only while Capture is switched off.
+    if(!captureEnabled())renderControlIntegration('screenshots');
     // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
     const vr=tweaksStatus?vrContext():null;
     group('OSC',()=>{

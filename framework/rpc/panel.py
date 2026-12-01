@@ -159,13 +159,14 @@ class PanelActions:
     async def _rpc_set_module_enabled(self, action, arg, which):
         module_id, enabled = arg.get('module_id'), arg.get('enabled')
         if module_id not in ('dock_folders', 'cooling', 'diagnostics', 'tweaks', 'devices',
-                             'control_strip', 'customization', 'controls','screens') or not isinstance(enabled, bool):
+                             'control_strip', 'customization', 'controls', 'screens', 'capture') or not isinstance(enabled, bool):
             raise ValueError('Invalid module toggle')
         def toggle_module(conf):
             conf['modules'].setdefault('diagnostics', {'enabled': True})
             conf['modules'].setdefault('tweaks', {'enabled': True})
             conf['modules'].setdefault('devices', {'enabled': True})
             conf['modules'].setdefault('screens', {'enabled':True})
+            conf['modules'].setdefault('capture', {'enabled': True})
             conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
             conf['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
             conf['modules']['controls'] = controls_settings.merged(conf['modules'].get('controls'))
@@ -175,6 +176,8 @@ class PanelActions:
                 conf['modules']['cooling']['performance'] = 'stock'
         self.store.mutate(toggle_module)
         self.update_system_theme()
+        if module_id == 'capture' and not enabled and self.recorder.recording():
+            await self.recorder.stop()
 
     @rpc_action('set_module_order', which=('main',), locked=True)
     async def _rpc_set_module_order(self, action, arg, which):

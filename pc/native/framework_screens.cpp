@@ -585,11 +585,30 @@ int main(int argc,char **argv) {
           try{const auto text=request.value("text").toString(),key=request.value("key").toString();
             auto target=std::find_if(monitors.begin(),monitors.end(),[](const auto &m){return m->state->keyboardReady.load();});
             if(target==monitors.end())throw std::runtime_error("Approve desktop keyboard access in the sharing dialog");
-            QList<uint> symbols;const QMap<QString,uint> special{{"Backspace",0xff08},{"Tab",0xff09},{"Enter",0xff0d},{"Escape",0xff1b},{"Left",0xff51},{"Up",0xff52},{"Right",0xff53},{"Down",0xff54}};
-            if(!key.isEmpty()){if(!special.contains(key))throw std::runtime_error("Unsupported desktop key");symbols.append(special[key]);}
-            else {if(text.isEmpty() || text.size()>32)throw std::runtime_error("Invalid desktop text");for(auto code:text.toUcs4()){
-              uint symbol=code==8?0xff08:code==9?0xff09:(code==10 || code==13)?0xff0d:code==27?0xff1b:code<256?code:0x01000000|code;symbols.append(symbol);}}
-            for(uint symbol:symbols){(*target)->state->input({monitor_input::Kind::Key,0,0,int(symbol),true});(*target)->state->input({monitor_input::Kind::Key,0,0,int(symbol),false});}reply={{"ok",true}};
+            // `key`: a named key (the FrameWork keyboard's F-keys, navigation and numpad keys too)
+            // or one character, pressed with the `mods` held (a chord such as Ctrl+C).
+            QList<uint> symbols;static const QMap<QString,uint> special{{"Backspace",0xff08},{"Tab",0xff09},{"Enter",0xff0d},{"Escape",0xff1b},
+              {"Left",0xff51},{"Up",0xff52},{"Right",0xff53},{"Down",0xff54},{"Home",0xff50},{"End",0xff57},{"PageUp",0xff55},{"PageDown",0xff56},
+              {"Insert",0xff63},{"Delete",0xffff},{"PrintScreen",0xff61},{"Pause",0xff13},{"ScrollLock",0xff14},{"CapsLock",0xffe5},{"NumLock",0xff7f},
+              {"Menu",0xff67},{"F1",0xffbe},{"F2",0xffbf},{"F3",0xffc0},{"F4",0xffc1},{"F5",0xffc2},{"F6",0xffc3},{"F7",0xffc4},{"F8",0xffc5},
+              {"F9",0xffc6},{"F10",0xffc7},{"F11",0xffc8},{"F12",0xffc9},{"KP_Enter",0xff8d},{"KP_0",0xffb0},{"KP_1",0xffb1},{"KP_2",0xffb2},
+              {"KP_3",0xffb3},{"KP_4",0xffb4},{"KP_5",0xffb5},{"KP_6",0xffb6},{"KP_7",0xffb7},{"KP_8",0xffb8},{"KP_9",0xffb9},{"KP_Decimal",0xffae},
+              {"KP_Add",0xffab},{"KP_Subtract",0xffad},{"KP_Multiply",0xffaa},{"KP_Divide",0xffaf}};
+            static const QMap<QString,uint> modifier{{"shift",0xffe1},{"ctrl",0xffe3},{"alt",0xffe9},{"super",0xffeb}};
+            QList<uint> held;for(const auto &value:request.value("mods").toArray()){const auto name=value.toString();
+              if(!modifier.contains(name))throw std::runtime_error("Unsupported desktop modifier");
+              if(!held.contains(modifier[name]))held.append(modifier[name]);}
+            const auto symbolOf=[](uint code){return code==8?0xff08u:code==9?0xff09u:(code==10 || code==13)?0xff0du:code==27?0xff1bu:code<256?code:0x01000000u|code;};
+            if(!key.isEmpty()){if(special.contains(key))symbols.append(special[key]);
+              else if(key.toUcs4().size()==1 && key.toUcs4()[0]>=32)symbols.append(symbolOf(key.toUcs4()[0]));
+              else throw std::runtime_error("Unsupported desktop key");}
+            else if(text.isEmpty() && !held.isEmpty()){}
+            else {if(text.isEmpty() || text.size()>32)throw std::runtime_error("Invalid desktop text");for(auto code:text.toUcs4())symbols.append(symbolOf(code));}
+            auto press=[&](uint symbol,bool down){(*target)->state->input({monitor_input::Kind::Key,0,0,int(symbol),down});};
+            for(uint m:held)press(m,true);
+            for(uint symbol:symbols){press(symbol,true);press(symbol,false);}
+            for(auto m=held.rbegin();m!=held.rend();++m)press(*m,false);
+            reply={{"ok",true}};
           }catch(const std::exception &e){reply={{"ok",false},{"error",QString::fromUtf8(e.what())}};}
         }else if(doc.isObject() && action=="center_view"){
           // Bring the arrangement in front of the wearer, as after a playspace change.

@@ -503,7 +503,7 @@ test('PC window: a slider or switch just used shows its change; a field being ty
   document.activeElement = toggle;
   toggle.checked = true; toggle.fire('change'); await flush(); await flush();
   assert.equal(byLabel('Theme the Keyboard').checked, true, 'the switch shows on at once');
-  assert.match(panel.textContent, /Shown on Steam's keyboard/);
+  assert.ok(!/switch one on/.test(panel.textContent), 'the preview no longer says it is only a preview');
   // A field being typed in is not rebuilt under the typing: the change waits for it to lose focus.
   const typing = new Element('input'); typing.type = 'text';
   panel.appendChild(typing); document.activeElement = typing;

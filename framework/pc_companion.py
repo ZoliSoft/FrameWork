@@ -156,7 +156,7 @@ class Companion:
                 ordered.append(host)
         return ordered
 
-    def send_file(self, route, name, data):
+    def send_file(self, route, name, data, extra=None):
         """Posts one file (`data`, bytes) to the companion as `name`, on a connection of its own
         (a slow upload never holds up the status requests). The PC writes it only once, so a
         retry after a lost reply does no harm. Raises ConnectionError when unreachable."""
@@ -164,7 +164,7 @@ class Companion:
         if not pairing:
             raise LookupError('PC companion is not paired')
         headers = {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/octet-stream',
-                   'X-FrameWork-Name': name}
+                   'X-FrameWork-Name': name, **(extra or {})}
         last = 'No streaming PC is connected'
         for host in self._candidates(pairing):
             connection = None

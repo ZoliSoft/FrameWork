@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.1-beta.19
+**Current branch** · v1.1.2
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -18,7 +18,7 @@ The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notificati
 
 ## Bracers and Visor
 
-**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
+**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
 
 The **Visor** is for things you want in your field of view, like the clock, battery, controller levels or frame timing. Choose where each card sits and how visible it is. With eye tracking set up, use **Look** to show a card only when you look toward it - you can tune the area that triggers it, how long you need to look, and how long it stays. Hold the button chord you set in Visor settings when you want to point at and use the Visor itself.
 
@@ -29,11 +29,13 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 ## Customization options
 
 - **Customization** Pick a built-in theme like Classic, Ember or HEV, or edit your own. The theme can carry over to Steam’s own menus, the SteamVR keyboard and the passthrough tint, and you can set custom startup videos or a splash image - likely more to come.
+- **FrameWork Keyboard** I swapped Steam’s VR keyboard for my own. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
+- **Capture** Record what you see in the headset, with the Frame’s sound and your mic if you want it, from the Capture module, the Command Bar or a Bracer button. **Block Passthrough while Recording** keeps your room out of it, you can leave the Panel, Bracers or Visor out, and finished recordings can copy over to your PC. Screenshot settings live here too.
 - **Controls** Map presses of the aux button, controller knocks and headset taps to actions. Calibrate knocks in the module before using them, and add your own commands for anything that isn't built in.
 - **Devices** Lets you check device connections and manage Bluetooth devices.
 - **Diagnostics** An area to review temperatures, fan readings, performance and conflicts in a single pane.
 - **Cooling** Gives granular fan controls - **Stock** uses Valve’s fan control, and there are a few fan curves built in. Custom fan profiles use the separately installed Cooling controller.
-- **Tweaks** Screenshots, VRChat's mute over OSC, and a few SteamVR fixes in one place. Streaming and eye-tracking options live in **Settings → General**.
+- **Tweaks** VRChat's mute over OSC and a few SteamVR fixes in one place. Streaming and eye-tracking options live in **Settings → General**.
 
 Turn the modules you want on or off in **Settings → Systems → Panel** in the headset, or **Systems → Panel** in the PC App.
 

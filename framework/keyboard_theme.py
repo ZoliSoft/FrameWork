@@ -7,7 +7,8 @@ the keys, in a stylesheet of its own; removing it brings back Steam's keyboard e
 disk is changed, and a Steam restart always shows the stock keyboard.
 
 Settings live in modules.customization.keyboard: on/off, a style, key roundness, key and
-background opacity, and colours. Each colour follows the FrameWork theme unless one is chosen;
+background opacity, and colours; `takeover` and `layout` are the FrameWork Keyboard's
+(framework/framework_keyboard.py), which wears the same style and colours. Each colour follows the FrameWork theme unless one is chosen;
 the key pointed at (hover) and the key being pressed follow the Highlight colour.
 """
 import hashlib
@@ -21,13 +22,14 @@ from .system_theme import SystemTheme
 SOURCE = Path(__file__).resolve().parents[1] / 'modules' / 'customization' / 'keyboard_theme.js'
 SOURCE_DIGEST = hashlib.sha256(SOURCE.read_bytes()).hexdigest()[:12]
 KEYBOARD_PAGE = 'valve.steam.gamepadui.keyboard'
+LAYOUTS = tuple(json.loads((SOURCE.parent / 'keyboard_layouts.json').read_text('utf-8'))['order'])
 
 STYLES = ('glow', 'flat', 'outline', 'raised')
 # These follow another keyboard colour instead (the key pointed at, and the key being pressed,
 # are the Highlight until chosen: as they were before they could be chosen).
 FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
 DEFAULTS = {'enabled': False, 'style': 'glow', 'roundness': 6, 'key_opacity': 100,
-            'background_opacity': 92, 'colors': {}}
+            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75'}
 LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100)}
 
 
@@ -44,6 +46,10 @@ def validate_keyboard(keyboard):
         raise ValueError('Invalid keyboard theme settings')
     if not isinstance(keyboard.get('enabled', False), bool):
         raise ValueError('Invalid keyboard theme switch')
+    if not isinstance(keyboard.get('takeover', False), bool):
+        raise ValueError('Invalid FrameWork Keyboard switch')
+    if keyboard.get('layout', '75') not in LAYOUTS:
+        raise ValueError('Choose a keyboard layout')
     if keyboard.get('style', 'glow') not in STYLES:
         raise ValueError('Choose a keyboard style')
     for name, (low, high) in LIMITS.items():

@@ -2,7 +2,7 @@
   "id": "controls",
   "name": "Controls",
   "icon": "dpad",
-  "version": "1.1.1-beta.19",
+  "version": "1.1.2",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

@@ -244,6 +244,11 @@
   #framework-main .fw-symbol{width:var(--fw-action-icon);height:var(--fw-action-icon);display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
+  /* Recording: the record buttons and Capture's rail tab glow red. */
+  #framework-main button.fw-record-button{display:inline-flex;align-items:center;gap:6px}
+  #framework-main button.fw-record-button .fw-symbol{width:24px;height:24px}
+  #framework-main .fw-recording .fw-symbol path:not(:first-of-type),#framework-main button.fw-recording .fw-symbol path:not(:first-of-type){stroke:#ff5a5f}
+  #framework-main .fw-rail-tab.fw-recording,#framework-main button.fw-strip-btn.fw-recording{box-shadow:0 0 0 2px #ff5a5f;border-radius:9px}
   #framework-main .fw-rail-tab.fw-attention{box-shadow:0 0 0 2px var(--fw-theme-danger-edge,#915166);border-radius:9px}
   #framework-main .fw-device{display:flex;align-items:center;gap:10px;background:var(--fw-surface-raised);
     padding:8px 10px;border-radius:9px;margin:6px 0;min-width:0}
@@ -486,6 +491,9 @@
   #framework-main .fw-kb-space{flex:0 1 220px}
   #framework-main .fw-kb-focus{background:var(--kb-hi);color:var(--kb-on-hi);box-shadow:var(--kb-shadow-hi)}
   #framework-main .fw-kb-pressed{background:var(--kb-pressed);color:var(--kb-on-pressed);box-shadow:var(--kb-shadow-pressed)}
+  #framework-main .fw-kbl-grid{position:relative;container-type:inline-size;width:100%}
+  #framework-main .fw-kbl-key{position:absolute;height:auto;min-width:0;box-sizing:border-box;font-size:10px;font-size:calc(100cqw / var(--kbl-units) * .3);overflow:hidden;white-space:nowrap}
+  #framework-main .fw-kbl-long{font-size:8px;font-size:calc(100cqw / var(--kbl-units) * .22)}
   #framework-main .fw-kb-color-name{display:flex;flex-direction:column;min-width:0}
   #framework-main .fw-color-sliders label{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:13px}
   #framework-main .fw-color-sliders input[type=range]{width:100%;min-height:32px;padding:0;accent-color:var(--fw-accent)}
@@ -679,6 +687,9 @@
   #framework-main .fw-set-grid .fw-set{min-height:48px}
   #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #framework-main .fw-set-label.fw-set-iconic{display:flex;align-items:center;gap:8px;min-width:0}
+  #framework-main .fw-set-iconic .fw-symbol{flex:none;width:22px;height:22px}
+  #framework-main .fw-set-iconic .fw-set-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
   #framework-main .fw-set-grid .fw-set:nth-child(n+3){border-top:1px solid #ffffff17}
   #framework-main .fw-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}

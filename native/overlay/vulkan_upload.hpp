@@ -25,6 +25,9 @@ class VulkanUploader {
  public:
   static constexpr int kVisorSlots = 7;
   int slotCount() const { return int(std::size(surfaces)); }
+  // For the recorder (capture.hpp), which makes a device of its own on the same GPU.
+  VkInstance vulkanInstance() const { return instance; }
+  VkPhysicalDevice vulkanPhysical() const { return physical; }
   ~VulkanUploader() { release(); }
   bool init(int maxWidth, int maxHeight) {
     maxW = maxWidth; maxH = maxHeight;

@@ -16,6 +16,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -28,26 +30,57 @@ namespace windows_capture {
 
 // ---- input ------------------------------------------------------------------------------------
 
-// X keysyms (as the keyboard request builds them for both platforms) to Windows keys.
+// X keysyms (as the keyboard request builds them for both platforms) to Windows keys. While a
+// modifier is held, letters and digits are sent as keys rather than characters, so a chord such as
+// Ctrl+C reaches the application as a shortcut.
 inline void key(int symbol, bool pressed) {
+  static int modifiersHeld = 0;
   WORD vk = 0;
+  bool extended = false, isModifier = false;
   switch (symbol) {
     case 0xff08: vk = VK_BACK; break;
     case 0xff09: vk = VK_TAB; break;
     case 0xff0d: vk = VK_RETURN; break;
+    case 0xff8d: vk = VK_RETURN; extended = true; break;
     case 0xff1b: vk = VK_ESCAPE; break;
-    case 0xff51: vk = VK_LEFT; break;
-    case 0xff52: vk = VK_UP; break;
-    case 0xff53: vk = VK_RIGHT; break;
-    case 0xff54: vk = VK_DOWN; break;
-    default: break;
+    case 0xff51: vk = VK_LEFT; extended = true; break;
+    case 0xff52: vk = VK_UP; extended = true; break;
+    case 0xff53: vk = VK_RIGHT; extended = true; break;
+    case 0xff54: vk = VK_DOWN; extended = true; break;
+    case 0xff50: vk = VK_HOME; extended = true; break;
+    case 0xff57: vk = VK_END; extended = true; break;
+    case 0xff55: vk = VK_PRIOR; extended = true; break;
+    case 0xff56: vk = VK_NEXT; extended = true; break;
+    case 0xff63: vk = VK_INSERT; extended = true; break;
+    case 0xffff: vk = VK_DELETE; extended = true; break;
+    case 0xff61: vk = VK_SNAPSHOT; break;
+    case 0xff13: vk = VK_PAUSE; break;
+    case 0xff14: vk = VK_SCROLL; break;
+    case 0xffe5: vk = VK_CAPITAL; break;
+    case 0xff7f: vk = VK_NUMLOCK; break;
+    case 0xff67: vk = VK_APPS; extended = true; break;
+    case 0xffaa: vk = VK_MULTIPLY; break;
+    case 0xffab: vk = VK_ADD; break;
+    case 0xffad: vk = VK_SUBTRACT; break;
+    case 0xffae: vk = VK_DECIMAL; break;
+    case 0xffaf: vk = VK_DIVIDE; extended = true; break;
+    case 0xffe1: vk = VK_LSHIFT; isModifier = true; break;
+    case 0xffe3: vk = VK_LCONTROL; isModifier = true; break;
+    case 0xffe9: vk = VK_LMENU; isModifier = true; break;
+    case 0xffeb: vk = VK_LWIN; isModifier = true; extended = true; break;
+    default:
+      if (symbol >= 0xffbe && symbol <= 0xffc9) vk = WORD(VK_F1 + (symbol - 0xffbe));
+      else if (symbol >= 0xffb0 && symbol <= 0xffb9) vk = WORD(VK_NUMPAD0 + (symbol - 0xffb0));
+      else if (modifiersHeld > 0 && symbol < 128 && std::isalnum(symbol)) vk = WORD(std::toupper(symbol));
+      break;
   }
+  if (isModifier) modifiersHeld = std::max(0, modifiersHeld + (pressed ? 1 : -1));
   INPUT inputs[2]{};
   UINT count = 0;
   if (vk) {
     inputs[0].type = INPUT_KEYBOARD;
     inputs[0].ki.wVk = vk;
-    inputs[0].ki.dwFlags = (pressed ? 0 : KEYEVENTF_KEYUP) | (vk >= VK_LEFT && vk <= VK_DOWN ? KEYEVENTF_EXTENDEDKEY : 0);
+    inputs[0].ki.dwFlags = (pressed ? 0 : KEYEVENTF_KEYUP) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
     count = 1;
   } else {
     uint32_t code = (uint32_t(symbol) & 0xff000000u) == 0x01000000u ? uint32_t(symbol) & 0xffffffu

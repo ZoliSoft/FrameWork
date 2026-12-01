@@ -1,3 +1,44 @@
+# FrameWork v1.1.2 (stable): FrameWork Keyboard, Capture and recording
+
+The third stable release, cut from `main`. It carries everything in the v1.1.1 betas below, plus
+this round. Typing on the FrameWork Keyboard and recording while the headset is worn are still to be
+confirmed on hardware.
+
+- **FrameWork Keyboard.** **Customization → Keyboard → Use FrameWork Keyboard** puts FrameWork's own
+  keyboard in place of Steam's wherever the headset asks for one. Choose a **Layout**: **40%**,
+  **60%**, **75%**, **TKL**, **1800** or **100%**, each with its own keys (Fn layers on the smaller
+  ones, a numpad on 1800 and 100%). Your theme, key style, roundness and opacity apply, and the
+  preview shows the layout you picked. Shift (tap twice to lock it), Ctrl, Alt and Super stay held
+  for the next key, and held keys repeat. On the PC Desktop, keys and chords go to the PC as real
+  keys.
+- **The keyboard looks after itself.** If Steam updates and FrameWork can't find its keyboard, you
+  get Steam's own keyboard (themed, if **Theme Steam's Keyboard** is on) and FrameWork keeps trying.
+  It comes back by itself once it can. Turning it off gives you Steam's keyboard straight away.
+- **Capture.** A new module, before Tweaks, for recordings and screenshots. Screenshot settings
+  have moved here from Tweaks.
+- **Record what you see.** **Record** in Capture, on the Command Bar or on a Bracer button starts
+  recording what's in the headset, with the Frame's sound and, if you like, your microphone. It
+  records on the Frame's own video encoder (HEVC or H.264, 30 or 60 fps, three quality steps) into
+  the `Recordings` folder, and the button turns into **Stop** while it runs. A recording cut off
+  part way is still playable. Recording stops by itself when the Frame runs low on space.
+- **Block Passthrough while Recording** (on by default) keeps your room out of recordings: Room
+  View goes off when recording starts and comes back when it stops.
+- **Leave Out** the Panel and Command Bar, the Bracers or the Visor. They're hidden from you too
+  while recording, and the FrameWork button still brings the Panel back if you need it.
+- **Copy to PC** sends each finished recording to the paired PC's `Recordings` folder in pieces,
+  picking up where it left off after a dropped connection.
+- **Record** can go on the Command Bar (**Systems → Bar → Buttons**), on a Bracer button, or on a
+  Controls binding (**Start or stop recording**).
+- **Icons on Panel buttons.** **Systems → Panel → Buttons** shows each module's icon beside its
+  name, in the headset and the PC App.
+- **Dock buttons light up when docked**, and the Bar's dock icon points down, the same in the
+  headset and the PC App.
+- **Steam's bar stays tidy.** Icons the Command Bar has taken over (like the volume icon) are hidden
+  again if Steam brings them back.
+- **Desktop keys arrive whole.** Keys sent to the PC Desktop as several pieces (arrows, Fn keys and
+  chords) are put back together before they're sent, so they no longer come through as stray
+  characters.
+
 # FrameWork v1.1.1-beta.19 (beta) · One Monitors switch, smoother pointer
 
 - **One Monitors switch.** **Monitors** turns the Frame's Monitors module and this PC's capture

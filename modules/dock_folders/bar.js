@@ -262,7 +262,40 @@
   // bell it shows while notifications are unviewed), all inside its Quick Access button, which
   // the Command Bar replaces. Icons are found by what Steam says they open, or for volume by its
   // speaker drawing; the clock by its time. `menu` (not enumerable) is the button itself.
+  // Steam redraws these from time to time, so each is found in layers: what Steam says it is,
+  // then its drawing, then by elimination (one unrecognised icon where one is missing).
+  // `unknown` (not enumerable) holds icons none of these matched.
   const CLOCK_TEXT = /^\d{1,2}[:.]\d{2}(\s*[ap]\.?\s*m\.?)?$/i;
+  const ICON_WORDS = [['battery', /power|battery/i], ['wifi', /internet|wi-?fi|network|ethernet/i],
+    ['notifications', /notification/i], ['audio', /volume|audio|sound|speaker|mute/i]];
+  const STATUS_ICONS = ['audio', 'battery', 'wifi'];
+  // The speaker's body starts near (14.15, 6) in Steam's 36-unit box; the waves after it come
+  // and go with the volume. Seen as "M14.16 6L5.11 13.4…" and, from late 2026, "M14.15 6.00818…".
+  function speakerDrawing(svg) {
+    return Array.from(svg.querySelectorAll('path')).some(path => {
+      const m = /^M\s*(-?\d*\.?\d+)[\s,]+(-?\d*\.?\d+)/.exec(String(path.getAttribute('d') || ''));
+      return !!m && Math.abs(Number(m[1]) - 14.15) < 0.25 && Math.abs(Number(m[2]) - 6) < 0.25;
+    });
+  }
+  function iconWords(holder) {
+    let words = '';
+    try {
+      if (typeof holder.getAttribute === 'function') words += ' ' + (holder.getAttribute('aria-label') || '');
+      const fiberKey = Object.keys(holder).find(k => k.startsWith('__reactFiber'));
+      let fiber = fiberKey && holder[fiberKey];
+      for (let i = 0; fiber && i < 3; i++, fiber = fiber.return) {
+        const props = fiber.memoizedProps || {};
+        for (const key of ['description', 'aria-label'])
+          if (typeof props[key] === 'string') words += ' ' + props[key];
+      }
+    } catch (_) {}
+    return words;
+  }
+  function iconName(holder, svg) {
+    const words = iconWords(holder);
+    for (const [name, pattern] of ICON_WORDS) if (pattern.test(words)) return name;
+    return speakerDrawing(svg) ? 'audio' : '';
+  }
   function quickAccessButton() {
     for (const node of document.querySelectorAll('[role="button"],button,.Panel.Focusable')) {
       if (node.closest('[data-framework]')) continue;
@@ -272,6 +305,8 @@
   }
   function systemIcons() {
     const out = {};
+    const unknown = [];
+    Object.defineProperty(out, 'unknown', {value:unknown});
     try {
       // Current Steam builds can give VR audio its own multi-channel popup.
       // Keep the older Quick Access speaker-path detection below as well.
@@ -292,16 +327,16 @@
       for (const svg of menu.querySelectorAll('svg')) {
         const holder = svg.parentElement;
         if (!holder || holder === menu) continue;
-        let description = '';
-        const fiberKey = Object.keys(holder).find(k => k.startsWith('__reactFiber'));
-        let fiber = fiberKey && holder[fiberKey];
-        for (let i = 0; fiber && i < 3 && !description; i++, fiber = fiber.return)
-          if (typeof fiber.memoizedProps?.description === 'string') description = fiber.memoizedProps.description;
-        const name = description === 'Power Settings' ? 'battery' : description === 'Internet Settings' ? 'wifi' :
-          description === 'View Notifications' ? 'notifications' :
-          Array.from(svg.querySelectorAll('path')).some(path =>
-            String(path.getAttribute('d') || '').startsWith('M14.16 6L5.11 13.4')) ? 'audio' : '';
+        const name = iconName(holder, svg);
         if (name && !out[name]) out[name] = {node:holder};
+        else if (!name && !unknown.some(item => item.node === holder)) unknown.push({node:holder, svg});
+      }
+      // Steam redrew one of its status icons and nothing else identifies it: with exactly one
+      // unrecognised icon and exactly one status icon missing, they are the same icon.
+      const missing = STATUS_ICONS.filter(name => !out[name]);
+      if (unknown.length === 1 && missing.length === 1) {
+        out[missing[0]] = {node:unknown[0].node, inferred:true};
+        unknown.length = 0;
       }
     } catch (_) {}
     return out;
@@ -328,6 +363,29 @@
     if (icons.menu) {
       if (active && paneEmpty(icons.menu)) hideTarget(icons.menu); else showTarget(icons.menu);
     }
+    reportDrift(active, icons);
+  }
+  // With everything in the Quick Access button carried by the Command Bar, it should be hidden.
+  // When it is not, Steam has drawn something none of the layers above recognise: say what is
+  // left (drawing and text prefixes only), once per change, for FrameWork's log. Icons found by
+  // elimination are named too, so the next release can recognise them directly.
+  const QUICK_ACCESS_ITEMS = ['clock', 'battery', 'wifi', 'audio', 'notifications'];
+  let lastDrift = '';
+  function reportDrift(active, icons) {
+    const left = [], inferred = [];
+    if (active && icons.menu && QUICK_ACCESS_ITEMS.every(name => trayItems[name] !== false) && !paneEmpty(icons.menu)) {
+      for (const item of icons.unknown || []) {
+        const d = item.svg.querySelectorAll('path')[0]?.getAttribute('d');
+        left.push('icon ' + String(d || '').slice(0, 24));
+      }
+      if (!icons.clock) left.push('no clock found');
+    }
+    for (const [name, item] of Object.entries(icons))
+      if (item.inferred) inferred.push(name + ' ' + String(item.node.querySelector?.('path')?.getAttribute('d') || '').slice(0, 24));
+    const data = JSON.stringify([left, inferred]);
+    if (data === lastDrift) return;
+    lastDrift = data;
+    if (left.length || inferred.length) call('tray_drift', {left:left.slice(0, 8), inferred:inferred.slice(0, 4)});
   }
   // Press a tray button for the Control Strip. A hidden button is shown for the click so
   // Steam's handler (and any popup it anchors to the button) behaves as if pressed in place.

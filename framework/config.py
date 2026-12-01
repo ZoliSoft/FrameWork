@@ -9,6 +9,7 @@ from . import controls
 from .screen_docking import validate_dock
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .keyboard_theme import validate_keyboard
+from .recorder import validate_capture
 from .visor import validate_visor
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
@@ -24,13 +25,25 @@ MAX_MEMBERS = 64
 # The Command Bar clock's size in Settings.
 CLOCK_SIZES = ('small', 'medium', 'large')
 STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
-               'notifications', 'battery')
-MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','customization','tweaks')
+               'notifications', 'battery', 'record')
+MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks')
+# Pages added since a saved module order was made: a saved order may leave them out, and gets them
+# placed (before the page named) when the settings load.
+LATER_PAGES = {'capture': 'tweaks'}
 
 
 def validate_module_order(order):
-    if not isinstance(order,list) or len(order)!=len(MODULE_PAGES) or any(not isinstance(p,str) for p in order) or set(order)!=set(MODULE_PAGES):
+    if (not isinstance(order,list) or any(not isinstance(p,str) for p in order) or len(set(order))!=len(order) or
+            not set(MODULE_PAGES)-set(LATER_PAGES)<=set(order)<=set(MODULE_PAGES)):
         raise ValueError('Choose each Panel module once')
+    return order
+
+
+def complete_module_order(order):
+    """A saved module order with the pages added since it was made, each before the page it precedes."""
+    order=list(order)
+    for page,before in LATER_PAGES.items():
+        if page not in order:order.insert(order.index(before) if before in order else len(order),page)
     return order
 
 
@@ -48,7 +61,7 @@ def validate_bracer_rail_order(order):
 
 def default():
     return {'schema': 1, 'modules': {'diagnostics': {'enabled': True}, 'tweaks': {'enabled': True},
-        'devices': {'enabled': True}, 'screens':{'enabled':True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
+        'devices': {'enabled': True}, 'screens':{'enabled':True}, 'capture': {'enabled': True}, 'customization': {'enabled': True, 'theme': 'classic', 'profiles': [],
         'movie_folder': DEFAULT_MOVIE_FOLDER, 'splash_folder': DEFAULT_SPLASH_FOLDER,
         'transfer_folder': DEFAULT_TRANSFER_FOLDER, 'logs_folder': DEFAULT_CONTENT_ROOT + '/Logs',
         'pc_transfer_folder': DEFAULT_PC_TRANSFER_FOLDER},
@@ -108,6 +121,7 @@ def validate(data):
     if not isinstance(screens,dict) or set(screens)-{'enabled','dock'} or type(screens.get('enabled')) is not bool:
         raise ValueError('Invalid Screens module toggle')
     if 'dock' in screens:validate_dock(screens['dock'])
+    validate_capture(mods.get('capture', {'enabled': True}))  # Older layouts predate Capture.
     customization = mods.get('customization', {'enabled': True, 'theme': 'classic'})
     if (not isinstance(customization, dict) or set(customization) - {'enabled', 'theme', 'profiles', 'overrides', 'passthrough_theme', 'system_wide', 'keyboard', 'movie_folder', 'splash_folder', 'transfer_folder', 'logs_folder', 'pc_transfer_folder'} or
             not isinstance(customization.get('enabled'), bool) or
@@ -230,6 +244,9 @@ class Store:
                 value['modules'].setdefault('tweaks', {'enabled': True})
                 value['modules'].setdefault('devices', {'enabled': True})
                 value['modules'].setdefault('screens', {'enabled':True})
+                value['modules'].setdefault('capture', {'enabled': True})
+                if 'module_order' in value['modules']['dock_folders']:
+                    dock['module_order']=complete_module_order(dock['module_order'])
                 value['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
                 value['modules']['customization'].setdefault('theme', 'classic')
                 value['modules']['customization'].setdefault('profiles', [])

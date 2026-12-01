@@ -61,7 +61,7 @@ def queueable(action, arg):
         name = arg.get(NAMED[action])
         # (The PC's own SteamVR settings are set on this PC, not sent to the Frame.)
         return isinstance(name, str) and (action != 'set_vr_setting' or name in FRAME_SETTINGS)
-    if action == 'set_visor':
+    if action in ('set_visor', 'set_recording'):
         return isinstance(arg.get('changes'), dict) and bool(arg['changes'])
     if action != 'panel_action':
         return False
@@ -87,6 +87,8 @@ def _combined(action, before, arg):
         return {**before, **arg}
     if action == 'set_visor':
         return {'changes': _merged(before['changes'], arg['changes'])}
+    if action == 'set_recording':
+        return {'changes': {**before['changes'], **arg['changes']}}
     return dict(arg)
 
 
@@ -137,6 +139,9 @@ def apply(state, action, arg):
         modules['controls'] = controls.apply_changes(controls.merged(modules.get('controls')), arg['changes'])
     elif action == 'set_visor':
         state['visor'] = _merged(state.get('visor'), arg['changes'])
+    elif action == 'set_recording':
+        capture = modules.setdefault('capture', {'enabled': True})
+        capture['recording'] = {**(capture.get('recording') or {}), **arg['changes']}
     elif action == 'panel_action':
         panel = state.setdefault('panel_state', {})
         if arg.get('action') == 'zoomTo':

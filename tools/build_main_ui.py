@@ -35,6 +35,7 @@ MODULE_ICONS = {
     'controls': 'controls.svg',
     'screens': 'monitors.svg',
     'customization': 'customization.svg',
+    'capture': 'capture.svg',
     'tweaks': 'tweaks.svg',
     'manage': 'settings.svg',
     'accessibility': 'keyboard.svg',
