@@ -146,6 +146,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      clock:'M32 14a18 18 0 1 1 0 36a18 18 0 1 1 0-36 M32 22v10l7 5',
+      battery_card:'M17 24h27v16H17z M44 29h4v6h-4 M21 28h11v8H21z',
       // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
       dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
@@ -408,7 +410,9 @@
     const box = node('section', null, 'fw-group'); box.dataset.fwGroup = title;
     if (title) {
       const head = append(node('div', null, 'fw-group-title'), node('span', title));
-      if (aside) head.appendChild(node('span', aside, 'fw-group-aside'));
+      // `aside`: a short note, or a control (an arrangeable list's lock) at the title's right.
+      if (aside) head.appendChild(typeof aside === 'string' ? node('span', aside, 'fw-group-aside') :
+        append(node('span', null, 'fw-group-lock'), aside));
       box.appendChild(head);
     }
     const body = node('div', null, 'fw-group-body' + (locked ? ' fw-locked' : '')), outer = content;

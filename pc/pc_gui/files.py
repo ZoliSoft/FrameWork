@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDi
                                QTreeWidgetItem, QVBoxLayout)
 from datetime import datetime
 from pathlib import Path
-from desktop_utilities import DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
+from desktop_utilities import DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
 from .common import (FRAME_UTILITY_COMMAND, INCIDENT_FILE, MAX_TRANSFER_FILE, PARTIAL_DIR, STREAM_RATE,
                      TRANSFER_STALL_MS, free_name, pc_timeline, streaming_from_this_pc)
 from .transfer import Transfer, TransferTask
@@ -72,8 +72,9 @@ class FilesMixin:
             pane.setSpacing(7)
             pane.addWidget(QLabel('This PC' if side == 'pc' else 'Frame', objectName='filePaneTitle'))
             # The folder shown below, always: type another and press Go (or Enter) to open it.
-            folder_edit = QLineEdit(self.pc_folder if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
-            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else '~/Documents')
+            # Files opens in each side's FrameWork folder (its Root Folder: Documents/FrameWork unless moved).
+            folder_edit = QLineEdit(self.pc_browse if side == 'pc' else self.frame_content_root)
+            folder_edit.setPlaceholderText(self.pc_content_root if side == 'pc' else self.frame_content_root)
             folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' folder')
             folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.go_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
@@ -267,8 +268,8 @@ class FilesMixin:
             self.frame_config = state['config']
             self._pc_folder_pending = None
             self._frame_folder_pending = None
-            self.pc_browse = pc_transfer
-            self.frame_browse = frame_absolute(frame_transfer)
+            self.pc_browse = str(Path(pc_root).expanduser())
+            self.frame_browse = frame_absolute(frame_root)
             self._save_settings()
             self._refresh_pc_files()
             self._refresh_frame_files()
@@ -354,12 +355,9 @@ class FilesMixin:
         return Path(self.pc_browse)
 
     def _frame_home_default(self):
-        """Until a Frame folder is opened, its transfer folder is shown."""
+        """Until a Frame folder is opened, its FrameWork folder (Root Folder) is shown."""
         if not getattr(self, 'frame_browse', None):
-            try:
-                self.frame_browse = frame_absolute(self._frame_transfer_folder())
-            except ValueError:
-                self.frame_browse = frame_absolute(DEFAULT_TRANSFER_FOLDER)
+            self.frame_browse = (frame_absolute(self.frame_content_root) or frame_absolute(DEFAULT_CONTENT_ROOT))
         if not self.frame_folder_edit.hasFocus():
             self.frame_folder_edit.setText(frame_display(self.frame_browse))
 

@@ -79,6 +79,8 @@
   }
   let addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
+  // Command Bar Items' lock (its cards' and buttons' order); a row being dragged in an arrangeable list.
+  let barItemsUnlocked = false, arrangeDrag = null, arrangeClickBlock = 0;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
@@ -198,7 +200,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'capture' || page === 'manage')) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The recording's running time on the Capture page (the state only changes when it starts or stops).
   const recordingClock = setInterval(() => {

@@ -56,8 +56,9 @@ PLACES = ('top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'botto
 # Each module and where it may go: the Command Bar's and the Panel's slots, the cards' places.
 # Cards: the clock and battery (in the Command Bar while it shows), and cards of their own: the
 # Diagnostics card (SteamVR's frame timing, as its performance graph shows it), the Frame's load
-# and temperatures, the controllers' batteries, the Wi-Fi link, and Steam's latest notification.
-CARDS = ('clock', 'battery', 'diagnostics', 'system', 'controllers', 'network', 'notifications')
+# and temperatures, the controllers' batteries, the Wi-Fi link, Steam's latest notification, and
+# Capture's Recording card (only while it records).
+CARDS = ('clock', 'battery', 'diagnostics', 'system', 'controllers', 'network', 'notifications', 'recording')
 ITEM_PLACES = {'bar': ('top', 'bottom', 'free'), 'panel': ('left', 'right', 'free'),
                **{card: PLACES + ('free',) for card in CARDS}}
 ITEMS = tuple(ITEM_PLACES)
@@ -103,6 +104,8 @@ DEFAULTS = {
         'network': {'on': False, 'place': 'bottom-right', 'show': 'always', 'opacity': 90,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
         'notifications': {'on': False, 'place': 'top', 'show': 'always', 'opacity': 90,
+                'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
+        'recording': {'on': True, 'place': 'top-left', 'show': 'always', 'opacity': 90,
                 'zone': {'left': 6, 'right': 6, 'up': 6, 'down': 6}},
     },
     'chord': {'buttons': ['left.grip', 'right.grip', 'left.thumbstick', 'right.thumbstick'], 'hold_ms': 2000},

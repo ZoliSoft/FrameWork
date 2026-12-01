@@ -35,7 +35,8 @@ SIMPLE = {'set_icon_size': ('dock_folders', 'icon_size', 'size'),
           'set_battery_size': ('control_strip', 'battery_size', 'size')}
 # Several settings in one change, and settings of which there are several (by this argument).
 MERGED = {'set_panel_gaps': ('dock_gap', 'bar_gap'), 'set_panel_sides': ('dock_side', 'nav_side')}
-NAMED = {'set_module_enabled': 'module_id', 'set_strip_item': 'item', 'set_vr_setting': 'name'}
+NAMED = {'set_module_enabled': 'module_id', 'set_strip_item': 'item', 'set_vr_setting': 'name', 'set_strip_order': 'kind'}
+STRIP_ORDER_KEYS = {'cards': 'card_order', 'buttons': 'button_order'}
 PANEL_ACTIONS = ('wrist', 'zoomTo', 'stripPlace', 'strip')
 
 
@@ -60,6 +61,8 @@ def queueable(action, arg):
     if action in NAMED:
         name = arg.get(NAMED[action])
         # (The PC's own SteamVR settings are set on this PC, not sent to the Frame.)
+        if action == 'set_strip_order':
+            return name in STRIP_ORDER_KEYS and isinstance(arg.get('order'), list)
         return isinstance(name, str) and (action != 'set_vr_setting' or name in FRAME_SETTINGS)
     if action in ('set_visor', 'set_recording'):
         return isinstance(arg.get('changes'), dict) and bool(arg['changes'])
@@ -135,6 +138,8 @@ def apply(state, action, arg):
             module.update(profile='stock', performance='stock')
     elif action == 'set_strip_item':
         modules.setdefault('control_strip', {}).setdefault('items', {})[arg['item']] = arg.get('enabled')
+    elif action == 'set_strip_order':
+        modules.setdefault('control_strip', {})[STRIP_ORDER_KEYS[arg['kind']]] = list(arg['order'])
     elif action == 'set_controls':
         modules['controls'] = controls.apply_changes(controls.merged(modules.get('controls')), arg['changes'])
     elif action == 'set_visor':
@@ -288,7 +293,7 @@ class OfflineFrame:
         if not queueable(action, arg):
             return False
         self._for(host)
-        bar_edit = (action in ('set_strip_item', 'set_strip_hide_tray', 'set_clock_size', 'set_battery_size')
+        bar_edit = (action in ('set_strip_item', 'set_strip_order', 'set_strip_hide_tray', 'set_clock_size', 'set_battery_size')
                     or action == 'set_module_enabled' and arg.get('module_id') == 'control_strip'
                     or action == 'panel_action' and arg.get('action') in ('strip', 'stripPlace')
                     or action == 'set_panel_gaps' and set(arg) == {'bar_gap'})

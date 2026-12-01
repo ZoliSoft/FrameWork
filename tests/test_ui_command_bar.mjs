@@ -24,6 +24,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
       if (req.action === 'set_strip_item') (state.config.modules.control_strip.items ||= {})[req.arg.item] = req.arg.enabled;
       if (req.action === 'set_panel_sides') Object.assign(state.config.modules.dock_folders, req.arg);
       if(req.action==='set_module_order')state.config.modules.dock_folders.module_order=req.arg.order;
+      if (req.action === 'set_strip_order') state.config.modules.control_strip[req.arg.kind === 'cards' ? 'card_order' : 'button_order'] = req.arg.order;
       if (req.action === 'set_clock_size') state.config.modules.control_strip.clock_size = req.arg.size;
       if (req.action === 'set_battery_size') state.config.modules.control_strip.battery_size = req.arg.size;
       if (req.action === 'strip_action' && req.arg.name === 'volume') strip.audio.volume = req.arg.value;
@@ -147,7 +148,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   const toolbar = bar().children;
   const bellAt = toolbar.findIndex(el => el.attributes?.get?.('aria-label') === 'Notifications: 2 unread');
   assert.ok(bellAt > 0, 'the bell is on the bar');
-  assert.ok(toolbar[bellAt + 1].attributes.get('aria-label').startsWith('Frame battery'), 'right beside the battery, on its left');
+  assert.equal(toolbar[bellAt + 1].className, 'fw-strip-spacer', 'the last of the buttons, in their default order');
   assert.equal(find(toolbar[bellAt], el => el.className === 'fw-note-badge').textContent, '2');
   toolbar[bellAt].fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['strip_action', {name:'notification', do:'viewed'}], 'opening it is seeing it, as in Steam');
@@ -185,8 +186,27 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   // Settings: a switch per Command Bar item beside the modules, and the two side choices.
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
-  assert.deepEqual(items, ['clock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
-    'record', 'notifications', 'battery']);
+  // Cards (the tabs on the bar's top edge) first, then its buttons, each with its icon.
+  assert.deepEqual(items, ['clock', 'battery', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
+    'record', 'notifications']);
+  const barItems = find(panel, el => el.dataset?.fwGroup === 'Command Bar Items');
+  assert.deepEqual(descendants(barItems).filter(el => el.className === 'fw-subhead').map(el => el.textContent), ['Cards', 'Buttons']);
+  assert.ok(descendants(barItems).filter(el => el.className?.includes?.('fw-set-iconic')).length === 11, 'every item has its icon');
+  // The lock in line with the title puts each list in order; the bar follows.
+  assert.ok(!find(barItems, el => el.dataset?.fwArrange), 'locked: nothing moves');
+  find(barItems, el => el.attributes?.get?.('aria-label') === 'Unlock Command Bar order').fire('click'); await flush();
+  const arranged = id => find(find(panel, el => el.dataset?.fwGroup === 'Command Bar Items'), el => el.dataset?.fwArrange === id);
+  arranged('battery').fire('keydown', {altKey:true, key:'ArrowLeft'}); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_strip_order', {kind:'cards', order:['battery', 'clock']}]);
+  assert.ok(find(bar(), el => el.className?.includes?.('fw-battery-chip')).className.includes('fw-tab-left'), 'the battery on the left corner');
+  assert.ok(find(bar(), el => el.className?.includes?.('fw-clock-tab')).className.includes('fw-tab-right'));
+  arranged('notifications').fire('keydown', {altKey:true, key:'ArrowUp'}); await flush(); await flush();
+  assert.deepEqual(calls.at(-1)[1].order.slice(-3), ['streaming', 'notifications', 'record']);
+  const labelsNow = bar().children.map(el => el.attributes?.get?.('aria-label') || el.className);
+  assert.equal(labelsNow[labelsNow.indexOf('Notifications') + 1], 'Record what you see', 'the bar shows them in that order');
+  find(panel, el => el.attributes?.get?.('aria-label') === 'Lock Command Bar order').fire('click'); await flush();
+  delete state.config.modules.control_strip.card_order; delete state.config.modules.control_strip.button_order;
+  window.FrameWorkUI.receiveState(state); await flush();
   // Its sizes and docking are under Fit (Buttons, Fit and Behavior, as the Bracers' are).
   openTab(panel, 'bar:fit');
   // Clock Size: three steps; the chosen one is pressed.
@@ -220,6 +240,16 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
 
   assert.ok(!panel.className.includes('fw-nav-left'));
   openTab(panel, 'manage:panel');
+  // Modules in the rail's order, with a lock at the title's right that puts them in a new one; Icons holds the size.
+  assert.ok(find(panel, el => el.dataset?.fwGroup === 'Icons') && !find(panel, el => el.dataset?.fwGroup === 'Icons and Order'));
+  const modulesGroup = () => find(panel, el => el.dataset?.fwGroup === 'Modules');
+  find(modulesGroup(), el => el.attributes?.get?.('aria-label') === 'Unlock module order').fire('click'); await flush();
+  find(modulesGroup(), el => el.dataset?.fwArrange === 'home').fire('keydown', {altKey:true, key:'ArrowRight'}); await flush(); await flush();
+  assert.deepEqual(calls.at(-1)[0], 'set_module_order');
+  assert.deepEqual(calls.at(-1)[1].order.slice(0, 2), ['cooling', 'home']);
+  assert.equal(find(modulesGroup(), el => el.dataset?.fwArrange)?.dataset.fwArrange, 'cooling', 'the list follows the new order');
+  find(modulesGroup(), el => el.attributes?.get?.('aria-label') === 'Lock module order').fire('click'); await flush();
+  delete state.config.modules.dock_folders.module_order; window.FrameWorkUI.receiveState(state); await flush();
   // NavBar Side left Settings; a side saved before still applies.
   assert.ok(!find(panel, el => el.dataset?.fwSide), 'no panel side choices in Settings');
   assert.doesNotMatch(panel.textContent, /NavBar Side/);

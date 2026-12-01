@@ -30,6 +30,9 @@ DEFAULTS = {'fps': 30, 'quality': 'high', 'codec': 'hevc', 'audio': True, 'micro
 MIN_FREE = 2 * 1024 ** 3      # to start
 STOP_FREE = 1024 ** 3         # stops by itself below this
 CHECK_SECONDS = 2
+ROOM_SECONDS = 0.3   # Block Passthrough: how often it looks for the room
+RETRY_OFF = 3        # and how often it asks SteamVR again to turn passthrough off
+END_GRACE = 2.0      # ffmpeg ends by itself (-shortest) once the panel closes the FIFO; then it is asked
 
 
 def recording_settings(capture):
@@ -97,9 +100,13 @@ def encoder_command(settings, fifo, target, ffmpeg='ffmpeg'):
     if settings['codec'] == 'hevc':
         command += ['-tag:v', 'hvc1']
     if sounds:
-        command += ['-c:a', 'aac', '-b:a', '160k']
-    # Fragmented: a recording cut off (power, a crash) still plays up to where it stopped.
-    command += ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-y', str(target)]
+        # The sound (PulseAudio) never ends by itself: the file ends with the video, when the panel
+        # closes the FIFO, and ffmpeg with it.
+        command += ['-c:a', 'aac', '-b:a', '160k', '-shortest']
+    # Fragmented: a recording cut off (power, a crash) still plays up to where it stopped. Not
+    # empty_moov: the Frame's encoder gives its parameter sets (hvcC/avcC) only with the first frame,
+    # and a header written before then leaves the file unreadable.
+    command += ['-movflags', '+frag_keyframe+default_base_moof', '-y', str(target)]
     return command
 
 
@@ -118,7 +125,11 @@ class Recorder:
         self.lock = asyncio.Lock()
         self.watcher = None
         self.blocked_room = None  # passthrough was on when recording started (and is put back)
+        self.blanked = False      # black frames go in while the room may still show
+        self.asked_off = 0.0
         self.native_error = ''
+        self.stopping = False   # Stop pressed: the file is being finished
+        self.stopper = None
 
     def settings(self):
         return recording_settings(self.app.store.state['modules'].get('capture'))
@@ -132,13 +143,17 @@ class Recorder:
         return self.process is not None
 
     def status(self):
-        return {'recording': self.recording(), 'seconds': int(time.monotonic() - self.started) if self.recording() else 0,
+        # Stopping already reads as stopped, so the buttons change the moment Stop is pressed.
+        return {'recording': self.recording() and not self.stopping, 'stopping': self.stopping,
+                'seconds': int(time.monotonic() - self.started) if self.recording() else 0,
                 'since': self.since if self.recording() else 0,
                 'file': self.target.name if self.target and self.recording() else '', 'last': self.last,
                 'error': self.error, 'folder': self.folder()}
 
     async def toggle(self):
-        return await (self.stop() if self.recording() else self.start())
+        if self.stopping:  # already finishing this one
+            return self.target.name
+        return self.request_stop() if self.recording() else await self.start()
 
     async def start(self):
         async with self.lock:
@@ -170,7 +185,7 @@ class Recorder:
             try:
                 await self._cover(settings)
                 await self.app.overlay.send({'type': 'capture_start', 'fifo': str(self.fifo), 'fps': settings['fps'],
-                                             'width': WIDTH, 'height': HEIGHT})
+                                             'width': WIDTH, 'height': HEIGHT, 'blank': self.blanked})
             except Exception:
                 await self._finish('FrameWork could not start recording')
                 raise
@@ -184,15 +199,47 @@ class Recorder:
         await self.app.overlay.send({'type': 'capture_veil', 'panel': settings['hide_panel'],
                                      'bracers': settings['hide_bracers'], 'visor': settings['hide_visor']})
         self.blocked_room = None
+        # Block Passthrough starts on black frames, which stay until SteamVR says the room is gone.
+        self.blanked = bool(settings['block_passthrough'])
         if settings['block_passthrough']:
             try:
                 if await self.app.controls.room_view_now():
                     self.blocked_room = True
+                    self.asked_off = time.monotonic()
                     await self.app.controls.passthrough(False)
+                self.blanked = await self.app.controls.room_view_now()
             except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
                 LOG.warning('Recording: passthrough could not be blocked: %s', exc)
+            if self.blanked:
+                LOG.warning('Recording: the room still shows, so black frames go in until it is gone')
+
+    async def _blank(self, on):
+        if on == self.blanked:
+            return
+        self.blanked = on
+        await self.app.overlay.send({'type': 'capture_blank', 'on': on})
+        LOG.info('Recording: %s', 'the room shows, black frames go in' if on else 'the room is gone, the view goes in')
+
+    async def _keep_room_out(self):
+        """Black frames whenever the room shows (or SteamVR cannot say), and passthrough asked off again."""
+        try:
+            room = await self.app.controls.room_view_now()
+        except (OSError, ConnectionError, TimeoutError, ValueError):
+            room = None
+        if room is False:
+            await self._blank(False)
+            return
+        await self._blank(True)
+        if room and time.monotonic() - self.asked_off >= RETRY_OFF:
+            self.blocked_room = True
+            self.asked_off = time.monotonic()
+            try:
+                await self.app.controls.passthrough(False)
+            except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
+                LOG.debug('Recording: passthrough off: %s', exc)
 
     async def _uncover(self):
+        self.blanked = False
         try:
             await self.app.overlay.send({'type': 'capture_veil', 'panel': False, 'bracers': False, 'visor': False})
         except (OSError, ConnectionError, RuntimeError) as exc:
@@ -207,24 +254,28 @@ class Recorder:
     async def _watch(self, settings):
         """Keeps the room out and stops when the disk fills or the encoder ends by itself."""
         process = self.process
+        guard = settings['block_passthrough']
+        checked = time.monotonic()
         while self.process is process:
             try:
-                await asyncio.wait_for(asyncio.shield(process.wait()), CHECK_SECONDS)
+                await asyncio.wait_for(asyncio.shield(process.wait()), ROOM_SECONDS if guard else CHECK_SECONDS)
             except TimeoutError:
                 pass
-            if self.process is not process:
+            if self.process is not process or self.stopping:
                 return
             if process.returncode is not None:
                 await self.stop(self.native_error or 'The recording stopped by itself')
                 return
             try:
+                if guard:
+                    await self._keep_room_out()
+                if time.monotonic() - checked < CHECK_SECONDS and guard:
+                    continue
+                checked = time.monotonic()
                 if (await asyncio.to_thread(shutil.disk_usage, self.target.parent)).free < STOP_FREE:
                     await self.stop('Stopped: the Frame is almost full')
                     return
-                if settings['block_passthrough'] and await self.app.controls.room_view_now():
-                    self.blocked_room = True
-                    await self.app.controls.passthrough(False)
-            except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
+            except (OSError, ConnectionError, TimeoutError, ValueError, RuntimeError) as exc:
                 LOG.debug('Recording check: %s', exc)
 
     def native_state(self, message):
@@ -235,11 +286,28 @@ class Recorder:
                 LOG.warning('Recording: %s', self.native_error)
 
     async def stop(self, reason=''):
-        async with self.lock:
-            if not self.recording():
-                return self.last
-            await self._finish(reason)
+        if not self.recording():
             return self.last
+        # Reads as stopped straight away (status()); the file is finished under the lock.
+        if not self.stopping:
+            self.stopping = True
+            self.app.recording_changed()
+        async with self.lock:
+            try:
+                if self.recording():
+                    await self._finish(reason)
+            finally:
+                self.stopping = False
+        self.app.recording_changed()
+        return self.last
+
+    def request_stop(self):
+        """Stop pressed (a button, the Bracer, a binding): answers at once, finishes in the background."""
+        if self.recording() and not self.stopping:
+            self.stopping = True
+            self.app.recording_changed()
+            self.stopper = asyncio.get_running_loop().create_task(self.stop())
+        return self.target.name if self.target else self.last
 
     async def _finish(self, reason=''):
         process, target = self.process, self.target
@@ -247,17 +315,20 @@ class Recorder:
             await self.app.overlay.send({'type': 'capture_stop'})
         except (OSError, ConnectionError, RuntimeError) as exc:
             LOG.debug('Recording: stop not sent: %s', exc)
-        # The panel closing its end of the FIFO ends the input: ffmpeg finishes the file.
+        # The panel closing its end of the FIFO ends the video, and ffmpeg (-shortest) with it; should
+        # it not, it is asked to finish (SIGINT writes the file's end), and at last stopped.
         stderr = b''
+        communicate = asyncio.ensure_future(process.communicate())
         try:
-            _out, stderr = await asyncio.wait_for(process.communicate(), 15)
+            _out, stderr = await asyncio.wait_for(asyncio.shield(communicate), END_GRACE)
         except TimeoutError:
-            process.send_signal(signal.SIGINT)
+            if process.returncode is None:
+                process.send_signal(signal.SIGINT)
             try:
-                _out, stderr = await asyncio.wait_for(process.communicate(), 5)
+                _out, stderr = await asyncio.wait_for(asyncio.shield(communicate), 10)
             except TimeoutError:
                 process.kill()
-                await process.wait()
+                _out, stderr = await communicate
         self.process = None
         if self.watcher and self.watcher is not asyncio.current_task():
             self.watcher.cancel()

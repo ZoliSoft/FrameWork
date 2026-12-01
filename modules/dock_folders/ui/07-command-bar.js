@@ -143,6 +143,21 @@
   }
   // Command Bar items can be switched off one by one in Settings.
   function stripItem(name) { return snapshot?.config?.modules?.control_strip?.items?.[name] !== false; }
+  // The Command Bar's cards (the tabs on its top edge) and buttons, each in the user's order
+  // (control_strip card_order, button_order), with any the saved order lacks in their default places.
+  const STRIP_CARDS = ['clock', 'battery'];
+  const STRIP_BUTTONS = ['wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications'];
+  function stripOrder(kind) {
+    const known = kind === 'cards' ? STRIP_CARDS : STRIP_BUTTONS;
+    const saved = snapshot?.config?.modules?.control_strip?.[kind === 'cards' ? 'card_order' : 'button_order'];
+    const order = (Array.isArray(saved) ? saved : []).filter((id, n, all) => known.includes(id) && all.indexOf(id) === n);
+    known.forEach((id, n) => {
+      if (order.includes(id)) return;
+      const before = known.slice(0, n).filter(other => order.includes(other));
+      order.splice(before.length ? order.indexOf(before[before.length - 1]) + 1 : 0, 0, id);
+    });
+    return order;
+  }
   // Wi-Fi arcs lit by signal strength: 0 (dot only) to 3 (all arcs); null lights everything.
   function wifiLevel(dbm) { return dbm == null ? null : dbm >= -55 ? 3 : dbm >= -67 ? 2 : dbm >= -78 ? 1 : 0; }
   function wifiGlyph(level) { return glyph('wifi', {level}); }
@@ -385,13 +400,14 @@
     strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Command Bar');
     // The clock's tab on the bar's top-left corner, mirroring the battery's on the right.
     clockElement = null;
+    let clockTab = null;
     if (stripItem('clock')) {
       const time = clockText();
       clockElement = node('span', time, 'fw-clock-time');
       const tab = append(node('span', null, 'fw-strip-tab fw-clock-tab'), clockElement);
       tab.setAttribute('role', 'img'); tab.setAttribute('aria-label', 'Time ' + time);
       tab.dataset.fwClockSize = clockSize();
-      strip.appendChild(tab);
+      strip.appendChild(tab); clockTab = tab;
     }
     // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
     const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
@@ -412,10 +428,12 @@
     })() : null;
     const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
     const hasAudio=stripItem('audio')&&(preview||audio||status.microphone?.available||status.audio_mirror?.available);
-    {
-      const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
-      const airplane = radios.airplane === true;
-      if ((preview || 'wifi' in radios) && stripItem('wifi')) {
+    // The buttons, left to right in the user's order (Settings → Bar → Buttons).
+    const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
+    const airplane = radios.airplane === true;
+    const buttons = {
+      wifi:() => {
+        if (!(preview || 'wifi' in radios)) return null;
         const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
         const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
         const wifi = stripButton('wifi', preview ? 'Wi-Fi' : !radios.wifi ? 'Wi-Fi off' : strength ?
@@ -423,40 +441,48 @@
           () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
           radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
         if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
-        strip.appendChild(wifi);
-      }
-      if ((preview ? devicesEnabled() : bt?.available) && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
+        return wifi;
+      },
+      bluetooth:() => (preview ? devicesEnabled() : bt?.available) ? stripButton('bluetooth',
         preview ? 'Bluetooth' : `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt?.enabled,
-        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ((preview || 'airplane' in radios) && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})) : null,
+      airplane:() => (preview || 'airplane' in radios) ? stripButton('airplane',
         preview ? 'Airplane Mode' : airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
-        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
-      if (hasAudio) {
+        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.') : null,
+      audio:() => {
+        if (!hasAudio) return null;
         const speaker = stripButton(audio?.muted ? 'speaker_off' : 'speaker',
           preview?'Audio controls':audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
         speaker.replaceChildren(speakerGlyph(audio||{volume:0,muted:false}));
         speaker.dataset.fwVolumeLevel = audio?.muted ? 'muted' : String(volumeLevel(audio?.volume||0));
-        strip.appendChild(speaker); speakerButton = speaker;
-      }
-      if ((preview || tray.room_view?.present) && stripItem('room_view')) strip.appendChild(stripButton('room_view',
+        speakerButton = speaker;
+        return speaker;
+      },
+      room_view:() => (preview || tray.room_view?.present) ? stripButton('room_view',
         preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
-        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon));
-      if ((preview || tray.playspace?.present) && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
-        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
-    }
-    if (stripItem('streaming')) strip.appendChild(streamButton(status));
-    // Capture's record button: lit (a stop square) while recording.
-    if (captureEnabled() && stripItem('record')) {
-      const recording = !preview && !!captureState().recording;
-      const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
-        'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
-        () => stripAction('record', 'capture_toggle', {}));
-      if (recording) record.classList.add('fw-recording');
-      strip.appendChild(record);
+        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon) : null,
+      playspace:() => (preview || tray.playspace?.present) ? stripButton('playspace', 'Playspace menu', undefined,
+        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon) : null,
+      streaming:() => streamButton(status),
+      // Capture's record button: lit (a stop square) while recording.
+      record:() => {
+        if (!captureEnabled()) return null;
+        const recording = !preview && !!captureState().recording;
+        const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
+          'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
+          () => stripAction('record', 'capture_toggle', {}));
+        if (recording) record.classList.add('fw-recording');
+        return record;
+      },
+      notifications:() => (preview || status.notifications) ? notesButton(status) : null,
+    };
+    for (const id of stripOrder('buttons')) {
+      const made = stripItem(id) && buttons[id]?.();
+      if (made) strip.appendChild(made);
     }
     if (!preview && status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage(captureEnabled() ? 'capture' : 'tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
@@ -469,8 +495,12 @@
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         !loose, () => barHost.strip(!loose)));
     }
-    if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
+    // The cards on the bar's top edge, in the user's order: the first at the left corner, the next at
+    // the right (one alone keeps its own side: the clock's left, the battery's right).
+    const cards = stripOrder('cards').map(id => id === 'clock' ? clockTab : id === 'battery' ? batteryChip : null)
+      .filter(Boolean);
+    if (cards.length > 1) cards.forEach((card, n) => card.classList.add(n ? 'fw-tab-right' : 'fw-tab-left'));
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
     if (preview) return strip;
     if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));

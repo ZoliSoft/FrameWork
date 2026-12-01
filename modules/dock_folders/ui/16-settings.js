@@ -6,6 +6,82 @@
     finally { content = outer; }
     return content.appendChild(grid);
   }
+  // A switchGrid whose rows can be put in order: unlocked, a row drags to a new place (or Alt+arrow
+  // keys move it on), and `save` is given the ids in their new order. items: [id, label, checked, apply, options].
+  function arrangeGrid(items, unlocked, save) {
+    const grid = switchGrid(items.map(([, label, checked, apply, options]) => [label, checked, apply, options]));
+    if (!unlocked) return grid;
+    const rows = [...grid.children], ids = items.map(item => item[0]);
+    grid.classList.add('fw-arranging');
+    const clear = () => rows.forEach(row => row.classList.remove('fw-arrange-before', 'fw-arrange-after', 'fw-arrange-dragging'));
+    const move = (id, to) => {
+      const next = ids.filter(other => other !== id);
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+      if (next.join() !== ids.join()) save(next);
+    };
+    rows.forEach((row, index) => {
+      const id = ids[index];
+      row.dataset.fwArrange = id; row.tabIndex = 0; row.title = 'Drag to reorder (or Alt+arrow keys)';
+      row.addEventListener('keydown', event => {
+        const step = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key];
+        if (!event.altKey || !step) return;
+        event.preventDefault(); move(id, index + step);
+      });
+      row.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target?.closest?.('input')) return;
+        arrangeDrag = {id, row, pointer:event.pointerId, x:event.clientX, y:event.clientY, moved:false, to:null};
+        row.setPointerCapture?.(event.pointerId);
+      });
+      row.addEventListener('pointermove', event => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || event.pointerId !== drag.pointer) return;
+        if (!drag.moved) {
+          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+          drag.moved = true; holdRender();
+        }
+        clear(); row.classList.add('fw-arrange-dragging');
+        // Before the row under the pointer, or after it past its middle.
+        const target = rows.find(other => {
+          const r = other.getBoundingClientRect?.();
+          return r && event.clientX >= r.left && event.clientX < r.right && event.clientY >= r.top && event.clientY < r.bottom;
+        });
+        drag.to = null;
+        if (!target || target === row) return;
+        const r = target.getBoundingClientRect(), after = event.clientX >= r.left + r.width / 2;
+        target.classList.add(after ? 'fw-arrange-after' : 'fw-arrange-before');
+        const at = rows.indexOf(target) + (after ? 1 : 0);
+        drag.to = at > index ? at - 1 : at;
+      });
+      const end = (event, cancel) => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || (event.pointerId != null && event.pointerId !== drag.pointer)) return;
+        arrangeDrag = null; row.releasePointerCapture?.(drag.pointer); clear();
+        if (!drag.moved) return;
+        arrangeClickBlock = Date.now() + 400;   // the drag's release is not a tap on the switch
+        releaseRender();
+        if (!cancel && drag.to != null) move(id, drag.to);
+      };
+      row.addEventListener('pointerup', event => end(event, false));
+      row.addEventListener('pointercancel', event => end(event, true));
+      row.addEventListener('click', event => {
+        if (Date.now() < arrangeClickBlock) { event.preventDefault(); event.stopPropagation?.(); }
+      }, true);
+    });
+    return grid;
+  }
+  // An order saved from a list that shows only some of `full` (Record without Capture): the hidden
+  // ones keep their places.
+  function withHidden(shown, full) {
+    const out = [...shown];
+    full.forEach((id, n) => { if (!out.includes(id)) out.splice(Math.min(n, out.length), 0, id); });
+    return out;
+  }
+  function arrangeLock(unlocked, label, toggle) {
+    const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
+      'fw-state' + (unlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!unlocked));
+    return lock;
+  }
   // The paired PC's monitor capture service, asked through the Frame (Monitors' setup in the headset).
   let monitorService = null, monitorServiceBusy = false;
   async function refreshMonitorService() {
@@ -56,15 +132,28 @@
       if (panelHost) renderBarDocking(panelHost);
       return;
     }
+    // Cards ride on the bar's top edge; buttons sit along it. Each list in the bar's order, and with
+    // the lock open, put in a new one.
+    const lock = arrangeLock(barItemsUnlocked, 'Command Bar order', () => { barItemsUnlocked = !barItemsUnlocked; render(); });
     group('Command Bar Items', () => {
-      switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
-        ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-        ['streaming', 'PC Streaming'], ...(captureEnabled() ? [['record', 'Record']] : []), ['notifications', 'Notifications'],
-        ['battery', 'Battery']]
-        .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
-    });
+      const items = ids => ids.map(id => {
+        const [label, icon] = STRIP_ITEM_NAMES[id];
+        return [id, label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
+          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}, icon}];
+      });
+      block(node('div', 'Cards', 'fw-subhead'));
+      arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
+      block(node('div', 'Buttons', 'fw-subhead'));
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || captureEnabled());
+      arrangeGrid(items(buttons), barItemsUnlocked,
+        order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
+    }, lock);
   }
+  // The Command Bar's items: their names and icons (as the bar draws them).
+  const STRIP_ITEM_NAMES = {clock:['Clock', 'clock'], battery:['Battery', 'battery_card'], wifi:['Wi-Fi', 'wifi'],
+    bluetooth:['Bluetooth', 'bluetooth'], airplane:['Airplane Mode', 'airplane'], audio:['Audio', 'speaker'],
+    room_view:['Room View', 'room_view'], playspace:['Playspace', 'playspace'], streaming:['PC Streaming', 'stream_pc'],
+    record:['Record', 'record'], notifications:['Notifications', 'bell']};
   function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
@@ -98,7 +187,8 @@
     ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
     ['controllers','Controllers','Each controller’s battery.'],
     ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
-    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.'],
+    ['recording','Recording','A red dot and the time while Capture records.']];
   const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
   // A module's row while it is on: where it is and when it shows.
   function visorSummary(current, slots) {
@@ -330,8 +420,9 @@
   // module places it freely; dragging a zone's side sets how far it reaches.
   // (As native/overlay/visor.hpp sizes them: metres at a metre.)
   const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05],
-    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06]};
-  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications'];
+    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06],
+    recording:[0.12, 0.048]};
+  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications', 'recording'];
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
   const VISOR_UNIT = 100;                        // map units for a metre on the plane
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
@@ -513,9 +604,10 @@
         text(right, ph / 2, percent >= 0 ? percent + '%' : none, ph * 0.36, {'text-anchor':'end', fill:'var(--fw-accent)'});
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
-      const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
-        ['room_view','room_view'], ['playspace','playspace'], ['record','record'], ['notifications','bell']]
-        .filter(([key]) => stripItem(key) && (key !== 'record' || captureEnabled())).map(([, kind]) => kind);
+      const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
+        playspace:'playspace', record:'record', notifications:'bell'};
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || captureEnabled()))
+        .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
       const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
@@ -559,6 +651,10 @@
             'stroke-width':1.5, 'stroke-dasharray':'6 4'}));
         text(28, top + 11, n ? 'GPU' : 'CPU', 16, dim);
       });
+    } else if (item === 'recording') {
+      card();
+      g.appendChild(svgNode('circle', {cx:46, cy:48, r:18, fill:'#ff4d4d'}));
+      text(78, ph / 2, captureState().recording ? recordingTime() : '0:00', 40);
     } else if (item === 'notifications') {
       card();
       text(24, 34, 'Latest notification', 28);
@@ -889,11 +985,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
-    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor, Monitors
+    // and Capture, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors'],['capture','Capture']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -909,19 +1005,21 @@
         // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
         // only there while it is on).
         // Each with its rail icon, so the switch and the button it adds look alike.
-        group('Modules', () => switchGrid([
-          ['dock_folders', 'Apps', appsEnabled(), 'home'], ['cooling', 'Cooling', coolingEnabled()],
-          ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-          ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-          ['customization', 'Customization', customizationEnabled()], ['capture', 'Capture', captureEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-        ].map(([id, label, enabled, rail = id]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}])));
-        group('Icons and Order', () => {
+        // In the rail's order; the lock at the title's right puts them in a new one (as the rail's own does).
+        const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
+          diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
+          controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()],
+          tweaks:['tweaks', 'Tweaks', tweaksEnabled()]};
+        group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
+          const [id, label, enabled] = modules[rail];
+          return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+        }), layoutUnlocked, order => request('set_module_order', {order})),
+        arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
+        group('Icons', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
-          if (!window.FrameWorkDesktop && !appsEnabled())
-            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -974,6 +1072,8 @@
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
+    }else if(tab==='capture'){
+      renderCapture();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }

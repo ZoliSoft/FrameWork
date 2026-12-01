@@ -379,15 +379,17 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   assert.equal(conf.screenshots.to_pc,false);
   byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
-  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
-  openTab(panel,'tweaks:integrations');await flush();await flush();
-  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
-  // Desktop Capture is one group, Capture Protection first.
+  // Desktop Capture (Steam's capture of the PC Desktop) is with the rest of Capture: one group, Capture Protection first.
+  await flush();await flush();
   const capture=find(panel,e=>e.dataset?.fwGroup==='Desktop Capture');
   const protection=capture&&find(capture,e=>e.attributes?.get?.('aria-label')==='Keep SteamVR Status from taking focus');
   assert.ok(protection,'Capture Protection is in Desktop Capture');
   const rows=capture.children.flatMap(function walk(e){return [e,...(e.children||[]).flatMap(walk)];}).filter(e=>e.className?.split?.(' ').includes('fw-set'));
   assert.ok(find(rows[0],e=>e===protection),'and first in it');
+  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
+  openTab(panel,'tweaks:integrations');await flush();await flush();
+  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  assert.ok(!find(panel,e=>e.dataset?.fwGroup==='Desktop Capture'),'Desktop Capture lives in Capture now');
   // OSC is one group: where it goes, then the tracking sent over it.
   const osc=find(panel,e=>e.dataset?.fwGroup==='OSC');
   assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address')&&find(osc,e=>e.attributes?.get?.('aria-label')==='Send tracking over OSC'));

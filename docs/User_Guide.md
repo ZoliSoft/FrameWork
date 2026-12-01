@@ -173,7 +173,7 @@ Selecting an app that's already open brings it forward. Apps from Steam's launch
 
 Panel settings are under **Settings → Systems → Panel** in the headset, or **Systems → Panel** in the PC App. Like the Bar, Bracers and Visor, they're split into three tabs:
 
-- **Buttons** - which modules appear on the rail, and the icon size.
+- **Buttons** - which modules appear on the rail and in what order (open the lock beside **Modules** and drag them), and the icon size.
 - **Fit** - text size, the gap when docked, and **Reset Panel**.
 - **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's Desktop, Library and Settings tabs while you stream), **Hide Original Icons** and **Ignored Apps**.
 
@@ -189,7 +189,7 @@ Open **Settings → Systems → Bar** in the headset or **Systems → Bar** in t
 
 The **Command Bar** switch at the top turns it on or off. Under it:
 
-- **Buttons** - which items the Bar shows.
+- **Buttons** - which items the Bar shows, with their icons. **Cards** are the clock and battery that sit on top of the Bar, and **Buttons** are listed in the order they sit on it. Open the lock beside **Command Bar Items** and drag either into a new order.
 - **Fit** - the clock and battery sizes, the gap when it's docked, and whether it spans the Panel or the whole window.
 - **Behavior** - **Hide Migrated System Tools** hides the icons on Steam's own bar that the Command Bar already gives you.
 
@@ -236,7 +236,7 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 ![The Visor's modules beside a map of your view](images/visor.png)
 
-The **Visor** holds cards that stay in your field of view wherever you look - the clock, battery, controller levels, frame timing, system load, network and more. Open **Settings → Systems → Visor** in the headset or **Systems → Visor** in the PC App, and turn on **Visor**.
+The **Visor** holds cards that stay in your field of view wherever you look - the clock, battery, a recording timer, controller levels, frame timing, system load, network and more. Open **Settings → Systems → Visor** in the headset or **Systems → Visor** in the PC App, and turn on **Visor**.
 
 **Modules** - pick the cards you want. Each one starts folded: select the chevron beside its name to open its options (placement, opacity and when it shows), and it stays open or folded as you left it. Its **Visible** setting is **Always**, **Interacting** (only while you hold the button chord), or **Look**.
 
@@ -269,8 +269,8 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Controls** | What the aux button, controller knocks and headset taps do. |
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
 | **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
-| **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |
-| **Tweaks** | Desktop capture, OSC and SteamVR fixes. |
+| **Capture** | Recording what you see, screenshots and the PC Desktop capture. See [Capture](#capture). |
+| **Tweaks** | OSC and SteamVR fixes (and Desktop Capture, if Capture is off). |
 
 ### Customization
 
@@ -326,16 +326,19 @@ Shows your controllers, trackers and other devices and whether they're connected
 Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved.
 
 - **Recording** - **Record** starts and **Stop** ends it. You can also put **Record** on the Command Bar (**Systems → Bar → Buttons**), on a Bracer button, or on a Controls binding. Pick the **Frame Rate** (30 or 60), **Quality** and **Format** (HEVC is smaller, H.264 plays almost anywhere), and whether to **Record Sound** and **Record Microphone**. **Copy to PC** sends each finished recording to your PC's `Recordings` folder, and picks up where it left off if the connection drops.
-- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record, so your room stays out of it, and back on afterwards.
+- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record, so your room stays out of it, and back on afterwards. If SteamVR won't turn it off, the recording gets black frames instead of your room until it's gone.
+- **Recording card** - while you record, the Visor shows a red dot and the time so far. Move or hide it in **Systems → Visor**.
 - **Leave Out** - leave the **Panel & Command Bar**, **Bracers** or **Visor** out of a recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
 - **Save Folder** - where recordings go on the Frame. Blank means the `Recordings` folder in FrameWork's root. Recording stops by itself if the Frame runs low on space, and a recording that gets cut off still plays.
 - **Screenshots** - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
+- **Desktop Capture** (PC App) - **Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture. The Dashboard's Desktop Capture card has the same switch, plus **Auto-Restart When Stuck** and **Restart Steam and SteamVR**.
+
+Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/framework/current/tools/repair_recording.py FILE.mp4` on the Frame - it writes `FILE_repaired.mp4` beside it and leaves the original alone.
 
 ### Tweaks
 
 ![The PC App's Tweaks tab](images/tweaks.png)
 
-- **Desktop Capture** (PC App) - **Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture. The Dashboard's Desktop Capture card has the same switch, plus **Auto-Restart When Stuck** and **Restart Steam and SteamVR**.
 - **SteamVR Compatibility** - **Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears. It fully applies after SteamVR restarts.
 - **OSC** - where VRChat's mute action is sent (**Auto** uses the paired PC - turn on OSC in VRChat too), and whether to share tracking and face tracking with OSC apps on the PC.
 
@@ -344,11 +347,11 @@ Capture records what you see in the headset - the same view you get, games and o
 **In the headset**, Settings has four tabs:
 
 - **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
-- **Systems** - the Panel, Bar, Bracers, Visor and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
+- **Systems** - the Panel, Bar, Bracers, Visor, Monitors and Capture, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
 - **Updates** - see [Updates](#updates).
 - **About** - the installed version, **Exit FrameWork**, the license, third-party notices and where to find the source.
 
-**In the PC App**, the Systems tab has the same five systems, and Settings has two tabs:
+**In the PC App**, the Systems tab has the same six systems, and Settings has two tabs:
 
 - **General** - the same Interface, Streaming and Eye Tracking settings as the headset's General tab.
 - **PC App** - everything about this PC (below).
@@ -369,7 +372,7 @@ Capture records what you see in the headset - the same view you get, games and o
 
 - **Clipboard** - **Send to Frame** and **Get from Frame** copy text between the PC's clipboard and the Frame's.
 - **Logs** - **Pull Logs** collects the PC and Frame logs into one ZIP in your Logs folder, and **Open Folder** shows it. Have a look through it before you share it with anyone.
-- **Files** - This PC on the left, the Frame on the right. Each side opens on its Transfer folder.
+- **Files** - This PC on the left, the Frame on the right. Each side opens on its FrameWork folder.
   - Select files and use the arrows in the middle to copy them across. **Cancel** keeps the partial transfer, and **Resume** picks it up again. Every file is checked with SHA-256 before it replaces anything.
   - If a file with the same name is already there, choose **Replace**, **Keep Both** or **Skip**.
   - Type any folder into the path bar and press **Go** (or Enter), use the up arrow for the folder above, or the house to go back to that side's FrameWork folder. Double-click a folder to open it.

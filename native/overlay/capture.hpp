@@ -5,6 +5,8 @@
 // the used area to the recording size, and writes RGBA frames at a steady rate into a FIFO that
 // ffmpeg encodes on the Frame's hardware encoder (framework/recorder.py). A frame that comes late is
 // covered by repeating the last one, so the video keeps time with its sound.
+// Blanked (Block Passthrough, while the room still shows): black frames instead of the view, so
+// the room never reaches the file even when SteamVR will not turn passthrough off.
 //
 // It shares frame_overlay's one OpenVR connection: a separate OpenVR client would tear down VR Link's
 // swap textures when it disconnected.
@@ -12,11 +14,13 @@
 
 class HeadsetRecorder {
  public:
-  struct Settings { int fps = 30, width = 1920, height = 1056; std::string fifo; };
+  struct Settings { int fps = 30, width = 1920, height = 1056; std::string fifo; bool blank = false; };
   ~HeadsetRecorder() { stop(); }
   bool running() const { return worker.joinable() && !done.load(); }
   long frames() const { return written.load(); }
   long repeated() const { return repeats.load(); }
+  void setBlank(bool on) { blank = on; }
+  bool blanked() const { return blank.load(); }
   std::string error() const { std::lock_guard<std::mutex> lock(errorLock); return problem; }
 
   // `instance` and `physical`: the panel uploader's (the HMD's GPU); the recorder makes its own device.
@@ -37,7 +41,7 @@ class HeadsetRecorder {
     extensions.clear();
     for (std::istringstream words(text.c_str()); words;) { std::string word; words >> word; if (!word.empty()) extensions.push_back(word); }
     this->instance = instance; this->physical = physical; settings = wanted;
-    stopping = false; done = false; written = 0; repeats = 0;
+    stopping = false; done = false; written = 0; repeats = 0; blank = wanted.blank;
     worker = std::thread([this] { run(); done = true; });
     return true;
   }
@@ -192,7 +196,10 @@ class HeadsetRecorder {
     long frame = 0;
     bool ok = true;
     while (!stopping && ok) {
-      copyView(native, current);  // keeps the last image when there is no new one
+      if (blank) std::memset(mapped, 0, size_t(size));
+      else copyView(native, current);  // keeps the last image when there is no new one
+      // (Blanked while copyView ran: the image just read is not written either.)
+      if (blank) std::memset(mapped, 0, size_t(size));
       ok = writeFrame(fd);
       if (!ok) break;
       written = ++frame;
@@ -225,7 +232,7 @@ class HeadsetRecorder {
   void *mapped = nullptr;
   bool acquired = false;
   std::thread worker;
-  std::atomic<bool> stopping{false}, done{true};
+  std::atomic<bool> stopping{false}, done{true}, blank{false};
   std::atomic<long> written{0}, repeats{0};
   mutable std::mutex errorLock;
   std::string problem;

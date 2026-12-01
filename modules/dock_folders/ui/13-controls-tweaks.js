@@ -332,11 +332,18 @@
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;
+    // A system (Settings → Systems → Capture, the PC app's Systems → Capture): its switch first, and
+    // switched off, nothing else.
+    if(page==='manage'||desktopControls){
+      leadGroup('Capture',()=>switchSetting('Capture',captureEnabled(),enabled=>request('set_module_enabled',{module_id:'capture',enabled}),
+        {aria:'Enable Capture module',icon:'module:capture'}));
+      if(!captureEnabled())return;
+    }
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
       button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
-      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const line=state.recording?'Recording '+recordingTime(state):state.stopping?'Saving the recording…':state.error?state.error:state.last?'Saved '+state.last:'Ready';
       const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
@@ -369,12 +376,15 @@
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
     renderControlIntegration('screenshots');
+    // Steam's capture of the PC's desktop (the PC Desktop tab): with the rest of what is captured.
+    if(tweaksStatus&&!tweaksStatus.error)renderPcDesktop(tweaksStatus);
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
+  // Tweaks is one pane: SteamVR compatibility and OSC (VRChat's mute and tracking); the PC Desktop's capture
+  // and screenshots while Capture is switched off.
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
     else{
-      renderPcDesktop(tweaksStatus);
+      if(!captureEnabled())renderPcDesktop(tweaksStatus);
       const {pc,pcReason,pcLocked}=vrContext();
       group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));

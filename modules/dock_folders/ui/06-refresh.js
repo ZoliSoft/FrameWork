@@ -103,7 +103,7 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks') refreshTweaks();
+    if (page === 'tweaks' || page === 'capture') refreshTweaks();
   }
   function openPage(target) {
     if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
@@ -119,5 +119,5 @@
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') refreshControls();  // the screenshot settings
+    if (target === 'capture') { refreshControls(); refreshTweaks(); }  // screenshots; the PC's Desktop Capture
   }

@@ -59,7 +59,7 @@
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
     if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !captureEnabled()) page = firstPage();
+    if (page === 'capture' && !desktopControls && !captureEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -69,7 +69,7 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
+      if ((page === 'tweaks' || page === 'capture') && !tweaksStatus) refreshTweaks();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();

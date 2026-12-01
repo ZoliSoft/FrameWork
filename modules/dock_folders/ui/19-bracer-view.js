@@ -4,8 +4,9 @@
   // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
   const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
-    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens', 'capture'].includes(view)) return;
+    if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
+    if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }

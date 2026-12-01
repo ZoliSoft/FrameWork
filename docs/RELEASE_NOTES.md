@@ -1,3 +1,35 @@
+# FrameWork v1.1.3-beta.1 (beta) · Recording card, quick Stop, arrange the Bar
+
+- **Recording card on the Visor.** While you record, a card shows a red dot and how long it's been
+  going (top-left by default). Move it, hide it or change its opacity in **Systems → Visor** like any
+  other card.
+- **Stop stops straight away.** Stop used to take about 15 seconds to land, because the sound never
+  ended by itself. Now the buttons show stopped at once, the file is finished in a second or two,
+  and the sound and picture come out the same length.
+- **Recordings play again.** Recordings made with v1.1.2 wouldn't open ("Invalid data"): the file's
+  header was written before the Frame's encoder had described the video. New recordings are fine,
+  and still playable if they're cut off part way. To fix older ones, run
+  `python3 tools/repair_recording.py FILE.mp4` on the Frame; it writes `FILE_repaired.mp4` beside it
+  and leaves the original alone.
+- **Block Passthrough can't leak the room.** If SteamVR won't turn Room View off (it ignored the
+  request with Steam's library open), the recording gets black frames instead of your room until
+  passthrough is really gone. It checks a few times a second and starts black until it's sure.
+- **FrameWork Keyboard: every key works.** F1–F12, Print Screen, Delete, Home, End, Page Up and
+  Down, the numpad, Alt and Super were greyed out in text boxes. They all send now. The grab handle
+  sits below the keys again, clear of Space, Fn and Hide.
+- **Command Bar Items: Cards and Buttons.** **Systems → Bar** lists **Cards** (Clock and Battery,
+  which sit on top of the bar) and **Buttons** (in the order they sit on the bar), each with its
+  icon. The lock beside **Command Bar Items** lets you drag them into a new order. The bell now sits
+  with the other buttons.
+- **Reorder Panel modules.** **Systems → Panel → Buttons** has a lock beside **Modules** to drag
+  them into order. **Icons and Order** is now just **Icons**.
+- **Capture is in Systems.** In the PC App, Capture moves from its own tab into **Systems**, the same
+  as in the headset.
+- **Desktop Capture lives in Capture.** The PC Desktop capture settings move from Tweaks to Capture
+  (they stay in Tweaks if Capture is off).
+- **Files opens at your FrameWork folder:** `~/Documents/FrameWork` on the Frame and on Linux, and
+  `Documents\FrameWork` on Windows, not a fixed path.
+
 # FrameWork v1.1.2 (stable): FrameWork Keyboard, Capture and recording
 
 The third stable release, cut from `main`. It carries everything in the v1.1.1 betas below, plus
@@ -19,8 +51,7 @@ confirmed on hardware.
 - **Record what you see.** **Record** in Capture, on the Command Bar or on a Bracer button starts
   recording what's in the headset, with the Frame's sound and, if you like, your microphone. It
   records on the Frame's own video encoder (HEVC or H.264, 30 or 60 fps, three quality steps) into
-  the `Recordings` folder, and the button turns into **Stop** while it runs. A recording cut off
-  part way is still playable. Recording stops by itself when the Frame runs low on space.
+  the `Recordings` folder, and the button turns into **Stop** while it runs. Recording stops by itself when the Frame runs low on space.
 - **Block Passthrough while Recording** (on by default) keeps your room out of recordings: Room
   View goes off when recording starts and comes back when it stops.
 - **Leave Out** the Panel and Command Bar, the Bracers or the Visor. They're hidden from you too

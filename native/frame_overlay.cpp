@@ -1498,12 +1498,16 @@ int main(int argc, char **argv) {
         HeadsetRecorder::Settings wanted;
         wanted.fps=object.value("fps").toInt(30);wanted.width=object.value("width").toInt(1920);
         wanted.height=object.value("height").toInt(1056);wanted.fifo=object.value("fifo").toString().toStdString();
+        wanted.blank=object.value("blank").toBool(false);
         const bool started=recorder.start(uploader.vulkanInstance(),uploader.vulkanPhysical(),wanted);
         recordingReported=-1;
         if(!started)sendLine(QJsonObject{{"type","capture_state"},{"running",false},{"frames",0},
                                          {"error",QString::fromStdString(recorder.error())}});
       }else if(type=="capture_stop"){
         recorder.stop();
+      }else if(type=="capture_blank"){
+        // Block Passthrough while the room still shows: black frames until it is gone.
+        recorder.setBlank(object.value("on").toBool());
       }else if(type=="capture_veil"){
         // Left out of the recording: hidden from the wearer too (SteamVR's view has every layer).
         const bool panelNow=object.value("panel").toBool();
@@ -2627,7 +2631,8 @@ int main(int argc, char **argv) {
     if (eventTimer.interval() != (still ? 250 : 16)) eventTimer.setInterval(still ? 250 : 16);
     syncTimers();
     wrist.keyboardUp = secondaryWrist.keyboardUp = keyboardShown || systemKeyboardUp;
-    // The recording: reported when it starts or stops, with what it wrote.
+    // The recording: reported when it starts or stops, with what it wrote; the Visor's card shows it.
+    visor.setRecording(recorder.running());
     if (int(recorder.running()) != recordingReported) {
       recordingReported = int(recorder.running());
       sendLine(QJsonObject{{"type", "capture_state"}, {"running", recordingReported == 1}, {"frames", double(recorder.frames())},

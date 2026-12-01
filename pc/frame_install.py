@@ -26,7 +26,7 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, T
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.2'
+SOURCE_VERSION = '1.1.3-beta.1'
 
 # ~/.config/framework-pc/github-token (Windows: %LOCALAPPDATA%\framework-pc\github-token): kept with the
 # app's settings, so an update (which replaces the app's own folder) leaves it.

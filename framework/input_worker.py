@@ -365,7 +365,7 @@ class InputWorker:
             return Path(path).name
         if action == 'record_toggle':
             name = await self.app.recorder.toggle()
-            return ('recording ' if self.app.recorder.recording() else 'saved ') + name
+            return ('saving ' if self.app.recorder.stopping else 'recording ') + name
         if action == 'recenter':
             return await self.helper('recenter')
         if action == 'dashboard_open':

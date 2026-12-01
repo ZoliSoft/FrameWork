@@ -49,6 +49,19 @@
   /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
   #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
   #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
+  /* The cards' order (Settings → Bar → Buttons): the first on the left corner, the next on the right. */
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-left{left:22px;right:auto;transform-origin:0 100%}
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-right{right:22px;left:auto;transform-origin:100% 100%}
+  /* An arrangeable list unlocked (Modules, Command Bar Items): rows drag into a new order. */
+  #framework-main .fw-set-grid.fw-arranging .fw-set{cursor:grab;touch-action:none;border-radius:8px;
+    outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-3px}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-before{box-shadow:inset 3px 0 0 var(--fw-accent)}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-after{box-shadow:inset -3px 0 0 var(--fw-accent)}
+  #framework-main .fw-group-lock{margin-left:auto;align-self:center}
+  #framework-main .fw-group-lock .fw-symbol-button{width:30px;height:30px;min-width:30px;min-height:30px}
+  #framework-main .fw-subhead{margin:10px 4px 4px;font-size:11.5px;font-weight:700;color:var(--fw-muted,#9fb1c6);
+    letter-spacing:.04em;text-transform:uppercase}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}

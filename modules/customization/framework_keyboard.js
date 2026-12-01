@@ -91,9 +91,11 @@
   const BITS = {shift:1, alt:2, ctrl:4, super:8};
   const KEYPAD = {KP_Divide:'/', KP_Multiply:'*', KP_Subtract:'-', KP_Add:'+', KP_Decimal:'.'};
   for (let n = 0; n < 10; n++) KEYPAD['KP_' + n] = String(n);
-  // What a text field understands, as Steam's keyboard names it.
+  // Steam's own names for the keys it handles itself (Enter's label and Done, Backspace and the arrows,
+  // which it sends on as \b and xterm's ESC [ D…). Every other key goes on as the desktop keyboard's
+  // sequence, which Steam passes to the app untouched, as it does its arrows'.
   const TEXT_KEYS = {Backspace:'Backspace', Enter:'Enter', KP_Enter:'Enter', Tab:'Tab', Space:' ',
-    Left:'ArrowLeft', Right:'ArrowRight', Up:'ArrowUp', Down:'ArrowDown', Escape:'VKClose', Hide:'VKClose'};
+    Left:'ArrowLeft', Right:'ArrowRight', Up:'ArrowUp', Down:'ArrowDown'};
   // The desktop keyboard's keys as xterm/kitty terminal sequences (framework/desktop_keys.py).
   const CSI = '\x1b[';
   const LETTER = {Up:'A', Down:'B', Right:'C', Left:'D', Home:'H', End:'F'};
@@ -117,15 +119,15 @@
   };
   // What the key does now: a string for Steam's keyboard manager, or null when it does nothing here.
   function meaning(id) {
-    const key = target(id);
-    if (!desktop) {
-      if (latch.ctrl) return key === 'v' ? 'VKPaste' : null;  // Ctrl+V pastes; a text field has no other chords
-      if (isChar(key)) return charFor(key);
-      if (KEYPAD[key]) return KEYPAD[key];
-      return TEXT_KEYS[key] || null;
-    }
-    const mods = bits(), param = 1 + mods;
+    const key = target(id), mods = bits();
     if (key === 'Hide') return 'VKClose';
+    if (!desktop) {
+      if (mods === BITS.ctrl && key === 'v') return 'VKPaste';  // Steam's paste
+      if (!(mods & ~BITS.shift) && (isChar(key) || KEYPAD[key])) return KEYPAD[key] || charFor(key);
+      if (!mods && TEXT_KEYS[key]) return TEXT_KEYS[key];
+      if (!mods && key === 'Escape') return '\x1b';  // (the desktop keyboard's is kitty's, unmistakable)
+    }
+    const param = 1 + mods;
     if (isChar(key) || key === 'Space') {
       const base = key === 'Space' ? ' ' : key;
       if (mods & ~BITS.shift) return `${CSI}${base.codePointAt(0)};${param}u`;
@@ -211,10 +213,24 @@
     y += 1 + (Array.isArray(row) ? 0 : Number(row.gap_after) || 0);
   }
   const tall = y;
+  // Where Steam's own keys are (hidden, still laid out): SteamVR's grab handle sits on the strip below
+  // them, so FrameWork's keys stay out of it. Without them, the strip Steam leaves (15%).
+  function area() {
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const element of document.querySelectorAll('[class*="KeyTheme_"]')) {
+      if (element.closest('#' + ROOT_ID)) continue;
+      const box = element.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      l = Math.min(l, box.left); t = Math.min(t, box.top); r = Math.max(r, box.right); b = Math.max(b, box.bottom);
+    }
+    if (!(r - l > innerWidth * 0.5 && b - t > innerHeight * 0.4 && b <= innerHeight))
+      return {l:5, t:6, r:innerWidth - 6, b:Math.round(innerHeight * 0.85)};
+    return {l, t, r, b};
+  }
   function place() {
-    const pad = 6, gap = 0.08;
-    const unit = Math.max(8, Math.min((innerWidth - pad * 2) / widest, (innerHeight - pad * 2) / tall));
-    const left = (innerWidth - widest * unit) / 2, top = (innerHeight - tall * unit) / 2;
+    const gap = 0.08, box = area(), width = box.r - box.l, height = box.b - box.t;
+    const unit = Math.max(8, Math.min(width / widest, height / tall));
+    const left = box.l + (width - widest * unit) / 2, top = box.t + (height - tall * unit) / 2;
     root.style.fontSize = Math.round(unit * 0.34) + 'px';
     for (const [element, , x, y, w, h] of keys) {
       Object.assign(element.style, {left:left + (x + gap / 2) * unit + 'px', top:top + (y + gap / 2) * unit + 'px',
@@ -238,9 +254,7 @@
       if (text.length > 4) element.style.fontSize = '.78em'; else element.style.fontSize = '';
       const lockedNow = modifier === 'shift' ? latch.shift === 2 : id === 'CapsLock' && latch.caps;
       const on = modifier ? !!latch[modifier] : id === 'Fn' ? !!latch.fn : id === 'CapsLock' && latch.caps;
-      // Alt and Super mean nothing to a text field.
-      const works = modifier ? desktop || modifier === 'shift' || modifier === 'ctrl'
-        : id === 'Fn' || id === 'CapsLock' || meaning(id) !== null;
+      const works = !!modifier || id === 'Fn' || id === 'CapsLock' || meaning(id) !== null;
       element.classList.toggle('on', on);
       element.classList.toggle('locked', lockedNow);
       element.classList.toggle('fn', !!latch.fn && !!fnMap[id]);

@@ -72,6 +72,19 @@
   /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
   #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
   #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
+  /* The cards' order (Settings → Bar → Buttons): the first on the left corner, the next on the right. */
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-left{left:22px;right:auto;transform-origin:0 100%}
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-right{right:22px;left:auto;transform-origin:100% 100%}
+  /* An arrangeable list unlocked (Modules, Command Bar Items): rows drag into a new order. */
+  #framework-main .fw-set-grid.fw-arranging .fw-set{cursor:grab;touch-action:none;border-radius:8px;
+    outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-3px}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-before{box-shadow:inset 3px 0 0 var(--fw-accent)}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-after{box-shadow:inset -3px 0 0 var(--fw-accent)}
+  #framework-main .fw-group-lock{margin-left:auto;align-self:center}
+  #framework-main .fw-group-lock .fw-symbol-button{width:30px;height:30px;min-width:30px;min-height:30px}
+  #framework-main .fw-subhead{margin:10px 4px 4px;font-size:11.5px;font-weight:700;color:var(--fw-muted,#9fb1c6);
+    letter-spacing:.04em;text-transform:uppercase}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
@@ -886,6 +899,8 @@
   }
   let addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
+  // Command Bar Items' lock (its cards' and buttons' order); a row being dragged in an arrangeable list.
+  let barItemsUnlocked = false, arrangeDrag = null, arrangeClickBlock = 0;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
@@ -1005,7 +1020,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'capture' || page === 'manage')) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The recording's running time on the Capture page (the state only changes when it starts or stops).
   const recordingClock = setInterval(() => {
@@ -1169,6 +1184,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      clock:'M32 14a18 18 0 1 1 0 36a18 18 0 1 1 0-36 M32 22v10l7 5',
+      battery_card:'M17 24h27v16H17z M44 29h4v6h-4 M21 28h11v8H21z',
       // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
       dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
@@ -1431,7 +1448,9 @@
     const box = node('section', null, 'fw-group'); box.dataset.fwGroup = title;
     if (title) {
       const head = append(node('div', null, 'fw-group-title'), node('span', title));
-      if (aside) head.appendChild(node('span', aside, 'fw-group-aside'));
+      // `aside`: a short note, or a control (an arrangeable list's lock) at the title's right.
+      if (aside) head.appendChild(typeof aside === 'string' ? node('span', aside, 'fw-group-aside') :
+        append(node('span', null, 'fw-group-lock'), aside));
       box.appendChild(head);
     }
     const body = node('div', null, 'fw-group-body' + (locked ? ' fw-locked' : '')), outer = content;
@@ -1934,7 +1953,7 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks') refreshTweaks();
+    if (page === 'tweaks' || page === 'capture') refreshTweaks();
   }
   function openPage(target) {
     if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
@@ -1950,7 +1969,7 @@
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') refreshControls();  // the screenshot settings
+    if (target === 'capture') { refreshControls(); refreshTweaks(); }  // screenshots; the PC's Desktop Capture
   }
   // ── ui/07-command-bar.js ──
   function chip(kind, label, click, pressed, busyName, title) {
@@ -2098,6 +2117,21 @@
   }
   // Command Bar items can be switched off one by one in Settings.
   function stripItem(name) { return snapshot?.config?.modules?.control_strip?.items?.[name] !== false; }
+  // The Command Bar's cards (the tabs on its top edge) and buttons, each in the user's order
+  // (control_strip card_order, button_order), with any the saved order lacks in their default places.
+  const STRIP_CARDS = ['clock', 'battery'];
+  const STRIP_BUTTONS = ['wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications'];
+  function stripOrder(kind) {
+    const known = kind === 'cards' ? STRIP_CARDS : STRIP_BUTTONS;
+    const saved = snapshot?.config?.modules?.control_strip?.[kind === 'cards' ? 'card_order' : 'button_order'];
+    const order = (Array.isArray(saved) ? saved : []).filter((id, n, all) => known.includes(id) && all.indexOf(id) === n);
+    known.forEach((id, n) => {
+      if (order.includes(id)) return;
+      const before = known.slice(0, n).filter(other => order.includes(other));
+      order.splice(before.length ? order.indexOf(before[before.length - 1]) + 1 : 0, 0, id);
+    });
+    return order;
+  }
   // Wi-Fi arcs lit by signal strength: 0 (dot only) to 3 (all arcs); null lights everything.
   function wifiLevel(dbm) { return dbm == null ? null : dbm >= -55 ? 3 : dbm >= -67 ? 2 : dbm >= -78 ? 1 : 0; }
   function wifiGlyph(level) { return glyph('wifi', {level}); }
@@ -2340,13 +2374,14 @@
     strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Command Bar');
     // The clock's tab on the bar's top-left corner, mirroring the battery's on the right.
     clockElement = null;
+    let clockTab = null;
     if (stripItem('clock')) {
       const time = clockText();
       clockElement = node('span', time, 'fw-clock-time');
       const tab = append(node('span', null, 'fw-strip-tab fw-clock-tab'), clockElement);
       tab.setAttribute('role', 'img'); tab.setAttribute('aria-label', 'Time ' + time);
       tab.dataset.fwClockSize = clockSize();
-      strip.appendChild(tab);
+      strip.appendChild(tab); clockTab = tab;
     }
     // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
     const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
@@ -2367,10 +2402,12 @@
     })() : null;
     const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
     const hasAudio=stripItem('audio')&&(preview||audio||status.microphone?.available||status.audio_mirror?.available);
-    {
-      const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
-      const airplane = radios.airplane === true;
-      if ((preview || 'wifi' in radios) && stripItem('wifi')) {
+    // The buttons, left to right in the user's order (Settings → Bar → Buttons).
+    const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
+    const airplane = radios.airplane === true;
+    const buttons = {
+      wifi:() => {
+        if (!(preview || 'wifi' in radios)) return null;
         const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
         const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
         const wifi = stripButton('wifi', preview ? 'Wi-Fi' : !radios.wifi ? 'Wi-Fi off' : strength ?
@@ -2378,40 +2415,48 @@
           () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
           radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
         if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
-        strip.appendChild(wifi);
-      }
-      if ((preview ? devicesEnabled() : bt?.available) && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
+        return wifi;
+      },
+      bluetooth:() => (preview ? devicesEnabled() : bt?.available) ? stripButton('bluetooth',
         preview ? 'Bluetooth' : `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt?.enabled,
-        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ((preview || 'airplane' in radios) && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})) : null,
+      airplane:() => (preview || 'airplane' in radios) ? stripButton('airplane',
         preview ? 'Airplane Mode' : airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
-        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
-      if (hasAudio) {
+        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.') : null,
+      audio:() => {
+        if (!hasAudio) return null;
         const speaker = stripButton(audio?.muted ? 'speaker_off' : 'speaker',
           preview?'Audio controls':audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
         speaker.replaceChildren(speakerGlyph(audio||{volume:0,muted:false}));
         speaker.dataset.fwVolumeLevel = audio?.muted ? 'muted' : String(volumeLevel(audio?.volume||0));
-        strip.appendChild(speaker); speakerButton = speaker;
-      }
-      if ((preview || tray.room_view?.present) && stripItem('room_view')) strip.appendChild(stripButton('room_view',
+        speakerButton = speaker;
+        return speaker;
+      },
+      room_view:() => (preview || tray.room_view?.present) ? stripButton('room_view',
         preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
-        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon));
-      if ((preview || tray.playspace?.present) && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
-        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
-    }
-    if (stripItem('streaming')) strip.appendChild(streamButton(status));
-    // Capture's record button: lit (a stop square) while recording.
-    if (captureEnabled() && stripItem('record')) {
-      const recording = !preview && !!captureState().recording;
-      const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
-        'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
-        () => stripAction('record', 'capture_toggle', {}));
-      if (recording) record.classList.add('fw-recording');
-      strip.appendChild(record);
+        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon) : null,
+      playspace:() => (preview || tray.playspace?.present) ? stripButton('playspace', 'Playspace menu', undefined,
+        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon) : null,
+      streaming:() => streamButton(status),
+      // Capture's record button: lit (a stop square) while recording.
+      record:() => {
+        if (!captureEnabled()) return null;
+        const recording = !preview && !!captureState().recording;
+        const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
+          'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
+          () => stripAction('record', 'capture_toggle', {}));
+        if (recording) record.classList.add('fw-recording');
+        return record;
+      },
+      notifications:() => (preview || status.notifications) ? notesButton(status) : null,
+    };
+    for (const id of stripOrder('buttons')) {
+      const made = stripItem(id) && buttons[id]?.();
+      if (made) strip.appendChild(made);
     }
     if (!preview && status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage(captureEnabled() ? 'capture' : 'tweaks'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
@@ -2424,8 +2469,12 @@
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         !loose, () => barHost.strip(!loose)));
     }
-    if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
+    // The cards on the bar's top edge, in the user's order: the first at the left corner, the next at
+    // the right (one alone keeps its own side: the clock's left, the battery's right).
+    const cards = stripOrder('cards').map(id => id === 'clock' ? clockTab : id === 'battery' ? batteryChip : null)
+      .filter(Boolean);
+    if (cards.length > 1) cards.forEach((card, n) => card.classList.add(n ? 'fw-tab-right' : 'fw-tab-left'));
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
     if (preview) return strip;
     if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
@@ -2498,7 +2547,7 @@
     if (page === 'controls' && !controlsEnabled()) page = firstPage();
     if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
     if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !captureEnabled()) page = firstPage();
+    if (page === 'capture' && !desktopControls && !captureEnabled()) page = firstPage();
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -2508,7 +2557,7 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
+      if ((page === 'tweaks' || page === 'capture') && !tweaksStatus) refreshTweaks();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
@@ -4328,11 +4377,18 @@
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;
+    // A system (Settings → Systems → Capture, the PC app's Systems → Capture): its switch first, and
+    // switched off, nothing else.
+    if(page==='manage'||desktopControls){
+      leadGroup('Capture',()=>switchSetting('Capture',captureEnabled(),enabled=>request('set_module_enabled',{module_id:'capture',enabled}),
+        {aria:'Enable Capture module',icon:'module:capture'}));
+      if(!captureEnabled())return;
+    }
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
       button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
-      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const line=state.recording?'Recording '+recordingTime(state):state.stopping?'Saving the recording…':state.error?state.error:state.last?'Saved '+state.last:'Ready';
       const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
@@ -4365,12 +4421,15 @@
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
     renderControlIntegration('screenshots');
+    // Steam's capture of the PC's desktop (the PC Desktop tab): with the rest of what is captured.
+    if(tweaksStatus&&!tweaksStatus.error)renderPcDesktop(tweaksStatus);
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
+  // Tweaks is one pane: SteamVR compatibility and OSC (VRChat's mute and tracking); the PC Desktop's capture
+  // and screenshots while Capture is switched off.
   function renderTweaks() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
     else{
-      renderPcDesktop(tweaksStatus);
+      if(!captureEnabled())renderPcDesktop(tweaksStatus);
       const {pc,pcReason,pcLocked}=vrContext();
       group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
         'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
@@ -5331,6 +5390,82 @@
     finally { content = outer; }
     return content.appendChild(grid);
   }
+  // A switchGrid whose rows can be put in order: unlocked, a row drags to a new place (or Alt+arrow
+  // keys move it on), and `save` is given the ids in their new order. items: [id, label, checked, apply, options].
+  function arrangeGrid(items, unlocked, save) {
+    const grid = switchGrid(items.map(([, label, checked, apply, options]) => [label, checked, apply, options]));
+    if (!unlocked) return grid;
+    const rows = [...grid.children], ids = items.map(item => item[0]);
+    grid.classList.add('fw-arranging');
+    const clear = () => rows.forEach(row => row.classList.remove('fw-arrange-before', 'fw-arrange-after', 'fw-arrange-dragging'));
+    const move = (id, to) => {
+      const next = ids.filter(other => other !== id);
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+      if (next.join() !== ids.join()) save(next);
+    };
+    rows.forEach((row, index) => {
+      const id = ids[index];
+      row.dataset.fwArrange = id; row.tabIndex = 0; row.title = 'Drag to reorder (or Alt+arrow keys)';
+      row.addEventListener('keydown', event => {
+        const step = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key];
+        if (!event.altKey || !step) return;
+        event.preventDefault(); move(id, index + step);
+      });
+      row.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target?.closest?.('input')) return;
+        arrangeDrag = {id, row, pointer:event.pointerId, x:event.clientX, y:event.clientY, moved:false, to:null};
+        row.setPointerCapture?.(event.pointerId);
+      });
+      row.addEventListener('pointermove', event => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || event.pointerId !== drag.pointer) return;
+        if (!drag.moved) {
+          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+          drag.moved = true; holdRender();
+        }
+        clear(); row.classList.add('fw-arrange-dragging');
+        // Before the row under the pointer, or after it past its middle.
+        const target = rows.find(other => {
+          const r = other.getBoundingClientRect?.();
+          return r && event.clientX >= r.left && event.clientX < r.right && event.clientY >= r.top && event.clientY < r.bottom;
+        });
+        drag.to = null;
+        if (!target || target === row) return;
+        const r = target.getBoundingClientRect(), after = event.clientX >= r.left + r.width / 2;
+        target.classList.add(after ? 'fw-arrange-after' : 'fw-arrange-before');
+        const at = rows.indexOf(target) + (after ? 1 : 0);
+        drag.to = at > index ? at - 1 : at;
+      });
+      const end = (event, cancel) => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || (event.pointerId != null && event.pointerId !== drag.pointer)) return;
+        arrangeDrag = null; row.releasePointerCapture?.(drag.pointer); clear();
+        if (!drag.moved) return;
+        arrangeClickBlock = Date.now() + 400;   // the drag's release is not a tap on the switch
+        releaseRender();
+        if (!cancel && drag.to != null) move(id, drag.to);
+      };
+      row.addEventListener('pointerup', event => end(event, false));
+      row.addEventListener('pointercancel', event => end(event, true));
+      row.addEventListener('click', event => {
+        if (Date.now() < arrangeClickBlock) { event.preventDefault(); event.stopPropagation?.(); }
+      }, true);
+    });
+    return grid;
+  }
+  // An order saved from a list that shows only some of `full` (Record without Capture): the hidden
+  // ones keep their places.
+  function withHidden(shown, full) {
+    const out = [...shown];
+    full.forEach((id, n) => { if (!out.includes(id)) out.splice(Math.min(n, out.length), 0, id); });
+    return out;
+  }
+  function arrangeLock(unlocked, label, toggle) {
+    const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
+      'fw-state' + (unlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!unlocked));
+    return lock;
+  }
   // The paired PC's monitor capture service, asked through the Frame (Monitors' setup in the headset).
   let monitorService = null, monitorServiceBusy = false;
   async function refreshMonitorService() {
@@ -5381,15 +5516,28 @@
       if (panelHost) renderBarDocking(panelHost);
       return;
     }
+    // Cards ride on the bar's top edge; buttons sit along it. Each list in the bar's order, and with
+    // the lock open, put in a new one.
+    const lock = arrangeLock(barItemsUnlocked, 'Command Bar order', () => { barItemsUnlocked = !barItemsUnlocked; render(); });
     group('Command Bar Items', () => {
-      switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
-        ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-        ['streaming', 'PC Streaming'], ...(captureEnabled() ? [['record', 'Record']] : []), ['notifications', 'Notifications'],
-        ['battery', 'Battery']]
-        .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
-    });
+      const items = ids => ids.map(id => {
+        const [label, icon] = STRIP_ITEM_NAMES[id];
+        return [id, label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
+          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}, icon}];
+      });
+      block(node('div', 'Cards', 'fw-subhead'));
+      arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
+      block(node('div', 'Buttons', 'fw-subhead'));
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || captureEnabled());
+      arrangeGrid(items(buttons), barItemsUnlocked,
+        order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
+    }, lock);
   }
+  // The Command Bar's items: their names and icons (as the bar draws them).
+  const STRIP_ITEM_NAMES = {clock:['Clock', 'clock'], battery:['Battery', 'battery_card'], wifi:['Wi-Fi', 'wifi'],
+    bluetooth:['Bluetooth', 'bluetooth'], airplane:['Airplane Mode', 'airplane'], audio:['Audio', 'speaker'],
+    room_view:['Room View', 'room_view'], playspace:['Playspace', 'playspace'], streaming:['PC Streaming', 'stream_pc'],
+    record:['Record', 'record'], notifications:['Notifications', 'bell']};
   function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
@@ -5423,7 +5571,8 @@
     ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
     ['controllers','Controllers','Each controller’s battery.'],
     ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
-    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.'],
+    ['recording','Recording','A red dot and the time while Capture records.']];
   const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
   // A module's row while it is on: where it is and when it shows.
   function visorSummary(current, slots) {
@@ -5655,8 +5804,9 @@
   // module places it freely; dragging a zone's side sets how far it reaches.
   // (As native/overlay/visor.hpp sizes them: metres at a metre.)
   const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05],
-    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06]};
-  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications'];
+    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06],
+    recording:[0.12, 0.048]};
+  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications', 'recording'];
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
   const VISOR_UNIT = 100;                        // map units for a metre on the plane
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
@@ -5838,9 +5988,10 @@
         text(right, ph / 2, percent >= 0 ? percent + '%' : none, ph * 0.36, {'text-anchor':'end', fill:'var(--fw-accent)'});
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
-      const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
-        ['room_view','room_view'], ['playspace','playspace'], ['record','record'], ['notifications','bell']]
-        .filter(([key]) => stripItem(key) && (key !== 'record' || captureEnabled())).map(([, kind]) => kind);
+      const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
+        playspace:'playspace', record:'record', notifications:'bell'};
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || captureEnabled()))
+        .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
       const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
@@ -5884,6 +6035,10 @@
             'stroke-width':1.5, 'stroke-dasharray':'6 4'}));
         text(28, top + 11, n ? 'GPU' : 'CPU', 16, dim);
       });
+    } else if (item === 'recording') {
+      card();
+      g.appendChild(svgNode('circle', {cx:46, cy:48, r:18, fill:'#ff4d4d'}));
+      text(78, ph / 2, captureState().recording ? recordingTime() : '0:00', 40);
     } else if (item === 'notifications') {
       card();
       text(24, 34, 'Latest notification', 28);
@@ -6214,11 +6369,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
-    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor, Monitors
+    // and Capture, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors'],['capture','Capture']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -6234,19 +6389,21 @@
         // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
         // only there while it is on).
         // Each with its rail icon, so the switch and the button it adds look alike.
-        group('Modules', () => switchGrid([
-          ['dock_folders', 'Apps', appsEnabled(), 'home'], ['cooling', 'Cooling', coolingEnabled()],
-          ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-          ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-          ['customization', 'Customization', customizationEnabled()], ['capture', 'Capture', captureEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-        ].map(([id, label, enabled, rail = id]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}])));
-        group('Icons and Order', () => {
+        // In the rail's order; the lock at the title's right puts them in a new one (as the rail's own does).
+        const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
+          diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
+          controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()],
+          tweaks:['tweaks', 'Tweaks', tweaksEnabled()]};
+        group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
+          const [id, label, enabled] = modules[rail];
+          return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+        }), layoutUnlocked, order => request('set_module_order', {order})),
+        arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
+        group('Icons', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
-          if (!window.FrameWorkDesktop && !appsEnabled())
-            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -6299,6 +6456,8 @@
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
+    }else if(tab==='capture'){
+      renderCapture();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }
@@ -7292,8 +7451,9 @@
   // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
   const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
-    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens', 'capture'].includes(view)) return;
+    if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
+    if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
       openPage('manage'); desktopPanelSetup = view; render(); return;
     }

@@ -56,7 +56,7 @@ fiber.return = {memoizedProps: {className: 'x'}, return: top};
 const docHandlers = {};
 Object.assign(doc, {
   getElementById: id => doc.documentElement.all().find(e => e.id === id) || null,
-  querySelectorAll: sel => sel === 'body *' ? doc.body.all() : [],
+  querySelectorAll: sel => sel === 'body *' ? doc.body.all() : sel.includes('KeyTheme_') ? doc.steamKeys || [] : [],
   createElement: tag => new El(tag), createTextNode: t => { const e = new El('#text'); e.text = t; return e; },
   addEventListener: (t, f) => { (docHandlers[t] ||= []).push(f); }, removeEventListener() {},
 });
@@ -86,6 +86,16 @@ for (const step of steps) {
   } else if (step.look) {
     const k = key(step.look);
     out.push({label: k && k.textContent, off: k && k.cls.has('off'), on: k && k.cls.has('on')});
+  } else if (step.steam_box) {
+    const [left, top, right, bottom] = step.steam_box;
+    doc.steamKeys = [{closest: () => null, getBoundingClientRect: () => ({left, top, right, bottom, width: right - left, height: bottom - top})}];
+  } else if (step.bounds) {
+    const boxes = doc.documentElement.all().filter(e => e.dataset.key).map(e => {
+      const [l, t, w, h] = ['left', 'top', 'width', 'height'].map(n => parseFloat(e.style[n]));
+      return [l, t, l + w, t + h];
+    });
+    out.push({left: Math.min(...boxes.map(b => b[0])), top: Math.min(...boxes.map(b => b[1])),
+              right: Math.max(...boxes.map(b => b[2])), bottom: Math.max(...boxes.map(b => b[3]))});
   } else if (step.break) manager.broken = true;
 }
 console.log(JSON.stringify(out));
@@ -169,8 +179,8 @@ class PageTest(unittest.TestCase):
         self.assertEqual(out[0], {'result': {'active': True, 'layout': '60', 'mode': 'text'}, 'root': True, 'keys': 61})
         self.assertEqual(out[1]['typed'], ['h', 'I', ' ', 'Backspace', 'Enter', 'VKClose'])
         self.assertEqual(out[2]['label'], 'Search', "Enter says what Steam's field calls it")
-        self.assertTrue(out[3]['off'], 'Alt means nothing to a text field')
-        self.assertEqual(out[4]['typed'], ['VKPaste'], 'Ctrl+V pastes; Ctrl+A does nothing in a text field')
+        self.assertFalse(out[3]['off'], 'Alt works in a text field too')
+        self.assertEqual(out[4]['typed'], ['VKPaste', '\x1b[97;5u'], "Ctrl+V is Steam's paste; Ctrl+A goes on as a chord")
         self.assertEqual(out[5]['result'], {'active': True, 'unchanged': True})
         self.assertEqual(out[6], {'result': {'active': False, 'restored': True}, 'root': False, 'keys': 0})
 
@@ -181,11 +191,14 @@ class PageTest(unittest.TestCase):
         # Shift twice locks it; Fn lasts one key (q types 1 then q); Fn+h is Left.
         self.assertEqual(out[1]['typed'], ['A', 'B', 'c', '1', 'q', 'ArrowLeft'])
 
-    def test_text_mode_leaves_out_keys_a_field_has_no_use_for(self):
-        out = run_page([{'config': config_for('100')}, {'press': ['F5', 'Home', 'KP_7', 'KP_Add', 'KP_Enter', 'Up']},
-                        {'look': 'F5'}])
-        self.assertEqual(out[1]['typed'], ['7', '+', 'Enter', 'ArrowUp'])
-        self.assertTrue(out[2]['off'])
+    def test_text_mode_sends_every_key(self):
+        # Steam's names where it has them; the rest as the xterm sequences Steam sends its arrows as.
+        out = run_page([{'config': config_for('100')},
+                        {'press': ['F5', 'Home', 'Delete', 'PageDown', 'KP_7', 'KP_Add', 'KP_Enter', 'Up', 'Escape', 'AltL', 'x']},
+                        {'look': 'F5'}, {'look': 'SuperL'}, {'look': 'PrintScreen'}])
+        self.assertEqual(out[1]['typed'], ['\x1b[15~', '\x1b[H', '\x1b[3~', '\x1b[6~', '7', '+', 'Enter', 'ArrowUp', '\x1b',
+                                           '\x1b[120;3u'])
+        self.assertFalse(any(look['off'] for look in out[2:]), 'nothing is greyed out')
 
     def test_desktop_keys_round_trip_through_the_frames_decoder(self):
         out = run_page([{'config': config_for('100', 'desktop')},
@@ -203,6 +216,19 @@ class PageTest(unittest.TestCase):
                          [{'key': 't', 'mods': ['shift', 'ctrl']}, {'key': 'F4', 'mods': ['alt']},
                           {'key': 'Tab', 'mods': ['shift']}, {'key': '', 'mods': ['super']},
                           {'key': 'Left', 'mods': ['ctrl']}, {'text': ' '}])
+
+    def test_keys_stay_clear_of_the_grab_handle(self):
+        # Inside the area Steam's own keys take (SteamVR's grab handle is on the strip below them).
+        out = run_page([{'steam_box': [5, 6, 848, 238]}, {'config': config_for('75')}, {'bounds': True}])
+        box = out[1]
+        self.assertGreaterEqual(box['left'], 5)
+        self.assertGreaterEqual(box['top'], 6)
+        self.assertLessEqual(box['right'], 848.01)
+        self.assertLessEqual(box['bottom'], 238.01)
+        self.assertGreater(box['bottom'], 220, 'and uses it')
+        # Without Steam's keys to measure, the same strip is left free.
+        out = run_page([{'config': config_for('tkl')}, {'bounds': True}])
+        self.assertLessEqual(out[1]['bottom'], 238.01)
 
     def test_falls_back_to_steams_keyboard(self):
         config = config_for('75')

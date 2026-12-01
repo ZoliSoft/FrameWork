@@ -23,7 +23,7 @@ class VisorSettingsTest(unittest.TestCase):
         self.assertEqual(settings['edges'], {'side': 30, 'top': 20, 'bottom': 20})
         self.assertEqual(settings['look'], {'dwell_ms': 300, 'linger_ms': 1500, 'ring': 3, 'ring_show': 'moving'})
         self.assertEqual(set(settings['items']), {'bar', 'panel', 'clock', 'battery', 'diagnostics', 'system',
-                                                  'controllers', 'network', 'notifications'})
+                                                  'controllers', 'network', 'notifications', 'recording'})
         # The newer cards start off; each has the settings every module has.
         for card in ('diagnostics', 'system', 'controllers', 'network', 'notifications'):
             self.assertFalse(settings['items'][card]['on'])

@@ -27,7 +27,7 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
   window.FrameWorkUI.setView('panel');await flush();
   // The Panel's settings, in the Bracers' three tabs: Buttons, Fit and Behavior.
-  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Icons and Order'),'Panel settings recover too');
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Icons'),'Panel settings recover too');
   openTab(panel,'panel:fit');await flush();
   assert.ok(find(panel,e=>e.dataset?.fwGroup==='Docking'),'Docking is under Fit');
   openTab(panel,'panel:behavior');await flush();

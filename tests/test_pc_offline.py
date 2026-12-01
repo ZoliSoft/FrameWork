@@ -138,6 +138,8 @@ class OfflineStoreTests(unittest.TestCase):
                 ('set_module_enabled', {'module_id': 'screens', 'enabled': True}),
                 ('set_strip_item', {'item': 'clock', 'enabled': False}), ('set_strip_item', {'item': 'wifi', 'enabled': True}),
                 ('set_strip_hide_tray', {'enabled': False}), ('set_clock_size', {'size': 'large'}),
+                ('set_strip_order', {'kind': 'cards', 'order': ['clock']}),
+                ('set_strip_order', {'kind': 'cards', 'order': ['battery', 'clock']}),
                 ('set_panel_sides', {'nav_side': 'left'}), ('set_panel_sides', {'dock_side': 'right'}),
                 ('panel_action', {'action': 'stripPlace', 'place': 3}),
                 ('set_visor', {'changes': {'enabled': True}}),
@@ -146,7 +148,8 @@ class OfflineStoreTests(unittest.TestCase):
                 ('set_visor', {'changes': {'look': {'calibration': None}}})):
             self.assertTrue(store.queue(HOST, action, arg), action)
         for action, arg in (('set_vr_setting', {'name': 'multilink', 'value': True}), ('set_visor', {'changes': {}}),
-                            ('visor_unlock', {'on': True}), ('visor_calibrate', {'on': True}), ('set_module_enabled', {})):
+                            ('visor_unlock', {'on': True}), ('visor_calibrate', {'on': True}), ('set_module_enabled', {}),
+                            ('set_strip_order', {'kind': 'tabs', 'order': []})):
             self.assertFalse(queueable(action, arg), action)
         self.assertEqual([item['action'] for item in store.pending].count('set_module_enabled'), 2)
         self.assertEqual([item['action'] for item in store.pending].count('set_strip_item'), 2)
@@ -158,7 +161,8 @@ class OfflineStoreTests(unittest.TestCase):
         self.assertEqual(modules['cooling'], {'enabled': False, 'profile': 'stock', 'performance': 'stock'})
         self.assertTrue(modules['screens']['enabled'])
         self.assertEqual(modules['control_strip'], {'enabled': True, 'items': {'clock': False, 'wifi': True},
-                                                    'hide_tray': False, 'clock_size': 'large'})
+                                                    'hide_tray': False, 'clock_size': 'large', 'card_order': ['battery', 'clock']})
+        self.assertEqual([item['action'] for item in store.pending].count('set_strip_order'), 1, 'the latest order replaces')
         self.assertFalse(modules['dock_folders']['sound_enabled'])
         self.assertEqual((modules['dock_folders']['nav_side'], modules['dock_folders']['dock_side']), ('left', 'right'))
         self.assertEqual(shown['panel_state']['stripDock'], 3)

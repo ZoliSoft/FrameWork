@@ -705,9 +705,9 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     "the Frame's own eye tracking stays editable");
   stream.active = true; stream.links = 2;
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
-  assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Tweaks page only');
-  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
-  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'said at the top of every Tweaks tab');
+  assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Capture page only');
+  find(panel, el => el.attributes.get('aria-label') === 'Capture').fire('click'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'Desktop Capture is with the rest of Capture');
   openTab(panel,'tweaks:desktop');
   assert.equal(repairs, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
@@ -1132,7 +1132,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   // the bar's sizes under Bar → Fit.
   assert.ok(find(find(panel, el => el.dataset?.fwGroup === 'Text'), el => el.attributes.get('aria-label') === 'Text Size'));
   openTab(panel,'panel:buttons');
-  assert.ok(find(find(panel, el => el.dataset?.fwGroup === 'Icons and Order'), el => el.attributes.get('aria-label') === 'Icon Size'));
+  assert.ok(find(find(panel, el => el.dataset?.fwGroup === 'Icons'), el => el.attributes.get('aria-label') === 'Icon Size'));
   openTab(panel, 'manage:bar'); openTab(panel, 'bar:fit');
   const barGroup = find(panel, el => el.dataset?.fwGroup === 'Sizes');
   for (const label of ['Clock Size', 'Battery Size'])

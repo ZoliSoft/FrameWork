@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,7 +41,9 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('@DEFAULT_MONITOR@', command, "the Frame's sound")
         self.assertNotIn('@DEFAULT_SOURCE@', command)
         self.assertEqual(command[command.index('-b:v') + 1], '30M')
-        self.assertIn('+frag_keyframe+empty_moov+default_base_moof', command, 'playable if cut off')
+        self.assertIn('+frag_keyframe+default_base_moof', command, 'playable if cut off')
+        self.assertNotIn('empty_moov', ' '.join(command), "the header waits for the encoder's parameter sets")
+        self.assertIn('-shortest', command, 'the sound ends with the video')
         both = encoder_command({**settings, 'microphone': True, 'codec': 'h264', 'fps': 60, 'quality': 'low'}, 'f', 't')
         self.assertIn('h264_v4l2m2m', both)
         self.assertIn('[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]', both)
@@ -130,12 +133,19 @@ class PcCopyTest(unittest.TestCase):
             self.assertEqual(pending(str(frame), set(copier.sent), 'FrameWork_3.mp4'), [])
 
 
+# An ffmpeg that does not end with the FIFO (with the Frame's sound, the real one does, through
+# -shortest): it only finishes when interrupted, which the recorder does after a moment.
 FAKE_FFMPEG = r'''#!/usr/bin/env python3
-import sys
+import sys, time
 args = sys.argv[1:]
 fifo = args[args.index('-i') + 1]
 with open(fifo, 'rb') as source:
     data = source.read()
+try:
+    while 'pulse' in args:
+        time.sleep(0.05)
+except KeyboardInterrupt:
+    pass
 with open(args[-1], 'wb') as out:
     out.write(b'MP4' + data)
 '''
@@ -182,9 +192,16 @@ class RecorderTest(unittest.TestCase):
                 self.assertFalse(room['on'], 'Block Passthrough: the room went off')
                 self.assertEqual(recorder.status()['file'], name)
                 await asyncio.sleep(0.1)
-                last = await recorder.stop()
-                self.assertEqual(last, name)
+                began = time.monotonic()
+                self.assertEqual(await recorder.toggle(), name, 'Stop answers at once')
+                self.assertLess(time.monotonic() - began, 0.5)
+                self.assertEqual((recorder.status()['recording'], recorder.status()['stopping']), (False, True),
+                                 'the buttons show stopped while the file is finished')
+                self.assertEqual(await recorder.toggle(), name, 'a second press does not start another')
+                await recorder.stopper
+                self.assertLess(time.monotonic() - began, 4, 'the sound does not hold it up')
                 self.assertFalse(recorder.recording())
+                self.assertEqual(recorder.last, name)
                 return name
 
             path = os.environ['PATH']
@@ -200,7 +217,73 @@ class RecorderTest(unittest.TestCase):
             self.assertEqual(kinds, ['capture_veil', 'capture_start', 'capture_stop', 'capture_veil'])
             self.assertEqual(sent[0], {'type': 'capture_veil', 'panel': False, 'bracers': True, 'visor': False})
             self.assertEqual(sent[1]['width'], 1920)
+            self.assertFalse(sent[1]['blank'], 'the room went off, so the view goes in')
             self.assertFalse(any(sent[-1][k] for k in ('panel', 'bracers', 'visor')), 'everything shown again')
+
+
+    def test_room_that_will_not_go_off_is_blacked_out(self):
+        """Block Passthrough when SteamVR keeps the room on: black frames until it is really gone."""
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / 'bin').mkdir()
+            ffmpeg = folder / 'bin' / 'ffmpeg'
+            ffmpeg.write_text(FAKE_FFMPEG)
+            ffmpeg.chmod(0o755)
+            sent, room, asked = [], {'on': True}, []
+
+            class Overlay:
+                writer = None
+
+                async def send(self, message):
+                    sent.append(message)
+                    if message['type'] == 'capture_start':
+                        self.writer = await asyncio.to_thread(open, message['fifo'], 'wb')
+                    elif message['type'] == 'capture_stop' and self.writer:
+                        self.writer.close()
+
+            class Controls:
+                async def room_view_now(self):
+                    if room['on'] is None:
+                        raise ValueError('SteamVR did not say')
+                    return room['on']
+
+                async def passthrough(self, on):
+                    asked.append(on)   # sent, but SteamVR does not do it
+
+            capture = {'enabled': True, 'recording': {'folder': str(folder / 'Recordings')}}
+            app = SimpleNamespace(store=SimpleNamespace(state={'modules': {'capture': capture}}), overlay=Overlay(),
+                                  controls=Controls(), module_enabled=lambda name: True, content_root=lambda: str(folder),
+                                  recording_changed=lambda: None, recording_saved=lambda path: None)
+
+            def blanks():
+                return [m['on'] for m in sent if m['type'] == 'capture_blank']
+
+            async def scenario():
+                recorder = Recorder(app)
+                await recorder.start()
+                start = next(m for m in sent if m['type'] == 'capture_start')
+                self.assertTrue(start['blank'], 'starts black while the room shows')
+                room['on'] = False
+                await asyncio.sleep(0.8)
+                self.assertEqual(blanks(), [False], 'the view goes in once the room is gone')
+                room['on'] = True
+                await asyncio.sleep(0.8)
+                self.assertEqual(blanks(), [False, True], 'black again as soon as the room is back')
+                room['on'] = None
+                await asyncio.sleep(0.8)
+                self.assertEqual(blanks(), [False, True], 'still black while SteamVR cannot say')
+                await recorder.stop()
+                self.assertFalse(recorder.blanked)
+
+            path = os.environ['PATH']
+            os.environ['PATH'] = str(folder / 'bin') + os.pathsep + path
+            try:
+                asyncio.run(scenario())
+            finally:
+                os.environ['PATH'] = path
+            self.assertGreaterEqual(len(asked), 2)
+            self.assertEqual(set(asked[:-1]), {False}, 'asked off while recording')
+            self.assertIs(asked[-1], True, 'and the room put back after')
 
 
 if __name__ == '__main__':

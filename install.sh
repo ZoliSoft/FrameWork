@@ -143,7 +143,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.2'
+VERSION='v1.1.3-beta.1'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -223,7 +223,8 @@ mkdir -p "$STAGE/native/gaze"
 cp "$SOURCE_DIR/native/gaze/"*.json "$STAGE/native/gaze/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
-   "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
+   "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$SOURCE_DIR/tools/repair_recording.py" \
+   "$STAGE/tools/"
 if [[ "$NATIVE_REUSE" == 1 ]]; then
   stage 'Reusing the native helpers (unchanged since the installed release)'
   while read -r binary; do

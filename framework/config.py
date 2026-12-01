@@ -26,6 +26,20 @@ MAX_MEMBERS = 64
 CLOCK_SIZES = ('small', 'medium', 'large')
 STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
                'notifications', 'battery', 'record')
+# The Command Bar's items in two arrangeable lists (Settings → Bar → Buttons): the cards on its top
+# edge (the clock's and battery's tabs, first at the left) and its buttons, left to right.
+STRIP_CARDS = ('clock', 'battery')
+STRIP_BUTTONS = ('wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications')
+STRIP_ORDERS = {'card_order': STRIP_CARDS, 'button_order': STRIP_BUTTONS}
+
+
+def validate_strip_order(order, known):
+    """A saved card or button order: each known item at most once (ones added later are placed in
+    their default places, as the pages do)."""
+    if not isinstance(order, list) or any(not isinstance(i, str) for i in order) or len(set(order)) != len(order) or \
+            not set(order) <= set(known):
+        raise ValueError('Choose each Command Bar item once')
+    return order
 MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks')
 # Pages added since a saved module order was made: a saved order may leave them out, and gets them
 # placed (before the page named) when the settings load.
@@ -159,7 +173,11 @@ def validate(data):
         raise ValueError('Invalid or duplicate theme')
     strip = mods.get('control_strip', {'enabled': True, 'collapsed': False})  # Older layouts predate it.
     items = strip.get('items', {}) if isinstance(strip, dict) else None
-    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray', 'items', 'clock_size', 'battery_size'} or
+    for key, known in STRIP_ORDERS.items():
+        if isinstance(strip, dict) and key in strip:
+            validate_strip_order(strip[key], known)
+    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray', 'items', 'clock_size', 'battery_size',
+                                                     *STRIP_ORDERS} or
             strip.get('clock_size', 'small') not in CLOCK_SIZES or strip.get('battery_size', 'small') not in CLOCK_SIZES or
             not isinstance(strip.get('enabled'), bool) or not isinstance(strip.get('collapsed', False), bool) or
             not isinstance(strip.get('hide_tray', True), bool) or

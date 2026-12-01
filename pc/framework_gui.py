@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_CAPTURE, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
                            TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
@@ -124,7 +124,12 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._waiting_to_show = False
         self.utility_processes = set()
         # The folders the Files panes show: the transfer folders until another is opened.
-        self.pc_browse = self.pc_folder
+        # Files opens in this PC's FrameWork folder (Documents/FrameWork, or the Root Folder chosen).
+        self.pc_browse = str(Path(self.pc_content_root).expanduser())
+        try:
+            Path(self.pc_browse).mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError:
+            self.pc_browse = self.pc_folder
         self.frame_browse = None
         self._pc_folder_pending = None
         self._frame_folder_pending = None
@@ -266,9 +271,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._paint_preview_handle()
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
         self.tweaks_surface = QWidget()
-        self.capture_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
-                 TAB_CAPTURE: self.capture_surface, TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
+                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
                  TAB_ABOUT: self._about_page()}
         # In the user's order; dragging a tab moves it, and the order is kept for the next start.
         self.tab_pages = {}

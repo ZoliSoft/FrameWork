@@ -112,6 +112,19 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, 'Invalid Command Bar item'):
                 await self.app.rpc('main', {'action': 'set_strip_item', 'arg': bad})
 
+    async def test_cards_and_buttons_keep_their_order(self):
+        from framework.config import validate
+        state = await self.app.rpc('main', {'action': 'set_strip_order', 'arg': {'kind': 'cards', 'order': ['battery', 'clock']}})
+        state = await self.app.rpc('main', {'action': 'set_strip_order',
+                                            'arg': {'kind': 'buttons', 'order': ['notifications', 'wifi', 'record']}})
+        strip = state['config']['modules']['control_strip']
+        self.assertEqual((strip['card_order'], strip['button_order']), (['battery', 'clock'], ['notifications', 'wifi', 'record']))
+        validate(self.app.store.state)
+        for bad in ({'kind': 'cards', 'order': ['clock', 'clock']}, {'kind': 'cards', 'order': ['wifi']},
+                    {'kind': 'buttons', 'order': 'wifi'}, {'kind': 'tabs', 'order': []}):
+            with self.assertRaises(ValueError, msg=bad):
+                await self.app.rpc('main', {'action': 'set_strip_order', 'arg': bad})
+
     async def test_stop_streaming_needs_confirmation_and_presses_steams_button(self):
         from unittest.mock import patch
         with self.assertRaisesRegex(ValueError, 'Confirm'):
