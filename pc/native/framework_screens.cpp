@@ -881,9 +881,9 @@ int main(int argc,char **argv) {
             // Docking by hand: let go of a monitor with the holding hand at the other wrist, and it
             // docks on that arm's Bracer (a buzz says it will). Linked monitors stay in the room.
             const auto holding=m->arranger->holder();
-            const bool near=moving && group.size()<=1 && !bracerBeside(holding,devicePoses).isEmpty();
-            if(near && !m->dockHint)system->TriggerHapticPulse(holding,0,2500);
-            m->dockHint=near;
+            const bool atWrist=moving && group.size()<=1 && !bracerBeside(holding,devicePoses).isEmpty();
+            if(atWrist && !m->dockHint)system->TriggerHapticPulse(holding,0,2500);
+            m->dockHint=atWrist;
             if(moving && m->arranger->released() && group.size()<=1){
               const QString arm=bracerBeside(m->arranger->releasedBy(),devicePoses);
               if(!arm.isEmpty() && m->settings.mount!=arm)setMount(*m,arm,now);
