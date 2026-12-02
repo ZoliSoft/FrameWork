@@ -126,11 +126,12 @@ class PcGuiTests(unittest.TestCase):
         main, threads, replies = threading.get_ident(), [], []
         fake = QObject()   # the window
 
-        def wait():
+        def wait(count):
+            # By count: the worker may not have started (and logged its thread) yet.
             deadline = time.monotonic() + 5
-            while len(replies) < len(threads) and time.monotonic() < deadline:
+            while len(replies) < count and time.monotonic() < deadline:
                 app.processEvents()
-            self.assertEqual(len(replies), len(threads))
+            self.assertEqual((len(replies), len(threads)), (count, count))
 
         def read():
             threads.append(threading.get_ident())
@@ -142,9 +143,9 @@ class PcGuiTests(unittest.TestCase):
         reply = lambda value, error: replies.append((value, error, threading.get_ident()))  # noqa: E731
         with patch.object(desktop_layout, 'read', side_effect=read), patch.object(desktop_layout, 'arrange', side_effect=arrange):
             Window.desktop_arrangement(fake, 'pc_desktop_layout', {}, reply)
-            wait()
+            wait(1)
             Window.desktop_arrangement(fake, 'pc_desktop_arrange', {'displays': []}, reply)
-            wait()
+            wait(2)
         self.assertEqual(replies[0][:2], ({'available': True, 'displays': []}, None))
         self.assertEqual(replies[1][:2], (None, 'Displays cannot overlap'))
         self.assertNotIn(main, threads, 'the work runs off the window thread')
