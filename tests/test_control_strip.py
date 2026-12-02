@@ -267,17 +267,9 @@ class RadioScriptTests(unittest.TestCase):
 const calls = [];
 const network = {m_bWifiEnabled: true, SetWifiEnabled() {}};
 const system = {AirplaneModeEnabled: {Value: false}, SetAirplaneMode() {}};
-const modules = {
-  1: {src: 'SetWifiEnabled(Re){SteamClient.System.Network.SetWifiEnabled(Re)}', exports: {OQ: {Get: () => network}}},
-  2: {src: 'get AirplaneModeEnabled(){return 1}', exports: {mG: {Get: () => system}}},
-  3: {src: 'nothing', exports: {}}};
-const req = id => modules[id].exports;
-req.m = Object.fromEntries(Object.entries(modules).map(([id, m]) => [id, {toString: () => m.src}]));
-const window = {webpackChunksteamui: {push([, , init]) { init(req); }}};
+const window = {__fwSteam: {network, system}};
 const SteamClient = {System: {SetAirplaneMode: v => calls.push(['airplane', v]),
   Network: {SetWifiEnabled: v => calls.push(['wifi', v])}}};
-Function.prototype.toString = new Proxy(Function.prototype.toString, {apply(target, self, args) {
-  return self && typeof self === 'object' ? self.toString() : Reflect.apply(target, self, args); }});
 const out = [eval(%s), eval(%s), eval(%s)];
 console.log(JSON.stringify({out, calls}));
 """ % (json.dumps(radios.STATE), json.dumps(radios.SET % ('false', '"wifi"')), json.dumps(radios.SET % ('true', '"airplane"')))

@@ -10,7 +10,7 @@ from .screen_docking import validate_dock
 from .panel_edits import MAX_FOLDERS, MAX_MEMBERS  # noqa: F401 (also imported from here)
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .keyboard_theme import validate_keyboard
-from .recorder import validate_capture
+from .recorder import RETIRED as RETIRED_RECORDING, validate_capture
 from .visor import validate_visor
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
@@ -264,6 +264,10 @@ class Store:
                 value['modules'].setdefault('devices', {'enabled': True})
                 value['modules'].setdefault('screens', {'enabled':True})
                 value['modules'].setdefault('capture', {'enabled': True})
+                recording = value['modules']['capture'].get('recording')
+                if isinstance(recording, dict):
+                    for key in RETIRED_RECORDING:
+                        recording.pop(key, None)
                 if 'module_order' in value['modules']['dock_folders']:
                     dock['module_order']=complete_module_order(dock['module_order'])
                 value['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})

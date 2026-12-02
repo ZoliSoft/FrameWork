@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.6
+**Current branch** · v1.1.3-beta.7
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -30,7 +30,7 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 
 - **Customization** Pick a built-in theme like Classic, Ember or HEV, or edit your own. The theme can carry over to Steam’s own menus, the SteamVR keyboard and the passthrough tint, and you can set custom startup videos or a splash image - likely more to come.
 - **FrameWork Keyboard** I swapped Steam’s VR keyboard for my own. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
-- **Capture** Record what you see in the headset, with the Frame’s sound and your mic if you want it, from the Capture module, the Command Bar or a Bracer button. **Block Passthrough while Recording** keeps your room out of it, you can hide the Panel, Bracers or Visor while recording, and finished recordings can copy over to your PC. Screenshots have their own tab, and each part has its own switch.
+- **Capture** Record what you see in the headset, with the Frame’s sound and your mic if you want it, from the Capture module, the Command Bar or a Bracer button. **Block Passthrough while Recording** keeps your room out of it, and finished recordings can copy over to your PC. Screenshots have their own tab, and each part has its own switch.
 - **Controls** Map presses of the aux button, controller knocks and headset taps to actions. Calibrate knocks in the module before using them, and add your own commands for anything that isn't built in.
 - **Devices** Lets you check device connections and manage Bluetooth devices.
 - **Diagnostics** An area to review temperatures, fan readings, performance and conflicts in a single pane.

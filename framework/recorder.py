@@ -30,7 +30,11 @@ QUALITIES = {'high': 30, 'medium': 18, 'low': 10}  # Mbit/s at 30 fps (60 fps ge
 CODECS = {'hevc': 'hevc_v4l2m2m', 'h264': 'h264_v4l2m2m'}
 FRAME_RATES = (30, 60)
 DEFAULTS = {'fps': 30, 'quality': 'high', 'codec': 'hevc', 'audio': True, 'microphone': False, 'to_pc': False,
-            'block_passthrough': True, 'hide_panel': False, 'hide_bracers': False, 'hide_visor': False, 'folder': ''}
+            'block_passthrough': True, 'folder': ''}
+# Hide while Recording (v1.1.3-beta.2 to beta.6) is gone: it hid the Panel, Bracers and Visor from the
+# wearer too, and they are needed while recording. Saved settings with these keys still load; the
+# keys are dropped (config.Store._load, change_recording).
+RETIRED = ('hide_panel', 'hide_bracers', 'hide_visor')
 MIN_FREE = 2 * 1024 ** 3      # to start
 STOP_FREE = 1024 ** 3         # stops by itself below this
 CHECK_SECONDS = 2
@@ -79,6 +83,8 @@ def validate_capture(capture):
             any(type(capture.get(key, True)) is not bool for key in ('enabled', *PARTS)):
         raise ValueError('Invalid Capture settings')
     recording = capture.get('recording', {})
+    if isinstance(recording, dict):
+        recording = {key: value for key, value in recording.items() if key not in RETIRED}
     if not isinstance(recording, dict) or set(recording) - set(DEFAULTS):
         raise ValueError('Invalid recording settings')
     merged = {**DEFAULTS, **recording}
@@ -88,7 +94,7 @@ def validate_capture(capture):
         raise ValueError('Choose a recording quality')
     if merged['codec'] not in CODECS:
         raise ValueError('Choose H.265 or H.264')
-    for name in ('audio', 'microphone', 'to_pc', 'block_passthrough', 'hide_panel', 'hide_bracers', 'hide_visor'):
+    for name in ('audio', 'microphone', 'to_pc', 'block_passthrough'):
         if type(merged[name]) is not bool:
             raise ValueError('Invalid recording switch')
     folder = merged['folder']
@@ -102,7 +108,8 @@ def change_recording(capture, changes):
     if not isinstance(changes, dict) or not changes or set(changes) - set(DEFAULTS):
         raise ValueError('Choose a recording setting to change')
     out = copy.deepcopy(capture if isinstance(capture, dict) else {'enabled': True})
-    out['recording'] = {**(out.get('recording') or {}), **changes}
+    out['recording'] = {key: value for key, value in {**(out.get('recording') or {}), **changes}.items()
+                        if key not in RETIRED}
     if isinstance(out['recording'].get('folder'), str):
         out['recording']['folder'] = out['recording']['folder'].strip().rstrip('/')
     validate_capture(out)
@@ -235,9 +242,7 @@ class Recorder:
         return self.room_guard is not None
 
     async def _cover(self, settings):
-        """Hides what the settings say: the room (Block Passthrough), and FrameWork's surfaces."""
-        await self.app.overlay.send({'type': 'capture_veil', 'panel': settings['hide_panel'],
-                                     'bracers': settings['hide_bracers'], 'visor': settings['hide_visor']})
+        """Keeps the room out of the recording when Block Passthrough is on."""
         self.blocked_room = None
         self.blanked = False
         if settings['block_passthrough']:
@@ -303,10 +308,6 @@ class Recorder:
     async def _uncover(self):
         self.blanked = False
         await self._unguard_room()
-        try:
-            await self.app.overlay.send({'type': 'capture_veil', 'panel': False, 'bracers': False, 'visor': False})
-        except (OSError, ConnectionError, RuntimeError) as exc:
-            LOG.debug('Recording: veil not lifted: %s', exc)
         if self.blocked_room:
             self.blocked_room = None
             try:

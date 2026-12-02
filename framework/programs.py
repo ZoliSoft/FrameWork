@@ -46,29 +46,9 @@ FRAME_ACTION = """(() => {
   if (!close) {
     // Select the tab the way Steam's own taskbar does; FocusMainPanel only raises the
     // frame's panel and does not change the selected tab for program windows.
-    const steamVR = (() => {
-      if (window.__fwSteamVR) return window.__fwSteamVR;
-      const chunks = window.webpackChunksteamui;
-      if (!chunks || !frame.tab || frame.tab.tab_id === undefined) return null;
-      let req = null;
-      try { chunks.push([[Symbol('framework')], {}, r => { req = r; }]); } catch (e) { return null; }
-      // The module cache is not exposed, so find the VR gamepad UI messenger by its source;
-      // the taskbar has already loaded it, so requiring it returns the live instance.
-      for (const id of Object.keys((req && req.m) || {})) {
-        let exports;
-        try {
-          if (!Function.prototype.toString.call(req.m[id]).includes('m_SteamVR_ClientMethods')) continue;
-          exports = req(id);
-        } catch (e) { continue; }
-        for (const value of Object.values(exports || {})) {
-          try {
-            if (value && value.SteamVR && typeof value.SteamVR.DashboardTabClicked === 'function')
-              return (window.__fwSteamVR = value.SteamVR);
-          } catch (e) {}
-        }
-      }
-      return null;
-    })();
+    // Steam's SteamVR bridge, once something has looked for Steam's stores (see steam_modules;
+    // the Command Bar's radios do as soon as it shows). Until then the panel is raised directly.
+    const steamVR = (frame.tab && frame.tab.tab_id !== undefined && window.__fwSteam && window.__fwSteam.vr) || null;
     if (steamVR) {
       steamVR.DashboardTabClicked({tab_id: frame.tab.tab_id}).catch(() => frame.FocusMainPanel());
     } else {

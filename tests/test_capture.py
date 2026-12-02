@@ -25,10 +25,15 @@ class SettingsTest(unittest.TestCase):
         settings = recording_settings(None)
         self.assertEqual((settings['fps'], settings['codec'], settings['block_passthrough'], settings['to_pc']),
                          (30, 'hevc', True, False), 'the room stays out by default')
-        capture = change_recording({'enabled': True}, {'fps': 60, 'hide_visor': True, 'folder': '~/Videos/VR/'})
-        self.assertEqual(capture['recording'], {'fps': 60, 'hide_visor': True, 'folder': '~/Videos/VR'})
+        capture = change_recording({'enabled': True}, {'fps': 60, 'folder': '~/Videos/VR/'})
+        self.assertEqual(capture['recording'], {'fps': 60, 'folder': '~/Videos/VR'})
+        # Hide while Recording is gone (beta.7): saved settings with its switches still load and
+        # lose them on the next change; it cannot be switched on again.
+        old = {'enabled': True, 'recording': {'fps': 60, 'hide_panel': True, 'hide_bracers': False, 'hide_visor': True}}
+        validate_capture(old)
+        self.assertEqual(change_recording(old, {'audio': False})['recording'], {'fps': 60, 'audio': False})
         for bad in ({'fps': 45}, {'quality': 'ultra'}, {'codec': 'av1'}, {'audio': 'yes'}, {'folder': 'Videos'},
-                    {'folder': '~/../etc'}, {'colour': 'red'}):
+                    {'folder': '~/../etc'}, {'colour': 'red'}, {'hide_visor': True}):
             with self.assertRaises(ValueError, msg=bad):
                 change_recording({'enabled': True}, bad)
         with self.assertRaises(ValueError):
@@ -204,7 +209,7 @@ class RecorderTest(unittest.TestCase):
                 async def passthrough(self, on):
                     room['on'] = on
 
-            capture = {'enabled': True, 'recording': {'folder': str(folder / 'Recordings'), 'hide_bracers': True}}
+            capture = {'enabled': True, 'recording': {'folder': str(folder / 'Recordings')}}
             app = SimpleNamespace(store=SimpleNamespace(state={'modules': {'capture': capture}}), overlay=Overlay(),
                                   controls=Controls(), module_enabled=lambda name: True, content_root=lambda: str(folder),
                                   recording_changed=lambda: None, recording_saved=saved.append)
@@ -238,13 +243,11 @@ class RecorderTest(unittest.TestCase):
             self.assertTrue(room['on'], 'the room comes back after')
             self.assertEqual(saved, [folder / 'Recordings' / name])
             kinds = [message['type'] for message in sent]
-            self.assertEqual(kinds, ['capture_veil', 'capture_start', 'capture_stop', 'capture_veil'])
-            self.assertEqual(sent[0], {'type': 'capture_veil', 'panel': False, 'bracers': True, 'visor': False})
-            self.assertEqual(sent[1]['width'], 1920)
-            self.assertTrue(sent[1]['blank'], 'black while the room fades out')
-            self.assertEqual(sent[1]['delay'], 12, 'frames wait 0.4 s, so a blank covers them too')
+            self.assertEqual(kinds, ['capture_start', 'capture_stop'], 'nothing of FrameWork is hidden while recording')
+            self.assertEqual(sent[0]['width'], 1920)
+            self.assertTrue(sent[0]['blank'], 'black while the room fades out')
+            self.assertEqual(sent[0]['delay'], 12, 'frames wait 0.4 s, so a blank covers them too')
             self.assertEqual(FakeGuard.released, 1, "SteamVR's own switch given back")
-            self.assertFalse(any(sent[-1][k] for k in ('panel', 'bracers', 'visor')), 'everything shown again')
 
 
     def test_room_that_will_not_go_off_is_blacked_out(self):

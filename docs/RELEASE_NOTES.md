@@ -1,3 +1,14 @@
+# FrameWork v1.1.3-beta.7 (beta) · Wi-Fi, airplane mode and Bluetooth work again
+
+- **Wi-Fi, Airplane Mode and Bluetooth work again** on the Command Bar, after the latest Steam
+  update broke them. Steam rebuilt its interface in a way that hid the settings FrameWork reads
+  and changes. FrameWork now finds them a different way, once each time Steam starts. The same
+  fix brings back Devices' Bluetooth list and pairing, Steam's notifications, owned startup
+  movies, and choosing a launched app's tab from the Command Bar.
+- **Hide while Recording is gone.** Hiding the Panel, Bracers or Visor while recording also took
+  them away from you, so you couldn't use them mid-recording, and it didn't work reliably. They
+  now stay up while you record. **Block Passthrough while Recording** still keeps your room out.
+
 # FrameWork v1.1.3-beta.6 (beta) · No more pointer stutter, polish before release
 
 - **The pointer doesn't stutter any more.** While you recorded, copied a recording to the PC or

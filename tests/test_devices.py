@@ -11,8 +11,8 @@ from framework import devices
 from framework.config import Store
 from framework.server import FrameWork
 
-# A fake Steam UI: webpack modules for the Bluetooth service, its discovery store, and the
-# client-settings writer, found by what their source does.
+# A fake Steam UI: the Bluetooth service, its discovery store, Steam Input's controller list and
+# the client-settings writer, as steam_modules leaves them once found.
 FAKE_STEAM = r"""
 const calls = [];
 const service = {
@@ -29,24 +29,12 @@ let released = 0;
 const store = {RequestDiscovery: () => (calls.push(['RequestDiscovery']), () => { released++; })};
 function setSetting(name, value) { calls.push(['SetSetting', name, value]); return 'SteamClient.Settings.SetSetting(' }
 function reply(body, ok = true) { return {BSuccess: () => ok, GetEResult: () => 2, Body: () => ({toObject: () => body})}; }
-const modules = {
-  10: {src: '"BluetoothManager.GetState#1" RegisterForNotifyStateChanged', exports: {RF: service}},
-  20: {src: 'RequestDiscovery(){', exports: {Y4: store}},
-  30: {src: 'SteamClient.Settings.SetSetting( clientSettings', exports: {qt: setSetting, other: 1}},
-  40: {src: 'unrelated', exports: {}},
-  50: {src: '"SteamInputManager.GetControllerList#1"', exports: {f_: {
+const input = {
     RegisterForNotifyControllerListChanged() {},
     GetControllerList: async () => reply({controllers: [{controller_index: 0, name: 'Steam Frame Controllers',
-      serial_number: 'SteamFrameVirtual', battery_level: 90, is_charging: false, is_bluetooth: false, mac_addr: []}]})}}},
-};
-const req = id => modules[id].exports;
-req.m = Object.fromEntries(Object.entries(modules).map(([id, m]) => [id, {toString: () => m.src}]));
+      serial_number: 'SteamFrameVirtual', battery_level: 90, is_charging: false, is_bluetooth: false, mac_addr: []}]})};
 const timers = [];
-const window = {webpackChunksteamui: {push([, , init]) { init(req); }}};
-Function.prototype.toString = new Proxy(Function.prototype.toString, {apply(target, self, args) {
-  return self && self.toString !== Function.prototype.toString && typeof self === 'object' ? self.toString()
-    : Reflect.apply(target, self, args);
-}});
+const window = {__fwSteam: {bluetooth: service, btStore: store, input, setSetting}};
 """
 
 

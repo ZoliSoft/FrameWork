@@ -4458,7 +4458,7 @@
   // Capture: two parts, each switched on its own and with its own tab (one on: its tab opens).
   function renderCapture(){
     const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
-      block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
+      block_passthrough:true,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;captureCopyElement=null;
     leadGroup('Capture',()=>{
@@ -4492,13 +4492,6 @@
     group('Privacy',()=>{
       switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
         {hint:'Passthrough stays off until you stop, and your room never shows in a recording.'});
-    });
-    // SteamVR's view has every layer: what is hidden from the recording is hidden from the wearer too.
-    group('Hide while Recording',()=>{
-      const hint='Enable to hide this feature while recording.';
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{hint});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{hint});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{hint});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';

@@ -581,11 +581,7 @@ int main(int argc, char **argv) {
   // the panel and the Command Bar are put away like `stowed`, a free bar too, until the FrameWork
   // button lifts it.
   bool covered = false, coverLifted = false;
-  // Recording with the Panel and Command Bar left out (Capture): hidden like over the PC's tabs,
-  // until the FrameWork button brings them back on purpose.
-  bool veilPanel = false;
-  auto coverHides = [&]() { return (veilPanel && !coverLifted) ||
-                                   (covered && !coverLifted && !panelPose.monitorRequested() && !barMonitorOn && !barSteamOn); };
+  auto coverHides = [&]() { return covered && !coverLifted && !panelPose.monitorRequested() && !barMonitorOn && !barSteamOn; };
   auto independentBar=[&](){return stripDetached;};
   auto barAvailable=[&](){return barBinding.available(barMonitorFresh(),!barSteamOn || panelPose.steamSpan()>0);};
   QPoint lastMouse(300, 360);
@@ -1108,7 +1104,7 @@ int main(int argc, char **argv) {
   };
   auto setOpen = [&](bool next) {
     if (next && !open) {
-      coverLifted = covered || veilPanel;  // opened on purpose over the PC's tabs (or while recording): shown
+      coverLifted = covered;  // opened on purpose over the PC's tabs: shown
       panelPose.placeFromSaved();
       // A detached Bar already has a world pose this session. Reopening the
       // Panel must not replace that pose with its clamped gaze-relative save.
@@ -1508,14 +1504,6 @@ int main(int argc, char **argv) {
       }else if(type=="capture_blank"){
         // Block Passthrough while the room still shows: black frames until it is gone.
         recorder.setBlank(object.value("on").toBool());
-      }else if(type=="capture_veil"){
-        // Left out of the recording: hidden from the wearer too (SteamVR's view has every layer).
-        const bool panelNow=object.value("panel").toBool();
-        if(panelNow && !veilPanel)coverLifted=false;
-        if(!panelNow && veilPanel && !covered)coverLifted=false;
-        veilPanel=panelNow;
-        wrist.veiled=secondaryWrist.veiled=object.value("bracers").toBool();
-        visor.veiled=object.value("visor").toBool();
       }else if(type=="monitor_watch")monitorWatch=object.value("on").toBool();
       else if(type=="monitor_dock") {
         const bool requested=object.value("requested").toBool();
@@ -2820,8 +2808,7 @@ int main(int argc, char **argv) {
         if(!independentBar())endGrabs();
         if (shown) { overlay->HideOverlay(handle); shown = false; }
         if (!independentBar() && (stripDock >= 0 || !stripDetached || coverHides())) hideStrip();
-        sendLine(QJsonObject{{"type", "log"}, {"text", veilPanel && coverHides() ? "Panel and Command Bar left out of the recording" :
-                                                  coverHides() ? "Panel and Command Bar hidden over the PC's tabs" :
+        sendLine(QJsonObject{{"type", "log"}, {"text", coverHides() ? "Panel and Command Bar hidden over the PC's tabs" :
                                                                   "Docked panel hidden: its window closed"}});
       }
       previousImageHash.clear(); previousStripHash.clear();
