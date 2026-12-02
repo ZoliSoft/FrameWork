@@ -18,7 +18,7 @@ from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
-from .cooling import MAX_PWM, PROFILES, controller_state
+from .cooling import MAX_PWM, PROFILES, controller_current, controller_state
 from . import audio
 from .conflicts import scan as scan_conflicts
 from .incidents import Recorder as IncidentRecorder
@@ -447,6 +447,8 @@ class FrameWork(*MIXINS):
             'framework_controller': framework_controller,
             'controller_mode': controller.get('mode') if framework_controller else None,
             'controller_detail': controller.get('detail') if framework_controller else '',
+            # False: it runs an older release's code until FrameWork is installed with the Frame password.
+            'controller_current': await asyncio.to_thread(controller_current) if framework_controller else None,
             # The standalone performance profile the root controller has applied (None: not installed).
             'performance': controller.get('performance') if framework_controller else None,
             'override_present': override,

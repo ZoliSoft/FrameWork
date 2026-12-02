@@ -7,7 +7,7 @@ import tempfile
 import time
 import uuid
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
@@ -102,6 +102,15 @@ class FrameInstallDialog(QDialog):
                                       'the Frame cannot rebuild the native panel, nothing is changed.')
         if self.reinstall:
             layout.addWidget(self.clean_install)
+        # Optional: the Cooling controller runs as root, so installing it needs sudo once. Kept only
+        # in this field until the install step sends it (inside the ssh script), then cleared.
+        self.frame_password = QLineEdit(placeholderText='Frame password, for Cooling (optional)')
+        self.frame_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.frame_password.setAccessibleName('Frame password, for the Cooling controller')
+        self.frame_password.setToolTip('Installs the Cooling controller for fan and performance profiles. '
+                                       'Leave it empty to keep stock fan control.')
+        if self.frame_target and not update_tag:
+            layout.addWidget(self.frame_password)
         self.state = QLabel('Starting update…' if self.one_step else 'Run the readiness check before installing.',
                             objectName='muted')
         self.state.setWordWrap(True)
@@ -374,7 +383,15 @@ class FrameInstallDialog(QDialog):
         self.clean_install.setEnabled(False)
         self._step(5, ('Reinstalling FrameWork on the Frame (clean)…' if clean else 'Reinstalling FrameWork on the Frame…')
                    if self.reinstall else 'Installing FrameWork on the Frame…')
-        self._ssh(installation_script(self.archive, clean=clean), self._installed, timeout=360000, live=True)
+        password = self.frame_password.text()
+        self.frame_password.clear()
+        try:
+            script = installation_script(self.archive, clean=clean, password=password)
+        except ValueError as exc:
+            self._done(str(exc))
+            self.check_button.setEnabled(True)
+            return
+        self._ssh(script, self._installed, timeout=360000, live=True)
 
     def _installed(self):
         self.archive_uploaded = False

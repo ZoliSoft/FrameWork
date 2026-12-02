@@ -108,6 +108,11 @@
       switchSetting('Knocks', conf.knocks.enabled, on => controlsChange(['knocks', 'enabled'], on),
         {hint:'Knock a controller on something, twice or three times.'});
       if (!conf.knocks.enabled) return;
+      // The helper's own check, when knocks can't hear a controller (framework_input checkKnockSense).
+      const deaf = {no_controllers:'No controllers are connected.', no_roles:'SteamVR hasn’t given the controllers a hand yet.',
+        no_poses:'SteamVR isn’t sending the controllers’ positions, so knocks can’t be heard.',
+        no_right:'SteamVR isn’t sending the right controller’s position.', no_left:'SteamVR isn’t sending the left controller’s position.'}[live.knock_sense];
+      if (deaf) content.appendChild(node('p', deaf, 'fw-error'));
       switchGrid(KNOCK_KINDS.map(([kind, label]) => [label, conf.knocks.kinds[kind],
         on => controlsChange(['knocks', 'kinds', kind], on), {aria:`Listen for knocks ${label.toLowerCase()}`}]));
       for (const [slot, label] of CONTROL_SLOTS.knocks) controlsActionPicker(conf, live, 'knocks', slot, label);

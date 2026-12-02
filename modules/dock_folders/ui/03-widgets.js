@@ -464,15 +464,23 @@
     const status = node('span', '', 'fw-switch-progress');
     status.setAttribute('role', 'status');
     const paint = change => {
-      const busy = change?.pending === true;
+      // Settling: the change went through but this drawing still has the old setting (its new
+      // state is on its way): keep showing the new place, so the switch never flicks back.
+      if (change?.settling && !!checked === change.enabled) {
+        clearTimeout(change.timer);
+        switchChanges.delete(key);
+        change = null;
+      }
+      const busy = change?.pending === true || change?.settling === true;
       toggle.checked = busy ? change.enabled : !!checked;
-      toggle.disabled = busy || disabled;
+      toggle.disabled = change?.pending === true || disabled;
       toggle.setAttribute('aria-checked', String(toggle.checked));
       toggle.setAttribute('aria-busy', String(busy));
       toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
-      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+      status.textContent = !change?.feedback ? '' : change.pending ? (change.enabled ? 'Enabling…' : 'Disabling…') :
         toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
     };
+    paint.checked = !!checked;
     Object.assign(toggle.dataset, data);
     const current = switchChanges.get(key);
     if (current) current.paint = paint;
@@ -485,6 +493,7 @@
       const change = {enabled, pending:true, feedback:false, paint, timer:null};
       switchChanges.set(key, change);
       paint(change);
+      let failed = false;
       try {
         const result = apply(enabled);
         if (result && typeof result.then === 'function') {
@@ -492,11 +501,13 @@
             change.feedback = true;
             change.paint(change);
           }, 400);
-          await result;
+          // request() answers a refusal with null and its error on the page, rather than throwing.
+          if (await result === null && error) failed = true;
         } else if (change.paint === paint) {
           checked = enabled;
         }
       } catch (err) {
+        failed = true;
         if (!stopped) setError(err);
       } finally {
         clearTimeout(change.timer);
@@ -506,7 +517,13 @@
             switchChanges.delete(key);
             change.paint(null);
           };
-          if (change.feedback) {
+          if (!failed && change.paint.checked !== enabled) {
+            // Through, but the page hasn't drawn the new setting yet: hold the new place until it
+            // does (paint lets go then), or for 3 s at most, then show whatever the Frame says.
+            change.settling = true;
+            change.paint(change);
+            change.timer = setTimeout(() => { if (switchChanges.get(key) === change) clear(); }, 3000);
+          } else if (change.feedback) {
             change.paint(change);
             change.timer = setTimeout(clear, 650);
           } else clear();

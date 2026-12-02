@@ -1,5 +1,7 @@
 """OneClick release and remote command validation."""
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -96,6 +98,24 @@ class FrameInstallTests(unittest.TestCase):
                 preflight_script(invalid)
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 installation_script(invalid)
+
+    def test_the_frame_password_reaches_install_sh_on_its_stdin_only(self):
+        archive = install_archive_name('b' * 32)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'source'
+            source.mkdir()
+            (source / 'install.sh').write_text('IFS= read -r p || true; printf "%s|%s|" "${FRAMEWORK_SUDO_STDIN:-}" "$p"\n'
+                                               'if [[ -t 0 ]]; then echo tty; fi\n')
+            packed = Path(folder) / 'bundle.tar.gz'
+            subprocess.run(['tar', '-czf', str(packed), '-C', str(source), 'install.sh'], check=True)
+            for password, expected in (("it's $HOME `x` \\", "1|it's $HOME `x` \\|"), ('', '||')):
+                with self.subTest(password=password):
+                    script = installation_script(archive, password=password)
+                    script = script.replace(archive, str(packed)).replace(f'rm -f -- "{packed}"', 'true')
+                    result = subprocess.run(['bash', '-s'], input=script, capture_output=True, text=True, check=True)
+                    self.assertEqual(result.stdout, expected)
+        with self.assertRaises(ValueError):
+            installation_script(archive, password='one\ntwo')
 
     def test_latest_release_is_selected_from_github_refs(self):
         refs = (b'abc\trefs/tags/v1.0.14\n'

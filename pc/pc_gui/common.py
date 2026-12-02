@@ -31,6 +31,11 @@ ICON = HERE / 'framework.svg' if (HERE / 'framework.svg').exists() else HERE.par
 ICON_TEMPLATE = HERE / 'framework-template.svg' if (HERE / 'framework-template.svg').exists() else HERE.parent / 'native/framework.svg'
 
 
+# The modules' rail icons (modules/dock_folders/icons), installed beside the app as module-icons/.
+MODULE_ICON_DIR = (HERE / 'module-icons' if (HERE / 'module-icons').is_dir() else
+                   HERE.parent / 'modules/dock_folders/icons')
+
+
 HOST = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$')
 
 
@@ -104,15 +109,12 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 # Labelled readings per widget: (key, caption, has a meter).
 # Each widget's readings; its switches, pickers and buttons are built with it (dashboard.py).
 DASHBOARD_READINGS = {
-    'cooling': (('temperature', 'Hottest', True), ('fan', 'Fan', True)),
     'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
                     ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
                     ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
                     ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
-    'devices': (('connected', 'Connected devices', False),),
     'controls': (('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
     'capture': (('last', 'Last recording', False),),
-    'clipboard': (('preview', 'PC clipboard', False),),
 }
 
 
@@ -129,12 +131,18 @@ DASHBOARD_VERSION = 2
 
 
 DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'settings'),
-                     'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
+                     'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'controls': ('Controls', 'controls'),
                      'customization': ('Customization', 'customization'), 'capture': ('Capture', 'capture'),
                      'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
                      'compatibility': ('Compatibility', 'settings')}
+# Each widget's icon left of its title: a module icon file (MODULE_ICON_DIR), or '@kind' for an
+# octagon glyph (widgets.OCTAGON_GLYPHS).
+DASHBOARD_ICONS = {'connections': 'settings.svg', 'desktop_capture': 'monitors.svg', 'cooling': 'cooling.svg',
+                   'diagnostics': 'diagnostics.svg', 'devices': 'devices.svg', 'controls': 'controls.svg',
+                   'customization': 'customization.svg', 'capture': 'capture.svg', 'compatibility': 'tweaks.svg',
+                   'clipboard': '@clipboard', 'files': '@transfer'}
 # Widgets folded into another (v1.0.24): Frame Connection's address is a row of Connections, and
 # Tweaks' Capture Protection switch is on Desktop Capture. A saved Dashboard keeps its place.
 DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}

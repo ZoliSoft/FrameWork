@@ -551,3 +551,33 @@ test('the Visor\'s Command Bar page shows the bar alone, its cards above it at t
   window.FrameWorkUI.visorBar('top');assert.ok(!body.classList.contains('fw-visor-bottom'));
   await flush();await flush();window.FrameWorkUI.dispose();
 });
+
+test('a switch holds its new place until the page has the new setting: no on, off, on again',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},capture:{enabled:true,record:true,screenshots:false}}},
+    themes:[],candidates:[],capture:{recording:false}};
+  let refuse=false;
+  const window={frameworkCall(raw){
+    const req=JSON.parse(raw);
+    // As v1.1.3-beta.3 answered: the recording's status, without the settings.
+    const reply=refuse&&req.action==='set_capture_parts'?{ok:false,error:'Refused'}:
+      {ok:true,value:req.action==='set_capture_parts'?{recording:false}:state};
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,reply));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('capture');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  const toggle=()=>find(panel,e=>e.getAttribute('aria-label')==='Enable Screenshot Capture');
+  toggle().checked=true;toggle().fire('change');await flush();await flush();
+  assert.equal(toggle().checked,true,'answered without the new setting: still on');
+  // The new state arrives: the switch follows it (and lets go of its held place).
+  window.FrameWorkUI.receiveState({...state,config:{modules:{...state.config.modules,capture:{enabled:true,record:true,screenshots:true}}}});
+  await flush();
+  assert.equal(toggle().checked,true);
+  window.FrameWorkUI.receiveState(state);await flush();
+  assert.equal(toggle().checked,false,'held only until the page had the setting');
+  // Refused: the switch goes straight back.
+  refuse=true;toggle().checked=true;toggle().fire('change');await flush();await flush();
+  assert.equal(toggle().checked,false,'a refused change does not hold');
+});

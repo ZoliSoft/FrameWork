@@ -63,7 +63,7 @@ def steps(win, js, preview_js):
                  'getComputedStyle(e).overflowY !== "visible") e.scrollTop = e.scrollHeight;')
     # The Dashboard as it starts, then with the quick-control widgets added (in the scratch settings only).
     widgets = lambda: [win.add_dashboard_widget(name) for name in
-                       ('files', 'capture', 'customization', 'controls', 'cooling', 'apps', 'devices')]
+                       ('files', 'capture', 'customization', 'controls', 'cooling', 'devices', 'clipboard')]
     tour = [('dashboard', [tab(TAB_DASHBOARD)]), ('dashboard-widgets', [tab(TAB_DASHBOARD), widgets, *[lambda: None] * 6]),
             ('utilities', [tab(TAB_UTILITIES)]),
             ('frame-panel-home', [frame('panel'), page('home')])]

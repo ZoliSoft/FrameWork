@@ -1506,15 +1506,23 @@
     const status = node('span', '', 'fw-switch-progress');
     status.setAttribute('role', 'status');
     const paint = change => {
-      const busy = change?.pending === true;
+      // Settling: the change went through but this drawing still has the old setting (its new
+      // state is on its way): keep showing the new place, so the switch never flicks back.
+      if (change?.settling && !!checked === change.enabled) {
+        clearTimeout(change.timer);
+        switchChanges.delete(key);
+        change = null;
+      }
+      const busy = change?.pending === true || change?.settling === true;
       toggle.checked = busy ? change.enabled : !!checked;
-      toggle.disabled = busy || disabled;
+      toggle.disabled = change?.pending === true || disabled;
       toggle.setAttribute('aria-checked', String(toggle.checked));
       toggle.setAttribute('aria-busy', String(busy));
       toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
-      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+      status.textContent = !change?.feedback ? '' : change.pending ? (change.enabled ? 'Enabling…' : 'Disabling…') :
         toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
     };
+    paint.checked = !!checked;
     Object.assign(toggle.dataset, data);
     const current = switchChanges.get(key);
     if (current) current.paint = paint;
@@ -1527,6 +1535,7 @@
       const change = {enabled, pending:true, feedback:false, paint, timer:null};
       switchChanges.set(key, change);
       paint(change);
+      let failed = false;
       try {
         const result = apply(enabled);
         if (result && typeof result.then === 'function') {
@@ -1534,11 +1543,13 @@
             change.feedback = true;
             change.paint(change);
           }, 400);
-          await result;
+          // request() answers a refusal with null and its error on the page, rather than throwing.
+          if (await result === null && error) failed = true;
         } else if (change.paint === paint) {
           checked = enabled;
         }
       } catch (err) {
+        failed = true;
         if (!stopped) setError(err);
       } finally {
         clearTimeout(change.timer);
@@ -1548,7 +1559,13 @@
             switchChanges.delete(key);
             change.paint(null);
           };
-          if (change.feedback) {
+          if (!failed && change.paint.checked !== enabled) {
+            // Through, but the page hasn't drawn the new setting yet: hold the new place until it
+            // does (paint lets go then), or for 3 s at most, then show whatever the Frame says.
+            change.settling = true;
+            change.paint(change);
+            change.timer = setTimeout(() => { if (switchChanges.get(key) === change) clear(); }, 3000);
+          } else if (change.feedback) {
             change.paint(change);
             change.timer = setTimeout(clear, 650);
           } else clear();
@@ -3214,7 +3231,9 @@
     }
     content.appendChild(profileBox);
     if (selected !== 'stock' && !status.framework_controller && !status.offline) content.appendChild(node('p',
-      'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.', 'fw-muted'));
+      'Profile saved. Install FrameWork again with your Frame password to apply it; stock cooling stays on.', 'fw-muted'));
+    else if (status.framework_controller && status.controller_current === false) content.appendChild(node('p',
+      'Install FrameWork again with your Frame password to update the Cooling controller.', 'fw-muted'));
     if (editing) renderCoolingEditor(active, saved.length);
     renderPerformance(status, conf);
   }
@@ -3264,7 +3283,7 @@
     box.appendChild(node('p', PERFORMANCE_HELP[chosen] + ' Never above stock clocks; thermal limits still apply.', 'fw-muted'));
     let state = '';
     if (!applied || !applied.available) {
-      if (chosen !== 'stock') state = 'Saved. Install or update the Cooling controller to apply it; stock clocks remain.';
+      if (chosen !== 'stock') state = 'Saved. Install FrameWork again with your Frame password to apply it; stock clocks remain.';
     } else if (applied.detail) state = applied.detail;
     else if (applied.profile !== chosen) state = 'Applying…';
     if (state) box.appendChild(node('p', state, applied?.detail ? 'fw-error' : 'fw-muted'));
@@ -4209,6 +4228,11 @@
       switchSetting('Knocks', conf.knocks.enabled, on => controlsChange(['knocks', 'enabled'], on),
         {hint:'Knock a controller on something, twice or three times.'});
       if (!conf.knocks.enabled) return;
+      // The helper's own check, when knocks can't hear a controller (framework_input checkKnockSense).
+      const deaf = {no_controllers:'No controllers are connected.', no_roles:'SteamVR hasn’t given the controllers a hand yet.',
+        no_poses:'SteamVR isn’t sending the controllers’ positions, so knocks can’t be heard.',
+        no_right:'SteamVR isn’t sending the right controller’s position.', no_left:'SteamVR isn’t sending the left controller’s position.'}[live.knock_sense];
+      if (deaf) content.appendChild(node('p', deaf, 'fw-error'));
       switchGrid(KNOCK_KINDS.map(([kind, label]) => [label, conf.knocks.kinds[kind],
         on => controlsChange(['knocks', 'kinds', kind], on), {aria:`Listen for knocks ${label.toLowerCase()}`}]));
       for (const [slot, label] of CONTROL_SLOTS.knocks) controlsActionPicker(conf, live, 'knocks', slot, label);

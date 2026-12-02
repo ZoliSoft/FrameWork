@@ -49,6 +49,7 @@ class InputWorker:
         self.passthrough_lock = asyncio.Lock()  # one Room View change at a time
         self.scene = {'key': '', 'name': ''}
         self.head_pointer = False
+        self.knock_sense = ''  # the helper's check: 'ok', 'no_poses', 'no_right'... (checkKnockSense)
         self.conflict = False
         self.peeking = False        # passthrough turned on by a held aux press
         self.calibration = None     # the walkthrough's state, for the panel
@@ -98,6 +99,7 @@ class InputWorker:
         self.room_view = None
         self.room_view_changed.clear()
         self.scene = {'key': '', 'name': ''}
+        self.knock_sense = ''
         self.peeking = False
         self.queue = asyncio.Queue(maxsize=64)
         self.reader = asyncio.create_task(self._read(self.process))
@@ -234,6 +236,8 @@ class InputWorker:
                 self.conflict = bool(message['aux_conflict'])
             if 'head_pointer' in message:
                 self.head_pointer = bool(message['head_pointer'])
+            if 'knock_sense' in message:
+                self.knock_sense = str(message['knock_sense'])[:20]
             if 'scene_app' in message:
                 self.scene = {'key': str(message['scene_app'])[:128], 'name': str(message.get('scene_name', ''))[:100]}
         elif kind == 'recording':
@@ -661,6 +665,7 @@ class InputWorker:
                     'problem': self.ready.get('aux_problem', '') if running else '',
                     'conflict': self.conflict, 'head_pointer': self.head_pointer},
             'room_view': self.room_view,
+            'knock_sense': self.knock_sense if running else '',
             'scene': self.scene,
             'scene_blocked': bool(self.scene['key'] and self.scene['key'] in conf['knocks']['blocked_apps']),
             'events': list(self.events),

@@ -249,6 +249,7 @@ class PcGuiTests(unittest.TestCase):
                                _widget_rpc=Mock(), _choose_fan_profile=lambda *_args: None,
                                refresh_dashboard_widgets=Mock(), refresh_all=Mock(), remove_dashboard_widget=Mock())
         fake._with_card_menu = lambda name, box: Window._with_card_menu(fake, name, box)
+        fake._card_icon = lambda name, box: None
         item = Window._dashboard_card(fake, 'cooling')
         # Right-click on a card: Refresh, Collapse, Remove from Dashboard.
         menu = Window._card_menu(fake, 'cooling', item)
@@ -280,103 +281,113 @@ class PcGuiTests(unittest.TestCase):
         item.close()
 
     def test_dashboard_widgets_are_quick_controls(self):
-        """Each widget changes its part of FrameWork in place: themes, switches, Capture, launchers, transfers."""
+        """Each widget changes its part of FrameWork in place, its switches first: themes, Controls, Capture,
+        the cooling profiles; Devices lists the devices; a clicked switch holds until a newer reading."""
         from unittest.mock import Mock
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication, QPushButton
+        from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
+        from pc_gui.common import DASHBOARD_ICONS, MODULE_ICON_DIR
+        from pc_gui.widgets import ModuleIcon, module_icon_svgs
+        from customization import CLASSIC_COLORS
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         app = QApplication.instance() or QApplication([])
+        self.assertNotIn('apps', DASHBOARD_MODULES)
+        # Every widget has its module's icon, and each one draws.
+        for name in DASHBOARD_MODULES:
+            source = DASHBOARD_ICONS[name]
+            frame, art = module_icon_svgs(source if source.startswith('@') else str(MODULE_ICON_DIR / source),
+                                          {**CLASSIC_COLORS, 'blue': '#123456'})
+            self.assertTrue(ModuleIcon(source if source.startswith('@') else str(MODULE_ICON_DIR / source),
+                                       CLASSIC_COLORS).renderers[0].isValid(), name)
+            if art:
+                self.assertNotIn('#30b9ff', art.lower(), 'drawn in the theme\'s colours')
+                self.assertIn('#123456', art)
+        rpc = Mock()
         fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={}, _frame_online=True,
-                               _remove_widget_button=lambda _name: QPushButton('Remove'), _widget_rpc=Mock(),
-                               _symbol_button=lambda _kind, label, _callback, octagon=False: QPushButton(label),
-                               refresh_dashboard_widgets=Mock(), refresh_all=Mock(), remove_dashboard_widget=Mock(),
-                               _queue_transfer=Mock(), _file_name_ok=Window._file_name_ok,
-                               _plan_transfers=lambda names, existing, _device: [(n, n + ' (2)' if n in existing else n)
-                                                                                 for n in names])
-        for method in ('_with_card_menu', '_choose_fan_profile', '_choose_performance', '_choose_theme', '_launch_app',
-                       '_show_recording_time', '_update_launchers', '_dashboard_files', '_dashboard_transfer_note',
-                       '_dashboard_send_files', '_dashboard_get_files', '_show_transfer_on_dashboard'):
+                               _remove_widget_button=lambda _name: QPushButton('Remove'), _frame_rpc=rpc,
+                               message=Mock(), refresh_dashboard_widgets=Mock(), refresh_all=Mock(),
+                               remove_dashboard_widget=Mock(), dashboard_requests=0, dashboard_seen=0,
+                               send_clipboard_to_frame=Mock(), receive_clipboard_from_frame=Mock())
+        for method in ('_with_card_menu', '_choose_fan_profile', '_choose_performance', '_choose_theme',
+                       '_show_recording_time', '_widget_rpc', '_update_dashboard_widgets', '_update_device_list'):
             setattr(fake, method, getattr(Window, method).__get__(fake))
+        fake._card_icon = lambda name, box: None
         cards = {name: Window._dashboard_card(fake, name)
-                 for name in ('customization', 'controls', 'capture', 'apps', 'files', 'cooling')}
-        with tempfile.TemporaryDirectory() as folder:
-            fake.pc_folder = folder
-            (Path(folder) / 'notes.txt').write_text('taken')
-            fake.frame_config = {'modules': {
-                'customization': {'enabled': True, 'theme': 'ember', 'system_wide': True, 'keyboard': {'takeover': True}},
-                'controls': {'enabled': True},
-                'capture': {'enabled': True, 'screenshots': False, 'recording': {'block_passthrough': True}},
-                'cooling': {'enabled': True, 'profile': 'quiet', 'performance': 'battery_saver'},
-                'dock_folders': {'enabled': True, 'root_members': [{'key': 'steam:1', 'label': 'Half-Life'}],
-                                 'folders': [{'id': 'folder_aaaaaaaaaaaa', 'name': 'Tools',
-                                              'members': [{'key': 'program:k', 'label': 'Konsole'}]}]}}}
-            fake.dashboard_live = {
-                'controls': {'available': True, 'aux': True, 'aux_conflict': False, 'knocks': False, 'taps': True,
-                             'calibrated': [], 'last': None, 'running': True},
-                'capture': {'recording': True, 'stopping': False, 'seconds': 65, 'last': 'old.mp4', 'error': ''},
-                'cooling': {'pwm': 74, 'pwm_max': 98, 'rpm_estimate': 3000},
-                'files': {'path': '/home/steamos/FrameWork/Transfer', 'names': ['notes.txt', 'clip.mp4'],
-                          'newest': [{'name': 'notes.txt', 'path': '/home/steamos/FrameWork/Transfer/notes.txt', 'size': 5},
-                                     {'name': 'clip.mp4', 'path': '/home/steamos/FrameWork/Transfer/clip.mp4', 'size': 2_000_000}]}}
-            fake.colors, fake.theme_name, fake._battery = {}, 'Classic', None
+                 for name in ('customization', 'controls', 'capture', 'cooling', 'devices', 'clipboard')}
+        def place(card, widget):
+            for layout in card.column.findChildren(QHBoxLayout):
+                for index in range(layout.count()):
+                    if layout.itemAt(index).widget() is widget:
+                        return layout
+            return None
+        # Switches come first, under the header, each with its name on the left.
+        self.assertLess(cards['capture'].column.indexOf(place(cards['capture'], cards['capture'].switches['record'])),
+                        cards['capture'].column.indexOf(cards['capture'].headline))
+        bluetooth = place(cards['devices'], cards['devices'].switches['bluetooth'])
+        self.assertEqual(bluetooth.itemAt(0).widget().text(), 'Bluetooth')
+        self.assertTrue(cards['devices'].headline.isHidden(), 'no "Bluetooth on" headline')
+        # Customization: the theme, then what follows it, then the keyboard.
+        self.assertEqual(list(cards['customization'].switches), ['system_wide', 'passthrough_theme', 'takeover'])
+        fake.frame_config = {'modules': {
+            'customization': {'enabled': True, 'theme': 'ember', 'system_wide': True, 'keyboard': {'takeover': True}},
+            'controls': {'enabled': True}, 'devices': {'enabled': True},
+            'capture': {'enabled': True, 'screenshots': False, 'recording': {'block_passthrough': True}},
+            'cooling': {'enabled': True, 'profile': 'quiet', 'performance': 'battery_saver'}}}
+        fake.dashboard_live = {
+            'controls': {'available': True, 'aux': True, 'aux_conflict': False, 'knocks': False, 'taps': True,
+                         'calibrated': [], 'last': None, 'running': True},
+            'capture': {'recording': True, 'stopping': False, 'seconds': 65, 'last': 'old.mp4', 'error': ''},
+            'cooling': {'pwm': 74, 'pwm_max': 98, 'rpm_estimate': 3000, 'hottest': {'celsius': 41.2}},
+            'devices': {'available': True, 'enabled': True, 'list': [
+                {'name': 'Steam Frame Controller', 'kind': 'vr_controller', 'connected': True, 'battery': 38,
+                 'charging': False}, {'name': 'Headphones', 'kind': 'audio', 'connected': False, 'battery': None}]}}
+        fake.colors, fake.theme_name, fake._battery = {}, 'Classic', None
+        with patch.object(QApplication.clipboard(), 'text', return_value='word ' * 200):
             Window._update_dashboard_widgets(fake)
-            custom = cards['customization']
-            self.assertEqual(custom.theme_picker.currentData(), 'ember')
-            self.assertTrue(custom.switches['takeover'].isChecked() and custom.switches['system_wide'].isChecked())
-            self.assertFalse(custom.switches['passthrough_theme'].isChecked())
-            custom.theme_picker.activated.emit(custom.theme_picker.findData('hev'))
-            fake._widget_rpc.assert_called_with('set_theme', {'theme': 'hev'})
-            custom.switches['passthrough_theme'].click()
-            fake._widget_rpc.assert_called_with('set_theme_tint', {'enabled': True})
-            controls = cards['controls']
-            self.assertEqual([controls.switches[key].isChecked() for key in ('aux', 'knocks', 'taps')], [True, False, True])
-            controls.switches['knocks'].click()
-            fake._widget_rpc.assert_called_with('set_controls', {'changes': [[['knocks', 'enabled'], True]]})
-            capture = cards['capture']
-            self.assertTrue(capture.headline.text().startswith('Recording · 1:0'))
-            self.assertEqual(capture.record_button.text(), 'Stop')
-            self.assertFalse(capture.switches['screenshots'].isChecked())
-            capture.switches['screenshots'].click()
-            fake._widget_rpc.assert_called_with('set_capture_parts', {'parts': {'screenshots': True}})
-            capture.record_button.click()
-            fake._widget_rpc.assert_called_with('capture_toggle', {})
-            capture.clock.stop()
-            cooling = cards['cooling']
-            self.assertEqual(cooling.performance_picker.currentData(), 'battery_saver')
-            self.assertEqual(cooling.readings['fan'][0].text(), '3,000 RPM · 76%')
-            cooling.performance_picker.activated.emit(cooling.performance_picker.findData('responsive'))
-            fake._widget_rpc.assert_called_with('set_performance_profile', {'profile': 'responsive'})
-            apps = cards['apps']
-            launchers = [apps.launcher_grid.itemAt(i).widget() for i in range(apps.launcher_grid.count())]
-            self.assertEqual([button.text() for button in launchers], ['Half-Life', 'Tools'])
-            launchers[0].click()
-            fake._widget_rpc.assert_called_with('activate_member', {'folder_id': '@panel', 'key': 'steam:1'})
-            launchers[1].menu().actions()[0].trigger()
-            fake._widget_rpc.assert_called_with('activate_member', {'folder_id': 'folder_aaaaaaaaaaaa', 'key': 'program:k'})
-            files = cards['files']
-            self.assertEqual(files.frame_files.count(), 2)
-            self.assertIn('~/FrameWork/Transfer', files.frame_folder.text())
-            files.frame_files.item(0).setSelected(True)
-            Window._dashboard_get_files(fake, files)
-            fake._queue_transfer.assert_called_once_with({'label': 'notes.txt', 'side': 'PC',
-                'local': str(Path(folder) / 'notes.txt (2)'), 'remote': '/home/steamos/FrameWork/Transfer/notes.txt'})
-            fake._queue_transfer.reset_mock()
-            source = Path(folder) / 'clip.mp4'
-            source.write_bytes(b'x')
-            Window._dashboard_send_files(fake, files, [str(source), folder])
-            fake._queue_transfer.assert_not_called()  # a folder: nothing goes
-            self.assertTrue(files.transfer_note.text())
-            Window._dashboard_send_files(fake, files, [str(source)])
-            fake._queue_transfer.assert_called_once_with({'label': 'clip.mp4', 'side': 'Frame', 'local': str(source),
-                                                          'remote': '/home/steamos/FrameWork/Transfer/clip.mp4 (2)'})
-            Window._show_transfer_on_dashboard(fake, {'label': 'clip.mp4', 'side': 'Frame'}, 'Complete · checksum verified')
-            self.assertEqual(files.transfer_note.text(), 'clip.mp4 → Frame: Complete · checksum verified')
-            fake.refresh_dashboard_widgets.assert_called()
-            # The Frame away: nothing to press.
-            fake._frame_online = False
-            Window._update_dashboard_widgets(fake)
-            self.assertFalse(custom.switches['takeover'].isEnabled() or files.send_button.isEnabled())
-            self.assertEqual(capture.headline.text(), 'Frame unavailable')
+        custom = cards['customization']
+        self.assertEqual(custom.theme_picker.currentData(), 'ember')
+        self.assertTrue(custom.switches['takeover'].isChecked() and custom.switches['system_wide'].isChecked())
+        custom.theme_picker.activated.emit(custom.theme_picker.findData('hev'))
+        self.assertEqual(rpc.call_args.args[:2], ('set_theme', {'theme': 'hev'}))
+        controls = cards['controls']
+        self.assertEqual([controls.switches[key].isChecked() for key in ('aux', 'knocks', 'taps')], [True, False, True])
+        capture = cards['capture']
+        self.assertTrue(capture.headline.text().startswith('Recording · 1:0'))
+        self.assertEqual(capture.record_button.text(), 'Stop')
+        capture.clock.stop()
+        cooling = cards['cooling']
+        self.assertEqual((cooling.temperature.text(), cooling.fan_percent.text(), cooling.fan_meter.value()),
+                         ('41 °C', '76%', 76))
+        self.assertEqual(cooling.performance_picker.currentData(), 'battery_saver')
+        self.assertEqual(cooling.profile_picker.currentData(), 'quiet')
+        devices = cards['devices']
+        texts = [devices.device_grid.itemAt(i).widget().text() for i in range(devices.device_grid.count())]
+        self.assertEqual(texts, ['Steam Frame Controller', 'Connected', '38%', 'Headphones', 'Not connected', ''])
+        clip = cards['clipboard']
+        self.assertTrue(clip.preview.wordWrap() and clip.preview.text().endswith('…'))
+        # A clicked switch holds its place: an older reading can't flip it back, a newer one decides.
+        knocks = controls.switches['knocks']
+        knocks.click()
+        action, arg, done, _failed = rpc.call_args.args
+        self.assertEqual((action, arg), ('set_controls', {'changes': [[['knocks', 'enabled'], True]]}))
+        Window._update_dashboard_widgets(fake)  # a reading from before the change
+        self.assertTrue(knocks.isChecked(), 'held while the change is on its way')
+        fake.dashboard_requests = 3
+        done({})
+        Window._update_dashboard_widgets(fake)  # reading 0 still: older than the change
+        self.assertTrue(knocks.isChecked())
+        fake.dashboard_seen = 4
+        fake.dashboard_live['controls']['knocks'] = True
+        Window._update_dashboard_widgets(fake)
+        self.assertTrue(knocks.isChecked() and not controls.holding)
+        # Refused: straight back.
+        controls.switches['taps'].click()
+        rpc.call_args.args[3](RuntimeError('no'))
+        self.assertTrue(controls.switches['taps'].isChecked() and not controls.holding)
+        # The Frame away: nothing to press.
+        fake._frame_online = False
+        Window._update_dashboard_widgets(fake)
+        self.assertFalse(custom.switches['takeover'].isEnabled())
+        self.assertEqual(capture.headline.text(), 'Frame unavailable')
         for item in cards.values():
             item.close()
 
@@ -851,8 +862,13 @@ class PcGuiTests(unittest.TestCase):
         dialog._ready()
         self.assertTrue(dialog.install_button.isEnabled(), 'it waits for Reinstall on Frame')
         dialog.clean_install.setChecked(True)
+        self.assertFalse(dialog.frame_password.isHidden(), 'the Cooling controller can come with it')
+        dialog.frame_password.setText('pa ss$1')
         dialog.install()
-        self.assertIn('FRAMEWORK_CLEAN_INSTALL=1 bash "$stage/install.sh"', calls[-1][3]['data'])
+        self.assertIn('FRAMEWORK_SUDO_STDIN=1 FRAMEWORK_CLEAN_INSTALL=1 bash "$stage/install.sh"', calls[-1][3]['data'])
+        self.assertIn('\npa ss$1\nFRAMEWORK_PASSWORD_', calls[-1][3]['data'])
+        self.assertNotIn('pa ss', ' '.join(calls[-1][1]), 'never in a command line')
+        self.assertEqual(dialog.frame_password.text(), '', 'not kept once sent')
         self.assertFalse(dialog.clean_install.isEnabled())
         dialog.release_tag = 'v1.1.1'
         dialog._paired()
@@ -861,6 +877,10 @@ class PcGuiTests(unittest.TestCase):
         # A first install has neither.
         first = FrameInstallDialog(parent, None, {'frame'})
         self.assertTrue(first.clean_install.isHidden() and not first.reinstall)
+        self.assertFalse(first.frame_password.isHidden())
+        update = FrameInstallDialog(parent, 'v1.1.4', {'frame'})
+        self.assertTrue(update.frame_password.isHidden(), 'a one-step update asks nothing')
+        update.reject()
         self.assertNotIn('FRAMEWORK_CLEAN_INSTALL', __import__('frame_install').installation_script(
             '/home/steamos/Downloads/framework-oneclick-' + '0' * 32 + '.tar.gz'))
         first.reject()

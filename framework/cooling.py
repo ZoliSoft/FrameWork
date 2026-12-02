@@ -199,3 +199,18 @@ def controller_state(path=Path('/run/framework-cooling/status.json')):
         return state if isinstance(state, dict) else None
     except (OSError, ValueError):
         return None
+
+
+# The root controller runs its own copies of these (tools/install-cooling-root.sh); install.sh
+# copies them again whenever they change, when it has the Frame password.
+CONTROLLER_FILES = (('tools/cooling_controller.py', 'controller.py'), ('framework/cooling.py', 'cooling.py'),
+                    ('framework/conflicts.py', 'conflicts.py'), ('framework/perf_profiles.py', 'perf_profiles.py'))
+
+
+def controller_current(release=Path(__file__).resolve().parent.parent, installed=Path('/var/lib/framework-cooling')):
+    """Whether the installed controller runs this release's code."""
+    try:
+        return all((Path(release) / source).read_bytes() == (Path(installed) / copy).read_bytes()
+                   for source, copy in CONTROLLER_FILES)
+    except OSError:
+        return False

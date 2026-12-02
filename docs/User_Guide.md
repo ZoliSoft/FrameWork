@@ -101,7 +101,7 @@ FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC`. Your settings, 
 4. Choose **Pair** on the PC, then approve the request in the headset.
 5. The PC App shows the Frame's identity. If you want to be sure it's really your Frame, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` in Konsole on the Frame and compare. Choose **Trust This Frame**.
 6. Then one of these:
-   - FrameWork isn't on the Frame yet: choose **Install FrameWork**. Keep the Steam dashboard open on the Frame, tick **Developer Mode is enabled on the Frame**, then **Check readiness** and **Install on Frame**. It takes a minute or two.
+   - FrameWork isn't on the Frame yet: choose **Install FrameWork**. Keep the Steam dashboard open on the Frame, tick **Developer Mode is enabled on the Frame**, then **Check readiness** and **Install on Frame**. It takes a minute or two. If you want Cooling's own fan and performance profiles, type your Frame password in the optional field first - it's used once for the Cooling controller and not kept.
    - FrameWork is there already: choose **Pair With This PC**. If the Frame was paired with another PC, this one replaces it.
 7. Choose **Done**. The badge at the top right of the window should say **Connected**, with the Frame's battery beside it.
 
@@ -120,6 +120,8 @@ The pairing is encrypted: the Frame only accepts requests from this PC's certifi
    sha256sum --ignore-missing -c SHA256SUMS &&
    bash FrameWork-Frame.run
    ```
+
+The installer asks for your Frame password once for the Cooling controller, which runs as root - press Enter to skip it and keep Valve's fan control.
 
 The first install builds a few native helpers on the Frame, using the compiler and Qt libraries SteamOS already has. If anything is missing, the installer tells you what. It also checks that Steam's debugger is only reachable from the Frame itself - see [Troubleshooting](#troubleshooting) if it isn't. FrameWork then starts by itself with your SteamOS session from now on.
 
@@ -146,15 +148,16 @@ The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Modules
 - **Right-click** works on Dashboard cards, the Bracer's button graph, the VR Preview's Bracer buttons, file lists and the tab row, with short menus of what you can do there.
 - **Tooltips.** Hover over a button or setting to see what it does.
 
-**Dashboard.** **Add Widget** adds cards for the things you use most, and each one lets you do the everyday stuff right there instead of opening the module:
+**Dashboard.** **Add Widget** adds cards for the things you use most, and each one lets you do the everyday stuff right there instead of opening the module. Each card's switches sit at the top, right under its title:
 
-- **Apps** - a button for each app on your Panel, and each folder as a menu of its apps. Pick one to open it on the Frame.
-- **Capture** - **Record** and **Stop**, with the time so far, plus the **Recording Capture**, **Screenshot Capture**, **Block Passthrough while Recording** and **Copy Recordings to PC** switches.
-- **Cooling** - the hottest temperature and fan speed, with pickers for the fan profile and the performance profile.
-- **Customization** - pick the theme, and switch **Use FrameWork Keyboard**, **Apply System-Wide** and **Match Tint to Theme**.
+- **Capture** - the **Recording Capture**, **Screenshot Capture**, **Block Passthrough while Recording** and **Copy Recordings to PC** switches, then **Record** and **Stop** with the time so far.
+- **Cooling** - the hottest temperature beside the fan's speed, then pickers for the cooling profile and the performance profile.
+- **Customization** - pick the theme, switch **Apply System-Wide** and **Match Tint to Theme**, and **Use FrameWork Keyboard**.
 - **Controls** - switch the aux button, knocks and headset taps on or off, and see the last action.
-- **Files** - a small version of Utilities' transfer. It lists the newest files in the Frame's Transfer folder. Select some and press **Get from Frame** (or double-click one) to bring them to your PC, or press **Send to Frame…** or drop files on the list to send them. The folder button opens your PC's Transfer folder. Transfers show in Utilities' queue as well.
-- **Connections**, **Desktop Capture**, **Diagnostics**, **Devices** (with a Bluetooth switch), **Clipboard** and **Compatibility** work as before.
+- **Devices** - the Bluetooth switch, and your headset, controllers and paired devices with whether they're connected and their battery.
+- **Files** - the same file browser as **Utilities**, with both sides and the transfer arrows. While it's on the Dashboard, Utilities shows it again as soon as you switch tabs.
+- **Clipboard** - the Frame's clipboard text, wrapped to the card, with **To Frame** and **From Frame**.
+- **Connections**, **Desktop Capture**, **Diagnostics** and **Compatibility** work as before.
 
 Drag a card by the grip at its top, resize it from its lower corner, and right-click it to refresh, collapse or remove it. On the **Connections** card, the **>_** button opens your PC's own terminal already signed in to the Frame over SSH. That's a full shell with your Frame user's rights, so take care with `sudo` there.
 
@@ -315,17 +318,9 @@ Pick a fan profile from the list: **Stock** (Valve's own fan control), **Quiet**
 
 The fan has 69 speed steps for 31-100%, so one whole percent can't be hit exactly. FrameWork rounds so that it's 51% that never shows up, rather than 75%.
 
-Everything other than **Stock** needs the optional **Cooling controller**, which runs as root, so it's installed separately with sudo. On the Frame:
+Everything other than **Stock** runs through the **Cooling controller**, which needs root, so it installs with FrameWork when you give the installer your Frame password. Updates that change it leave the one you have running, and Cooling says so - install FrameWork again with your password to bring it up to date. Uninstalling FrameWork puts Valve's fan control back.
 
-```sh
-sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh
-```
-
-If you ever see a fan conflict, switch back to **Stock** first. Before uninstalling FrameWork, choose **Stock** and put Valve's fan service back:
-
-```sh
-sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh --restore-stock
-```
+If you ever see a fan conflict, switch back to **Stock** first.
 
 ### Diagnostics
 
@@ -486,9 +481,8 @@ If you're reporting a problem, the ZIP from **Pull Logs** is the most useful thi
 
 **From the Frame**
 
-1. If you installed the Cooling controller, choose **Stock** in Cooling and restore Valve's fan service first (see [Cooling](#cooling)).
-2. Download `uninstall.sh` and `SHA256SUMS` from the same release, and check it with `sha256sum --ignore-missing -c SHA256SUMS`.
-3. Run `bash uninstall.sh` as `steamos`.
+1. Download `uninstall.sh` and `SHA256SUMS` from the same release, and check it with `sha256sum --ignore-missing -c SHA256SUMS`.
+2. Run `bash uninstall.sh` as `steamos` in Konsole. If the Cooling controller is installed, it asks for your Frame password and puts Valve's fan control back first.
 
 This removes FrameWork's service and files, and keeps your layout and pairing in case you come back.
 

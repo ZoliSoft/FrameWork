@@ -21,4 +21,7 @@ class CaptureActions:
             await self.publish()
         elif action == 'capture_toggle':
             await self.recorder.toggle()
-        return self.capture_status()
+            return self.capture_status()
+        # A changed setting answers with the whole state, so a switch shows its new place at once
+        # (an answer without the settings drew the page with the old ones: on, off, then on again).
+        return self.state()

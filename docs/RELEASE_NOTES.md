@@ -1,3 +1,28 @@
+# FrameWork v1.1.3-beta.4 (beta) · Dashboard cards rebuilt, Cooling installs with FrameWork
+
+- **Dashboard cards have their module's icon** beside the title, and every card's switches sit at
+  the top, right under it, with the label on the left and no On/Off text.
+- **Files on the Dashboard is the Utilities file browser** - both sides, the transfer arrows and
+  everything else, in a full-width card. Switch to Utilities and it's there as usual.
+- **Cooling's card** shows the temperature beside the fan meter and percentage, then the
+  **Cooling Profile** and **Performance Profile** pickers.
+- **Devices lists your devices** (headset, controllers and paired Bluetooth devices) with whether
+  they're connected and their battery, under its Bluetooth switch.
+- **Clipboard text wraps** inside its card, and **Customization** puts **Use FrameWork Keyboard**
+  last, after the theme switches. The **Apps** widget is gone.
+- **Switches don't bounce any more.** Flipping a switch (most noticeably in Capture) could show it
+  on, then off, then on again while the Frame caught up. A switch now stays where you put it until
+  the Frame confirms, and only moves back if the change is refused. Capture's replies also carry
+  the new settings straight away.
+- **Cooling installs with FrameWork.** Give the installer your Frame password (an optional field in
+  the PC App, or a prompt in Konsole) and the Cooling controller is installed with it - no separate
+  script. The password is used once and never stored. Updates that change the controller keep the
+  one you have running, and Cooling tells you to install again with the password to refresh it.
+  Uninstalling FrameWork puts Valve's fan control (and stock clock limits) back first.
+- **Knocks say why they can't hear you.** If the Controls helper gets no controller poses, it now
+  falls back to SteamVR's standing poses, and Controls → Knocks says what's missing (no controllers,
+  no right or left hand, no poses) instead of staying silent.
+
 # FrameWork v1.1.3-beta.3 (beta) · Dashboard quick controls, Cooling profile editing
 
 - **The Dashboard is for doing things now, not just looking.** Widgets carry their module's

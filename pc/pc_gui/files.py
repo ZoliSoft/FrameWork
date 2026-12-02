@@ -9,7 +9,7 @@ from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout)
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 from datetime import datetime
 from pathlib import Path
 from desktop_utilities import DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
@@ -167,7 +167,13 @@ class FilesMixin:
             queue_actions.addWidget(button)
         queue_actions.addStretch()
         col.addLayout(queue_actions)
-        files.add_block(col, 1)
+        # One panel, shown here or on the Dashboard's Files card (DashboardMixin._place_files_panel).
+        self.files_panel = QWidget(objectName='filesPanel')
+        col.setContentsMargins(0, 0, 0, 0)
+        self.files_panel.setLayout(col)
+        self.files_home = QVBoxLayout()
+        self.files_home.addWidget(self.files_panel)
+        files.add_block(self.files_home, 1)
         layout.addWidget(files, 1)
         return page
 
@@ -688,9 +694,6 @@ class FilesMixin:
 
     def _transfer_status(self, job, text):
         job['row'].setText(2, text)
-        shown = getattr(self, '_show_transfer_on_dashboard', None)
-        if shown is not None:
-            shown(job, text)  # the Dashboard's Files widget follows it too
 
     def _next_transfer(self):
         jobs = getattr(self, 'transfer_jobs', [])

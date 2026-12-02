@@ -112,7 +112,9 @@
     }
     content.appendChild(profileBox);
     if (selected !== 'stock' && !status.framework_controller && !status.offline) content.appendChild(node('p',
-      'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.', 'fw-muted'));
+      'Profile saved. Install FrameWork again with your Frame password to apply it; stock cooling stays on.', 'fw-muted'));
+    else if (status.framework_controller && status.controller_current === false) content.appendChild(node('p',
+      'Install FrameWork again with your Frame password to update the Cooling controller.', 'fw-muted'));
     if (editing) renderCoolingEditor(active, saved.length);
     renderPerformance(status, conf);
   }
@@ -162,7 +164,7 @@
     box.appendChild(node('p', PERFORMANCE_HELP[chosen] + ' Never above stock clocks; thermal limits still apply.', 'fw-muted'));
     let state = '';
     if (!applied || !applied.available) {
-      if (chosen !== 'stock') state = 'Saved. Install or update the Cooling controller to apply it; stock clocks remain.';
+      if (chosen !== 'stock') state = 'Saved. Install FrameWork again with your Frame password to apply it; stock clocks remain.';
     } else if (applied.detail) state = applied.detail;
     else if (applied.profile !== chosen) state = 'Applying…';
     if (state) box.appendChild(node('p', state, applied?.detail ? 'fw-error' : 'fw-muted'));

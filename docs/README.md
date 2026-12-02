@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.3
+**Current branch** · v1.1.3-beta.4
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -34,7 +34,7 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 - **Controls** Map presses of the aux button, controller knocks and headset taps to actions. Calibrate knocks in the module before using them, and add your own commands for anything that isn't built in.
 - **Devices** Lets you check device connections and manage Bluetooth devices.
 - **Diagnostics** An area to review temperatures, fan readings, performance and conflicts in a single pane.
-- **Cooling** Gives granular fan controls - **Stock** uses Valve’s fan control, and there are a few fan curves built in. Custom fan profiles use the separately installed Cooling controller.
+- **Cooling** Gives granular fan controls - **Stock** uses Valve’s fan control, and there are a few fan curves built in. Custom fan profiles use the Cooling controller, which installs with FrameWork when you give the installer your Frame password.
 
 Turn the modules you want on or off in **Settings → Systems → Panel** in the headset, or at the top of each page in the PC App's **Modules** tab.
 
@@ -42,7 +42,7 @@ Turn the modules you want on or off in **Settings → Systems → Panel** in the
 
 ## The PC App and Monitors
 
-The optional **PC App** gives you a bigger view of your setup. **Systems** puts the Panel, Bar, Bracers, Visor and Monitors settings next to a live **VR Preview** of what the headset shows, so you can set things up from your desk. **Modules** has every module's page from the headset, so I can set up folders, fan profiles, Controls, Customization and Capture from my desk, even with the Frame away. The **Dashboard** shows your Frame’s connection and battery, and you can add widgets that put the everyday stuff in one place - switch themes, flip Controls and Capture on or off, start a recording, change the fan profile, open an app, or drag files over to the Frame. The app keeps your last theme and settings when the Frame is away, and changes you make offline go through once it reconnects.
+The optional **PC App** gives you a bigger view of your setup. **Systems** puts the Panel, Bar, Bracers, Visor and Monitors settings next to a live **VR Preview** of what the headset shows, so you can set things up from your desk. **Modules** has every module's page from the headset, so I can set up folders, fan profiles, Controls, Customization and Capture from my desk, even with the Frame away. The **Dashboard** shows your Frame’s connection and battery, and you can add widgets that put the everyday stuff in one place - switch themes, flip Controls and Capture on or off, start a recording, change the fan profile, or move files between your PC and the Frame. The app keeps your last theme and settings when the Frame is away, and changes you make offline go through once it reconnects.
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later, and FrameWork checks each file with SHA-256 before replacing anything. **Pull Logs** collects the PC and Frame logs into one ZIP if something goes wrong, and **Back Up Configuration** under **Settings → PC App** saves a copy of your whole setup.
 

@@ -271,6 +271,8 @@ class ThemeMixin:
         for item in self.overview_board.cards:
             item.resize_handle.update()
             item.set_chevron_color(colors['accent'])
+            if getattr(item, 'icon', None) is not None:
+                item.icon.set_colors(colors)
         for bar in self.findChildren(SeparatedTabBar):
             bar.set_separator_color(colors['accent-soft'])
         for button, kind in self._symbol_buttons:

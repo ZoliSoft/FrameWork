@@ -455,9 +455,10 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.tab_actions.setCurrentIndex(1 if tab == TAB_DASHBOARD else 2 if tab in SHARED_PAGE_TABS else 0)
         self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2, TAB_MODULES: 3}.get(tab, 0))
         self._place_preview_handle()
+        self._place_files_panel()
         if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()
-        if tab == TAB_UTILITIES and self.isVisible():
+        if self.isVisible() and (tab == TAB_UTILITIES or tab == TAB_DASHBOARD and 'files' in self.dashboard_widgets):
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)

@@ -172,6 +172,10 @@ def stage_app(dest, app_version=None, runtime_id=RUNTIME_ID):
         shutil.copyfile(ROOT / source, dest / name)
     for part in sorted((ROOT / 'pc/pc_gui').glob('*.py')):
         shutil.copyfile(part, dest / 'pc_gui' / part.name)
+    # The modules' rail icons, for the Dashboard's cards (as install-pc.sh installs them).
+    (dest / 'module-icons').mkdir(exist_ok=True)
+    for icon in sorted((ROOT / 'modules/dock_folders/icons').glob('*.svg')):
+        shutil.copyfile(icon, dest / 'module-icons' / icon.name)
     frame_archive(dest / 'frame-install.tar.gz')
     shutil.copyfile(ROOT / 'LICENSE', dest / 'LICENSE.txt')
     shutil.copyfile(ROOT / 'docs/THIRD_PARTY_NOTICES.md', dest / 'THIRD_PARTY_NOTICES.md')

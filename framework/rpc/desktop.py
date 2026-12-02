@@ -56,7 +56,22 @@ class DesktopActions:
             except (OSError, ValueError, KeyError, TimeoutError) as exc:
                 LOG.debug('Dashboard temperatures unavailable: %s', exc)
         if 'devices' in requested:
-            result['devices'] = (await self.strip_status()).get('bluetooth', {'available': False})
+            result['devices'] = dict((await self.strip_status()).get('bluetooth') or {'available': False})
+            # The Devices widget lists them: the headset and controllers, then paired Bluetooth devices.
+            try:
+                state = await self.devices.state() if self.devices_enabled() else {}
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+                LOG.debug('Dashboard devices unavailable: %s', exc)
+                state = {}
+            listed = []
+            for item in [*(state.get('vr') or []), *(state.get('paired') or [])][:24]:
+                if isinstance(item, dict) and isinstance(item.get('name'), str):
+                    battery = item.get('battery')
+                    listed.append({'name': item['name'][:60], 'kind': str(item.get('kind') or '')[:24],
+                                   'connected': item.get('connected') is True,
+                                   'battery': battery if type(battery) is int and 0 <= battery <= 100 else None,
+                                   'charging': item.get('charging') is True})
+            result['devices']['list'] = listed
         if 'controls' in requested:
             live = self.controls.public()
             conf = self.controls_conf()

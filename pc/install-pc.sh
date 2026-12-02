@@ -163,6 +163,9 @@ install -m 644 "$here/../framework/release_files.py" "$dest/release_files.py"
 tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh \
   LICENSE docs/THIRD_PARTY_NOTICES.md
 install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
+# The modules' rail icons, for the Dashboard's cards (pc_gui/common.py MODULE_ICON_DIR).
+install -d "$dest/module-icons"
+install -m 644 "$here"/../modules/dock_folders/icons/*.svg "$dest/module-icons/"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"

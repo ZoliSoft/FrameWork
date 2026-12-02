@@ -103,7 +103,13 @@ OCTAGON_GLYPHS = {
     'close': 'M23 23l18 18 M41 23L23 41',
     'terminal': 'M20 22l11 10-11 10 M34 42h11',  # a prompt: >_
     'folder': 'M18 23h11l4 4h13v15H18Z',
+    # The Dashboard's Clipboard and Files cards (Utilities has no rail icon of its own).
+    'clipboard': 'M26 17h12v6H26z M23 20h-4v27h26V20h-4',
+    'transfer': 'M18 26h27 M38 19l7 7-7 7 M46 40H19 M26 33l-7 7 7 7',
 }
+# A module icon file's role colours (framework/icon_artwork.py ROLE_COLOURS), in the theme's.
+ARTWORK_ROLES = {'#30b9ff': 'blue', '#9d66ff': 'accent', '#17283b': 'surface', '#dfcaff': 'accent',
+                 '#101c2b': 'surface-raised'}
 
 
 def octagon_svg(kind, colors, face, edge=None):
@@ -118,6 +124,53 @@ def octagon_svg(kind, colors, face, edge=None):
             f'<path d="{OCTAGON_FRAME}" fill="{face}" stroke="{edge}" stroke-width="3"/>'
             f'<path d="{OCTAGON_GLYPHS[kind]}" fill="none" stroke="url(#shade)" stroke-width="4" '
             'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def module_icon_svgs(source, colors):
+    """A module's rail icon as the shared UI draws it (ui/03-widgets.js glyph()): (the octagon frame,
+    the artwork drawn over it). `source` is a module icon file (modules/dock_folders/icons) or
+    '@kind' for an OCTAGON_GLYPHS drawing."""
+    if source.startswith('@'):
+        return octagon_svg(source[1:], colors, colors['surface']), None
+    frame = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>'
+             '<linearGradient id="shade" x1="0%" y1="0%" x2="100%" y2="100%">'
+             f'<stop offset="0%" stop-color="{colors["blue"]}"/><stop offset="100%" stop-color="{colors["accent"]}"/>'
+             f'</linearGradient></defs><path d="{OCTAGON_FRAME}" fill="{colors["surface"]}" stroke="url(#shade)" '
+             'stroke-width="3"/></svg>')
+    with open(source, encoding='utf-8') as handle:
+        art = handle.read(200_000)
+    art = re.sub('|'.join(ARTWORK_ROLES), lambda match: colors[ARTWORK_ROLES[match[0].lower()]], art,
+                 flags=re.IGNORECASE)
+    return frame, art
+
+
+class ModuleIcon(QWidget):
+    """A Dashboard card's module icon, left of its title. set_colors on a theme change."""
+    SIZE = 30
+
+    def __init__(self, source, colors):
+        super().__init__()
+        self.source = source
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.renderers = []
+        self.set_colors(colors)
+
+    def set_colors(self, colors):
+        try:
+            self.renderers = [QSvgRenderer(QByteArray(svg.encode('utf-8')))
+                              for svg in module_icon_svgs(self.source, colors) if svg]
+        except (OSError, ValueError, KeyError):
+            self.renderers = []  # no icon rather than no card
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for renderer in self.renderers:
+            if renderer.isValid():
+                renderer.render(painter, QRectF(0, 0, self.width(), self.height()))
+        painter.end()
 
 
 class OctagonButton(QPushButton):
@@ -481,6 +534,8 @@ class MovableCard(QFrame):
         self.chevron.setAccessibleName('Collapse ' + title)
         self.chevron.clicked.connect(self.toggle_collapse)
         header_row.addWidget(self.chevron)
+        self.header_row = header_row
+        self.icon = None
         heading = QLabel(title, objectName='cardHeading')
         heading.setWordWrap(False)
         heading.setToolTip(title)
@@ -553,6 +608,11 @@ class MovableCard(QFrame):
 
     def set_header_action(self, button):
         self.header.addWidget(button)
+
+    def set_icon(self, icon):
+        """The module's icon, between the chevron and the title."""
+        self.icon = icon
+        self.header_row.insertWidget(1, icon, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -660,7 +720,9 @@ class OverviewBoard(QWidget):
         item.finish()
         rect = self.valid_rect(rect)
         if rect is None or any(grid_overlap(rect, other) for other in self.rects.values()):
-            rect = self._free_spot(self.default_span, item.natural_units())
+            # A card can ask for its own width (the Files card's two panes want the whole row).
+            span = max(GRID_MIN_WIDTH, min(GRID_COLUMNS, getattr(item, 'default_span', None) or self.default_span))
+            rect = self._free_spot(span, item.natural_units())
         self.cards.append(item)
         self.rects[item] = rect
         item.show()

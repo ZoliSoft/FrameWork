@@ -1,62 +1,36 @@
 """The Dashboard tab: its cards, their readings and the widget menu. Each widget is a quick way in
 to its part of FrameWork: what it is doing now, and its everyday switches and choices."""
 import time
-from PySide6.QtCore import QPoint, QSignalBlocker, QTimer, QUrl, Qt
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QLabel,
-                               QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QWidget)
-from pathlib import Path
+from PySide6.QtCore import QPoint, QSignalBlocker, QTimer, Qt
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QProgressBar,
+                               QPushButton, QVBoxLayout)
 from cooling import fan_percent
 from customization import theme_catalog
 from . import terminal
-from .files import FRAME_HOME, frame_absolute, frame_display
-from .common import (DASHBOARD_BREAKS, DASHBOARD_MODULES, DASHBOARD_READINGS, MAX_TRANSFER_FILE, SSH_SHARED,
-                     TAB_DASHBOARD)
-from .widgets import card, OverviewBoard, ThemedSwitch, controls_widget, pill, row
+from .common import (DASHBOARD_BREAKS, DASHBOARD_ICONS, DASHBOARD_MODULES, DASHBOARD_READINGS, MODULE_ICON_DIR,
+                     SSH_SHARED, TAB_DASHBOARD)
+from .widgets import card, ModuleIcon, OverviewBoard, ThemedSwitch, controls_widget, pill, row
 from .theme import polish_popup
 
 # Widgets whose readings come from the Frame (dashboard_status), and those that are a Frame module's.
-LIVE_WIDGETS = ('cooling', 'diagnostics', 'devices', 'files', 'controls', 'capture')
-FRAME_WIDGETS = ('apps', 'cooling', 'diagnostics', 'devices', 'customization', 'controls', 'capture')
+LIVE_WIDGETS = ('cooling', 'diagnostics', 'devices', 'controls', 'capture')
+FRAME_WIDGETS = ('cooling', 'diagnostics', 'devices', 'customization', 'controls', 'capture')
 PERFORMANCE = (('Stock', 'stock'), ('Responsive', 'responsive'), ('Balanced Battery', 'balanced_battery'),
                ('Battery Saver', 'battery_saver'))
-MAX_LAUNCHERS = 12
 
 
-class FileDropList(QListWidget):
-    """The Files widget's list of the Frame's newest files; PC files dropped on it go to the Frame."""
-    def __init__(self, dropped):
-        super().__init__()
-        self.dropped = dropped
-        self.setAcceptDrops(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
-
-    @staticmethod
-    def _local(event):
-        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
-        return [url.toLocalFile() for url in urls if url.isLocalFile()]
-
-    def dragEnterEvent(self, event):
-        if self._local(event):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event):
-        self.dragEnterEvent(event)
-
-    def dropEvent(self, event):
-        paths = self._local(event)
-        if paths:
-            event.acceptProposedAction()
-            self.dropped(paths)
-
-
-def _size(size):
-    for unit in ('B', 'KB', 'MB', 'GB'):
-        if size < 1000 or unit == 'GB':
-            return f'{size:,.0f} {unit}' if unit == 'B' else f'{size:.1f} {unit}'
-        size /= 1000
+def switch_row(col, label, switch):
+    """A switch with its name on the left and the switch at the right, as the headset's rows are."""
+    switch.setAccessibleName(label)
+    line = QHBoxLayout()
+    line.setContentsMargins(0, 0, 0, 0)
+    caption = QLabel(label)
+    caption.setWordWrap(True)
+    line.addWidget(caption, 1)
+    line.addWidget(switch, 0, Qt.AlignmentFlag.AlignVCenter)
+    switch.setFixedWidth(72 + (switch.fontMetrics().horizontalAdvance('Disabling…') + 10 if switch._has_progress else 0))
+    col.addLayout(line)
+    return switch
 
 
 class DashboardMixin:
@@ -108,6 +82,17 @@ class DashboardMixin:
 
         box, col = card('Desktop Capture')
         box.card_id = 'desktop_capture'
+        # Its switches first, right under the header, as on every card.
+        self.protection_switch = ThemedSwitch('', progress=True)
+        self.protection_switch.setToolTip('Keeps SteamVR Status from taking focus, which hangs the PC desktop capture.')
+        self.protection_switch.setEnabled(False)  # until the PC service reports whether it is installed
+        self.protection_switch.toggled.connect(self.set_prevention)
+        switch_row(col, 'Capture Protection', self.protection_switch)
+        self.auto_repair_switch = ThemedSwitch('', progress=True)
+        self.auto_repair_switch.setToolTip('Restarts Steam and SteamVR when desktop capture stays stuck, never while a '
+                                           'game is running, at most 3 times a day and 30 minutes apart.')
+        self.auto_repair_switch.toggled.connect(self.set_auto_repair)
+        switch_row(col, 'Auto-Restart When Stuck', self.auto_repair_switch)
         self.capture_label = QLabel('Checking', objectName='metric')
         self.capture_label.setMinimumHeight(32)
         self.capture_reason = QLabel('', objectName='muted')
@@ -123,17 +108,6 @@ class DashboardMixin:
         self.repair_label = QLabel('', objectName='muted')
         self.repair_label.setWordWrap(True)
         col.addWidget(self.repair_label)
-        # Prevention first, then recovery. Off until the PC service reports whether it is installed.
-        self.protection_switch = ThemedSwitch('Capture Protection', progress=True)
-        self.protection_switch.setToolTip('Keeps SteamVR Status from taking focus, which hangs the PC desktop capture.')
-        self.protection_switch.setEnabled(False)
-        self.protection_switch.toggled.connect(self.set_prevention)
-        col.addWidget(self.protection_switch)
-        self.auto_repair_switch = ThemedSwitch('Auto-Restart When Stuck', progress=True)
-        self.auto_repair_switch.setToolTip('Restarts Steam and SteamVR when desktop capture stays stuck, never while a '
-                                           'game is running, at most 3 times a day and 30 minutes apart.')
-        self.auto_repair_switch.toggled.connect(self.set_auto_repair)
-        col.addWidget(self.auto_repair_switch)
         self.auto_repair_label = QLabel('', objectName='muted')
         self.auto_repair_label.setWordWrap(True)
         self.auto_repair_label.hide()
@@ -146,6 +120,7 @@ class DashboardMixin:
         self.fixed_cards['desktop_capture'] = box
         # Their readings keep updating while removed, so they are built once and only hidden.
         for name, item in self.fixed_cards.items():
+            self._card_icon(name, item)
             item.set_header_action(self._remove_widget_button(name))
             item.hide()
         cards = [self._dashboard_card(name) for name in self.dashboard_widgets]
@@ -190,9 +165,14 @@ class DashboardMixin:
         remove.setToolTip('Remove widget from Dashboard')
         return remove
 
+    def _card_icon(self, name, box):
+        source = DASHBOARD_ICONS.get(name)
+        if source and isinstance(getattr(self, 'colors', None), dict):
+            box.set_icon(ModuleIcon(source if source.startswith('@') else str(MODULE_ICON_DIR / source), self.colors))
+
     def _dashboard_card(self, name):
-        """A live widget: a headline, its readings, then what can be changed from here. Everything is
-        shown and done here: the Dashboard never sends you to another page."""
+        """A widget: its switches and choices first, right under the header, then what it shows, then its
+        buttons. Everything is shown and done here: the Dashboard never sends you to another page."""
         if name in self.fixed_cards:
             self.dashboard_widget_cards[name] = self.fixed_cards[name]
             return self._with_card_menu(name, self.fixed_cards[name])
@@ -201,13 +181,107 @@ class DashboardMixin:
         self._with_card_menu(name, box)
         if isinstance(getattr(self, 'colors', None), dict):
             box.set_chevron_color(self.colors['accent'])
+        self._card_icon(name, box)
         box.card_id = 'widget_' + name
         box.default_units = 5
+        buttons, box.switches, box.controls, box.holding = [], {}, [], {}
+
+        def button(label, callback, tip=''):
+            item = QPushButton(label)
+            item.setToolTip(tip)
+            item.clicked.connect(lambda _checked=False: callback())
+            buttons.append(item)
+            box.controls.append(item)
+            return item
+
+        def switch(key, label, action, arg, tip=''):
+            # Something that is on or off is a switch, as on the Frame. Only a click acts: the readings
+            # set its position without sending anything back, and a click's place holds until a reading
+            # newer than the change arrives (never on, off, then on again).
+            item = ThemedSwitch('')
+            item.setToolTip(tip)
+
+            def clicked(checked, key=key):
+                box.holding[key] = {'value': checked, 'after': None}
+                self._widget_rpc(action, arg(checked), hold=(box, key))
+            item.clicked.connect(clicked)
+            switch_row(col, label, item)
+            box.switches[key] = item
+            box.controls.append(item)
+            return item
+
+        def picker(pickers, row_index, caption, chosen):
+            item = polish_popup(QComboBox())
+            item.setAccessibleName(caption)
+            item.setMinimumContentsLength(12)
+            item.activated.connect(lambda index, target=item: chosen(target, index))
+            pickers.addWidget(QLabel(caption, objectName='muted'), row_index, 0)
+            pickers.addWidget(item, row_index, 1)
+            box.controls.append(item)
+            return item
+
+        def picker_grid():
+            pickers = QGridLayout()
+            pickers.setHorizontalSpacing(12)
+            pickers.setVerticalSpacing(8)
+            pickers.setColumnStretch(1, 1)
+            col.addLayout(pickers)
+            return pickers
+
+        controls_change = lambda path: lambda on: {'changes': [[path, on]]}
+        # The top: switches and choices.
+        if name == 'devices':
+            switch('bluetooth', 'Bluetooth', 'set_bluetooth', lambda on: {'enabled': on})
+        elif name == 'controls':
+            switch('aux', 'Use the aux button', 'set_controls', controls_change(['aux', 'enabled']))
+            switch('knocks', 'Knocks', 'set_controls', controls_change(['knocks', 'enabled']),
+                   'Knock a controller on something, twice or three times')
+            switch('taps', 'Headset taps', 'set_controls', controls_change(['taps', 'enabled']),
+                   'Tap the side of the headset with a finger')
+        elif name == 'capture':
+            switch('record', 'Recording Capture', 'set_capture_parts', lambda on: {'parts': {'record': on}})
+            switch('screenshots', 'Screenshot Capture', 'set_capture_parts', lambda on: {'parts': {'screenshots': on}})
+            switch('block_passthrough', 'Block Passthrough while Recording', 'set_recording',
+                   lambda on: {'changes': {'block_passthrough': on}})
+            switch('to_pc', 'Copy Recordings to PC', 'set_recording', lambda on: {'changes': {'to_pc': on}})
+        elif name == 'customization':
+            # The theme and what follows it, then the keyboard.
+            pickers = picker_grid()
+            box.theme_picker = picker(pickers, 0, 'Theme', lambda target, index: self._choose_theme(target, index))
+            switch('system_wide', 'Apply System-Wide', 'set_system_theme', lambda on: {'enabled': on})
+            switch('passthrough_theme', 'Match Tint to Theme', 'set_theme_tint', lambda on: {'enabled': on})
+            switch('takeover', 'Use FrameWork Keyboard', 'set_keyboard_theme', lambda on: {'changes': {'takeover': on}})
+        elif name == 'cooling':
+            # Temperature | fan speed meter and percent, then the two profiles.
+            line = QHBoxLayout()
+            line.setSpacing(12)
+            box.temperature = QLabel('—', objectName='metric')
+            box.fan_meter = QProgressBar(objectName='readingMeter')
+            box.fan_meter.setRange(0, 100)
+            box.fan_meter.setTextVisible(False)
+            box.fan_meter.setFixedHeight(8)
+            box.fan_meter.setAccessibleName('Fan speed')
+            box.fan_percent = QLabel('—', objectName='reading')
+            box.fan_percent.setMinimumWidth(44)
+            box.fan_percent.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            line.addWidget(box.temperature)
+            line.addWidget(box.fan_meter, 1)
+            line.addWidget(box.fan_percent)
+            col.addLayout(line)
+            pickers = picker_grid()
+            box.profile_picker = picker(pickers, 0, 'Cooling Profile',
+                                        lambda _target, index: self._choose_fan_profile(box, index))
+            box.performance_picker = picker(pickers, 1, 'Performance Profile',
+                                            lambda target, index: self._choose_performance(target, index))
+            for label, ident in PERFORMANCE:
+                box.performance_picker.addItem(label, ident)
+        # Then what it shows.
         box.headline = QLabel('—', objectName='metric')
         box.headline.setMinimumHeight(32)
         col.addWidget(box.headline)
+        if name in ('diagnostics', 'devices', 'customization', 'cooling', 'files'):
+            box.headline.hide()  # their rows, list or pickers say it all
         if name == 'diagnostics':
-            box.headline.hide()  # nine readings, each with its meter, say it all
             box.default_units = 9
         box.readings = {}
         grid = QGridLayout()
@@ -223,8 +297,9 @@ class DashboardMixin:
                 index += 1
             caption = QLabel(label, objectName='muted')
             value = QLabel('—', objectName='reading')
+            value.setWordWrap(True)
             grid.addWidget(caption, index, 0)
-            grid.addWidget(value, index, 1)
+            grid.addWidget(value, index, 1, 1, 1 if meter else 2)
             bar = None
             if meter:
                 bar = QProgressBar(objectName='readingMeter')
@@ -235,129 +310,53 @@ class DashboardMixin:
             box.readings[key] = (value, bar)
             index += 1
         col.addLayout(grid)
+        if name == 'devices':
+            # Each device: its name, whether it is connected, and its battery.
+            box.device_grid = QGridLayout()
+            box.device_grid.setHorizontalSpacing(12)
+            box.device_grid.setVerticalSpacing(6)
+            box.device_grid.setColumnStretch(0, 1)
+            box.devices_shown = None
+            col.addLayout(box.device_grid)
+        elif name == 'clipboard':
+            # The PC's clipboard text, wrapped inside the card.
+            box.preview = QLabel('', objectName='reading')
+            box.preview.setWordWrap(True)
+            box.preview.setTextFormat(Qt.TextFormat.PlainText)
+            col.addWidget(box.preview)
+        elif name == 'files':
+            # Utilities' own Files: the same panel, shown here while the Dashboard is (_place_files_panel).
+            box.default_span, box.default_units = 12, 12
+            box.card_id = 'widget_files_panel'  # (not where the old, smaller Files card was kept)
+            box.files_slot = QVBoxLayout()
+            box.files_slot.setContentsMargins(0, 0, 0, 0)
+            col.addLayout(box.files_slot, 1)
         box.summary = QLabel('', objectName='muted')
         box.summary.setWordWrap(True)
         box.summary.hide()
         col.addWidget(box.summary)
-        buttons, box.switches, box.controls = [], {}, []
-        def button(label, callback, tip=''):
-            item = QPushButton(label)
-            item.setToolTip(tip)
-            item.clicked.connect(lambda _checked=False: callback())
-            buttons.append(item)
-            box.controls.append(item)
-            return item
-        def switch(key, label, apply, tip=''):
-            # Something that is on or off is a switch, as on the Frame. Only a click acts: the
-            # readings set its position without sending anything back.
-            item = ThemedSwitch(label)
-            item.setToolTip(tip)
-            item.clicked.connect(lambda checked: apply(checked))
-            col.addWidget(item)
-            box.switches[key] = item
-            box.controls.append(item)
-            return item
-        def picker(caption, accessible, chosen, row_index, pickers):
-            item = polish_popup(QComboBox())
-            item.setAccessibleName(accessible)
-            item.setMinimumContentsLength(14)
-            item.activated.connect(lambda index, target=item: chosen(target, index))
-            pickers.addWidget(QLabel(caption, objectName='muted'), row_index, 0)
-            pickers.addWidget(item, row_index, 1)
-            box.controls.append(item)
-            return item
-        def picker_grid():
-            pickers = QGridLayout()
-            pickers.setHorizontalSpacing(12)
-            pickers.setVerticalSpacing(8)
-            pickers.setColumnStretch(1, 1)
-            col.addLayout(pickers)
-            return pickers
-        rpc = lambda action, arg: self._widget_rpc(action, arg)
-        controls_change = lambda path: lambda on: rpc('set_controls', {'changes': [[path, on]]})
+        col.addStretch(1)
         if name == 'clipboard':
             button('To Frame', self.send_clipboard_to_frame, "Send this PC's clipboard text to the Frame")
             button('From Frame', self.receive_clipboard_from_frame, "Copy the Frame's clipboard text to this PC")
-        elif name == 'files':
-            # A small Transfer: the Frame's newest files to bring over, and PC files to send (or drop).
-            box.headline.hide()
-            box.default_units = 7
-            box.frame_folder = QLabel('Frame Transfer folder', objectName='muted')
-            box.frame_folder.setWordWrap(True)
-            col.addWidget(box.frame_folder)
-            box.frame_files = FileDropList(lambda paths: self._dashboard_send_files(box, paths))
-            box.frame_files.setObjectName('dashboardFiles')
-            box.frame_files.setAccessibleName("The Frame's newest files")
-            box.frame_files.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-            box.frame_files.setMinimumHeight(110)
-            box.frame_files.setToolTip('Drop files here to send them to the Frame')
-            box.frame_files.itemDoubleClicked.connect(lambda _item: self._dashboard_get_files(box))
-            box.frame_files.itemSelectionChanged.connect(lambda: box.get_button.setEnabled(
-                bool(box.frame_files.selectedItems()) and box.send_button.isEnabled()))
-            col.addWidget(box.frame_files, 1)
-            box.transfer_note = QLabel('', objectName='muted')
-            box.transfer_note.setWordWrap(True)
-            box.transfer_note.hide()
-            col.addWidget(box.transfer_note)
-            box.send_button = button('Send to Frame…', lambda: self._dashboard_send_files(box),
-                                     "Pick files on this PC to send to the Frame's Transfer folder")
-            box.get_button = button('Get from Frame', lambda: self._dashboard_get_files(box),
-                                    "Bring the selected Frame files to this PC's Transfer folder")
-            # This PC's own Transfer folder opens with the Frame away too.
-            box.set_header_action(self._symbol_button(
-                'folder', 'Open PC Folder', lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pc_folder))),
-                octagon=True))
         elif name == 'compatibility':
             button('Check Conflicts', self.check_conflicts)
-        elif name == 'devices':
-            switch('bluetooth', 'Bluetooth', lambda on: rpc('set_bluetooth', {'enabled': on}))
-        elif name == 'controls':
-            switch('aux', 'Use the aux button', controls_change(['aux', 'enabled']))
-            switch('knocks', 'Knocks', controls_change(['knocks', 'enabled']), 'Knock a controller on something, twice or three times')
-            switch('taps', 'Headset taps', controls_change(['taps', 'enabled']), 'Tap the side of the headset with a finger')
         elif name == 'capture':
-            box.record_button = button('Record', lambda: rpc('capture_toggle', {}), 'Start or stop a recording')
-            switch('record', 'Recording Capture', lambda on: rpc('set_capture_parts', {'parts': {'record': on}}))
-            switch('screenshots', 'Screenshot Capture', lambda on: rpc('set_capture_parts', {'parts': {'screenshots': on}}))
-            switch('block_passthrough', 'Block Passthrough while Recording',
-                   lambda on: rpc('set_recording', {'changes': {'block_passthrough': on}}))
-            switch('to_pc', 'Copy Recordings to PC', lambda on: rpc('set_recording', {'changes': {'to_pc': on}}))
+            box.record_button = button('Record', lambda: self._widget_rpc('capture_toggle', {}), 'Start or stop a recording')
             # While recording, its time counts up between readings.
             box.recording_from = None
             box.clock = QTimer(box)
             box.clock.setInterval(1000)
             box.clock.timeout.connect(lambda: self._show_recording_time(box))
-        elif name == 'customization':
-            box.headline.hide()  # the picker names the theme
-            pickers = picker_grid()
-            box.theme_picker = picker('Theme', 'Theme', lambda target, index: self._choose_theme(target, index), 0, pickers)
-            switch('takeover', 'Use FrameWork Keyboard', lambda on: rpc('set_keyboard_theme', {'changes': {'takeover': on}}))
-            switch('system_wide', 'Apply System-Wide', lambda on: rpc('set_system_theme', {'enabled': on}))
-            switch('passthrough_theme', 'Match Tint to Theme', lambda on: rpc('set_theme_tint', {'enabled': on}))
-        elif name == 'cooling':
-            pickers = picker_grid()
-            box.profile_picker = picker('Fan', 'Fan profile', lambda _target, index: self._choose_fan_profile(box, index),
-                                        0, pickers)
-            box.performance_picker = picker('Performance', 'Performance profile',
-                                            lambda target, index: self._choose_performance(target, index), 1, pickers)
-            for label, ident in PERFORMANCE:
-                box.performance_picker.addItem(label, ident)
-        elif name == 'apps':
-            # Launchers for the Panel's apps, and each folder as a menu of its own.
-            box.launchers = QWidget()
-            box.launcher_grid = QGridLayout(box.launchers)
-            box.launcher_grid.setContentsMargins(0, 0, 0, 0)
-            box.launcher_grid.setSpacing(6)
-            box.launcher_keys = None
-            col.addWidget(box.launchers)
-        col.addStretch(1)
-        if name in ('cooling', 'customization', 'apps') or box.switches:
-            col.addSpacing(12)  # (clear of the card's resize grip at its corner)
+        if buttons or name in ('cooling', 'customization'):
+            col.addSpacing(4)
         box.buttons = buttons
         actions = row(*buttons)
         actions.setSpacing(8)
         actions.addStretch()
         col.addLayout(actions)
+        if not buttons:
+            col.addSpacing(12)  # (clear of the card's resize grip at its corner)
         box._finished = True  # the stretch above already keeps the actions on the bottom edge
         box.set_header_action(self._remove_widget_button(name))
         self.dashboard_widget_cards[name] = box
@@ -382,9 +381,6 @@ class DashboardMixin:
         if isinstance(selected, str):
             self._widget_rpc('set_theme', {'theme': selected})
 
-    def _launch_app(self, folder_id, key):
-        self._widget_rpc('activate_member', {'folder_id': folder_id, 'key': key})
-
     def _show_recording_time(self, box):
         if box.recording_from is None:
             box.clock.stop()
@@ -394,100 +390,36 @@ class DashboardMixin:
         clock = (f'{hours}:{minutes:02}' if hours else str(minutes)) + f':{seconds % 60:02}'
         box.headline.setText('Recording · ' + clock)
 
-    # ---- Files: the same transfers as Utilities (its queue shows them too), from a smaller place ----
-
-    def _dashboard_files(self, box):
-        """The Frame's Transfer folder from the last reading, or None (with a note on the widget)."""
-        remote = (self.dashboard_live or {}).get('files') or {}
-        folder = remote.get('path')
-        folder = frame_absolute(folder) if isinstance(folder, str) else None
-        if remote.get('unavailable') or not folder or not isinstance(remote.get('names'), list) or \
-                not (folder == FRAME_HOME or folder.startswith(FRAME_HOME + '/')):
-            self._dashboard_transfer_note(box, "Wait for the Frame's Transfer folder to load.")
-            return None
-        return folder, remote
-
-    def _dashboard_transfer_note(self, box, text):
-        box.transfer_note.setText(text)
-        box.transfer_note.setVisible(bool(text))
-
-    def _dashboard_send_files(self, box, paths=None):
-        if paths is None:
-            if self._dashboard_files(box) is None:
-                return
-            paths, _filter = QFileDialog.getOpenFileNames(self, 'Send to Frame', str(self.pc_folder))
-        located = self._dashboard_files(box) if paths else None
-        if located is None:
+    def _place_files_panel(self):
+        """Utilities' Files panel lives on the Dashboard's Files card while the Dashboard shows (with the
+        card on it), and in Utilities the rest of the time: one panel, so both show the same folders
+        and transfers."""
+        panel, home = getattr(self, 'files_panel', None), getattr(self, 'files_home', None)
+        if panel is None or home is None:
             return
-        folder, remote = located
-        if len(paths) > 20:
-            self._dashboard_transfer_note(box, 'Send up to 20 files at a time.')
-            return
-        sources = {}
-        for path in paths:
-            source = Path(path)
-            try:
-                if source.is_symlink() or not source.is_file() or not 0 <= source.stat().st_size <= MAX_TRANSFER_FILE:
-                    raise OSError
-            except OSError:
-                self._dashboard_transfer_note(box, f'{source.name} can’t be sent: send folders from Utilities.')
-                return
-            if source.name in sources:
-                self._dashboard_transfer_note(box, f'Two files are named {source.name}.')
-                return
-            sources[source.name] = source
-        for label, target in self._plan_transfers(list(sources), set(remote['names']), 'the Frame') or ():
-            self._queue_transfer({'label': label, 'side': 'Frame', 'local': str(sources[label]),
-                                  'remote': folder + '/' + target})
+        box = self.dashboard_widget_cards.get('files')
+        on_dashboard = box is not None and self._current_tab() == TAB_DASHBOARD
+        target = box.files_slot if on_dashboard else home
+        if target.indexOf(panel) < 0:
+            target.addWidget(panel)
+            panel.show()
 
-    def _dashboard_get_files(self, box):
-        files = [item.data(Qt.ItemDataRole.UserRole) for item in box.frame_files.selectedItems()]
-        files = [item for item in files if isinstance(item, dict)]
-        if not files:
-            self._dashboard_transfer_note(box, 'Select files from the Frame first.')
-            return
-        located = self._dashboard_files(box)
-        if located is None:
-            return
-        folder, _remote = located
-        if len(files) > 20:
-            self._dashboard_transfer_note(box, 'Get up to 20 files at a time.')
-            return
-        try:
-            paths = {}
-            for file in files:
-                name = file.get('name')
-                if (not self._file_name_ok(name) or file.get('path') != folder + '/' + name or
-                        not isinstance(file.get('size'), int) or not 0 <= file['size'] <= MAX_TRANSFER_FILE):
-                    raise ValueError('Frame returned an invalid file path')
-                paths[name] = file['path']
-            target = Path(self.pc_folder)
-            target.mkdir(parents=True, exist_ok=True)
-            existing = {entry.name for entry in target.iterdir()}
-            for name, output in self._plan_transfers(list(paths), existing, 'this PC') or ():
-                self._queue_transfer({'label': name, 'side': 'PC', 'local': str(target / output),
-                                      'remote': paths[name]})
-        except (OSError, ValueError) as exc:
-            self._dashboard_transfer_note(box, str(exc)[:200])
-
-    def _show_transfer_on_dashboard(self, job, text):
-        """A transfer's progress, on the Files widget too."""
-        box = getattr(self, 'dashboard_widget_cards', {}).get('files')
-        if box is None or not hasattr(box, 'transfer_note'):
-            return
-        self._dashboard_transfer_note(box, job['label'] + (' → Frame: ' if job['side'] == 'Frame' else ' → PC: ') + text)
-        if text.startswith('Complete') and job['side'] == 'Frame':
-            self.refresh_dashboard_widgets()  # it is one of the newest there now
-
-    def _widget_rpc(self, action, arg):
-        """Run a Frame action from a widget, then show the new readings."""
+    def _widget_rpc(self, action, arg, hold=None):
+        """Run a Frame action from a widget, then show the new readings. `hold`: (card, switch key) of the
+        switch clicked, which keeps its new place until a reading taken after the change arrives."""
         def done(value):
             if isinstance(value, dict) and 'config' in value:
                 self.frame_config = value['config']
             self.message.setText('')
+            if hold:
+                held = hold[0].holding.get(hold[1])
+                if held is not None:
+                    held['after'] = getattr(self, 'dashboard_requests', 0)
             self.refresh_dashboard_widgets()  # (after any reading already on its way)
         def failed(exc):
             self.message.setText('Frame: ' + str(exc)[:160])
+            if hold:
+                hold[0].holding.pop(hold[1], None)
             self._update_dashboard_widgets()  # a switch that was refused goes back
         self._frame_rpc(action, arg, done, failed)
 
@@ -507,6 +439,7 @@ class DashboardMixin:
         item = self._dashboard_card(name)
         item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
         self.overview_board.add_card(item)
+        self._place_files_panel()
         self._update_dashboard_widgets()
         self.refresh_dashboard_widgets()
         self._save_overview_layout()
@@ -516,6 +449,7 @@ class DashboardMixin:
             return
         self.dashboard_widgets.remove(name)
         item = self.dashboard_widget_cards.pop(name)
+        self._place_files_panel()  # (Utilities' Files goes home before its card goes)
         self.overview_board.remove_card(item)
         item.hide()
         if name not in self.fixed_cards:
@@ -526,6 +460,7 @@ class DashboardMixin:
         modules = (self.frame_config or {}).get('modules', {})
         live = self.dashboard_live or {}
         online = bool(modules) and getattr(self, '_frame_online', True)
+        seen = getattr(self, 'dashboard_seen', 0)
         for name, item in self.dashboard_widget_cards.items():
             if name in self.fixed_cards:
                 continue  # Connections and Desktop Capture update with the PC status
@@ -538,8 +473,12 @@ class DashboardMixin:
                     if percent is not None:
                         bar.setValue(max(0, min(100, round(percent))))
             def turn(key, on, enabled=True, card=item):
+                held = card.holding.get(key)
+                if held is not None and held['after'] is not None and seen > held['after']:
+                    card.holding.pop(key)  # a reading from after the change: it says where the switch is
+                    held = None
                 with QSignalBlocker(card.switches[key]):
-                    card.switches[key].setChecked(on is True)
+                    card.switches[key].setChecked(held['value'] if held is not None else on is True)
                 card.switches[key].setEnabled(enabled)
             def choose(picker, choices, selected):
                 with QSignalBlocker(picker):
@@ -550,7 +489,8 @@ class DashboardMixin:
                             picker.addItem(label, ident)
                     picker.setCurrentIndex(picker.findData(selected))
             note = ''
-            config = modules.get('dock_folders' if name == 'apps' else name, {})
+            headline = ''
+            config = modules.get(name, {})
             frame_module = name in FRAME_WIDGETS
             # Capture's own switches turn it on, so it is never "turned off" here.
             module_on = name == 'capture' or (bool(config) and config.get('enabled') is not False)
@@ -569,57 +509,26 @@ class DashboardMixin:
             elif name == 'clipboard':
                 text = QApplication.clipboard().text()
                 headline = f'{len(text):,} characters' if text else 'Clipboard empty'
-                show('preview', (text.strip().splitlines() or [''])[0][:60] or '—')
+                shown = ' '.join(text.split())
+                item.preview.setText(shown[:400] + ('…' if len(shown) > 400 else ''))
+                item.preview.setVisible(bool(shown))
             elif name == 'files':
-                headline = ''
-                remote = live.get('files') or {}
-                ready = online and bool(remote.get('path')) and not remote.get('unavailable')
-                item.send_button.setEnabled(ready)
-                item.frame_files.setEnabled(ready)
-                item.get_button.setEnabled(ready and bool(item.frame_files.selectedItems()))
-                older = bool(remote) and not remote.get('unavailable') and not remote.get('path')
-                item.frame_folder.setText(
-                    'Frame unavailable' if not online else
-                    'Update FrameWork on the Frame to transfer from here' if older else
-                    'On the Frame, in ' + frame_display(frame_absolute(remote['path']) or remote['path']) if ready else
-                    'Checking the Frame’s Transfer folder')
-                newest = [entry for entry in remote.get('newest') or [] if isinstance(entry, dict)] if ready else []
-                shown = (ready, [(entry.get('name'), entry.get('path'), entry.get('size')) for entry in newest])
-                if shown != getattr(item, 'files_shown', None):
-                    item.files_shown = shown
-                    chosen = {entry.data(Qt.ItemDataRole.UserRole).get('path') for entry in item.frame_files.selectedItems()}
-                    item.frame_files.clear()
-                    for entry in newest:
-                        size = entry.get('size')
-                        row_item = QListWidgetItem(str(entry.get('name', '')) +
-                                                   (f'  ·  {_size(size)}' if isinstance(size, int) else ''))
-                        row_item.setData(Qt.ItemDataRole.UserRole, entry)
-                        item.frame_files.addItem(row_item)
-                        row_item.setSelected(entry.get('path') in chosen)
-                    if ready and not newest:
-                        empty = QListWidgetItem('Nothing here yet: drop files to send them')
-                        empty.setFlags(Qt.ItemFlag.NoItemFlags)
-                        item.frame_files.addItem(empty)
+                pass  # Utilities' Files panel, with its own readings
             elif name == 'compatibility':
                 text = self.conflicts_label.text()
                 headline = 'No conflicts' if 'none' in text.lower() or 'no conflict' in text.lower() else 'Review'
                 note = text
-            elif name == 'apps':
-                self._update_launchers(item, config)
-                apps = len(config.get('root_members', []))
-                headline = f"{apps} app" + ('' if apps == 1 else 's')
             elif name == 'cooling':
                 data = live.get('cooling', {})
                 temp = (data.get('hottest') or {}).get('celsius')
                 rpm, pwm, pwm_max = data.get('rpm_estimate'), data.get('pwm'), data.get('pwm_max')
                 profile = str(config.get('profile', 'stock'))
-                headline = f'{temp:.0f} °C' if isinstance(temp, (int, float)) else 'Checking'
                 speed = fan_percent(pwm, pwm_max) if isinstance(pwm, (int, float)) and pwm_max else None
-                show('fan', ' · '.join(part for part in (f'{rpm:,} RPM' if isinstance(rpm, int) else '',
-                                                         f'{speed}%' if speed is not None else '') if part) or '—',
-                     speed)
-                show('temperature', f'{temp:.1f} °C' if isinstance(temp, (int, float)) else '—',
-                     temp if isinstance(temp, (int, float)) else None)
+                item.temperature.setText(f'{temp:.0f} °C' if isinstance(temp, (int, float)) else '—')
+                item.temperature.setToolTip('Hottest sampled CPU/GPU')
+                item.fan_meter.setValue(max(0, min(100, speed)) if speed is not None else 0)
+                item.fan_percent.setText(f'{speed}%' if speed is not None else '—')
+                item.fan_meter.setToolTip(f'Fan {rpm:,} RPM' if isinstance(rpm, int) else 'Fan speed')
                 saved = [entry for entry in config.get('saved_profiles', [])
                          if isinstance(entry, dict) and isinstance(entry.get('id'), str)]
                 active_saved = config.get('active_profile', '') if profile == 'custom' else ''
@@ -634,14 +543,13 @@ class DashboardMixin:
                 choose(item.profile_picker, choices, 'saved:' + active_saved if active_saved else profile)
                 choose(item.performance_picker, list(PERFORMANCE), config.get('performance', 'stock'))
             elif name == 'customization':
-                headline = ''
                 themes = [(str(theme.get('name') or theme['id'])[:40], theme['id']) for theme in theme_catalog(config)
                           if isinstance(theme, dict) and isinstance(theme.get('id'), str)]
                 choose(item.theme_picker, themes, config.get('theme', 'classic'))
                 keyboard = config.get('keyboard') if isinstance(config.get('keyboard'), dict) else {}
-                turn('takeover', keyboard.get('takeover'))
                 turn('system_wide', config.get('system_wide') is True)
                 turn('passthrough_theme', config.get('passthrough_theme'))
+                turn('takeover', keyboard.get('takeover'))
             elif name == 'capture':
                 data = live.get('capture') or {}
                 capture = config if isinstance(config, dict) else {}
@@ -676,7 +584,6 @@ class DashboardMixin:
                 battery = (data.get('battery') or {}).get('percent')
                 if not number(battery) and isinstance(self._battery, dict):
                     battery = self._battery.get('percent')
-                headline = ''
                 show('battery', f'{battery}%' if number(battery) else '—', battery if number(battery) else None)
                 for key, field in (('cpu', 'cpu_percent'), ('gpu', 'gpu_percent')):
                     value = data.get(field)
@@ -701,12 +608,9 @@ class DashboardMixin:
                 show('fan', f'{fan}%' if number(fan) else '—', fan if number(fan) else None)
             elif name == 'devices':
                 bt = live.get('devices', {})
-                if not bt.get('available'):
-                    headline = 'Bluetooth unavailable' if bt else 'Checking'
-                else:
-                    headline = 'Bluetooth on' if bt.get('enabled') else 'Bluetooth off'
-                show('connected', str(bt.get('connected', 0)) if bt.get('available') else '—')
                 turn('bluetooth', bt.get('enabled'), bool(bt.get('available')))
+                self._update_device_list(item, bt.get('list') if isinstance(bt.get('list'), list) else None,
+                                         'Checking' if not bt else '')
             elif name == 'controls':
                 data = live.get('controls', {})
                 headline, note = controls_widget(data)
@@ -724,49 +628,32 @@ class DashboardMixin:
             item.summary.setText(note)
             item.summary.setVisible(bool(note))
 
-    def _update_launchers(self, item, dock):
-        """The Apps widget's buttons: the Panel's apps, then its folders as menus. Rebuilt only when they change."""
-        def entries(members):
-            return [(m['key'], str(m.get('label') or m['key'])) for m in members or []
-                    if isinstance(m, dict) and isinstance(m.get('key'), str)]
-        apps = entries(dock.get('root_members'))[:MAX_LAUNCHERS]
-        folders = [(f['id'], str(f.get('name') or 'Folder'), entries(f.get('members')))
-                   for f in dock.get('folders') or [] if isinstance(f, dict) and isinstance(f.get('id'), str)]
-        signature = (apps, folders)
-        if signature == item.launcher_keys:
+    def _update_device_list(self, item, devices, waiting):
+        """The Devices widget's list, rebuilt only when it changes."""
+        rows = [(str(d.get('name', ''))[:60], d.get('connected') is True,
+                 d.get('battery') if type(d.get('battery')) is int else None, d.get('charging') is True)
+                for d in devices or [] if isinstance(d, dict)]
+        shown = (tuple(rows), waiting)
+        if shown == item.devices_shown:
             return
-        item.launcher_keys = signature
-        while item.launcher_grid.count():
-            old = item.launcher_grid.takeAt(0).widget()
+        item.devices_shown = shown
+        grid = item.device_grid
+        while grid.count():
+            old = grid.takeAt(0).widget()
             if old is not None:
-                if old in item.controls:
-                    item.controls.remove(old)
                 old.deleteLater()
-        def add(widget):
-            index = item.launcher_grid.count()
-            item.launcher_grid.addWidget(widget, index // 2, index % 2)
-            item.controls.append(widget)
-        def short(text):
-            return text if len(text) <= 22 else text[:21] + '…'
-        for key, label in apps:
-            launcher = QPushButton(short(label))
-            launcher.setToolTip('Open ' + label + ' on the Frame')
-            launcher.clicked.connect(lambda _checked=False, target=key: self._launch_app('@panel', target))
-            add(launcher)
-        for folder_id, label, members in folders:
-            launcher = QPushButton(short(label))
-            launcher.setToolTip(label + ': its apps')
-            menu = polish_popup(QMenu(launcher))
-            for key, app_label in members:
-                menu.addAction(app_label, lambda target=key, folder=folder_id: self._launch_app(folder, target))
-            if not members:
-                menu.addAction('Empty folder').setEnabled(False)
-            launcher.setMenu(menu)
-            add(launcher)
-        if not apps and not folders:
-            empty = QLabel('Add apps to the Panel to open them from here.', objectName='muted')
-            empty.setWordWrap(True)
-            item.launcher_grid.addWidget(empty, 0, 0, 1, 2)
+        if not rows:
+            grid.addWidget(QLabel(waiting or ('No devices' if devices is not None else
+                                              'Update FrameWork on the Frame to list devices here'),
+                                  objectName='muted'), 0, 0, 1, 3)
+            return
+        for index, (label, connected, battery, charging) in enumerate(rows):
+            name = QLabel(label, objectName='reading')
+            name.setWordWrap(True)
+            grid.addWidget(name, index, 0)
+            grid.addWidget(QLabel('Connected' if connected else 'Not connected', objectName='muted'), index, 1)
+            grid.addWidget(QLabel((f'{battery}%' + (' ⚡' if charging else '')) if battery is not None else '',
+                                  objectName='muted'), index, 2)
 
     def refresh_dashboard_widgets(self):
         if self.dashboard_refreshing:
@@ -782,6 +669,8 @@ class DashboardMixin:
             self._update_dashboard_widgets()
             return
         self.dashboard_refreshing = True
+        # Numbered, so a switch held after a change knows which readings came after it (_widget_rpc).
+        self.dashboard_requests = number = getattr(self, 'dashboard_requests', 0) + 1
         def again():
             self.dashboard_refreshing = False
             if getattr(self, 'dashboard_refresh_again', False):
@@ -789,6 +678,7 @@ class DashboardMixin:
         def finished(value):
             if isinstance(value, dict):
                 self.dashboard_live = value
+            self.dashboard_seen = number
             self._update_dashboard_widgets()
             again()
         def failed(error):
@@ -799,6 +689,5 @@ class DashboardMixin:
                 self._frame_rpc('dashboard_status', {'widgets': [n for n in requested if n != 'capture']},
                                 finished, failed)
                 return True  # nothing to tell: the status line stays as it was
-            else:
-                failed(error)
+            failed(error)
         self._frame_rpc('dashboard_status', {'widgets': requested}, finished, older)
