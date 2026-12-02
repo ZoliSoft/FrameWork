@@ -372,6 +372,9 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and Twea
   // Capture has a tab for each of its parts, Recording first.
   assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('capture:')).map(e=>e.textContent),['Recording','Screenshots']);
   assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
+  // Hide while Recording: plain names, no icons borrowed from other buttons.
+  for(const name of ['Panel & Command Bar','Bracers','Visor'])
+    assert.ok(byLabel(name)&&!find(panel,e=>e.className?.includes?.('fw-set-iconic')&&e.textContent===name),name+' has no icon');
   assert.ok(byLabel('Recording folder'));assert.ok(!byLabel('Screenshot folder'));
   openTab(panel,'capture:screenshots');await flush();await flush();
   // Screenshots go to Screenshots in the root folder unless one is chosen.

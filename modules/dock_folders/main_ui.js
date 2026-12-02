@@ -4498,9 +4498,9 @@
     // SteamVR's view has every layer: what is hidden from the recording is hidden from the wearer too.
     group('Hide while Recording',()=>{
       const hint='Enable to hide this feature while recording.';
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',hint});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint});
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{hint});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{hint});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{hint});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
@@ -7146,16 +7146,23 @@
       let [x,y,z]=getBase();[x,z]=turn(x,z,20+orbit.yaw);[y,z]=turn(y,z,orbit.pitch);[x,y]=turn(x,y,orbit.roll);
       const project=world=>{const local=sub(world,centre);return [width/2+dot(local,x)*k,top+reach-dot(local,y)*k];};
       stage._project=project;stage._view=z;
+      // The rail turned most toward you is the one marked and named, however the model was turned:
+      // marking the rail it was first aimed at put that outline on the far side, seen through the
+      // near rail, so Top looked to have moved to the bottom. The far side's edges are dashed.
+      const near=surfaces.reduce((a,b)=>dot(b.radial,z)>dot(a.radial,z)?b:a).face;stage._facingFace=near;
       for(const surface of [...surfaces].sort((a,b)=>dot(sub(a.centre,b.centre),z))){
-        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
-        surface.polygon.setAttribute('stroke-opacity',surface.face===viewFace?'.8':'.3');
-        svg.insertBefore(surface.polygon,handLine);
         const facing=dot(surface.radial,z),at=project(surface.labelAt),from=project(surface.labelFrom);
+        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
+        surface.polygon.setAttribute('stroke-opacity',surface.face===near?'.8':facing>0?'.3':'.15');
+        surface.polygon.setAttribute('stroke-dasharray',facing>0?'':'3 4');
+        svg.insertBefore(surface.polygon,handLine);
         surface.label.setAttribute('x',at[0]);surface.label.setAttribute('y',at[1]+4);
         surface.label.setAttribute('text-anchor',Math.abs(at[0]-from[0])<2?'middle':at[0]<from[0]?'end':'start');
         surface.label.setAttribute('opacity',facing>-.15?String(Math.min(1,.35+facing)):'0');
-        surface.label.setAttribute('fill',surface.face===viewFace?'var(--fw-accent)':'var(--fw-inactive)');
+        surface.label.setAttribute('fill',surface.face===near?'var(--fw-accent)':'var(--fw-inactive)');
       }
+      const facingText=`Facing: ${rails[near].name} rail`;
+      if(stage._facingLabel&&stage._facingLabel.textContent!==facingText)stage._facingLabel.textContent=facingText;
       // The controller (it can stand past the model): kept at the stage's edge then.
       const handAt=project(handPoint),mouthAt=project(mouth),cx=Math.max(8,Math.min(width-8,handAt[0])),cy=Math.max(top+8,Math.min(height-8,handAt[1]));
       hand.setAttribute('cx',cx);hand.setAttribute('cy',cy);
@@ -7183,10 +7190,10 @@
     bracerAnim=wrist.anim??220;bracerRetractAfter=wrist.retractAfter||0;stage.style.setProperty('--fw-bracer-anim',bracerAnim+'ms');bracerSync();
     // Turning to face each rail in turn, by name.
     // Round the rails in the layout's order.
-    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
+    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[stage._facingFace??viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
-    const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
+    const facing=node('span',`Facing: ${rails[stage._facingFace??viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');stage._facingLabel=facing;
     bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
     // How to use it is the preview's tooltip; the line under it speaks only while a button is dragged.
     bracerStage.title='Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Right-click a button to remove it.';

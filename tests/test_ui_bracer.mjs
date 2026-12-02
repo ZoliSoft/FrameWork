@@ -414,6 +414,17 @@ test('PC Bracer preview orbits and rolls freely without changing the headset lay
   assert.notEqual(geometry(),rotated);stage().fire('pointercancel',{pointerId:23});
   const rolled=geometry();stage().fire('keydown',{key:'ArrowLeft'});assert.notEqual(geometry(),rolled);
   find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');assert.equal(geometry(),original);
+  // Turned half over, the Bottom rail faces you: it is the one marked and named, and the Top rail
+  // it was aimed at sits behind, dashed, never outlined where the near rail is (user report, beta.5).
+  const facingText=()=>find(panel,e=>e.className==='fw-cuff-facing').textContent;
+  assert.equal(facingText(),'Facing: Top rail');
+  for(let i=0;i<30;i++)stage().fire('keydown',{key:'ArrowDown'});
+  assert.equal(facingText(),'Facing: Bottom rail');
+  const marked=descendants(stage()).filter(e=>e.tag==='polygon'&&e.getAttribute('stroke-opacity')==='.8');
+  assert.equal(marked.length,1);assert.equal(marked[0].getAttribute('stroke-dasharray'),'','the marked rail is on the near side');
+  assert.deepEqual(descendants(stage()).filter(e=>e.tag==='text'&&e.getAttribute('fill')==='var(--fw-accent)').map(e=>e.textContent),['Bottom']);
+  assert.ok(descendants(stage()).some(e=>e.tag==='polygon'&&e.getAttribute('stroke-dasharray')==='3 4'),'the far side is dashed');
+  find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');assert.equal(geometry(),original);
   assert.equal(JSON.stringify(state.panel_state.wrist),saved);
   assert.equal(calls.filter(r=>r.action==='panel_action').length,before,'camera gestures issue no headset commands');
   window.FrameWorkUI.dispose();

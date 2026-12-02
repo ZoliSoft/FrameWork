@@ -1,3 +1,13 @@
+# FrameWork v1.1.3-beta.5 (beta) · Bracer preview keeps Top on top, plainer Hide while Recording
+
+- **The PC's Bracer preview marks the rail you're actually looking at.** Turn the model over and the
+  outline used to stay on the rail it was first aimed at, now on the far side, drawn right where
+  the near rail is - so Top looked like it had jumped to the bottom and back. The outline, the
+  highlighted name and **Facing:** now follow whichever rail faces you, the far side's edges are
+  dashed, and **‹ ›** step on from the rail you're facing.
+- **Hide while Recording has no icons.** Panel & Command Bar, Bracers and Visor were borrowing the
+  icons of other buttons, so they're plain switches now.
+
 # FrameWork v1.1.3-beta.4 (beta) · Dashboard cards rebuilt, Cooling installs with FrameWork
 
 - **Dashboard cards have their module's icon** beside the title, and every card's switches sit at

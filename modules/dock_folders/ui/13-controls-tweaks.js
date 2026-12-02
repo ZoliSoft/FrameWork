@@ -378,9 +378,9 @@
     // SteamVR's view has every layer: what is hidden from the recording is hidden from the wearer too.
     group('Hide while Recording',()=>{
       const hint='Enable to hide this feature while recording.';
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',hint});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint});
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{hint});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{hint});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{hint});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
