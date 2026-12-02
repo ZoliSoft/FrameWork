@@ -102,21 +102,15 @@ class WristMenu {
   }
   vr::TrackedDeviceIndex_t keyboardHand() const { return hand; }
   vr::HmdMatrix34_t keyboardOffset() const { return armKeyboard(panelFrame()); }
-  // Docking the keyboard by hand (keyboard_dock.hpp): whether the arm is seen this frame (not
-  // remembered while SteamVR's keyboard hides it), where its Bracer is, and the keyboard's place
-  // nearest `world` the arm allows.
+  // Docking the keyboard (keyboard_dock.hpp): whether the arm is seen this frame (not remembered
+  // while SteamVR's keyboard hides it), and where its dock point is in the room.
   bool armSeen() const { return settings.on && liveNow && placedDevice == hand; }
-  V3 bracerCentre() const { return ::apply(lastWrist, column(settings.offset(), 3)); }
-  vr::HmdMatrix34_t handWorld() const { return lastWrist; }
   vr::HmdMatrix34_t keyboardWorld() const { return compose(lastWrist, armKeyboard(panelFrame())); }
-  vr::HmdMatrix34_t keyboardSnap(const vr::HmdMatrix34_t &world) const {
-    const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
-    return compose(lastWrist, armKeyboardAt(panelFrame(), p));
-  }
-  void dockKeyboard(const vr::HmdMatrix34_t &world) {
-    const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
-    settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;
-    settings.keyboardTilt = p.tilt; settings.keyboardTurn = p.turn; settings.keyboardRoll = p.roll;
+  // Docked at its dock point here (Fit → Keyboard), as it is: the bar's Dock button, or let go on
+  // this arm's outline.
+  bool armReady() const { return settings.on && hand < vr::k_unMaxTrackedDeviceCount; }
+  void dockKeyboardHere() {
+    if (settings.keyboardMount) return;
     settings.keyboardMount = true; standDrawn = -1;
     log("Bracer: keyboard docked"); if (changed) changed();
   }

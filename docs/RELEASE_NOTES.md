@@ -1,3 +1,15 @@
+# FrameWork v1.1.3-beta.11 (beta) · A simpler keyboard bar
+
+- **Dock in one press.** The keyboard's bar now has **Dock**: the keyboard goes straight onto your
+  other arm's dock point. **Undock** puts it back in front of you.
+- **Move it by clicking.** Click the handle, and the keyboard's outline follows your laser; click
+  the outline to put it down (over a dock point, it docks). It no longer drops by itself after a
+  few seconds - after 30 seconds untouched it goes back where it was.
+- **The pin no longer fights you.** The keyboard's own hide key closes it even when pinned. The pin
+  only keeps it open when you click FrameWork's own things (the Bracer, the Panel, the bar).
+- **The keyboard stays where you put it.** Reopened, it comes back in the same place instead of
+  jumping in front of you, and Steam moving it back is undone.
+
 # FrameWork v1.1.3-beta.10 (beta) · Dock points, a steadier Bracer, and monitor fixes
 
 - **The Bracer stays out while the keyboard is open.** Opening the keyboard from the Bracer used to

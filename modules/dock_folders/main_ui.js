@@ -7449,8 +7449,8 @@
       group('Keyboard',()=>{
         if(wrist.keyboardMount===true)setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
         else{
-          const row=setting('Not Docked',node('span','Drag it here','fw-muted'),'');
-          if(row)row.title='Open the keyboard, grab the handle under it and let go on the outline on this Bracer.';
+          const row=setting('Not Docked',node('span','Dock it from its bar','fw-muted'),'');
+          if(row)row.title='Open the keyboard and press Dock on the bar under it.';
         }
         slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
         for(const [key,label,low,high,step,fallback,format] of [

@@ -246,14 +246,15 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 **Keyboard on your arm**
 
-Open the keyboard with the Bracer's **Keyboard** button. Under it there's a small bar: a **pin**, a **handle** and, once it's docked, **Undock**.
+Open the keyboard with the Bracer's **Keyboard** button. Under it there's a small bar: a **pin**, a **handle**, and **Dock** (**Undock** once it's docked).
 
-- **Dock it:** grab the handle with your laser and carry the keyboard's outline onto the dashed outline on your other arm (that's its dock point), or touch that wrist with the hand that's carrying it, then let go. The keyboard opens there, and from then on every SteamVR keyboard opens on that arm. Let go anywhere else and it stays where you left it. (SteamVR hides your controllers from other apps while its keyboard is open, so FrameWork closes it while you carry its outline, then opens it again.)
-- **Move it on the arm:** grab the handle again, or unlock the Bracer and grab the outline that shows where it opens. **Fit → Keyboard** has sliders for its size and place (docked or not - that's where its dock point is), and **Reset Keyboard Position**.
+- **Dock it:** press **Dock**. It goes on the arm you didn't press with (or the only Bracer that's on), at that arm's dock point, and from then on every SteamVR keyboard opens there. **Undock** puts it back in front of you.
+- **Move it:** click the handle. The keyboard closes and its outline follows your laser (SteamVR hides your controllers from other apps while its keyboard is open, so the outline stands in for it). Click the outline to put it down - over the dashed dock point on your other arm it lights up and docks there instead. Nothing happens if you just wait; after 30 seconds it goes back where it was. Moved in the room, it opens there from then on.
+- **The dock point:** **Fit → Keyboard** sets its size and place, docked or not, and **Reset Keyboard Position** puts it back. With the Bracer unlocked you can also grab its outline on your arm.
 - **A smaller keyboard on your arm:** with FrameWork's keyboard on, **Customization → Keyboard → Layout on a Bracer** picks the layout it uses while it's docked - say a 60% on your arm and your 1800 in the room. **Same** keeps one layout.
 - The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
 - **Undock** puts it back in the room, where it is. **Fit → Keyboard → Undock** does the same.
-- **The pin** keeps the keyboard open: it doesn't close when you click away, only with the Bracer's **Keyboard** button. **Keep Keyboard Open** in **Fit → Keyboard** is the same switch.
+- **The pin** keeps the keyboard open while you use FrameWork: clicking the Bracer, the Panel or the bar doesn't close it, and it comes back in the same place. The keyboard's own hide key, or the Bracer's **Keyboard** button, still closes it. **Keep Keyboard Open** in **Fit → Keyboard** is the same switch.
 
 **Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
 
