@@ -297,17 +297,20 @@
     if(controlsStatus.error){if(section==='screenshots')statusBanner('off',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
     if(!conf?.screenshots)return;
-    if(section==='screenshots')group('Screenshots',()=>{
-      // Empty: the Screenshots folder in FrameWork's root folder (Settings → General → Storage).
-      const inRoot=contentRoot()+'/Screenshots';
-      const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
-      setting('Save Folder',null,'Where the screenshot action saves images on the Frame. Leave it empty for '+inRoot+'.');
-      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
-      switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
-        {hint:'Add captured screenshots to Steam’s screenshot library.'});
-      if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
-        {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
-    });
+    if(section==='screenshots'){
+      group('Screenshots',()=>{
+        switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
+          {hint:'Add captured screenshots to Steam’s screenshot library.'});
+        if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
+          {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
+      });
+      // Last, as on the Recording tab. Empty: the Screenshots folder in FrameWork's root folder.
+      group('Save Folder',()=>{
+        const inRoot=contentRoot()+'/Screenshots';
+        const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
+        block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
+      });
+    }
     // Controls → Preferences: where VRChat's mute action sends (inside the group it is called in).
     if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');

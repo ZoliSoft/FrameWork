@@ -169,7 +169,8 @@
   let stripArmed = '', stripArmTimer = 0;
   let coolingDraft = null, coolingDirty = false, coolingPickerOpen = false;
   // The curve being edited: `coolingDraftKey` names whose it is (a saved profile's id, 'new', or 'custom').
-  let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingDeleteConfirm = false;
+  let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingEdit = false, coolingDeleteConfirm = false;
+  let coolingGraphElement = null;  // the fan curve's picture under Cooling's status
   let content = null, dragHint = null, pickerListElement = null, renderedPage = '';
   let audioContext = null, audioIdleTimer = 0, frameOffline = false;
   // Background replies (polls and state pushes) re-render at most once per frame, and not at

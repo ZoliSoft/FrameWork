@@ -60,7 +60,7 @@
     if (body.className !== bodyClass) body.className = bodyClass;
     if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
     if (!keptBody) panel.appendChild(body);
-    coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
+    coolingLiveElement = null; coolingGraphElement = null; diagnosticsElement = null; pickerListElement = null;
     const keptRail = railElement?.parentNode === body ? railElement : null;
     // The Bracer view keeps its content box and the preview in it (see bracerStage).
     const keptContent = page === 'bracer' && bracerContent?.parentNode === body ? bracerContent : null;

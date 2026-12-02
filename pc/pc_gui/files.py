@@ -688,6 +688,9 @@ class FilesMixin:
 
     def _transfer_status(self, job, text):
         job['row'].setText(2, text)
+        shown = getattr(self, '_show_transfer_on_dashboard', None)
+        if shown is not None:
+            shown(job, text)  # the Dashboard's Files widget follows it too
 
     def _next_transfer(self):
         jobs = getattr(self, 'transfer_jobs', [])

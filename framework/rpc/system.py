@@ -109,7 +109,7 @@ class SystemActions:
             cooling = await self.cooling_status()
             snapshot['system']['fan'] = {
                 'rpm': cooling['rpm_estimate'], 'output_percent':
-                round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None,
+                cooling_rules.fan_percent(cooling['pwm'], cooling['pwm_max']),
                 'alarm': cooling['fan_alarm'], 'source': 'Frame fan hwmon'}
             snapshot['system']['temperature_c'] = cooling['hottest']['celsius'] if cooling['hottest'] else None
             temps = cooling['temperatures_c']

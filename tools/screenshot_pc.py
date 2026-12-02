@@ -61,7 +61,11 @@ def steps(win, js, preview_js):
                                    win.module_switch.setCurrentIndex(list(win.MODULE_VIEWS).index(name)))
     to_bottom = ('for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 40 && '
                  'getComputedStyle(e).overflowY !== "visible") e.scrollTop = e.scrollHeight;')
-    tour = [('dashboard', [tab(TAB_DASHBOARD)]), ('utilities', [tab(TAB_UTILITIES)]),
+    # The Dashboard as it starts, then with the quick-control widgets added (in the scratch settings only).
+    widgets = lambda: [win.add_dashboard_widget(name) for name in
+                       ('files', 'capture', 'customization', 'controls', 'cooling', 'apps', 'devices')]
+    tour = [('dashboard', [tab(TAB_DASHBOARD)]), ('dashboard-widgets', [tab(TAB_DASHBOARD), widgets, *[lambda: None] * 6]),
+            ('utilities', [tab(TAB_UTILITIES)]),
             ('frame-panel-home', [frame('panel'), page('home')])]
     for name in ('cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'manage'):
         tour.append((f'frame-panel-{name}', [frame('panel'), page(name)]))

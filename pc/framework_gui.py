@@ -103,6 +103,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
         self.dashboard_refreshing = False
+        self.dashboard_refresh_again = False
         self.dismissed_update = settings['dismissed_update']
         if not isinstance(self.dismissed_update, dict):
             self.dismissed_update = {'frame': '', 'pc': ''}

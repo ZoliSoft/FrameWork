@@ -279,6 +279,107 @@ class PcGuiTests(unittest.TestCase):
         self.assertNotIn('unsaved', ' '.join(item.profile_picker.itemText(i) for i in range(item.profile_picker.count())).lower())
         item.close()
 
+    def test_dashboard_widgets_are_quick_controls(self):
+        """Each widget changes its part of FrameWork in place: themes, switches, Capture, launchers, transfers."""
+        from unittest.mock import Mock
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QPushButton
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        app = QApplication.instance() or QApplication([])
+        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={}, _frame_online=True,
+                               _remove_widget_button=lambda _name: QPushButton('Remove'), _widget_rpc=Mock(),
+                               _symbol_button=lambda _kind, label, _callback, octagon=False: QPushButton(label),
+                               refresh_dashboard_widgets=Mock(), refresh_all=Mock(), remove_dashboard_widget=Mock(),
+                               _queue_transfer=Mock(), _file_name_ok=Window._file_name_ok,
+                               _plan_transfers=lambda names, existing, _device: [(n, n + ' (2)' if n in existing else n)
+                                                                                 for n in names])
+        for method in ('_with_card_menu', '_choose_fan_profile', '_choose_performance', '_choose_theme', '_launch_app',
+                       '_show_recording_time', '_update_launchers', '_dashboard_files', '_dashboard_transfer_note',
+                       '_dashboard_send_files', '_dashboard_get_files', '_show_transfer_on_dashboard'):
+            setattr(fake, method, getattr(Window, method).__get__(fake))
+        cards = {name: Window._dashboard_card(fake, name)
+                 for name in ('customization', 'controls', 'capture', 'apps', 'files', 'cooling')}
+        with tempfile.TemporaryDirectory() as folder:
+            fake.pc_folder = folder
+            (Path(folder) / 'notes.txt').write_text('taken')
+            fake.frame_config = {'modules': {
+                'customization': {'enabled': True, 'theme': 'ember', 'system_wide': True, 'keyboard': {'takeover': True}},
+                'controls': {'enabled': True},
+                'capture': {'enabled': True, 'screenshots': False, 'recording': {'block_passthrough': True}},
+                'cooling': {'enabled': True, 'profile': 'quiet', 'performance': 'battery_saver'},
+                'dock_folders': {'enabled': True, 'root_members': [{'key': 'steam:1', 'label': 'Half-Life'}],
+                                 'folders': [{'id': 'folder_aaaaaaaaaaaa', 'name': 'Tools',
+                                              'members': [{'key': 'program:k', 'label': 'Konsole'}]}]}}}
+            fake.dashboard_live = {
+                'controls': {'available': True, 'aux': True, 'aux_conflict': False, 'knocks': False, 'taps': True,
+                             'calibrated': [], 'last': None, 'running': True},
+                'capture': {'recording': True, 'stopping': False, 'seconds': 65, 'last': 'old.mp4', 'error': ''},
+                'cooling': {'pwm': 74, 'pwm_max': 98, 'rpm_estimate': 3000},
+                'files': {'path': '/home/steamos/FrameWork/Transfer', 'names': ['notes.txt', 'clip.mp4'],
+                          'newest': [{'name': 'notes.txt', 'path': '/home/steamos/FrameWork/Transfer/notes.txt', 'size': 5},
+                                     {'name': 'clip.mp4', 'path': '/home/steamos/FrameWork/Transfer/clip.mp4', 'size': 2_000_000}]}}
+            fake.colors, fake.theme_name, fake._battery = {}, 'Classic', None
+            Window._update_dashboard_widgets(fake)
+            custom = cards['customization']
+            self.assertEqual(custom.theme_picker.currentData(), 'ember')
+            self.assertTrue(custom.switches['takeover'].isChecked() and custom.switches['system_wide'].isChecked())
+            self.assertFalse(custom.switches['passthrough_theme'].isChecked())
+            custom.theme_picker.activated.emit(custom.theme_picker.findData('hev'))
+            fake._widget_rpc.assert_called_with('set_theme', {'theme': 'hev'})
+            custom.switches['passthrough_theme'].click()
+            fake._widget_rpc.assert_called_with('set_theme_tint', {'enabled': True})
+            controls = cards['controls']
+            self.assertEqual([controls.switches[key].isChecked() for key in ('aux', 'knocks', 'taps')], [True, False, True])
+            controls.switches['knocks'].click()
+            fake._widget_rpc.assert_called_with('set_controls', {'changes': [[['knocks', 'enabled'], True]]})
+            capture = cards['capture']
+            self.assertTrue(capture.headline.text().startswith('Recording · 1:0'))
+            self.assertEqual(capture.record_button.text(), 'Stop')
+            self.assertFalse(capture.switches['screenshots'].isChecked())
+            capture.switches['screenshots'].click()
+            fake._widget_rpc.assert_called_with('set_capture_parts', {'parts': {'screenshots': True}})
+            capture.record_button.click()
+            fake._widget_rpc.assert_called_with('capture_toggle', {})
+            capture.clock.stop()
+            cooling = cards['cooling']
+            self.assertEqual(cooling.performance_picker.currentData(), 'battery_saver')
+            self.assertEqual(cooling.readings['fan'][0].text(), '3,000 RPM · 76%')
+            cooling.performance_picker.activated.emit(cooling.performance_picker.findData('responsive'))
+            fake._widget_rpc.assert_called_with('set_performance_profile', {'profile': 'responsive'})
+            apps = cards['apps']
+            launchers = [apps.launcher_grid.itemAt(i).widget() for i in range(apps.launcher_grid.count())]
+            self.assertEqual([button.text() for button in launchers], ['Half-Life', 'Tools'])
+            launchers[0].click()
+            fake._widget_rpc.assert_called_with('activate_member', {'folder_id': '@panel', 'key': 'steam:1'})
+            launchers[1].menu().actions()[0].trigger()
+            fake._widget_rpc.assert_called_with('activate_member', {'folder_id': 'folder_aaaaaaaaaaaa', 'key': 'program:k'})
+            files = cards['files']
+            self.assertEqual(files.frame_files.count(), 2)
+            self.assertIn('~/FrameWork/Transfer', files.frame_folder.text())
+            files.frame_files.item(0).setSelected(True)
+            Window._dashboard_get_files(fake, files)
+            fake._queue_transfer.assert_called_once_with({'label': 'notes.txt', 'side': 'PC',
+                'local': str(Path(folder) / 'notes.txt (2)'), 'remote': '/home/steamos/FrameWork/Transfer/notes.txt'})
+            fake._queue_transfer.reset_mock()
+            source = Path(folder) / 'clip.mp4'
+            source.write_bytes(b'x')
+            Window._dashboard_send_files(fake, files, [str(source), folder])
+            fake._queue_transfer.assert_not_called()  # a folder: nothing goes
+            self.assertTrue(files.transfer_note.text())
+            Window._dashboard_send_files(fake, files, [str(source)])
+            fake._queue_transfer.assert_called_once_with({'label': 'clip.mp4', 'side': 'Frame', 'local': str(source),
+                                                          'remote': '/home/steamos/FrameWork/Transfer/clip.mp4 (2)'})
+            Window._show_transfer_on_dashboard(fake, {'label': 'clip.mp4', 'side': 'Frame'}, 'Complete · checksum verified')
+            self.assertEqual(files.transfer_note.text(), 'clip.mp4 → Frame: Complete · checksum verified')
+            fake.refresh_dashboard_widgets.assert_called()
+            # The Frame away: nothing to press.
+            fake._frame_online = False
+            Window._update_dashboard_widgets(fake)
+            self.assertFalse(custom.switches['takeover'].isEnabled() or files.send_button.isEnabled())
+            self.assertEqual(capture.headline.text(), 'Frame unavailable')
+        for item in cards.values():
+            item.close()
+
     def test_controls_widget_says_what_controls_is_doing(self):
         self.assertIn('controls', DASHBOARD_MODULES)
         self.assertEqual(controls_widget({}), ('Checking', ''))

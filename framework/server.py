@@ -18,7 +18,7 @@ from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
-from .cooling import MAX_PWM, controller_state
+from .cooling import MAX_PWM, PROFILES, controller_state
 from . import audio
 from .conflicts import scan as scan_conflicts
 from .incidents import Recorder as IncidentRecorder
@@ -453,6 +453,8 @@ class FrameWork(*MIXINS):
             'rpm_estimate': data['rpm_estimate'],
             'pwm': data['pwm_raw'],
             'pwm_max': MAX_PWM,
+            # The built-in profiles' curves, for Cooling's graph.
+            'profile_curves': PROFILES,
             'fan_alarm': data['fan_alarm'],
             'hottest': {'sensor': hottest[0], 'celsius': hottest[1]} if hottest else None,
             'temperatures_c': data['temperatures_c'],

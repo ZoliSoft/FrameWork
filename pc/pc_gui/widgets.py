@@ -102,6 +102,7 @@ OCTAGON_GLYPHS = {
     'refresh': 'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
     'close': 'M23 23l18 18 M41 23L23 41',
     'terminal': 'M20 22l11 10-11 10 M34 42h11',  # a prompt: >_
+    'folder': 'M18 23h11l4 4h13v15H18Z',
 }
 
 

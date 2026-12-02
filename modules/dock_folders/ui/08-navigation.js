@@ -20,7 +20,8 @@
   function leavePage() { if (page === 'devices') stopDeviceScan(); themePreview = ''; themeDraft = null;
     themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     moviePreviewId = ''; movieRemoveConfirm = ''; forgetConfirm = null; stopGameConfirm = '';
-    controlsOpen = ''; controlsConfirm = ''; controlsNotice = ''; }
+    controlsOpen = ''; controlsConfirm = ''; controlsNotice = '';
+    if (page === 'cooling') { stopCoolingEdit(); coolingDraft = null; coolingPickerOpen = false; } }
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
     if (!reply.ok) { setError(reply.error || 'Action failed'); return; }

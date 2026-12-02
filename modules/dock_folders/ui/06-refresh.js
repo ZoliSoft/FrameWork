@@ -14,7 +14,9 @@
     renderSoon();
   }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
-  function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
+  // The fan has 69 steps (30-98) for 31-100%: rounded up, every percentage shows but 51% (75% and
+  // 80% among them), as framework/cooling.py fan_percent.
+  function fanPercent(pwm, maximum = 98) { return Math.ceil(pwm * 100 / maximum - 1e-9) + '%'; }
   async function refreshCooling() {
     if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
     coolingLoading = true;

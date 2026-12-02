@@ -146,7 +146,17 @@ The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Modules
 - **Right-click** works on Dashboard cards, the Bracer's button graph, the VR Preview's Bracer buttons, file lists and the tab row, with short menus of what you can do there.
 - **Tooltips.** Hover over a button or setting to see what it does.
 
-**Dashboard.** **Add Widget** adds cards for the things you check most: Connections, Desktop Capture, Apps, Cooling, Diagnostics, Devices, Controls, Customization, Clipboard, Files and Compatibility. Drag a card by the grip at its top, resize it from its lower corner, and right-click it to refresh, collapse or remove it. On the **Connections** card, the **>_** button opens your PC's own terminal already signed in to the Frame over SSH. That's a full shell with your Frame user's rights, so take care with `sudo` there.
+**Dashboard.** **Add Widget** adds cards for the things you use most, and each one lets you do the everyday stuff right there instead of opening the module:
+
+- **Apps** - a button for each app on your Panel, and each folder as a menu of its apps. Pick one to open it on the Frame.
+- **Capture** - **Record** and **Stop**, with the time so far, plus the **Recording Capture**, **Screenshot Capture**, **Block Passthrough while Recording** and **Copy Recordings to PC** switches.
+- **Cooling** - the hottest temperature and fan speed, with pickers for the fan profile and the performance profile.
+- **Customization** - pick the theme, and switch **Use FrameWork Keyboard**, **Apply System-Wide** and **Match Tint to Theme**.
+- **Controls** - switch the aux button, knocks and headset taps on or off, and see the last action.
+- **Files** - a small version of Utilities' transfer. It lists the newest files in the Frame's Transfer folder. Select some and press **Get from Frame** (or double-click one) to bring them to your PC, or press **Send to Frame…** or drop files on the list to send them. The folder button opens your PC's Transfer folder. Transfers show in Utilities' queue as well.
+- **Connections**, **Desktop Capture**, **Diagnostics**, **Devices** (with a Bluetooth switch), **Clipboard** and **Compatibility** work as before.
+
+Drag a card by the grip at its top, resize it from its lower corner, and right-click it to refresh, collapse or remove it. On the **Connections** card, the **>_** button opens your PC's own terminal already signed in to the Frame over SSH. That's a full shell with your Frame user's rights, so take care with `sudo` there.
 
 **When the Frame is away.** The PC App keeps the Frame's last theme and settings, so you can keep setting things up with the headset off or out of range. Changes you make are queued and sent when the Frame reconnects. Live readings, transfers and actions need the connection.
 
@@ -299,7 +309,11 @@ Test one binding at a time while you set things up. If you used other aux or kno
 
 ### Cooling
 
-Pick a fan profile: **Stock** (Valve's own fan control), **Quiet**, **Balanced**, **Performance** or **Full**, or make your own curve with **New Profile**. There are also performance profiles that limit CPU and GPU clocks - **Responsive**, **Balanced Battery** and **Battery Saver** - if you'd rather trade a little headroom for battery life.
+The top of the page says which cooling is running right now - **Stock** or the name of the profile - with that profile's fan curve right under it, then the live fan and temperature readings.
+
+Pick a fan profile from the list: **Stock** (Valve's own fan control), **Quiet**, **Balanced**, **Performance** or **Full**, or one of your own. The pencil beside the list edits the profile you've picked: drag the points on the curve, rename it, then **Save** (or **Cancel**). Editing a built-in curve makes your own copy of it, and **+ New Profile** in the list starts a fresh one. The trash button deletes a profile you made. There are also performance profiles that limit CPU and GPU clocks - **Responsive**, **Balanced Battery** and **Battery Saver** - if you'd rather trade a little headroom for battery life.
+
+The fan has 69 speed steps for 31-100%, so one whole percent can't be hit exactly. FrameWork rounds so that it's 51% that never shows up, rather than 75%.
 
 Everything other than **Stock** needs the optional **Cooling controller**, which runs as root, so it's installed separately with sudo. On the Frame:
 
@@ -330,7 +344,7 @@ Capture records what you see in the headset - the same view you get, games and o
 - **Recording card** - while you record, the Visor shows a red dot and the time so far. Move or hide it in **Systems → Visor**.
 - **Hide while Recording** - hide the **Panel & Command Bar**, **Bracers** or **Visor** while you record, so they stay out of the recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
 - **Save Folder** - where recordings go on the Frame. Blank means the `Recordings` folder in FrameWork's root. Recording stops by itself if the Frame runs low on space, and a recording that gets cut off still plays.
-- **Screenshots** (its own tab) - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
+- **Screenshots** (its own tab) - whether to add screenshots to Steam's library or copy them to the PC, and at the bottom the **Save Folder** where the screenshot action saves them on the Frame.
 
 Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/framework/current/tools/repair_recording.py FILE.mp4` on the Frame - it writes `FILE_repaired.mp4` beside it and leaves the original alone.
 

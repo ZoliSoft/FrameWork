@@ -1,5 +1,6 @@
 """Shared Cooling profile rules. The root controller validates again before use."""
 import json
+import math
 import re
 import uuid
 from pathlib import Path
@@ -57,6 +58,13 @@ def validate_curve(points):
 
 
 MAX_SAVED_PROFILES = 12
+
+
+def fan_percent(pwm, maximum=MAX_PWM):
+    """A fan output as a whole percentage. The fan has 69 steps (30-98) for 31-100%, so one percentage
+    can never show: rounded up, that is 51% (75% and 80% show)."""
+    return None if pwm is None else math.ceil(pwm * 100 / maximum - 1e-9)
+
 PROFILE_ID = re.compile(r'^[a-z0-9]{8,32}$')
 
 

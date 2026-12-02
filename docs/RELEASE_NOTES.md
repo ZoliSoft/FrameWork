@@ -1,3 +1,26 @@
+# FrameWork v1.1.3-beta.3 (beta) · Dashboard quick controls, Cooling profile editing
+
+- **The Dashboard is for doing things now, not just looking.** Widgets carry their module's
+  everyday controls: **Apps** has a button for each Panel app and a menu for each folder, **Capture**
+  has Record/Stop with the time so far and its switches, **Customization** has a theme picker and the
+  FrameWork Keyboard, System-Wide and Match Tint switches, **Controls** switches the aux button,
+  knocks and taps, and **Cooling** has fan and performance profile pickers. **Capture** is a new
+  widget.
+- **Files is a small transfer.** The Files widget lists the newest files in the Frame's Transfer
+  folder: **Get from Frame** (or a double-click) brings them over, and **Send to Frame…** or dropping
+  files on the list sends them. It uses the same checked, resumable transfers as Utilities, and they
+  show in Utilities' queue too.
+- **Cooling shows what's running.** The banner names the profile the fan controller is running
+  ("Quiet cooling is active", or your own profile's name), and the fan curve sits right under it.
+- **Edit a profile with the pencil.** A pencil beside the profile list edits the picked profile's
+  curve and name. The name box only shows while you're editing. Editing a built-in curve makes a
+  copy of it. **+ New Profile** in the list starts a new one.
+- **75% fan is back.** The fan has 69 steps for 31-100%, so one percent is always skipped. Readings
+  now round up, so the gap is at 51% instead of 75%. The Dashboard, Diagnostics and Cooling all show
+  the same number.
+- **Screenshots' Save Folder is last.** On Capture's Screenshots tab, **Save Folder** is now at the
+  bottom in its own group, the same as on the Recording tab.
+
 # FrameWork v1.1.3-beta.2 (beta) · Modules in the PC App, Capture tabs, no room in recordings
 
 - **Block Passthrough means blocked.** With **Block Passthrough while Recording** on, passthrough

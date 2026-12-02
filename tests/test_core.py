@@ -1,6 +1,7 @@
 """Local tests: persistence, validation, RPC, recovery, failure isolation."""
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -395,6 +396,25 @@ class RPCTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {'cooling': {'rpm_estimate': 3200}})
         with self.assertRaises(ValueError):
             await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['secret']}})
+
+    async def test_dashboard_files_and_capture(self):
+        """The Files widget gets the Transfer folder, its newest files and every name there; Capture its state."""
+        folder = Path(self.tmp.name) / 'Transfer'
+        folder.mkdir()
+        for index, name in enumerate(('old.txt', 'new.txt')):
+            (folder / name).write_text(name)
+            os.utime(folder / name, (1000 + index, 1000 + index))
+        (folder / 'Inbox').mkdir()
+        with patch('framework.rpc.desktop.transfer_folder', return_value=folder), \
+                patch('framework.desktop_utilities.transfer_folder', return_value=folder):
+            result = await self.app.rpc('main', {'action': 'dashboard_status', 'arg': {'widgets': ['files', 'capture']}})
+        files = result['files']
+        self.assertEqual(files['path'], str(folder))
+        self.assertEqual([item['name'] for item in files['newest']], ['new.txt', 'old.txt'])
+        self.assertEqual(sorted(files['names']), ['Inbox', 'new.txt', 'old.txt'])
+        self.assertEqual((files['files'], files['folders']), (2, 1))
+        self.assertFalse(result['capture']['recording'])
+        self.assertIn('screenshot_folder', result['capture'])
 
     async def test_dashboard_controls_reading(self):
         self.app.controls.events.appendleft({'at': 1.0, 'text': 'Surface knock twice: Passthrough on/off',

@@ -859,7 +859,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.textContent === '+ New Profile').fire('click');
   await flush();
   assert.equal(state.config.modules.cooling.profile, 'full', 'nothing changes until the new profile is saved');
-  const curvePlot = find(panel, el => el.attributes.get('aria-label') === 'Custom fan speed curve');
+  const curvePlot = find(panel, el => el.attributes.get('aria-label') === 'Fan speed curve');
   assert.ok(curvePlot);
   assert.deepEqual(descendants(curvePlot).filter(el => el.attributes.get('data-fw-guide')).map(el => el.attributes.get('data-fw-guide')),
     ['40', '55', '70', '80', '90'], 'a dotted guide at every temperature the curve is set at');
@@ -893,6 +893,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.attributes.get('aria-label') === 'Choose Cooling profile').fire('click');
   find(panel, el => el.tag === 'button' && el.textContent === 'Night').fire('click'); await flush();
   assert.equal(state.config.modules.cooling.active_profile, 'profile1', 'a saved profile is chosen by name');
+  // Chosen, it is shown, not edited: its curve under the status, no name box until the pencil.
+  assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'cooling-profile-name'), 'no name box outside editing');
+  const live = find(panel, el => el.className === 'fw-cooling-live');
+  assert.equal(live.children[1].attributes.get('aria-label'), 'Fan speed curve', 'the curve sits right under the status');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Remove fan profile Night'));
+  find(panel, el => el.attributes.get('aria-label') === 'Edit Night').fire('click'); await flush();
+  assert.equal(find(panel, el => el.dataset?.fwKeyboardField === 'cooling-profile-name').value, 'Night', 'the pencil edits and renames');
   find(panel, el => el.attributes.get('aria-label') === 'Remove fan profile Night').fire('click');
   assert.equal(state.config.modules.cooling.saved_profiles.length, 1, 'the first tap only arms the trash button');
   find(panel, el => el.attributes.get('aria-label') === 'Tap again to confirm: Remove fan profile Night').fire('click');
@@ -1053,7 +1060,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
     addEventListener() {}, removeEventListener() {}};
   const state = {config:{modules:{cooling:{enabled:true},dock_folders:{enabled:true,hide_grouped_icons:false,sound_enabled:true,
     root_members:[],folders:[{id:'utilities',name:'Utilities',members:[]}]}}}, recovered:false};
-  const zooms = []; let resets = 0, exits = 0, tones = 0;
+  const zooms = []; let resets = 0, exits = 0, tones = 0, liveCooling = {};
   class AudioContext {
     currentTime = 0; destination = {};
     resume() { return Promise.resolve(); }
@@ -1069,7 +1076,7 @@ test('settings controls, state indicators, and exit confirmation', async () => {
     if (req.action === 'set_module_enabled') state.config.modules.cooling.enabled = req.arg.enabled;
     const reading = {stock_service:'active',stock_control:true,override_present:false,
       rpm_estimate:3325,pwm:30,fan_alarm:0,
-      hottest:{sensor:'cpu7_middle_thermal',celsius:55.7},temperatures_c:{cpu7_middle_thermal:55.7}};
+      hottest:{sensor:'cpu7_middle_thermal',celsius:55.7},temperatures_c:{cpu7_middle_thermal:55.7}, ...liveCooling};
     queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
       {ok:true,value:req.action === 'cooling_status' ? reading : state}));
   }};
@@ -1091,6 +1098,16 @@ test('settings controls, state indicators, and exit confirmation', async () => {
   assert.match(panel.textContent, /Cooling/);
   assert.match(panel.textContent, /Stock cooling is active/);
   assert.match(panel.textContent, /3,325 RPM/);
+  // The status names the profile the controller runs, with its curve right under it.
+  Object.assign(state.config.modules.cooling, {profile:'quiet'}); window.FrameWorkUI.receiveState(state); await flush();
+  liveCooling = {framework_controller:true, controller_mode:'custom', stock_control:false,
+    profile_curves:{quiet:[[40,30],[55,32],[70,48],[80,78],[90,98]]}};
+  byLabel('Apps').fire('click'); await flush(); byLabel('Cooling').fire('click'); await flush(); await flush();
+  assert.match(panel.textContent, /Quiet cooling is active/);
+  assert.ok(byLabel('Fan speed curve'), 'a built-in profile shows its curve');
+  assert.ok(byLabel('Edit a copy of Quiet'), 'a built-in profile is edited as a copy');
+  liveCooling = {}; Object.assign(state.config.modules.cooling, {profile:'stock'}); window.FrameWorkUI.receiveState(state); await flush();
+  byLabel('Apps').fire('click'); await flush(); byLabel('Cooling').fire('click'); await flush(); await flush();
   assert.equal(byLabel('Cooling').attributes.get('aria-current'), 'page');
   byLabel('FrameWork settings').fire('click'); openTab(panel, 'manage:general');
   openTab(panel,'manage-system:modules');

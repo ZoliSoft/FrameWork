@@ -557,7 +557,9 @@
   #framework-main .fw-cooling-value{display:block;color:var(--fw-text);font-size:25px;font-weight:700;line-height:1.2}
   #framework-main .fw-cooling-label{display:block;color:var(--fw-inactive);font-size:13px;margin-top:4px}
   #framework-main .fw-cooling-profile{margin:16px 0 8px}
-  #framework-main button.fw-cooling-profile-toggle{width:100%;text-align:left}
+  #framework-main .fw-cooling-profile-row{display:flex;align-items:center;gap:8px}
+  #framework-main button.fw-cooling-profile-toggle{flex:1;min-width:0;width:100%;text-align:left}
+  #framework-main .fw-cooling-live .fw-curve-preview{margin:9px 0}
   #framework-main .fw-curve-row{display:flex;align-items:center;gap:8px;margin:6px 0}
   #framework-main .fw-curve-temp{flex:1;min-width:0}
   #framework-main .fw-curve-pwm{min-width:42px;text-align:center;font-weight:700}

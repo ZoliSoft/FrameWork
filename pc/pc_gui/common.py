@@ -102,18 +102,17 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 
 
 # Labelled readings per widget: (key, caption, has a meter).
+# Each widget's readings; its switches, pickers and buttons are built with it (dashboard.py).
 DASHBOARD_READINGS = {
-    'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
-    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest', True), ('fan', 'Fan', True)),
+    'cooling': (('temperature', 'Hottest', True), ('fan', 'Fan', True)),
     'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
                     ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
                     ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
                     ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
     'devices': (('connected', 'Connected devices', False),),
-    'controls': (('aux', 'Aux button', False), ('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
-    'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
+    'controls': (('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
+    'capture': (('last', 'Last recording', False),),
     'clipboard': (('preview', 'PC clipboard', False),),
-    'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
 }
 
 
@@ -133,7 +132,7 @@ DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_captur
                      'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'controls': ('Controls', 'controls'),
-                     'customization': ('Customization', 'customization'),
+                     'customization': ('Customization', 'customization'), 'capture': ('Capture', 'capture'),
                      'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
                      'compatibility': ('Compatibility', 'settings')}
 # Widgets folded into another (v1.0.24): Frame Connection's address is a row of Connections, and

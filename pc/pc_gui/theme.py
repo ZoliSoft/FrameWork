@@ -188,10 +188,12 @@ class ThemeMixin:
             QPlainTextEdit, QTextBrowser { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                              border-radius: 8px; padding: 8px; }
             QLabel#filePaneTitle { font-weight: 700; color: %(text)s; }
-            QTreeWidget#fileTree, QTreeWidget#transferQueue {
+            QTreeWidget#fileTree, QTreeWidget#transferQueue, QListWidget#dashboardFiles {
                 background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                 border-radius: 8px; alternate-background-color: %(surface-raised)s; }
-            QTreeWidget::item:selected { background: %(selected)s; color: %(text)s; }
+            QTreeWidget::item:selected, QListWidget#dashboardFiles::item:selected {
+                background: %(selected)s; color: %(text)s; }
+            QListWidget#dashboardFiles::item { padding: 4px 6px; }
             QHeaderView::section { background: %(surface-raised)s; color: %(text)s;
                                    border: 0; border-bottom: 1px solid %(border)s; padding: 6px; }
             QLabel#batteryPercent { font-weight: 700; }
