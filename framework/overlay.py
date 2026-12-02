@@ -79,7 +79,7 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
                  'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
                  'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':-1,'handleKnown':True,'handleAlong':.5,'handleOffset':.025,
                  'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {},
-                 'keyboardMount': False, 'keyboardKeep': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
+                 'keyboardKeep': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
                  'keyboardY': -0.06, 'keyboardZ': 0.04, 'keyboardTilt': 0.0, 'keyboardTurn': 0.0, 'keyboardRoll': 0.0}
 DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
@@ -134,18 +134,18 @@ WRIST_PLACE_KEYS = ('side', 'lift', 'along', 'tilt', 'roll', 'spin', 'railTurn',
                     'panelTilt', 'panelTurn', 'panelRoll')
 # Settings of the floating Settings window (November 13, replaced by the arm panel): accepted in
 # saved placements and dropped.
-WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
+WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop', 'keyboardMount'}
 
 
 def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
                           'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown',
-                          'rotationKnown', 'keyboardMount', 'keyboardKeep', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'rotationKnown', 'keyboardKeep', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
     for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown',
-                'keyboardMount', 'keyboardKeep'):
+                'keyboardKeep'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
@@ -349,10 +349,14 @@ def check_bracer_layout(wrist):
         points.append((point, size))
 
 
+KEYBOARD_ROOM_LIMITS = {'ahead': (.15, 1.5), 'right': (-1, 1), 'up': (-1.2, .6), 'tilt': (-90, 90), 'turn': (-90, 90),
+                        'roll': (-180, 180)}
+
+
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'top', 'wrist', 'wristSecondary'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'top', 'wrist', 'wristSecondary', 'keyboard'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -402,6 +406,18 @@ def valid_placement(value):
                 return None
             saved[key] = round(float(number), 4)
         result['strip'] = saved
+    if 'keyboard' in value:
+        # The keyboard's room place: relative to the head, levelled (native KeyboardRoomPlace).
+        keyboard = value['keyboard']
+        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS):
+            return None
+        saved = {}
+        for key, number in keyboard.items():
+            low, high = KEYBOARD_ROOM_LIMITS[key]
+            if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+                return None
+            saved[key] = round(float(number), 4)
+        result['keyboard'] = saved
     for name in ('wrist', 'wristSecondary'):
         if name in value:
             wrist = valid_wrist(value[name])

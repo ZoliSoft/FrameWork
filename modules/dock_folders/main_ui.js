@@ -7443,15 +7443,9 @@
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
       });
-      // SteamVR's keyboard docked on this arm (by dragging it there by the bar under FrameWork's
-      // keyboard), and its dock point (shown while unlocked, and as an outline during a drag), set
-      // here whether or not it is docked; Keep Open is the bar's pin too.
+      // This Bracer's Keyboard button opens the keyboard on this arm, here (or moved in VR by the
+      // handle under it); Keep Open is that bar's pin too.
       group('Keyboard',()=>{
-        if(wrist.keyboardMount===true)setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
-        else{
-          const row=setting('Not Docked',node('span','Dock it from its bar','fw-muted'),'');
-          if(row)row.title='Open the keyboard and press Dock on the bar under it.';
-        }
         slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
         for(const [key,label,low,high,step,fallback,format] of [
           ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],

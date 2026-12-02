@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.11
+**Current branch** · v1.1.3-beta.12
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -18,7 +18,7 @@ The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notificati
 
 ## Bracers and Visor
 
-**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Drag the SteamVR keyboard onto your arm to dock it there (with a smaller layout there if you like), and pin it open until you put it away. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
+**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Each Bracer's Keyboard button opens the keyboard on that arm (with a smaller layout there if you like), wherever and at whatever angle you put it, and you can pin it open until you put it away. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
 
 The **Visor** is for things you want in your field of view, like the clock, battery, controller levels or frame timing. Choose where each card sits and how visible it is. With eye tracking set up, use **Look** to show a card only when you look toward it - you can tune the area that triggers it, how long you need to look, and how long it stays. Hold the button chord you set in Visor settings when you want to point at and use the Visor itself.
 

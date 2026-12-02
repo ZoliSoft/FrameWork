@@ -448,20 +448,16 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
-  // The keyboard: docked by dragging it onto the arm in VR; here, its dock point (set whether or not
-  // it is docked) and Undock once docked.
-  assert.ok(byLabel('Across'),'its dock point is set before it is docked');
-  assert.ok(find(panel,e=>e.textContent==='Not Docked'));
-  assert.equal(find(panel,e=>e.attributes.get('aria-label')==='Carry the Keyboard'),undefined,'no switch: it is docked by hand');
+  // The keyboard: this Bracer's Keyboard button opens it on this arm, at its place here; no
+  // docking any more.
+  assert.ok(byLabel('Across'),'its place on this arm');
+  assert.ok(!find(panel,e=>e.textContent==='Not Docked'||e.textContent==='Docked Here'||e.textContent==='Undock'),'no dock switch');
   byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
   assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true}');
-  wrist.keyboardMount=true;openTab(panel,'bracer-primary:behavior');await flush();openTab(panel,'bracer-primary:fit');await flush();
   byLabel('Out from the Arm').value='0.1';byLabel('Out from the Arm').fire('change');
   assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardZ":0.1}');
   find(panel,e=>e.tag==='button'&&e.textContent==='Reset Keyboard Position').fire('click');
   assert.equal(calls.at(-1).keyboardWidth,.4);
-  find(panel,e=>e.tag==='button'&&e.textContent==='Undock').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMount":false}');
   openTab(panel,'bracer-primary:behavior');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwGroup==='On the PC')&&!byLabel('Mirror in the Headset'),'On the PC is the PC App’s alone');
   // Editing by hand is the lock: closed, then opened.

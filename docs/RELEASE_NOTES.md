@@ -1,3 +1,17 @@
+# FrameWork v1.1.3-beta.12 (beta) · A keyboard place for each opener
+
+- **Each opener has its own place.** The left Bracer's Keyboard button opens the keyboard on your
+  left arm, the right one's on your right arm, and anything else (Steam's menus, games, the Panel)
+  in the room in front of you. Docking and Undock are gone.
+- **Move and turn it in VR.** Click the handle under the keyboard, and its outline follows your laser
+  and turns with your hand; click to put it down. That place is kept: on the arm, relative to the
+  arm; in the room, relative to the way you face when it opens. Fit → Keyboard still has sliders
+  for a Bracer's place.
+- **A slim bar.** The bar under the keyboard is now just a handle (plus the pin on FrameWork's own
+  keyboard), sized to the keyboard, and shows under Steam's keyboard too.
+- **No floating stand-in.** The keyboard outline an unlocked Bracer showed is gone; the handle does
+  the job.
+
 # FrameWork v1.1.3-beta.11 (beta) · A simpler keyboard bar
 
 - **Dock in one press.** The keyboard's bar now has **Dock**: the keyboard goes straight onto your

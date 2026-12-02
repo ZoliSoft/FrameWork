@@ -116,11 +116,11 @@ struct WristSettings {
   // them, up from them, out of the arm) and its turn (degrees about each of those lines).
   float panelWidth = 0.22f, panelHeight = 0.16f, panelZoom = 1.0f;
   float panelX = 0.0f, panelY = 0.01f, panelZ = 0.0f, panelTilt = 0.0f, panelTurn = 0.0f, panelRoll = 0.0f;
-  // SteamVR's keyboard carried on this arm (`keyboardMount`): FrameWork's own and Steam's, placed as
-  // the panel is (m along, up from and out of the FrameWork button's spot; degrees about those
-  // lines), `keyboardWidth` wide. `keyboardKeep`: the arm's keyboard button keeps FrameWork's own
-  // keyboard open (it opens again when it closes) until that button is pressed again.
-  bool keyboardMount = false, keyboardKeep = false;
+  // FrameWork's keyboard opened by this arm's Keyboard button opens on this arm, placed as the
+  // panel is (m along, up from and out of the FrameWork button's spot; degrees about those lines),
+  // `keyboardWidth` wide. `keyboardKeep`: FrameWork's keyboard stays open (it opens again when a
+  // click on FrameWork's own things closes it) until its hide key or the Keyboard button.
+  bool keyboardKeep = false;
   float keyboardWidth = 0.40f, keyboardX = 0.0f, keyboardY = -0.06f, keyboardZ = 0.04f;
   float keyboardTilt = 0.0f, keyboardTurn = 0.0f, keyboardRoll = 0.0f;
   // `anim`: how long each motion takes (ms; 0 for none). `panelInput`: how the module panel is
@@ -237,7 +237,6 @@ struct WristSettings {
     panelInput = inputFrom(o.value("panelInput").toString(), panelInput);
     buttonInput = inputFrom(o.value("buttonInput").toString(), buttonInput);
     if (o.value("locked").isBool()) locked = o.value("locked").toBool();
-    if (o.value("keyboardMount").isBool()) keyboardMount = o.value("keyboardMount").toBool();
     if (o.value("keyboardKeep").isBool()) keyboardKeep = o.value("keyboardKeep").toBool();
     if (o.value("retractAway").isBool()) retractAway = o.value("retractAway").toBool();
     if (o.value("rail").isArray()) {
@@ -270,7 +269,7 @@ struct WristSettings {
   QJsonObject json() const {
     QJsonObject o{{"on", on}, {"frameworkButton",frameworkButton}, {"hand", left ? "left" : "right"}, {"rail", QJsonArray::fromStringList(rail)}, {"screensKnown",true},
                   {"panelInput", inputName(panelInput)}, {"buttonInput", inputName(buttonInput)}, {"locked", locked},
-                  {"retractAway", retractAway}, {"keyboardMount", keyboardMount}, {"keyboardKeep", keyboardKeep},
+                  {"retractAway", retractAway}, {"keyboardKeep", keyboardKeep},
                   {"place", watch ? "watch" : "inner"}};
     QJsonObject spots;for(const auto &[key,p]:placements)spots[key]=QJsonObject{{"face",p.face},{"along",p.along},{"across",p.across}};
     o["placements"]=spots;
