@@ -526,13 +526,13 @@
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
       setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
-      // Carried with you rather than standing in the room: on the Visor (it moves with your head) or
-      // a Bracer's hand (with that arm). Placed by grabbing it in VR while unlocked, or here.
+      // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
+      // rather than standing in the room. In VR, letting go of it at the other wrist docks it there,
+      // and Undock beside its lock puts it back in the room.
       if(features.mounting||closed){
-        setting('Carry',segmented('Carry this monitor',[['','Room'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
+        setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
           value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
-          linked?'Unlink it to carry it on the Visor or a Bracer.':
-            mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'Stays where you put it in the room.',{stack:true});
+          linked?'Unlink it to dock it.':mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'',{stack:true});
         if(mount&&saved.mount_at){
           const at={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,...saved.mount_at};
           const cmText=v=>Math.round(v*100)+' cm',deg=v=>Math.round(v)+'°';

@@ -341,6 +341,7 @@ static QString themedIcon(const QString &icon, const QColor &face, const QColor 
 }
 
 #include "overlay/wrist_menu.hpp"
+#include "overlay/keyboard_dock.hpp"
 #include "overlay/visor.hpp"
 
 // The Command Bar on the Visor: a copy of the panel page showing the bar alone (`?view=visorbar`),
@@ -451,6 +452,9 @@ int main(int argc, char **argv) {
   WristMenu secondaryWrist(overlay,QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath()+"/framework.svg","secondary");
   LaserGate laserGate(overlay);
   wrist.gate = &laserGate;secondaryWrist.gate=&laserGate;
+  // SteamVR's keyboard docked on a Bracer by hand, and the bar under FrameWork's own.
+  KeyboardDock keyboardDock(overlay, wrist, secondaryWrist);
+  keyboardDock.gate = &laserGate;
   // The Visor: the Panel's button and the clock and battery cards, held in view.
   Visor visor(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
   visor.gate = &laserGate;
@@ -1100,6 +1104,11 @@ int main(int argc, char **argv) {
     desktopKeyboard=keyboardShown=result==vr::VROverlayError_None;
     if(!keyboardShown)sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard failed: %1").arg(int(result))}});
   };
+  // Carried by its bar's handle: closed while carried (SteamVR shows the hands again), then
+  // opened again where it was left, still kept open if it was.
+  keyboardDock.closeKeyboard=[&](){showDesktopKeyboard(false);};
+  keyboardDock.openKeyboard=[&](){showDesktopKeyboard(true);keyboardKept=keyboardShown && keyboardDock.keep();};
+  keyboardDock.keptChanged=[&](bool on){keyboardKept=on && keyboardShown && desktopKeyboard;};
   // The keyboard goes when its surface does.
   auto closeKeyboardIfGone = [&]() {
     if (keyboardShown && !keyboardOwnerUp()) {
@@ -2576,6 +2585,7 @@ int main(int argc, char **argv) {
     page->runJavaScript("(() => { const host=document.getElementById('framework-main');if(!host)return '';const style=getComputedStyle(host);return ['--fw-surface','--fw-accent','--fw-accent-blue','--fw-accent-soft','--fw-surface-raised'].map(name=>style.getPropertyValue(name).trim()).join('|'); })()",[&](const QVariant &result){
       const auto parts=result.toString().split('|');if(parts.size()!=5)return;QColor c[5];for(int i=0;i<5;++i){c[i]=QColor::fromString(parts[i]);if(!c[i].isValid())return;}
       wrist.setColors(c[0],c[1],c[2],c[3],c[4]);secondaryWrist.setColors(c[0],c[1],c[2],c[3],c[4]);visor.setColors(c[0],c[1],c[2],c[3],c[4]);
+      keyboardDock.setColors(c[0],c[1],c[2],c[3]);
     });
   });themeTimer.start();
   // Buffered SteamVR keyboards do not always send a character event for each edit. Polling
@@ -2614,9 +2624,11 @@ int main(int argc, char **argv) {
   QElapsedTimer sinceKeyboardLookup;
   bool keyboardCarried=false,keyboardWasVisible=false,keyboardCarryFailed=false;
   float keyboardOwnWidth=0;
+  // Where Steam put its keyboard before an arm first carried it: undocked, it goes back there
+  // (or wherever it was left by hand, keyboardDock.room) rather than staying on the hand.
+  std::optional<vr::HmdMatrix34_t> steamPlace;
   auto carryKeyboard=[&](){
-    WristMenu *arm=wrist.keyboardCarried()?&wrist:secondaryWrist.keyboardCarried()?&secondaryWrist:nullptr;
-    if(!arm && !keyboardCarried && keyboardOwnWidth<=0)return;
+    WristMenu *arm=keyboardDock.busy()?nullptr:keyboardDock.dockedArm();
     if(!sinceKeyboardLookup.isValid() || sinceKeyboardLookup.elapsed()>5000){
       sinceKeyboardLookup.start();
       char key[vr::k_unVROverlayMaxKeyLength]={};vr::EVROverlayError error=vr::VROverlayError_None;
@@ -2637,7 +2649,15 @@ int main(int argc, char **argv) {
       wrist.setKeyboardAspect(aspect);secondaryWrist.setKeyboardAspect(aspect);
     }
     if(!arm){
-      if(opened && keyboardOwnWidth>0)overlay->SetOverlayWidthInMeters(steamKeyboard,keyboardOwnWidth);
+      if(keyboardDock.busy())return;
+      // Opened, or just undocked: in the room, where it was left by hand, else where Steam had it.
+      vr::VROverlayTransformType type=vr::VROverlayTransform_Invalid;overlay->GetOverlayTransformType(steamKeyboard,&type);
+      vr::TrackedDeviceIndex_t on=vr::k_unTrackedDeviceIndexInvalid;vr::HmdMatrix34_t at{};
+      const bool onHand=type==vr::VROverlayTransform_TrackedDeviceRelative &&
+          overlay->GetOverlayTransformTrackedDeviceRelative(steamKeyboard,&on,&at)==vr::VROverlayError_None && on!=vr::k_unTrackedDeviceIndex_Hmd;
+      const auto place=keyboardDock.room?keyboardDock.room:onHand?steamPlace:std::nullopt;
+      if((opened || keyboardCarried) && place)overlay->SetOverlayTransformAbsolute(steamKeyboard,vr::TrackingUniverseStanding,&*place);
+      if((opened || keyboardCarried) && keyboardOwnWidth>0)overlay->SetOverlayWidthInMeters(steamKeyboard,keyboardOwnWidth);
       if(keyboardCarried)sendLine(QJsonObject{{"type","log"},{"text","SteamVR keyboard no longer carried on a Bracer"}});
       keyboardCarried=false;return;
     }
@@ -2646,6 +2666,10 @@ int main(int argc, char **argv) {
     float now=0;overlay->GetOverlayWidthInMeters(steamKeyboard,&now);
     if(!keyboardCarried && keyboardOwnWidth<=0 && now>0)keyboardOwnWidth=now;
     vr::VROverlayTransformType type=vr::VROverlayTransform_Invalid;overlay->GetOverlayTransformType(steamKeyboard,&type);
+    if(!keyboardCarried && !steamPlace && type==vr::VROverlayTransform_Absolute){
+      vr::ETrackingUniverseOrigin origin=vr::TrackingUniverseStanding;vr::HmdMatrix34_t was{};
+      if(overlay->GetOverlayTransformAbsolute(steamKeyboard,&origin,&was)==vr::VROverlayError_None && origin==vr::TrackingUniverseStanding)steamPlace=was;
+    }
     vr::TrackedDeviceIndex_t current=vr::k_unTrackedDeviceIndexInvalid;vr::HmdMatrix34_t placed{};
     const bool same=keyboardCarried && type==vr::VROverlayTransform_TrackedDeviceRelative &&
         overlay->GetOverlayTransformTrackedDeviceRelative(steamKeyboard,&current,&placed)==vr::VROverlayError_None &&
@@ -2675,7 +2699,7 @@ int main(int argc, char **argv) {
     }
     // Something in use keeps every frame: the panel, the Visor's interaction or a drag on it, a
     // Bracer panel, the keyboard or the laser.
-    const bool busy = open || visor.armed || visor.panelOpen || visor.draggingNow() || visor.calibrating() || keyboardShown ||
+    const bool busy = open || visor.armed || visor.panelOpen || visor.draggingNow() || visor.calibrating() || keyboardShown || keyboardDock.busy() ||
                       wrist.panelWanted() || secondaryWrist.panelWanted() || laserGate.active() ||
                       panelPose.grabbing() || stripPose.grabbing();
     const bool still = resting && !busy;
@@ -2697,6 +2721,7 @@ int main(int argc, char **argv) {
     }
     wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
     carryKeyboard();
+    keyboardDock.update(vr::VRSystem(),steamKeyboard,desktopKeyboard && keyboardShown);
     if(!wrist.settings.keyboardKeep && !secondaryWrist.settings.keyboardKeep)keyboardKept=false;
     if(keyboardShown)sinceKeyboardDown.restart();
     else if(keyboardKept && !systemKeyboardUp && sinceKeyboardDown.elapsed()>400){
@@ -2714,8 +2739,8 @@ int main(int argc, char **argv) {
       if (open && shown) surfaces.push_back({handle, "the panel"});
       visor.laserSurfaces(surfaces);
       if (stripShown && stripHandle != vr::k_ulOverlayHandleInvalid) surfaces.push_back({stripHandle, "the Command Bar"});
-      wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces);
-      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || panelPose.grabbing() || stripPose.grabbing() || visor.draggingNow() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
+      wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces); keyboardDock.laserSurfaces(surfaces);
+      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || keyboardDock.busy() || panelPose.grabbing() || stripPose.grabbing() || visor.draggingNow() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
     }
     // Closed, nothing follows the window or the controller: check events ~10 times a second (each
     // tick while resting, already four times a second).

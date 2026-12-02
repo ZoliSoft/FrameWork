@@ -246,7 +246,12 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 **Keyboard on your arm**
 
-Under **Fit → Keyboard**, **Carry the Keyboard** puts SteamVR's keyboard on that Bracer whenever it opens, so it moves with your arm instead of hanging in the room. Set its width and place with the sliders, or unlock the Bracer: an outline of the keyboard shows where it'll open, and you grab that outline to move it. (SteamVR hides your controllers from other apps while its keyboard is open, so the real keyboard can't be grabbed - the outline stands in for it.) **Reset Keyboard Position** puts it back. **Keep Keyboard Open** makes the Bracer's **Keyboard** button keep it up - it doesn't close when you click away, only when you press that button again.
+Open the keyboard with the Bracer's **Keyboard** button. Under it there's a small bar: a **pin**, a **handle** and, once it's docked, **Undock**.
+
+- **Dock it:** grab the handle with your laser and carry the keyboard's outline onto a Bracer (or touch that wrist with the hand that's carrying it), then let go. The keyboard opens there, and from then on every SteamVR keyboard opens on that arm. Let go anywhere else and it stays where you left it. (SteamVR hides your controllers from other apps while its keyboard is open, so FrameWork closes it while you carry its outline, then opens it again.)
+- **Move it on the arm:** grab the handle again, or unlock the Bracer and grab the outline that shows where it opens. **Fit → Keyboard** has sliders for its size and place, and **Reset Keyboard Position**.
+- **Undock** puts it back in the room, where it is. **Fit → Keyboard → Undock** does the same.
+- **The pin** keeps the keyboard open: it doesn't close when you click away, only with the Bracer's **Keyboard** button. **Keep Keyboard Open** in **Fit → Keyboard** is the same switch.
 
 **Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
 
@@ -409,7 +414,7 @@ Every monitor gets one line: its resolution (and refresh rate, for a real displa
 
 - The **star** marks the primary monitor, which gets first share of the capture budget. Select another monitor's star to make it primary.
 - The **trash can** removes a monitor (press it twice to confirm).
-- Select a line to set everything else about that monitor under the list: whether it shows, resolution, frame rate, size, curve, tilt, opacity, where it's carried, and linking.
+- Select a line to set everything else about that monitor under the list: whether it shows, resolution, frame rate, size, curve, tilt, opacity, where it's docked, and linking.
 - **Add Virtual Monitor** makes another one. **Choose Monitors…** (**Restore Removed Monitors** on Windows) picks your PC's displays again.
 
 With SteamVR closed, the list also shows your PC's own displays, virtual monitors that will be made when SteamVR starts, and displays you've removed (with **Restore**). Changes apply when SteamVR next starts - a virtual monitor's resolution is kept for when it's made, and a real display's changes straight away. Linking needs the monitors in view, but you can still unlink. All of this works from the PC App with the Frame away or not streaming.
@@ -418,9 +423,14 @@ With SteamVR closed, the list also shows your PC's own displays, virtual monitor
 
 Use each monitor's handles and header controls to move, lock, hide, link or curve it. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
 
-**Carrying a monitor**
+**Docking a monitor**
 
-A monitor normally stays where you put it in the room. **Carry** takes it with you instead: on the **Visor**, it moves with your head; on the **Left Bracer** or **Right Bracer**, it moves with that arm. It starts out in front of you (or above your wrist), and you move it from there like any other monitor - grab it in VR while it's unlocked, or use the **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** steps. **Lock placement** locks it there, the same as in the room. A linked monitor has to be unlinked first. **Opacity** lets you see through any monitor, carried or not.
+A monitor normally stays where you put it in the room. Docked, it comes with you:
+
+- **On a Bracer:** grab the monitor by its header, bring that hand to your other wrist and let go - you'll feel a buzz when it's close enough. It docks above that arm and moves with it.
+- **On the Visor:** choose **Dock → Visor** on the Monitors page. It moves with your head.
+
+A docked monitor's controls shrink to fit it, and on a Bracer they sit above it, clear of your hand. Move it with its header as usual, or with the **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** steps. The lock works the same, and **Undock** (the arrow beside the lock, or **Dock → None**) leaves it in the room where it is. A linked monitor has to be unlinked first. **Opacity** lets you see through any monitor, docked or not.
 
 **On Linux**, virtual displays and controller input depend on your compositor, desktop portal and input setup. I test on KDE Plasma. **Choose Monitors…** opens the sharing dialog the next time SteamVR starts.
 

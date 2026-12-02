@@ -72,6 +72,22 @@ int main(){
   assert(input.grip && input.triggerKnown && input.trigger && input.stickKnown && std::abs(input.uiDistance-1.4)<0.001f);
   auto hit=[](float metres,bool locked=false){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked);};
   assert(hit(-0.13f)==8 && hit(0)==0 && hit(0.63f)==9 && hit(0.5f)==-1 && hit(0.63f,true)==9 && hit(-0.13f,true)==-1);
+  // Docked: Undock beside the lock, locked or not; never on a monitor in the room.
+  auto docked=[](float metres,bool locked){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked,true);};
+  assert(docked(monitor_controls::undockOffset,false)==11 && docked(monitor_controls::undockOffset,true)==11 && hit(monitor_controls::undockOffset)==-1);
+  assert(docked(monitor_controls::lockOffset,true)==2 && docked(0,false)==0);
+  // A small docked monitor's controls shrink with it, and on a Bracer sit over it, clear of the hand.
+  {
+    const float w=0.35f,h=w*0.5625f,scale=monitor_controls::carriedScale(w);
+    assert(scale<0.35f && scale>=0.3f && monitor_controls::carriedScale(2.4f)==1);
+    screens::Layout layout{0,0,0,0,w,0,0,0};const auto basis=screens::frame(layout);
+    for(int part:{0,2,5,6}){
+      const auto over=monitor_controls::pose(basis,w,h,0,part,{},scale,true);
+      const auto under=monitor_controls::pose(basis,w,h,0,part,{},scale,false);
+      assert(over.m[1][3]>h/2 && over.m[1][3]<h/2+0.05f && under.m[1][3]<-h/2);
+      assert(std::abs(over.m[0][3])<w*1.1f);
+    }
+  }
   attachments.clear();assert(!attachments.grip.read(1,3041).known);
   std::cout<<"Outside controls, matched hit geometry, attachment expiry and origin binding passed\n";
 }

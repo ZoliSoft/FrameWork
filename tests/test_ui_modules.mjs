@@ -576,7 +576,7 @@ test('a switch holds its new place until the page has the new setting: no on, of
   assert.equal(toggle().checked,false,'a refused change does not hold');
 });
 
-test('Monitors: opacity, and carrying a monitor on the Visor or a Bracer placed by steps', async () => {
+test('Monitors: opacity, and docking a monitor on the Visor or a Bracer placed by steps', async () => {
   const head=new Element('head'),body=new Element('body');
   const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
     addEventListener(){},removeEventListener(){}};
@@ -601,8 +601,8 @@ test('Monitors: opacity, and carrying a monitor on the Visor or a Bracer placed 
   assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{opacity:0.45}});
   // In the room: tilted by the room's slider; no carried place.
   assert.ok(control('Monitor tilt'));assert.equal(control('Distance: more'),undefined);
-  const carry=control('Carry this monitor');
-  assert.deepEqual(carry.children.map(b=>b.textContent),['Room','Visor','Left Bracer','Right Bracer']);
+  const carry=control('Dock this monitor');
+  assert.deepEqual(carry.children.map(b=>b.textContent),['None','Visor','Left Bracer','Right Bracer']);
   carry.children[1].fire('click');await flush();await flush();
   assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{mount:'visor'}});
   // Placed on the Visor (the helper saves where it first put it): stepped from there, the whole place sent.

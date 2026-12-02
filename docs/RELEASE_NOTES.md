@@ -1,3 +1,19 @@
+# FrameWork v1.1.3-beta.9 (beta) · Drag the keyboard and monitors onto a Bracer
+
+- **Dock the keyboard by dragging it.** FrameWork's keyboard has a small bar under it: a pin, a
+  handle and Undock. Grab the handle and carry the keyboard's outline onto a Bracer (or touch that
+  wrist with the carrying hand) to dock it; let go anywhere else and it stays there. The keyboard
+  closes while you carry it and opens again where you put it - SteamVR hides the controllers
+  while its keyboard is open, so the outline stands in for it. **Carry the Keyboard** is gone.
+- **Keep the keyboard open from the keyboard.** The bar's pin keeps it open. It's the same as
+  **Keep Keyboard Open** in the Bracer's Fit settings.
+- **Undock** on the keyboard's bar, or in **Fit → Keyboard**, puts it back in the room.
+- **Dock a monitor on a Bracer by hand.** Hold a monitor by its header, bring that hand to your
+  other wrist (it buzzes when it's close enough) and let go. **Undock**, beside the lock, leaves
+  it in the room. The Monitors page's **Carry** is now **Dock**.
+- **Docked monitors' controls fit them.** They shrink with the monitor, and on a Bracer they sit
+  above it instead of over your hand. Restart SteamVR on the PC once to load this.
+
 # FrameWork v1.1.3-beta.8 (beta) · Carry the keyboard and monitors, one spot for modules
 
 - **Modules open in one place on the Bracer.** Each arm button used to open its module beside

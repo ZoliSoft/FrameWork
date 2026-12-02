@@ -102,6 +102,31 @@ class WristMenu {
   }
   vr::TrackedDeviceIndex_t keyboardHand() const { return hand; }
   vr::HmdMatrix34_t keyboardOffset() const { return armKeyboard(panelFrame()); }
+  // Docking the keyboard by hand (keyboard_dock.hpp): whether the arm is seen this frame (not
+  // remembered while SteamVR's keyboard hides it), where its Bracer is, and the keyboard's place
+  // nearest `world` the arm allows.
+  bool armSeen() const { return settings.on && liveNow && placedDevice == hand; }
+  V3 bracerCentre() const { return ::apply(lastWrist, column(settings.offset(), 3)); }
+  vr::HmdMatrix34_t handWorld() const { return lastWrist; }
+  vr::HmdMatrix34_t keyboardWorld() const { return compose(lastWrist, armKeyboard(panelFrame())); }
+  vr::HmdMatrix34_t keyboardSnap(const vr::HmdMatrix34_t &world) const {
+    const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
+    return compose(lastWrist, armKeyboardAt(panelFrame(), p));
+  }
+  void dockKeyboard(const vr::HmdMatrix34_t &world) {
+    const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
+    settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;
+    settings.keyboardTilt = p.tilt; settings.keyboardTurn = p.turn; settings.keyboardRoll = p.roll;
+    settings.keyboardMount = true; standDrawn = -1;
+    log("Bracer: keyboard docked"); if (changed) changed();
+  }
+  void undockKeyboard() {
+    if (!settings.keyboardMount) return;
+    settings.keyboardMount = false; if (grab == Grab::Keyboard) cancelGrab();
+    log("Bracer: keyboard undocked"); if (changed) changed();
+  }
+  void keepKeyboard(bool on) { if (settings.keyboardKeep == on) return; settings.keyboardKeep = on; if (changed) changed(); }
+  float keyboardShape() const { return keyboardAspect; }
   // The keyboard's height over its width, as last seen: its stand-in is drawn to it.
   void setKeyboardAspect(float aspect) {
     if (std::isfinite(aspect) && aspect > 0.1f && aspect < 1.5f && std::abs(aspect - keyboardAspect) > 0.005f) {
@@ -178,7 +203,7 @@ class WristMenu {
     vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
     vr::HmdMatrix34_t wristPose{}, headPose{};
     V3 point;
-    bool havePoint = false;touchTarget=-99;nearestTouchDistance=1e9f;
+    bool havePoint = false;touchTarget=-99;nearestTouchDistance=1e9f;liveNow=false;
     const vr::HmdMatrix34_t offset = buttonPose("framework");
     if (settings.on && hand < vr::k_unMaxTrackedDeviceCount) {
       // Placed again when the hand or the place changes (every frame while it is carried).
@@ -203,6 +228,7 @@ class WristMenu {
                    : "Bracer: the hands are seen again");
       }
       if (poseOk) { lastWrist = wrist.mDeviceToAbsoluteTracking; lastHead = head.mDeviceToAbsoluteTracking; lastSeen = true; }
+      liveNow = poseOk;
       if (poseOk || hidden) {
         poseOk = true;
         wristPose = lastWrist; headPose = lastHead;
@@ -766,13 +792,32 @@ class WristMenu {
     return fromAxes(x, y, z, foot + y * (h / 2));
   }
   // SteamVR's keyboard on the arm: placed as the panel is, from the same spot, with its own offsets.
+  struct KeyboardPlace { float x = 0, y = 0, z = 0, tilt = 0, turn = 0, roll = 0; };
   vr::HmdMatrix34_t armKeyboard(const Frame &f) const {
-    const V3 foot = panelBase(f) + f.across * settings.keyboardX + f.up * settings.keyboardY + f.face * settings.keyboardZ;
+    return armKeyboardAt(f, {settings.keyboardX, settings.keyboardY, settings.keyboardZ,
+                             settings.keyboardTilt, settings.keyboardTurn, settings.keyboardRoll});
+  }
+  vr::HmdMatrix34_t armKeyboardAt(const Frame &f, const KeyboardPlace &p) const {
+    const V3 foot = panelBase(f) + f.across * p.x + f.up * p.y + f.face * p.z;
     V3 x = f.across, y = f.up, z = f.face;
-    turnAxes(y, z, settings.keyboardTilt);
-    turnAxes(z, x, settings.keyboardTurn);
-    turnAxes(x, y, settings.keyboardRoll);
+    turnAxes(y, z, p.tilt);
+    turnAxes(z, x, p.turn);
+    turnAxes(x, y, p.roll);
     return fromAxes(x, y, z, foot + y * (settings.keyboardWidth * keyboardAspect / 2));
+  }
+  // The keyboard's place on the arm for a pose `local` to the hand, within its limits.
+  KeyboardPlace keyboardPlace(const vr::HmdMatrix34_t &local) const {
+    const Frame f = panelFrame();
+    const V3 y = column(local, 1);
+    float a, b, c;
+    axesToTurns(column(local, 0), y, column(local, 2), f.across, f.up, f.face, a, b, c);
+    KeyboardPlace p;
+    p.tilt = std::clamp(a, -90.0f, 90.0f); p.turn = std::clamp(b, -90.0f, 90.0f); p.roll = wrapDegrees(c);
+    const V3 foot = column(local, 3) - y * (settings.keyboardWidth * keyboardAspect / 2) - panelBase(f);
+    p.x = std::clamp(dot(foot, f.across), -0.40f, 0.40f);
+    p.y = std::clamp(dot(foot, f.up), -0.30f, 0.40f);
+    p.z = std::clamp(dot(foot, f.face), -0.15f, 0.30f);
+    return p;
   }
   void step(float &t, bool up, float dt) const {
     if (settings.anim <= 0) { t = up ? 1.0f : 0.0f; return; }
@@ -1086,17 +1131,9 @@ class WristMenu {
       settings.panelY = std::clamp(dot(foot, f.up), -0.20f, 0.30f);
       settings.panelZ = std::clamp(dot(foot, f.face), -0.10f, 0.20f);
     } else if (grab == Grab::Keyboard) {
-      const vr::HmdMatrix34_t local = compose(toWrist, compose(dev, grabRel));
-      const Frame f = panelFrame();
-      const V3 y = column(local, 1);
-      float a, b, c;
-      axesToTurns(column(local, 0), y, column(local, 2), f.across, f.up, f.face, a, b, c);
-      settings.keyboardTilt = std::clamp(a, -90.0f, 90.0f); settings.keyboardTurn = std::clamp(b, -90.0f, 90.0f);
-      settings.keyboardRoll = wrapDegrees(c);
-      const V3 foot = column(local, 3) - y * (settings.keyboardWidth * keyboardAspect / 2) - panelBase(f);
-      settings.keyboardX = std::clamp(dot(foot, f.across), -0.40f, 0.40f);
-      settings.keyboardY = std::clamp(dot(foot, f.up), -0.30f, 0.40f);
-      settings.keyboardZ = std::clamp(dot(foot, f.face), -0.15f, 0.30f);
+      const KeyboardPlace p = keyboardPlace(compose(toWrist, compose(dev, grabRel)));
+      settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;
+      settings.keyboardTilt = p.tilt; settings.keyboardTurn = p.turn; settings.keyboardRoll = p.roll;
     } else projectDrop(dev,wristPose,tipAt);
 
     // By laser, letting go of the trigger lets go: told by the release on the overlay, or by the
@@ -1407,7 +1444,7 @@ class WristMenu {
   bool ready = false, resizePage = false, laserOn = false;
   // The arm and head where they were last seen, and whether SteamVR's keyboard hides them now.
   vr::HmdMatrix34_t lastWrist{}, lastHead{};
-  bool lastSeen = false, hidden = false, hiddenLogged = false;
+  bool lastSeen = false, hidden = false, hiddenLogged = false, liveNow = false;
   float auxRailSign=1;bool auxShown=false;
   float railT = 0.0f, panelT = 0.0f;
   vr::HmdMatrix34_t panelPose{};

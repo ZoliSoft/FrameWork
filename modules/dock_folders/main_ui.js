@@ -4083,13 +4083,13 @@
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
       setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
-      // Carried with you rather than standing in the room: on the Visor (it moves with your head) or
-      // a Bracer's hand (with that arm). Placed by grabbing it in VR while unlocked, or here.
+      // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
+      // rather than standing in the room. In VR, letting go of it at the other wrist docks it there,
+      // and Undock beside its lock puts it back in the room.
       if(features.mounting||closed){
-        setting('Carry',segmented('Carry this monitor',[['','Room'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
+        setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
           value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
-          linked?'Unlink it to carry it on the Visor or a Bracer.':
-            mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'Stays where you put it in the room.',{stack:true});
+          linked?'Unlink it to dock it.':mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'',{stack:true});
         if(mount&&saved.mount_at){
           const at={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,...saved.mount_at};
           const cmText=v=>Math.round(v*100)+' cm',deg=v=>Math.round(v)+'°';
@@ -7374,14 +7374,11 @@
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
       });
-      // SteamVR's keyboard carried on this arm: where it opens (placed by hand while unlocked, from
-      // a stand-in, or here), and whether the arm's keyboard button keeps FrameWork's own one open.
+      // SteamVR's keyboard docked on this arm (by dragging it there by the bar under FrameWork's
+      // keyboard): its place, and Undock; Keep Open is the bar's pin too.
       group('Keyboard',()=>{
-        switchSetting('Carry the Keyboard',wrist.keyboardMount===true,keyboardMount=>native.wrist({keyboardMount}),
-          {hint:'Every SteamVR keyboard opens on this Bracer. Unlock the Bracer to grab its outline and place it.'});
-        switchSetting('Keep Keyboard Open',wrist.keyboardKeep===true,keyboardKeep=>native.wrist({keyboardKeep}),
-          {hint:'The arm’s keyboard button opens it, and only that button closes it.'});
         if(wrist.keyboardMount===true){
+          setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
           slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
           for(const [key,label,low,high,step,fallback,format] of [
             ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
@@ -7389,7 +7386,12 @@
             slider(label,key,low,high,step,fallback,format,'');
           actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
             keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));
+        }else{
+          const row=setting('Not Docked',node('span','Drag it here','fw-muted'),'');
+          if(row)row.title='Open the keyboard, grab the handle under it and let go on this Bracer.';
         }
+        switchSetting('Keep Keyboard Open',wrist.keyboardKeep===true,keyboardKeep=>native.wrist({keyboardKeep}),
+          {hint:'Only the Keyboard button closes it.'});
       });
       group('Movement Handle',()=>{
         // The page's own list (a native <select> cannot open inside the headset's panel).

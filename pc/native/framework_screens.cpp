@@ -112,7 +112,7 @@ static screens::Matrix invertRigid(const screens::Matrix &m) {
 // facing back along the arm, on a Bracer's hand.
 static screens::Layout firstMountPlace(const QString &mount) {
   screens::Layout l;l.x=0;l.yaw=0;l.pitch=0;l.roll=0;
-  if(mount=="visor"){l.y=-0.05f;l.z=-1.0f;}else{l.y=0.14f;l.z=0.06f;l.pitch=-20;}
+  if(mount=="visor"){l.y=-0.05f;l.z=-1.0f;}else{l.y=0.20f;l.z=0.06f;l.pitch=-20;}
   return l;
 }
 struct Monitor {
@@ -123,7 +123,7 @@ struct Monitor {
   std::unique_ptr<ScreensArrange> arranger;
   ScreensChrome chrome;
   std::thread renderer;
-  bool shown=false, geometryValid=false, dirty=false;
+  bool shown=false, geometryValid=false, dirty=false, dockHint=false;
   float appliedCurvature=0;
   int64_t lastChange=0;
   vr::HmdMatrix34_t pose{};
@@ -328,7 +328,22 @@ int main(int argc,char **argv) {
     monitor_controls::Header<screens::Matrix> header;
     header.pose=screens::frame(placement.layout);header.width=placement.layout.width;header.height=placement.height;header.curvature=placement.layout.curvature;
     header.enabled=placement.owner==id;
+    // Docked: controls in step with the monitor's size; on a Bracer, over it, clear of the hand.
+    if(m.carried()){header.carried=true;header.scale=monitor_controls::carriedScale(m.settings.width);header.above=m.settings.mount!="visor";}
     return header;
+  };
+  // Docked on the Visor or a Bracer ("left"/"right"), or back in the room (""): saved at once; a
+  // monitor undocked stays where it is, and one docked takes its first place on its new carrier.
+  auto setMount=[&](Monitor &m,const QString &mount,int64_t now){
+    if(m.dirty)persist(m);
+    Config fresh=readConfig();
+    auto found=std::find_if(fresh.screens.begin(),fresh.screens.end(),[&](const auto &v){return v.id==m.settings.id;});
+    if(found==fresh.screens.end())return;
+    copyGeometry(*found,m.settings);found->mount=mount;found->mountAt.reset();
+    if(found->id=="monitor-0")copyGeometry(fresh,*found);
+    writeConfig(fresh);config=fresh;m.settings=*found;m.dirty=false;m.lastChange=now;
+    m.anchor=vr::k_unTrackedDeviceIndexInvalid;m.apply(overlay);
+    std::fprintf(stderr,"Monitor %s %s\n",qPrintable(m.settings.id),mount.isEmpty()?"undocked":qPrintable("docked on the "+mount));
   };
   auto applyLinked=[&](const std::vector<screens::LinkedScreen> &nodes,int64_t now){
     for(auto &m:monitors){const int i=screens::index(nodes,m->settings.id.toStdString());if(i<0)continue;
@@ -786,6 +801,17 @@ int main(int argc,char **argv) {
       system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,devicePoses,vr::k_unMaxTrackedDeviceCount);
       // Carried monitors ride on the headset (Visor) or a Bracer's hand. Linked monitors stay in the
       // room with their group; untracked, a carried one waits where it was last seen.
+      // The arm ("left"/"right") whose controller the holding one is touching (within 15 cm).
+      auto bracerBeside=[&](vr::TrackedDeviceIndex_t by,const vr::TrackedDevicePose_t *poses)->QString{
+        const auto left=system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_LeftHand);
+        const auto right=system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_RightHand);
+        if(by>=vr::k_unMaxTrackedDeviceCount || (by!=left && by!=right))return {};
+        const auto other=by==left?right:left;
+        if(other>=vr::k_unMaxTrackedDeviceCount || !poses[by].bPoseIsValid || !poses[other].bPoseIsValid)return {};
+        const auto &a=poses[by].mDeviceToAbsoluteTracking.m,&b=poses[other].mDeviceToAbsoluteTracking.m;
+        const float d=std::hypot(a[0][3]-b[0][3],a[1][3]-b[1][3],a[2][3]-b[2][3]);
+        return d<=0.15f?QString(other==left?"left":"right"):QString();
+      };
       auto carry=[&](Monitor &m){
         vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;
         if(!m.settings.mount.isEmpty() && screens::component(links,m.settings.id.toStdString()).size()<=1)
@@ -852,12 +878,23 @@ int main(int argc,char **argv) {
               }
             }
             if(moving && m->arranger->released()){auto nodes=linkedNodes();if(screens::snapEdges(nodes,links,id))applyLinked(nodes,now);}
+            // Docking by hand: let go of a monitor with the holding hand at the other wrist, and it
+            // docks on that arm's Bracer (a buzz says it will). Linked monitors stay in the room.
+            const auto holding=m->arranger->holder();
+            const bool near=moving && group.size()<=1 && !bracerBeside(holding,devicePoses).isEmpty();
+            if(near && !m->dockHint)system->TriggerHapticPulse(holding,0,2500);
+            m->dockHint=near;
+            if(moving && m->arranger->released() && group.size()<=1){
+              const QString arm=bracerBeside(m->arranger->releasedBy(),devicePoses);
+              if(!arm.isEmpty() && m->settings.mount!=arm)setMount(*m,arm,now);
+            }
             if(m->arranger->released() && !spacePending)if(const auto head=headNow()){
               try{rememberViewer(*head);}catch(const std::exception &e){std::fprintf(stderr,"Monitor playspace: %s\n",e.what());}}
             if(m->dirty && !m->arranger->dragging() && (m->arranger->released() || !eligible || now-m->lastChange>250))persist(*m);
             if(m->arranger->takeAddRequest() && allStreams().size()<kMaxActiveScreens){auto fresh=readConfig();int current=0;for(const auto &state:allStreams())if(state->kind=="virtual")++current;fresh.virtualCount=std::min(8,std::max(fresh.virtualCount,current)+1);writeConfig(fresh);config=fresh;}
             if(m->arranger->takeRemoveRequest()){removeMonitor(*m);continue;}
             if(m->arranger->takeFrameworkRequest()){frameworkScreen=m->settings.id;frameworkAt=now;++frameworkRequest;}
+            if(m->arranger->takeUndockRequest() && !m->settings.mount.isEmpty())setMount(*m,"",now);
             if(m->arranger->takeLockRequest()) {
               if(m->dirty)persist(*m);
               auto fresh=readConfig();
@@ -880,6 +917,7 @@ int main(int argc,char **argv) {
           const auto controlHeader=headerFor(*m);monitor_controls::Header<vr::HmdMatrix34_t> chromeHeader;
           std::memcpy(chromeHeader.pose.m,controlHeader.pose.m,sizeof(chromeHeader.pose.m));
           chromeHeader.width=controlHeader.width;chromeHeader.height=controlHeader.height;chromeHeader.curvature=controlHeader.curvature;chromeHeader.enabled=controlHeader.enabled;
+          chromeHeader.scale=controlHeader.scale;chromeHeader.above=controlHeader.above;chromeHeader.carried=controlHeader.carried;
           m->chrome.carriedBy(m->carried()?m->anchor:vr::k_unTrackedDeviceIndexInvalid,invertRigid(m->anchorPose));
           m->chrome.update(overlay,m->pose,m->settings.width,
               state.width>0 ? m->settings.width*state.height.load()/state.width.load() : m->settings.width*0.5625f,
