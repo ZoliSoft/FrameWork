@@ -32,7 +32,15 @@ struct ScreenConfig {
   std::optional<bool> pinned;
   int fps = 0; // zero inherits the default; independent caps otherwise
   float width = 2, x = 0, y = 1.4f, z = -1.5f, yaw = 0, opacity = 1, curvature = 0, pitch=0, roll=0;
+  // Carried with the wearer rather than standing in the room: "visor" (with the headset), "left"
+  // or "right" (with that hand's controller, which wears the Bracer), and where on it: `mountAt`,
+  // the Layout's x..roll in the headset's or controller's own space (m, degrees). None yet: it is
+  // put in front of the headset, or above the wrist, when first carried. x..roll above stay the
+  // room place it had, for when it is put back.
+  QString mount;
+  std::optional<screens::Layout> mountAt;
 };
+inline bool validMount(const QString &mount){return mount.isEmpty() || mount=="visor" || mount=="left" || mount=="right";}
 struct Config {
   bool enabled = false, visible = true, pinned = true, arrange = false;
   float width = 2, x = 0, y = 1.4f, z = -1.5f, yaw = 0, opacity = 1, curvature = 0, pitch=0, roll=0;
@@ -88,7 +96,7 @@ inline Config parseConfig(const QJsonObject &o) {
   for (const auto &item : array) {
     if (!item.isObject()) throw std::runtime_error("invalid screen settings");
     const auto v = item.toObject();
-    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps"};
+    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps","mount","mount_at"};
     for (auto it=v.begin(); it!=v.end(); ++it) if (!allowed.contains(it.key())) throw std::runtime_error("unknown per-monitor setting");
     ScreenConfig s; s.id = v.value("id").toString(); s.sourceId = v.value("source_id").toString();
     if (!QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(s.id).hasMatch() || !ids.insert(s.id).second)
@@ -101,7 +109,21 @@ inline Config parseConfig(const QJsonObject &o) {
     const double fpsOverride=configNumber(v,"fps",0,0,144);
     if(std::floor(fpsOverride)!=fpsOverride)throw std::runtime_error("invalid per-monitor FPS");
     s.fps=int(fpsOverride);
-    readGeometry(v,s); c.screens.push_back(s);
+    readGeometry(v,s);
+    if(v.contains("mount")){
+      if(!v.value("mount").isString() || !validMount(v.value("mount").toString()))throw std::runtime_error("invalid monitor mount");
+      s.mount=v.value("mount").toString();
+    }
+    if(v.contains("mount_at")){
+      const auto at=v.value("mount_at").toObject();
+      if(!v.value("mount_at").isObject() || at.size()!=6)throw std::runtime_error("invalid monitor mount place");
+      screens::Layout l;
+      l.x=configNumber(at,"x",NAN,-3,3);l.y=configNumber(at,"y",NAN,-3,3);l.z=configNumber(at,"z",NAN,-3,3);
+      l.yaw=configNumber(at,"yaw",NAN,-180,180);l.pitch=configNumber(at,"pitch",NAN,-90,90);l.roll=configNumber(at,"roll",NAN,-180,180);
+      for(const float n:{l.x,l.y,l.z,l.yaw,l.pitch,l.roll})if(!std::isfinite(n))throw std::runtime_error("invalid monitor mount place");
+      s.mountAt=l;
+    }
+    c.screens.push_back(s);
   }
   return c;
 }
@@ -131,7 +153,11 @@ inline void writeConfig(const Config &c) {
     QJsonArray array;
     for (const auto &s:c.screens) {
       QJsonObject v{{"id",s.id},{"source_id",s.sourceId},{"visible",s.visible},{"locked",s.locked}};
-      putGeometry(v,s); if(s.fps)v["fps"]=s.fps; if (s.pinned) v["pinned"]=*s.pinned; array.append(v);
+      putGeometry(v,s); if(s.fps)v["fps"]=s.fps; if (s.pinned) v["pinned"]=*s.pinned;
+      if(!s.mount.isEmpty())v["mount"]=s.mount;
+      if(s.mountAt)v["mount_at"]=QJsonObject{{"x",s.mountAt->x},{"y",s.mountAt->y},{"z",s.mountAt->z},
+          {"yaw",s.mountAt->yaw},{"pitch",s.mountAt->pitch},{"roll",s.mountAt->roll}};
+      array.append(v);
     }
     o["screens"]=array;
   }

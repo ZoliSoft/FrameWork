@@ -18,6 +18,7 @@ class WristMenu {
     lockButton = make(key(".lock").c_str(), "FrameWork Bracer Lock", 10);
     hint = make(key(".hint").c_str(), "FrameWork Bracer Hint", 9);
     tipMark = make(key(".tip").c_str(), "FrameWork Bracer Touch Point", 9);
+    stand = make(key(".keyboard").c_str(), "FrameWork Bracer Keyboard Place", 8);
     if (tipMark != vr::k_ulOverlayHandleInvalid) drawTipMark(0);
     sinceDevices.start(); sincePress.start(); sinceMissLog.start(); clock.start(); touchSince.start(); sinceHover.start();
     sinceActive.start(); sinceViewed.start();
@@ -42,6 +43,7 @@ class WristMenu {
     if(bodyShown)out.push_back({bodyGrip,"the Bracer body handle"});
     if (gripLaser && gripShown) out.push_back({grip, "the Bracer panel's handle"});
     if (lockLaser && lockShown) out.push_back({lockButton, "the Bracer lock"});
+    if (standLaser && standShown) out.push_back({stand, "the Bracer keyboard's place"});
   }
   // Something is being carried by the laser.
   bool laserBusy() const { return grab != Grab::None && grabByLaser; }
@@ -93,13 +95,26 @@ class WristMenu {
   // retracting, touch waits (the other hand cannot be seen) and its buttons take the laser.
   bool keyboardUp = false;
   bool handsHidden() const { return hidden; }
+  // SteamVR's keyboard on this arm: carried here now (the hand is known and the Bracer placed on
+  // it), and where, in that hand's space (keyboardHand). The owner moves the keyboard there.
+  bool keyboardCarried() const {
+    return settings.on && settings.keyboardMount && hand < vr::k_unMaxTrackedDeviceCount && placedDevice == hand;
+  }
+  vr::TrackedDeviceIndex_t keyboardHand() const { return hand; }
+  vr::HmdMatrix34_t keyboardOffset() const { return armKeyboard(panelFrame()); }
+  // The keyboard's height over its width, as last seen: its stand-in is drawn to it.
+  void setKeyboardAspect(float aspect) {
+    if (std::isfinite(aspect) && aspect > 0.1f && aspect < 1.5f && std::abs(aspect - keyboardAspect) > 0.005f) {
+      keyboardAspect = aspect; standDrawn = -1;
+    }
+  }
   // Theme colours: the button's face, its edge (gradient from `blue` to `accent`), and the
   // face when touched or open.
   void setColors(QColor face, QColor accent, QColor blue, QColor soft, QColor background) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3] && background == iconBackground) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft;
     iconBackground = background;
-    drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1; tipMarkDrawn = -1;
+    drawn = -1; gripDrawn = -1; lockDrawn = -1; hintDrawn = -1; tipMarkDrawn = -1; standDrawn = -1;
     shellDirty=true;
     for (Item &item : items) item.drawn = -1;
   }
@@ -482,6 +497,50 @@ class WristMenu {
       if (hintShow) overlay->ShowOverlay(hint); else overlay->HideOverlay(hint);
       hintShown = hintShow;
     }
+    // Unlocked, with the keyboard on this arm: a stand-in where it opens, picked up as the panel
+    // is (hold the tip on it, or the laser). SteamVR's own keyboard can't be: while it shows,
+    // SteamVR keeps the controllers' places from other apps.
+    const bool standShow = stand != vr::k_ulOverlayHandleInvalid && settings.keyboardMount && poseOk && !hidden &&
+                           (arranging || grab == Grab::Keyboard) && !keyboardUp;
+    standHover = false;
+    if (standShow) {
+      const vr::HmdMatrix34_t km = armKeyboard(panelFrame());
+      if (!standPlaced || std::memcmp(&km, &standPose, sizeof km) != 0) {
+        overlay->SetOverlayTransformTrackedDeviceRelative(stand, hand, &km);
+        overlay->SetOverlayWidthInMeters(stand, settings.keyboardWidth);
+        standPose = km; standPlaced = true;
+      }
+      if (havePoint && grab == Grab::None && (holding == Hold::None || holding == Hold::Keyboard)) {
+        const vr::HmdMatrix34_t world = compose(wristPose, km);
+        const V3 rel = point - column(world, 3);
+        const float lx = dot(rel, column(world, 0)), ly = dot(rel, column(world, 1)), lz = dot(rel, column(world, 2));
+        const float w = settings.keyboardWidth, h = w * keyboardAspect;
+        const bool inside = std::abs(lx) <= w / 2 + 0.01f && std::abs(ly) <= h / 2 + 0.01f;
+        const bool contact = inside && lz >= -0.03f && lz <= settings.touch;
+        const bool held = inside && lz >= -0.05f && lz <= settings.touch + 0.01f;
+        standHover = inside && lz >= -0.03f && lz <= settings.touch + 0.03f;
+        if (holding == Hold::Keyboard) {
+          if (!held) holding = Hold::None;
+          else if (uptime.elapsed() - holdSince > 500) {
+            holding = Hold::None; startGrab(system, Grab::Keyboard, other, false, poses, wristPose, point);
+          }
+        } else if (standArmed && contact) {
+          standArmed = false; holding = Hold::Keyboard; holdSince = uptime.elapsed();
+          system->TriggerHapticPulse(other, 0, 1000);
+        } else if (!standHover) {
+          standArmed = true;
+        }
+      }
+      const int look = grab == Grab::Keyboard || holding == Hold::Keyboard ? 2 : standHover ? 1 : 0;
+      if (look != standDrawn) drawStand(look);
+    } else {
+      if (holding == Hold::Keyboard) holding = Hold::None;
+      standArmed = false;
+    }
+    if (standShow != standShown) {
+      if (standShow) overlay->ShowOverlay(stand); else overlay->HideOverlay(stand);
+      standShown = standShow;
+    }
     // Something carried follows the hand that holds it.
     if (poseOk && grab != Grab::None) carry(system, poses, wristPose, point);
     syncLaser();
@@ -569,7 +628,9 @@ class WristMenu {
     auto spot=settings.spot(name);spot.along*=std::clamp(reveal,0.f,1.f);
     auto f=spotFrame(spot);turnAxes(f.across,f.up,settings.rotation(name));return f;
   }
-  Frame panelFrame()const{return spotFrame(settings.spot(module.isEmpty()?"framework":module));}
+  // Every module opens in the same place: from the FrameWork button, wherever the wearer has put
+  // the panel (panelX..panelRoll), not beside whichever arm button opened it.
+  Frame panelFrame()const{return spotFrame(settings.spot("framework"));}
   // The four-arrow handle: standing out from its rail, turned to face the wearer (upright as the
   // world is), so it shows from wherever the arm is held. Its Lock button and guide go with it.
   Frame handleFrame()const{
@@ -703,6 +764,15 @@ class WristMenu {
     turnAxes(z, x, settings.panelTurn);   // about its upright: turns left or right
     turnAxes(x, y, settings.panelRoll);   // about its face
     return fromAxes(x, y, z, foot + y * (h / 2));
+  }
+  // SteamVR's keyboard on the arm: placed as the panel is, from the same spot, with its own offsets.
+  vr::HmdMatrix34_t armKeyboard(const Frame &f) const {
+    const V3 foot = panelBase(f) + f.across * settings.keyboardX + f.up * settings.keyboardY + f.face * settings.keyboardZ;
+    V3 x = f.across, y = f.up, z = f.face;
+    turnAxes(y, z, settings.keyboardTilt);
+    turnAxes(z, x, settings.keyboardTurn);
+    turnAxes(x, y, settings.keyboardRoll);
+    return fromAxes(x, y, z, foot + y * (settings.keyboardWidth * keyboardAspect / 2));
   }
   void step(float &t, bool up, float dt) const {
     if (settings.anim <= 0) { t = up ? 1.0f : 0.0f; return; }
@@ -854,16 +924,16 @@ class WristMenu {
   // swing round the button towards the hand), or the panel (by its handle). By touch: hold the
   // tip on it for half a second, move it, then hold still for most of a second to let go. By
   // laser: press on it, move, release.
-  enum class Grab { None, Button, Rail, Panel, Apparatus };
+  enum class Grab { None, Button, Rail, Panel, Apparatus, Keyboard };
   // Touching, unlocked: letting go soon is a press (on the handle, nothing); held, it picks up.
-  enum class Hold { None, Button, Item, Grip, Body };
+  enum class Hold { None, Button, Item, Grip, Body, Keyboard };
   // The panel's tab (as the panels' own grips: a pill on a tab), the Lock button, and the hint
   // card (`kHintRows` of its 640 pixels' width tall, in pixels at 640 wide).
   static constexpr float kGripW = 0.07f, kGripH = kGripW * 96.0f / 528.0f;
   static constexpr float kLockW = 0.05f, kLockH = kLockW * 96.0f / 260.0f;
   static constexpr float kHintW = 0.16f;
   static constexpr int kHintRows = 300;
-  static constexpr int kTargetButton = -1, kTargetGrip = -2, kTargetLock = -3, kTargetBody=-4;
+  static constexpr int kTargetButton = -1, kTargetGrip = -2, kTargetLock = -3, kTargetBody=-4, kTargetKeyboard=-5;
   struct LaserHit { int target; uint32_t type; vr::TrackedDeviceIndex_t device; };
   bool touchButtons() const { return settings.buttonInput != WristSettings::Laser; }
   static QString tipText(float distance) { return QString("tip %1 cm from it").arg(distance * 100, 0, 'f', 1); }
@@ -920,12 +990,14 @@ class WristMenu {
     stillSince=settleSince=lastGrabTracked=uptime.elapsed();settledSpot.reset();settledValid=false;
     if (what == Grab::Apparatus) grabRel = compose(invertRigid(dev), compose(wristPose, settings.offset()));
     if (what == Grab::Panel) grabRel = compose(invertRigid(dev), compose(wristPose, armPanel(panelFrame(), settings.panelHeight)));
+    if (what == Grab::Keyboard) grabRel = compose(invertRigid(dev), compose(wristPose, armKeyboard(panelFrame())));
     system->TriggerHapticPulse(by, 0, 2000);
     endTouch();
   }
   void drop(vr::IVRSystem *system) {
     if (grab == Grab::None) return;
-    const char *what = grab == Grab::Button ? "the button" : grab == Grab::Rail ? "the arm buttons" : "the panel";
+    const char *what = grab == Grab::Button ? "the button" : grab == Grab::Rail ? "the arm buttons" :
+                       grab == Grab::Keyboard ? "the keyboard's place" : "the panel";
     if(grab==Grab::Button || grab==Grab::Rail){
       if(dropAllowed && dropSpot)settings.placements[grab==Grab::Button?"framework":items[grabItem].page]=*dropSpot;
       else settings=grabUndo;
@@ -939,7 +1011,7 @@ class WristMenu {
     if(restore && grab!=Grab::None)settings=grabUndo;
     grab=Grab::None;holding=Hold::None;grabDevice=vr::k_unTrackedDeviceIndexInvalid;
     dropSpot.reset();dropAllowed=false;settledSpot.reset();settledValid=false;
-    armed=false;bodyArmed=false;gripArmed=false;for(auto &item:items)item.armed=false;
+    armed=false;bodyArmed=false;gripArmed=false;standArmed=false;for(auto &item:items)item.armed=false;
     endTouch();
   }
   void watchGrabTracking(bool tracked,qint64 now){
@@ -1013,6 +1085,18 @@ class WristMenu {
       settings.panelX = std::clamp(dot(foot, f.across), -0.30f, 0.30f);
       settings.panelY = std::clamp(dot(foot, f.up), -0.20f, 0.30f);
       settings.panelZ = std::clamp(dot(foot, f.face), -0.10f, 0.20f);
+    } else if (grab == Grab::Keyboard) {
+      const vr::HmdMatrix34_t local = compose(toWrist, compose(dev, grabRel));
+      const Frame f = panelFrame();
+      const V3 y = column(local, 1);
+      float a, b, c;
+      axesToTurns(column(local, 0), y, column(local, 2), f.across, f.up, f.face, a, b, c);
+      settings.keyboardTilt = std::clamp(a, -90.0f, 90.0f); settings.keyboardTurn = std::clamp(b, -90.0f, 90.0f);
+      settings.keyboardRoll = wrapDegrees(c);
+      const V3 foot = column(local, 3) - y * (settings.keyboardWidth * keyboardAspect / 2) - panelBase(f);
+      settings.keyboardX = std::clamp(dot(foot, f.across), -0.40f, 0.40f);
+      settings.keyboardY = std::clamp(dot(foot, f.up), -0.30f, 0.40f);
+      settings.keyboardZ = std::clamp(dot(foot, f.face), -0.15f, 0.30f);
     } else projectDrop(dev,wristPose,tipAt);
 
     // By laser, letting go of the trigger lets go: told by the release on the overlay, or by the
@@ -1051,6 +1135,7 @@ class WristMenu {
     drain(grip, kTargetGrip);
     drain(lockButton, kTargetLock);
     drain(bodyGrip,kTargetBody);
+    drain(stand,kTargetKeyboard);
     return hits;
   }
   // Locked, the laser presses; unlocked, pressing picks up, and a quick click still presses.
@@ -1068,6 +1153,10 @@ class WristMenu {
       if(hit.target==kTargetBody){if(bodyShown)startGrab(system, Grab::Apparatus,hit.device,true,poses,wristPose,tipAt);return;}
       if (hit.target == kTargetGrip) {
         if (gripShown) startGrab(system, Grab::Panel, hit.device, true, poses, wristPose, tipAt);
+        return;
+      }
+      if (hit.target == kTargetKeyboard) {
+        if (standShown) startGrab(system, Grab::Keyboard, hit.device, true, poses, wristPose, tipAt);
         return;
       }
       if (hit.target == kTargetLock) {
@@ -1121,6 +1210,7 @@ class WristMenu {
     const bool anyLaser = settings.on && (buttons || settings.panelInput != WristSettings::Touch);
     setLaser(grip, anyLaser, gripLaser);
     setLaser(lockButton, anyLaser, lockLaser);
+    setLaser(stand, settings.on && settings.keyboardMount && !settings.locked, standLaser);
   }
   void lock(vr::IVRSystem *system, vr::TrackedDeviceIndex_t by) {
     if(grab!=Grab::None)drop(system);
@@ -1135,6 +1225,36 @@ class WristMenu {
     overlay->SetOverlayRaw(surface, const_cast<uchar *>(image.constBits()), uint32_t(image.width()),
                            uint32_t(image.height()), 4);
     overlay->SetOverlayWidthInMeters(surface, width);
+  }
+  // The keyboard's stand-in: its outline at its size, with rows of keys and the panels' grip pill
+  // along the top. Looks: 0 at rest, 1 the tip near, 2 held.
+  void drawStand(int look) {
+    standDrawn = look;
+    const int w = 640, h = std::max(64, int(std::lround(640 * keyboardAspect)));
+    QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QColor back = colors[0]; back.setAlphaF(look ? 0.82 : 0.62);
+    painter.setPen(QPen(look ? colors[1] : colors[2], 6, look == 2 ? Qt::SolidLine : Qt::DashLine));
+    painter.setBrush(back);
+    painter.drawRoundedRect(QRectF(4, 4, w - 8, h - 8), 22, 22);
+    painter.setPen(Qt::NoPen);
+    QColor key = colors[3]; key.setAlphaF(0.55);
+    painter.setBrush(key);
+    const float top = h * 0.26f, rows = 4, gap = 8, rowH = (h - top - 24 - gap * (rows - 1)) / rows;
+    for (int r = 0; r < rows; ++r) {
+      const int count = r == 3 ? 1 : 10;
+      const float inset = r == 3 ? w * 0.25f : 24 + r * 12, span = w - 2 * inset;
+      const float kw = (span - gap * (count - 1)) / count;
+      for (int k = 0; k < count; ++k)
+        painter.drawRoundedRect(QRectF(inset + k * (kw + gap), top + r * (rowH + gap), kw, rowH), 8, 8);
+    }
+    const float pill = look ? 240.0f : 192.0f;
+    painter.setBrush(look ? colors[1] : QColor(150, 156, 168));
+    painter.drawRoundedRect(QRectF(w / 2 - pill / 2, h * 0.09f, pill, 22), 11, 11);
+    painter.end();
+    upload(stand, image, settings.keyboardWidth);
   }
   // The panel's tab: rounded on top, with the pill the panels' grips have (the accent, and
   // wider, when touched or held). Looks: 0 at rest, 1 the tip near, 2 held.
@@ -1293,6 +1413,11 @@ class WristMenu {
   vr::HmdMatrix34_t panelPose{};
   float panelBound = -1.0f;
   bool panelPlaced = false, panelShown = false;
+  vr::VROverlayHandle_t stand = vr::k_ulOverlayHandleInvalid;
+  vr::HmdMatrix34_t standPose{};
+  bool standPlaced = false, standShown = false, standHover = false, standArmed = false, standLaser = false;
+  int standDrawn = -1;
+  float keyboardAspect = 0.42f;
   Touch touch = Touch::None;
   bool hovering = false;
   QPointF touchStart, touchLast;

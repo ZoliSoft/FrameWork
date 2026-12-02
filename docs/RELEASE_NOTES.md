@@ -1,3 +1,21 @@
+# FrameWork v1.1.3-beta.8 (beta) · Carry the keyboard and monitors, one spot for modules
+
+- **Modules open in one place on the Bracer.** Each arm button used to open its module beside
+  that button, so the panel jumped around depending on which one you pressed. Every module now
+  opens in the same spot - wherever you've put the module panel.
+- **The keyboard can ride on your arm.** **Fit → Keyboard → Carry the Keyboard** puts SteamVR's
+  keyboard on that Bracer whenever it opens. Place it with the sliders, or unlock the Bracer and
+  grab the keyboard's outline (SteamVR hides your controllers while its keyboard is open, so the
+  outline stands in for it). Both arms have their own.
+- **Keep Keyboard Open** stops the Bracer's Keyboard button's keyboard from closing when you click
+  away. Press the button again to put it away.
+- **Monitors can come with you.** A monitor's new **Carry** setting puts it on the **Visor** (it
+  follows your head) or the **Left** or **Right Bracer** (it follows that arm). Grab it in VR to
+  move it, or step it **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** from the
+  Monitors page in the headset or the PC App. **Lock placement** holds it there. Restart SteamVR
+  on the PC once to load it.
+- **Monitor opacity.** Each monitor has an **Opacity** slider, from 10% to fully solid.
+
 # FrameWork v1.1.3-beta.7 (beta) · Wi-Fi, airplane mode and Bluetooth work again
 
 - **Wi-Fi, Airplane Mode and Bluetooth work again** on the Command Bar, after the latest Steam

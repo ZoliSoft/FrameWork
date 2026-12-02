@@ -575,3 +575,45 @@ test('a switch holds its new place until the page has the new setting: no on, of
   refuse=true;toggle().checked=true;toggle().fire('change');await flush();await flush();
   assert.equal(toggle().checked,false,'a refused change does not hold');
 });
+
+test('Monitors: opacity, and carrying a monitor on the Visor or a Bracer placed by steps', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
+    addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
+  const saved={id:'monitor-0',visible:true,locked:true,width:2,curvature:0,opacity:0.8};
+  const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[saved]},dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
+    status:{connected:true,streaming:true,input:{desktop_control:true},features:{orientation:true,curvature:true,mounting:true},
+      screens:[{id:'monitor-0',kind:'physical',visible:true,locked:true,phase:'capturing'}]}};
+  const calls=[];
+  const window={frameworkCall(payload){
+    const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+    if(req.action==='screens_action'&&req.arg.action==='set')Object.assign(saved,req.arg.settings);
+    queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:req.action==='get_state'?state:receipt}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('screens');await flush();await flush();
+  const panel=body.children.find(el=>el.id==='framework-main');
+  const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);
+  const lastSet=()=>calls.findLast(c=>c[0]==='screens_action')[1];
+  assert.equal(control('Monitor opacity').value,80);
+  control('Monitor opacity').value='45';control('Monitor opacity').fire('change');await flush();await flush();
+  assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{opacity:0.45}});
+  // In the room: tilted by the room's slider; no carried place.
+  assert.ok(control('Monitor tilt'));assert.equal(control('Distance: more'),undefined);
+  const carry=control('Carry this monitor');
+  assert.deepEqual(carry.children.map(b=>b.textContent),['Room','Visor','Left Bracer','Right Bracer']);
+  carry.children[1].fire('click');await flush();await flush();
+  assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{mount:'visor'}});
+  // Placed on the Visor (the helper saves where it first put it): stepped from there, the whole place sent.
+  saved.mount_at={x:0,y:-0.05,z:-1,yaw:0,pitch:0,roll:0};
+  window.FrameWorkUI.openPage('screens');await flush();await flush();
+  assert.equal(control('Monitor tilt'),undefined,'a carried monitor is tilted on its carrier instead');
+  control('Distance: more').fire('click');await flush();await flush();
+  assert.deepEqual(lastSet().settings.mount_at,{x:0,y:-0.05,z:-1.02,yaw:0,pitch:0,roll:0},'further away is more negative Z');
+  saved.mount_at={x:0,y:-0.05,z:-1,yaw:0,pitch:0,roll:0};
+  control('Tilt: less').fire('click');await flush();await flush();
+  assert.equal(lastSet().settings.mount_at.pitch,-5);
+  assert.ok(control('Lock placement'),'carried monitors lock like any other');
+  window.FrameWorkUI.dispose();
+});

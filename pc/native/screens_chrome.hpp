@@ -1,6 +1,7 @@
 #pragma once
 #include <openvr.h>
 #include "../../native/monitor_controls.hpp"
+#include "screens_arrange.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -133,6 +134,10 @@ inline Canvas chain() {
 class ScreensChrome {
  public:
   static bool inputSurface(int part){return part!=2 && part!=5 && part!=6;}
+  // The device a carried monitor rides on (none: in the room), and the room-to-device transform.
+  void carriedBy(vr::TrackedDeviceIndex_t device,const screens::Matrix &toDevice){
+    carrier=device;std::memcpy(toCarrier.m,toDevice.m,sizeof(toCarrier.m));
+  }
   std::array<vr::VROverlayHandle_t,7> handles{};
   void create(vr::IVROverlay *overlay,const std::string &key) {
     static const char *names[]={"move","resize","lock","bend-left","bend-right","remove","link"};
@@ -166,7 +171,15 @@ class ScreensChrome {
     for(int i=0;i<7;++i)if(handles[i]) {
       const bool top=monitor_controls::headerPart(i);
       const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i):monitor_controls::pose(pose,width,height,curvature,i,outside);
-      if(!haveTransform || std::memcmp(&at,&lastAt[i],sizeof(at))!=0){overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&at);lastAt[i]=at;}
+      // Carried with the wearer: placed on the device, as the monitor is.
+      vr::HmdMatrix34_t placed=at;
+      if(carrier!=vr::k_unTrackedDeviceIndexInvalid)
+        for(int r=0;r<3;++r){for(int c=0;c<4;++c){placed.m[r][c]=0;for(int k=0;k<3;++k)placed.m[r][c]+=toCarrier.m[r][k]*at.m[k][c];}
+          placed.m[r][3]+=toCarrier.m[r][3];}
+      if(!haveTransform || placedBy[i]!=carrier || std::memcmp(&placed,&lastAt[i],sizeof(placed))!=0){
+        if(carrier!=vr::k_unTrackedDeviceIndexInvalid)overlay->SetOverlayTransformTrackedDeviceRelative(handles[i],carrier,&placed);
+        else overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&placed);
+        lastAt[i]=placed;placedBy[i]=carrier;}
       if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature);
         if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}
       const bool internal=(i==3 && leftLinked)||(i==4 && rightLinked)||(i==1 && rightLinked);
@@ -223,5 +236,8 @@ class ScreensChrome {
   std::array<std::vector<unsigned char>,7> images;
   bool visibleState[7]{};int lastLock=-1,tinted[7]={-1,-1,-1,-1,-1,-1,-1};
   std::array<vr::HmdMatrix34_t,7> lastAt{};bool haveTransform=false;
+  std::array<vr::TrackedDeviceIndex_t,7> placedBy{vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,
+      vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid};
+  vr::TrackedDeviceIndex_t carrier=vr::k_unTrackedDeviceIndexInvalid;screens::Matrix toCarrier;
   float lastHeaderCurve=-1;
 };

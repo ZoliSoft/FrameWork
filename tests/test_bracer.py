@@ -68,6 +68,16 @@ class BracerSettingsTests(unittest.TestCase):
             self.assertEqual(worker.load_placement()['wristSecondary']['handleFace'],-1)
         with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
 
+    def test_keyboard_carry_settings_are_validated_per_arm(self):
+        value={'keyboardMount':True,'keyboardKeep':True,'keyboardWidth':.5,'keyboardX':.1,'keyboardY':-.2,
+               'keyboardZ':.1,'keyboardTilt':-45,'keyboardTurn':30,'keyboardRoll':170}
+        self.assertEqual(valid_wrist(value),value)
+        self.assertFalse(DEFAULT_WRIST['keyboardMount'])
+        self.assertFalse(DEFAULT_WRIST['keyboardKeep'])
+        for invalid in ({'keyboardMount':1},{'keyboardKeep':'yes'},{'keyboardWidth':.1},{'keyboardWidth':.9},
+                        {'keyboardX':.5},{'keyboardY':-.4},{'keyboardZ':.4},{'keyboardTilt':91},{'keyboardRoll':181}):
+            self.assertIsNone(valid_wrist(invalid),invalid)
+
     def test_button_rotation_is_upright_at_zero_after_one_migration(self):
         # Saved before rotationKnown, the buttons stood upright at -180: that becomes 0, and any other
         # angle chosen by hand keeps its look (half a turn less, as the helper now adds one).

@@ -218,10 +218,10 @@ You can detach the Bar and move or resize it on its own. While it's detached, **
 **Set one up**
 
 1. Under **Enable Bracers**, turn on the **Left Bracer**, the **Right Bracer**, or both. Select an arm's tile to choose which one you're editing - it's highlighted and says **Editing**.
-2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm** and **Movement Handle**. Once it's where you like it, **Set Default Location** saves it, and **Return to Default Location** brings it back later.
+2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm**, **Keyboard** and **Movement Handle**. Once it's where you like it, **Set Default Location** saves it, and **Return to Default Location** brings it back later.
 3. Set up both arms? **Easy Setup → Copy Primary to Secondary** mirrors this arm's fit onto the other. Its buttons and behavior stay as they are.
 4. Open **Buttons** to lay out the buttons (see below).
-5. In the headset, turn your wrist toward you and press the **FrameWork button** to bring the buttons out. A module button opens that module right above your arm, and an action button runs straight away.
+5. In the headset, turn your wrist toward you and press the **FrameWork button** to bring the buttons out. A module button opens its module above your arm, and an action button runs straight away. Every module opens in the same spot - wherever you've put the module panel - no matter which button you pressed.
 
 **Laying out buttons**
 
@@ -243,6 +243,10 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 - **Putting Away** - **Retract When Out of View** puts the buttons away when you turn your wrist away, and **Retract After** does it after a while with nothing pressed.
 - **Module Panel** - the size, text size and input for modules that open above your wrist.
 - **On the PC** (PC App only) - **Mirror in the Headset** makes clicks on the preview act in the headset too, and **Find It → Buzz** buzzes the controller the Bracer is on.
+
+**Keyboard on your arm**
+
+Under **Fit → Keyboard**, **Carry the Keyboard** puts SteamVR's keyboard on that Bracer whenever it opens, so it moves with your arm instead of hanging in the room. Set its width and place with the sliders, or unlock the Bracer: an outline of the keyboard shows where it'll open, and you grab that outline to move it. (SteamVR hides your controllers from other apps while its keyboard is open, so the real keyboard can't be grabbed - the outline stands in for it.) **Reset Keyboard Position** puts it back. **Keep Keyboard Open** makes the Bracer's **Keyboard** button keep it up - it doesn't close when you click away, only when you press that button again.
 
 **Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
 
@@ -405,7 +409,7 @@ Every monitor gets one line: its resolution (and refresh rate, for a real displa
 
 - The **star** marks the primary monitor, which gets first share of the capture budget. Select another monitor's star to make it primary.
 - The **trash can** removes a monitor (press it twice to confirm).
-- Select a line to set everything else about that monitor under the list: whether it shows, resolution, frame rate, size, curve, tilt and linking.
+- Select a line to set everything else about that monitor under the list: whether it shows, resolution, frame rate, size, curve, tilt, opacity, where it's carried, and linking.
 - **Add Virtual Monitor** makes another one. **Choose Monitors…** (**Restore Removed Monitors** on Windows) picks your PC's displays again.
 
 With SteamVR closed, the list also shows your PC's own displays, virtual monitors that will be made when SteamVR starts, and displays you've removed (with **Restore**). Changes apply when SteamVR next starts - a virtual monitor's resolution is kept for when it's made, and a real display's changes straight away. Linking needs the monitors in view, but you can still unlink. All of this works from the PC App with the Frame away or not streaming.
@@ -413,6 +417,10 @@ With SteamVR closed, the list also shows your PC's own displays, virtual monitor
 **In VR**
 
 Use each monitor's handles and header controls to move, lock, hide, link or curve it. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
+
+**Carrying a monitor**
+
+A monitor normally stays where you put it in the room. **Carry** takes it with you instead: on the **Visor**, it moves with your head; on the **Left Bracer** or **Right Bracer**, it moves with that arm. It starts out in front of you (or above your wrist), and you move it from there like any other monitor - grab it in VR while it's unlocked, or use the **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** steps. **Lock placement** locks it there, the same as in the room. A linked monitor has to be unlinked first. **Opacity** lets you see through any monitor, carried or not.
 
 **On Linux**, virtual displays and controller input depend on your compositor, desktop portal and input setup. I test on KDE Plasma. **Choose Monitors…** opens the sharing dialog the next time SteamVR starts.
 

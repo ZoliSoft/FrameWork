@@ -68,7 +68,7 @@
     const live=screensStatus.status||{};
     if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
-      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
+      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.mount,s.carried,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
   async function screenAction(action,extra={}) {
     if(screensBusy)return;screensBusy=true;
@@ -521,8 +521,31 @@
         value=>screenAction('set',{screen:saved.id,settings:{width:value}}),screensBusy),linked?'Linked monitors scale together.':'',{stack:true});
       setting('Curvature',slideControl('Monitor curvature',0,35,1,Math.round((saved.curvature||0)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{curvature:value/100}}),screensBusy||connected&&!features.curvature),'',{stack:true});
-      setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
+      const mount=saved.mount||'';
+      if(!mount)setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
+      setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
+        value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
+      // Carried with you rather than standing in the room: on the Visor (it moves with your head) or
+      // a Bracer's hand (with that arm). Placed by grabbing it in VR while unlocked, or here.
+      if(features.mounting||closed){
+        setting('Carry',segmented('Carry this monitor',[['','Room'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
+          value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
+          linked?'Unlink it to carry it on the Visor or a Bracer.':
+            mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'Stays where you put it in the room.',{stack:true});
+        if(mount&&saved.mount_at){
+          const at={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,...saved.mount_at};
+          const cmText=v=>Math.round(v*100)+' cm',deg=v=>Math.round(v)+'°';
+          const place=(key,next,low,high)=>screenAction('set',{screen:saved.id,
+            settings:{mount_at:{...at,[key]:Math.round(Math.max(low,Math.min(high,next))*1000)/1000}}});
+          // Distance is how far out in front (the device looks along its −Z).
+          for(const [label,key,step,low,high,shown,sign] of [['Across','x',.02,-3,3,cmText,1],['Up','y',.02,-3,3,cmText,1],
+            ['Distance','z',.02,-3,3,cmText,-1],['Turn','yaw',5,-180,180,deg,1],['Tilt','pitch',5,-90,90,deg,1],['Roll','roll',5,-180,180,deg,1]])
+            setting(label,stepControl(label,shown(at[key]*sign),()=>place(key,at[key]-step*sign,low,high),()=>place(key,at[key]+step*sign,low,high),
+              {canLess:sign>0?at[key]>low+1e-6:at[key]<high-1e-6,canMore:sign>0?at[key]<high-1e-6:at[key]>low+1e-6,
+               lessLabel:'less',moreLabel:'more'}));
+        }else if(mount)block(node('p','It takes its place there when SteamVR next shows it.','fw-muted'));
+      }
       if(features.monitor_linking||closed){
         setting('Link',action(linked?'Unlink Monitor':'Link Nearby Edges',()=>screenAction(linked?'unlink':'link',{screen:saved.id}),'',
           screensBusy||!linked&&(closed||!item.link_candidate)),

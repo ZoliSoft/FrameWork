@@ -126,6 +126,38 @@ class ConfigTests(unittest.TestCase):
                     with self.subTest(bad=bad),self.assertRaises(ValueError):screens.configure('set',screen='monitor-0',settings=bad)
                     self.assertEqual(before,(Path(tmp)/'screens.json').read_bytes())
 
+    def test_carried_monitor_mount_and_place_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(screens,'state_dir',return_value=Path(tmp)):
+            path=Path(tmp)/'screens.json'
+            screens.atomic_json(path,{**screens.DEFAULTS,'enabled':True,
+                'screens':[{'id':'monitor-0','source_id':'display-a','width':2}]})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True}}):
+                before=path.read_bytes()
+                with self.assertRaisesRegex(ValueError,'Visor and Bracers'):
+                    screens.configure('set',screen='monitor-0',settings={'mount':'visor'})
+                self.assertEqual(before,path.read_bytes())
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True,'mounting':True}}):
+                with self.assertRaisesRegex(ValueError,'Choose the monitor'):
+                    screens.configure('set',settings={'mount':'visor'})
+                place={'x':0.1,'y':-0.05,'z':-1,'yaw':0,'pitch':-10,'roll':0}
+                screens.configure('set',screen='monitor-0',settings={'mount':'visor','mount_at':place,'opacity':0.6})
+                saved=screens.read_config()
+                self.assertEqual(saved['screens'][0]['mount'],'visor')
+                self.assertEqual(saved['screens'][0]['mount_at'],{k:float(v) for k,v in place.items()})
+                self.assertEqual(saved['screens'][0]['opacity'],0.6)
+                self.assertNotIn('mount',saved,'a carried place stays on the monitor, not the shared defaults')
+                # Moved to a Bracer: placed afresh there.
+                screens.configure('set',screen='monitor-0',settings={'mount':'left'})
+                self.assertNotIn('mount_at',screens.read_config()['screens'][0])
+                screens.configure('set',screen='monitor-0',settings={'mount':''})
+                self.assertNotIn('mount',json.loads(path.read_text())['screens'][0],'back in the room')
+                before=path.read_bytes()
+                for bad in ({'mount':'hip'},{'mount_at':{**place,'x':4}},{'mount_at':{'x':0}},{'opacity':0.05},
+                            {'mount_at':{**place,'pitch':float('nan')}}):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        screens.configure('set',screen='monitor-0',settings=bad)
+                    self.assertEqual(before,path.read_bytes())
+
     def test_defaults_disabled_and_invalid_settings_fail_closed(self):
         self.assertFalse(screens.DEFAULTS['enabled'])
         for change in ({'schema_version': 2}, {'schema_version': True}, {'enabled': 1},

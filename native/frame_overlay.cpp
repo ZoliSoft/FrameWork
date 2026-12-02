@@ -1083,7 +1083,12 @@ int main(int argc, char **argv) {
   };
   // The arm's shortcut shows SteamVR's keyboard immediately, independently of
   // a module page or PC capture. Desktop input still uses the authorized bridge.
+  // Kept open (a Bracer's Keep Keyboard Open): FrameWork's own keyboard opens again when it closes,
+  // until the arm's keyboard button, or the PC, closes it.
+  bool keyboardKept=false;
+  QElapsedTimer sinceKeyboardDown;sinceKeyboardDown.start();
   auto showDesktopKeyboard=[&](bool on){
+    if(!on)keyboardKept=false;
     if(keyboardShown)overlay->HideKeyboard();
     if(keyboardPage)keyboardPage->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
     keyboardShown=false;desktopKeyboard=false;keyboardField.clear();
@@ -2127,7 +2132,12 @@ int main(int argc, char **argv) {
   wrist.cue = [&](const QString &kind) {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
   };
-  wrist.showKeyboard=[&](){showDesktopKeyboard(true);};
+  wrist.showKeyboard=[&](){
+    // Kept open, the button closes it; otherwise it (re)opens it, kept open if this arm says so.
+    if(keyboardKept && desktopKeyboard && keyboardShown){showDesktopKeyboard(false);return;}
+    showDesktopKeyboard(true);
+    keyboardKept=keyboardShown && wrist.settings.keyboardKeep;
+  };
   // A Bracer button set to a Controls action: the service runs it (its reply is not waited for).
   wrist.runAction=[&](const QString &action){
     sendLine(QJsonObject{{"type","rpc"},{"request",QJsonObject{{"id",kBracerRunRpc},{"action","controls_bracer_run"},
@@ -2597,6 +2607,59 @@ int main(int argc, char **argv) {
     const int themeMs = resting ? 10000 : 2000;
     if (themeTimer.interval() != themeMs) themeTimer.setInterval(themeMs);
   };
+  // SteamVR's keyboard (FrameWork's own and Steam's: Steam draws both) carried on a Bracer whose
+  // Keyboard is on: put on the arm whenever it shows, since Steam places it again each time it
+  // opens and may while open. Steam's own width is put back once no arm carries it.
+  vr::VROverlayHandle_t steamKeyboard=vr::k_ulOverlayHandleInvalid;
+  QElapsedTimer sinceKeyboardLookup;
+  bool keyboardCarried=false,keyboardWasVisible=false,keyboardCarryFailed=false;
+  float keyboardOwnWidth=0;
+  auto carryKeyboard=[&](){
+    WristMenu *arm=wrist.keyboardCarried()?&wrist:secondaryWrist.keyboardCarried()?&secondaryWrist:nullptr;
+    if(!arm && !keyboardCarried && keyboardOwnWidth<=0)return;
+    if(!sinceKeyboardLookup.isValid() || sinceKeyboardLookup.elapsed()>5000){
+      sinceKeyboardLookup.start();
+      char key[vr::k_unVROverlayMaxKeyLength]={};vr::EVROverlayError error=vr::VROverlayError_None;
+      if(steamKeyboard==vr::k_ulOverlayHandleInvalid || !overlay->GetOverlayKey(steamKeyboard,key,sizeof key,&error) ||
+          error!=vr::VROverlayError_None){
+        steamKeyboard=vr::k_ulOverlayHandleInvalid;
+        overlay->FindOverlay("valve.steam.gamepadui.keyboard",&steamKeyboard);
+      }
+    }
+    if(steamKeyboard==vr::k_ulOverlayHandleInvalid)return;
+    const bool visible=overlay->IsOverlayVisible(steamKeyboard);
+    const bool opened=visible && !keyboardWasVisible;keyboardWasVisible=visible;
+    if(!visible){keyboardCarried=false;return;}
+    uint32_t tw=0,th=0;
+    if(opened && overlay->GetOverlayTextureSize(steamKeyboard,&tw,&th)==vr::VROverlayError_None && tw>0 && th>0){
+      vr::VRTextureBounds_t b{0,0,1,1};overlay->GetOverlayTextureBounds(steamKeyboard,&b);
+      const float aspect=float(th)*std::abs(b.vMax-b.vMin)/std::max(1.f,float(tw)*std::abs(b.uMax-b.uMin));
+      wrist.setKeyboardAspect(aspect);secondaryWrist.setKeyboardAspect(aspect);
+    }
+    if(!arm){
+      if(opened && keyboardOwnWidth>0)overlay->SetOverlayWidthInMeters(steamKeyboard,keyboardOwnWidth);
+      if(keyboardCarried)sendLine(QJsonObject{{"type","log"},{"text","SteamVR keyboard no longer carried on a Bracer"}});
+      keyboardCarried=false;return;
+    }
+    const vr::HmdMatrix34_t at=arm->keyboardOffset();const auto device=arm->keyboardHand();
+    const float width=arm->settings.keyboardWidth;
+    float now=0;overlay->GetOverlayWidthInMeters(steamKeyboard,&now);
+    if(!keyboardCarried && keyboardOwnWidth<=0 && now>0)keyboardOwnWidth=now;
+    vr::VROverlayTransformType type=vr::VROverlayTransform_Invalid;overlay->GetOverlayTransformType(steamKeyboard,&type);
+    vr::TrackedDeviceIndex_t current=vr::k_unTrackedDeviceIndexInvalid;vr::HmdMatrix34_t placed{};
+    const bool same=keyboardCarried && type==vr::VROverlayTransform_TrackedDeviceRelative &&
+        overlay->GetOverlayTransformTrackedDeviceRelative(steamKeyboard,&current,&placed)==vr::VROverlayError_None &&
+        current==device && std::memcmp(&placed,&at,sizeof at)==0 && std::abs(now-width)<1e-4f;
+    if(same)return;
+    const auto error=overlay->SetOverlayTransformTrackedDeviceRelative(steamKeyboard,device,&at);
+    if(error!=vr::VROverlayError_None){
+      if(!keyboardCarryFailed)sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard could not be put on the Bracer: %1").arg(int(error))}});
+      keyboardCarryFailed=true;return;
+    }
+    overlay->SetOverlayWidthInMeters(steamKeyboard,width);
+    if(!keyboardCarried)sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard carried on the %1 Bracer").arg(arm->id)}});
+    keyboardCarried=true;keyboardCarryFailed=false;
+  };
   QElapsedTimer sinceTick; sinceTick.start();
   QElapsedTimer syntheticClock;syntheticClock.start();qint64 lastSynthetic=-1000;
   vr::TrackedDeviceIndex_t syntheticOwner=vr::k_unTrackedDeviceIndexInvalid;
@@ -2633,6 +2696,13 @@ int main(int argc, char **argv) {
       sendLine(QJsonObject{{"type", "desktop_keyboard_state"}, {"on", desktopKeyboardReported == 1}});
     }
     wrist.update(); secondaryWrist.update(); // both arms share the existing OpenVR connection
+    carryKeyboard();
+    if(!wrist.settings.keyboardKeep && !secondaryWrist.settings.keyboardKeep)keyboardKept=false;
+    if(keyboardShown)sinceKeyboardDown.restart();
+    else if(keyboardKept && !systemKeyboardUp && sinceKeyboardDown.elapsed()>400){
+      sendLine(QJsonObject{{"type","log"},{"text","FrameWork keyboard kept open: opened again"}});
+      showDesktopKeyboard(true);keyboardKept=keyboardShown;
+    }
     if (pollWristLaser) pollWristLaser();
     visor.update(vr::VRSystem());
     syncGaze();

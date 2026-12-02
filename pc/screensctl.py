@@ -19,6 +19,20 @@ DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': Tr
             'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':800}
 LIMITS = {'width': (0.3, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
           'yaw': (-180, 180), 'pitch':(-90,90),'roll':(-180,180), 'opacity': (0.1, 1), 'curvature':(0,0.35), 'fps': (1, 144)}
+# A monitor carried with the wearer (screens_config.hpp ScreenConfig::mount): on the Visor (the
+# headset) or a Bracer's hand, and its place there (m and degrees in that device's own space).
+MOUNTS = ('', 'visor', 'left', 'right')
+MOUNT_LIMITS = {'x': (-3, 3), 'y': (-3, 3), 'z': (-3, 3), 'yaw': (-180, 180), 'pitch': (-90, 90), 'roll': (-180, 180)}
+
+
+def valid_mount_at(value):
+    if not isinstance(value, dict) or set(value) != set(MOUNT_LIMITS):
+        raise ValueError('Invalid monitor mount place')
+    for key, (low, high) in MOUNT_LIMITS.items():
+        n = value[key]
+        if type(n) not in (int, float) or not math.isfinite(n) or not low <= n <= high:
+            raise ValueError('Invalid monitor mount place')
+    return {key: float(value[key]) for key in MOUNT_LIMITS}
 
 
 def state_dir():
@@ -74,7 +88,7 @@ def validate(value):
         raise ValueError('Invalid saved monitor list')
     clean, identities, sources = [], set(), set()
     for item in result['screens']:
-        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', *[k for k in LIMITS if k != 'fps']}
+        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', 'mount', 'mount_at', *[k for k in LIMITS if k != 'fps']}
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError('Invalid per-monitor settings')
         identity, source = item.get('id'), item.get('source_id', '')
@@ -91,6 +105,10 @@ def validate(value):
         for key in ('visible', 'locked', 'pinned'):
             if key in monitor and type(monitor[key]) is not bool:
                 raise ValueError('Monitor ' + key + ' must be boolean')
+        if monitor.get('mount', '') not in MOUNTS:
+            raise ValueError('Invalid monitor mount')
+        if 'mount_at' in monitor:
+            monitor['mount_at'] = valid_mount_at(monitor['mount_at'])
         for key, (low, high) in LIMITS.items():
             if key == 'fps': continue
             n = monitor[key]
@@ -705,8 +723,19 @@ def configure(action, *, screen=None, value=None, settings=None):
             target['width'] *= value
             if target.get('id') == 'monitor-0': config['width'] = target['width']
         else:
-            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned'}:
+            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned', 'mount', 'mount_at'}:
                 raise ValueError('Invalid monitor setting')
+            if {'mount', 'mount_at'} & set(settings):
+                if screen is None:
+                    raise ValueError('Choose the monitor to carry')
+                live = status()
+                if live.get('connected') and not live.get('features', {}).get('mounting'):
+                    raise ValueError('Restart SteamVR normally to load monitors on the Visor and Bracers')
+                if 'mount' in settings and settings['mount'] not in MOUNTS:
+                    raise ValueError('Invalid monitor mount')
+                # Carried somewhere new: placed afresh there unless a place comes with it.
+                if 'mount' in settings and settings['mount'] != target.get('mount', '') and 'mount_at' not in settings:
+                    target.pop('mount_at', None)
             if 'curvature' in settings:
                 live=status()
                 if live.get('connected') and not live.get('features',{}).get('curvature'):
@@ -727,7 +756,7 @@ def configure(action, *, screen=None, value=None, settings=None):
                     for item in config['screens']: item.pop('pinned', None)
                 else:
                     target[key] = number
-                    if target.get('id') == 'monitor-0' and key != 'pinned': config[key] = number
+                    if target.get('id') == 'monitor-0' and key not in ('pinned', 'mount', 'mount_at'): config[key] = number
     elif action=='virtual_add' and not status().get('connected'):
         # SteamVR is off: one more virtual monitor for the helper to create when it next starts.
         saved_virtual=sum(is_virtual(item) for item in config['screens'])
@@ -791,6 +820,7 @@ def save_config(clean):
         if not item['curvature']: item.pop('curvature')
         for key in ('pitch','roll'):
             if not item[key]:item.pop(key)
+        if not item.get('mount', 'x'): item.pop('mount')
     atomic_json(state_dir() / 'screens.json', saved)
 
 

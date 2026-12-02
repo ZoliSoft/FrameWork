@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.7
+**Current branch** · v1.1.3-beta.8
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -18,7 +18,7 @@ The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notificati
 
 ## Bracers and Visor
 
-**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
+**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. The SteamVR keyboard can ride on your arm too, and stay open until you put it away. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
 
 The **Visor** is for things you want in your field of view, like the clock, battery, controller levels or frame timing. Choose where each card sits and how visible it is. With eye tracking set up, use **Look** to show a card only when you look toward it - you can tune the area that triggers it, how long you need to look, and how long it stays. Hold the button chord you set in Visor settings when you want to point at and use the Visor itself.
 
@@ -46,7 +46,7 @@ The optional **PC App** gives you a bigger view of your setup. **Systems** puts 
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later, and FrameWork checks each file with SHA-256 before replacing anything. **Pull Logs** collects the PC and Frame logs into one ZIP if something goes wrong, and **Back Up Configuration** under **Settings → PC App** saves a copy of your whole setup.
 
-**Monitors** lets you bring your PC’s physical or virtual displays into VR while you stream - move them around, curve them, link them together, or dock them. It's one switch: turn on **Monitors** in the PC App's **Systems → Monitors** with SteamVR closed, start streaming, then open Monitors in the headset. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](User_Guide.md#monitors)
+**Monitors** lets you bring your PC’s physical or virtual displays into VR while you stream - move them around, curve them, fade them, link them together, dock them, or carry them on your Visor or a Bracer. It's one switch: turn on **Monitors** in the PC App's **Systems → Monitors** with SteamVR closed, start streaming, then open Monitors in the headset. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](User_Guide.md#monitors)
 
 The PC App runs on Linux and Windows. I’ve done most of my testing with a connected Frame on CachyOS, and checked the installer on Ubuntu 22.04. The Windows version has everything the Linux one has, Monitors included, but it’s had less time on real hardware so far - I'll rely on user feedback and logs to see what needs work on other setups.
 

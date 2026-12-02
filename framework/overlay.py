@@ -77,7 +77,9 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
                  'retractAway': False, 'retractAfter': 0.0, 'frameworkButton': True,
                  'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
                  'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':-1,'handleKnown':True,'handleAlong':.5,'handleOffset':.025,
-                 'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {}}
+                 'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {},
+                 'keyboardMount': False, 'keyboardKeep': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
+                 'keyboardY': -0.06, 'keyboardZ': 0.04, 'keyboardTilt': 0.0, 'keyboardTurn': 0.0, 'keyboardRoll': 0.0}
 DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
 # on the controller (m: across it, up from it, back along it towards the wrist), its turn
@@ -95,7 +97,11 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
                 'panelTilt': (-90.0, 90.0), 'panelTurn': (-90.0, 90.0), 'panelRoll': (-180.0, 180.0),
                 'anim': (0.0, 800.0), 'retractAfter': (0.0, 600.0), 'buttonRotation': (-180.0, 180.0),
                 'handleAlong':(0.0,1.0),'handleOffset':(0.0,.15),'handleRotation':(-180.0,180.0),
-                'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35)}
+                'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35),
+                # SteamVR's keyboard carried on this arm: its width and place from the FrameWork button.
+                'keyboardWidth': (0.15, 0.80), 'keyboardX': (-0.40, 0.40), 'keyboardY': (-0.30, 0.40),
+                'keyboardZ': (-0.15, 0.30), 'keyboardTilt': (-90.0, 90.0), 'keyboardTurn': (-90.0, 90.0),
+                'keyboardRoll': (-180.0, 180.0)}
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
@@ -134,10 +140,11 @@ def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
                           'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown',
-                          'rotationKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'rotationKnown', 'keyboardMount', 'keyboardKeep', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown'):
+    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown',
+                'keyboardMount', 'keyboardKeep'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
