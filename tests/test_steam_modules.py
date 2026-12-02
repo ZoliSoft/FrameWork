@@ -1,6 +1,5 @@
 """Finding Steam's stores in its heap (Steam's Vite build, December 2026), and the guard and retry
 around it."""
-import asyncio
 import json
 import shutil
 import subprocess
