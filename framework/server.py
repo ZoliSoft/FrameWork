@@ -1237,6 +1237,8 @@ class FrameWork(*MIXINS):
                                   'attachments':local.get('attachments',[]) if transform is not None and external else []}
                         if reply.get('features',{}).get('framework_feedback') is True:
                             controls['panel']={'open':self.overlay.open,'screen':dock['screen']}
+                        if reply.get('features',{}).get('bracer_mounts') is True:
+                            controls['bracers']=getattr(self.overlay,'bracer_mounts',{}) or {}
                         if relay:
                             controls['controller_input']={'frame_session':local['session'],'pc_clock_ms':reply.get('input_clock_ms'),**grip.snapshot(local, pointer=reply.get('features',{}).get('headset_pointer') is True, distances=local.get('pointer_distances',{}) if reply.get('features',{}).get('headset_occlusion') else None)}
                         control_request=validate_attachments(controls) if relay or (external and transform is not None) else None

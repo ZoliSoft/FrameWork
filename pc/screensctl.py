@@ -35,6 +35,57 @@ def valid_mount_at(value):
     return {key: float(value[key]) for key in MOUNT_LIMITS}
 
 
+# Remembered for going back (screens_config.hpp remount): the room place a docked monitor had, and
+# where (and how wide) it last was on each carrier.
+FREE_KEYS = ('x', 'y', 'z', 'yaw', 'width')
+VIEW_ANGLE = (10, 90)
+
+
+def valid_free_at(value):
+    if not isinstance(value, dict) or set(value) - {*FREE_KEYS, 'pitch', 'roll', 'curvature'} or set(FREE_KEYS) - set(value):
+        raise ValueError('Invalid monitor room place')
+    for key, n in value.items():
+        low, high = LIMITS[key]
+        if type(n) not in (int, float) or not math.isfinite(n) or not low <= n <= high:
+            raise ValueError('Invalid monitor room place')
+    return {key: float(n) for key, n in value.items()}
+
+
+def valid_mount_places(value):
+    if not isinstance(value, dict) or set(value) - {'visor', 'left', 'right'}:
+        raise ValueError('Invalid monitor dock places')
+    clean = {}
+    for name, place in value.items():
+        if not isinstance(place, dict) or 'width' not in place:
+            raise ValueError('Invalid monitor dock places')
+        width = place['width']
+        if type(width) not in (int, float) or not math.isfinite(width) or not LIMITS['width'][0] <= width <= LIMITS['width'][1]:
+            raise ValueError('Invalid monitor dock places')
+        clean[name] = {**valid_mount_at({k: v for k, v in place.items() if k != 'width'}), 'width': float(width)}
+    return clean
+
+
+def remount(monitor, mount):
+    """`monitor` docked on `mount` ('' for the room), as the helper's remount: where it was is
+    remembered, and it goes back to where it last was there (else docked it is placed afresh, and
+    undocked it stays where it is)."""
+    was = monitor.get('mount', '')
+    if mount == was:
+        return
+    if not was:
+        monitor['free_at'] = {key: monitor[key] for key in (*FREE_KEYS, 'pitch', 'roll', 'curvature') if key in monitor}
+    elif isinstance(monitor.get('mount_at'), dict):
+        monitor.setdefault('mount_places', {})[was] = {**monitor['mount_at'], 'width': monitor['width']}
+    monitor['mount'] = mount
+    monitor.pop('mount_at', None)
+    if not mount:
+        monitor.update(monitor.get('free_at') or {})
+    elif mount in monitor.get('mount_places', {}):
+        place = monitor['mount_places'][mount]
+        monitor['mount_at'] = {key: place[key] for key in MOUNT_LIMITS}
+        monitor['width'] = place['width']
+
+
 def state_dir():
     return hostos.config_home() / 'framework-pc'
 
@@ -88,7 +139,8 @@ def validate(value):
         raise ValueError('Invalid saved monitor list')
     clean, identities, sources = [], set(), set()
     for item in result['screens']:
-        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', 'mount', 'mount_at', *[k for k in LIMITS if k != 'fps']}
+        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', 'mount', 'mount_at', 'free_at', 'mount_places', 'view_angle',
+                   *[k for k in LIMITS if k != 'fps']}
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError('Invalid per-monitor settings')
         identity, source = item.get('id'), item.get('source_id', '')
@@ -109,6 +161,14 @@ def validate(value):
             raise ValueError('Invalid monitor mount')
         if 'mount_at' in monitor:
             monitor['mount_at'] = valid_mount_at(monitor['mount_at'])
+        if 'free_at' in monitor:
+            monitor['free_at'] = valid_free_at(monitor['free_at'])
+        if 'mount_places' in monitor:
+            monitor['mount_places'] = valid_mount_places(monitor['mount_places'])
+        if 'view_angle' in monitor:
+            angle = monitor['view_angle']
+            if type(angle) not in (int, float) or not math.isfinite(angle) or not VIEW_ANGLE[0] <= angle <= VIEW_ANGLE[1]:
+                raise ValueError('A monitor is seen from 10 to 90 degrees off straight ahead')
         for key, (low, high) in LIMITS.items():
             if key == 'fps': continue
             n = monitor[key]
@@ -401,6 +461,8 @@ def set_theme(value):
 
 
 VIRTUAL_MODES = [(1280,720),(1600,900),(1920,1080),(2560,1440),(3440,1440),(3840,2160)]
+# Turned on end: a virtual monitor stood up (Portrait), where its driver offers the size.
+VIRTUAL_MODES += [(h,w) for w,h in VIRTUAL_MODES]
 
 def desktop_outputs():
     import subprocess
@@ -723,7 +785,7 @@ def configure(action, *, screen=None, value=None, settings=None):
             target['width'] *= value
             if target.get('id') == 'monitor-0': config['width'] = target['width']
         else:
-            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned', 'mount', 'mount_at'}:
+            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned', 'mount', 'mount_at', 'view_angle'}:
                 raise ValueError('Invalid monitor setting')
             if {'mount', 'mount_at'} & set(settings):
                 if screen is None:
@@ -733,9 +795,11 @@ def configure(action, *, screen=None, value=None, settings=None):
                     raise ValueError('Restart SteamVR normally to load monitors on the Visor and Bracers')
                 if 'mount' in settings and settings['mount'] not in MOUNTS:
                     raise ValueError('Invalid monitor mount')
-                # Carried somewhere new: placed afresh there unless a place comes with it.
-                if 'mount' in settings and settings['mount'] != target.get('mount', '') and 'mount_at' not in settings:
-                    target.pop('mount_at', None)
+                # Carried somewhere new: back where it last was there, unless a place comes with it.
+                if 'mount' in settings and settings['mount'] != target.get('mount', ''):
+                    remount(target, settings['mount'])
+                    if target.get('id') == 'monitor-0':
+                        config.update({key: target[key] for key in LIMITS if key != 'fps' and key in target})
             if 'curvature' in settings:
                 live=status()
                 if live.get('connected') and not live.get('features',{}).get('curvature'):
@@ -744,6 +808,15 @@ def configure(action, *, screen=None, value=None, settings=None):
                 live=status()
                 if live.get('connected') and not live.get('features',{}).get('orientation'):
                     raise ValueError('Restart SteamVR normally to load monitor tilt support')
+            if 'view_angle' in settings:
+                if screen is None:
+                    raise ValueError('Choose the monitor to set its viewing angle for')
+                angle = settings['view_angle']
+                if type(angle) not in (int, float) or not math.isfinite(angle) or not VIEW_ANGLE[0] <= angle <= VIEW_ANGLE[1]:
+                    raise ValueError('A monitor is seen from 10 to 90 degrees off straight ahead')
+                live = status()
+                if live.get('connected') and not live.get('features', {}).get('view_angle'):
+                    raise ValueError('Restart SteamVR normally to load monitor viewing angles')
             if 'fps' in settings and (screen is not None or type(settings['fps']) is int and settings['fps'] > 60):
                 live = status()
                 if live.get('connected') and not live.get('features', {}).get('per_monitor_fps'):
@@ -756,7 +829,7 @@ def configure(action, *, screen=None, value=None, settings=None):
                     for item in config['screens']: item.pop('pinned', None)
                 else:
                     target[key] = number
-                    if target.get('id') == 'monitor-0' and key not in ('pinned', 'mount', 'mount_at'): config[key] = number
+                    if target.get('id') == 'monitor-0' and key not in ('pinned', 'mount', 'mount_at', 'view_angle'): config[key] = number
     elif action=='virtual_add' and not status().get('connected'):
         # SteamVR is off: one more virtual monitor for the helper to create when it next starts.
         saved_virtual=sum(is_virtual(item) for item in config['screens'])

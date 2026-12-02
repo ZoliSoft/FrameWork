@@ -4051,10 +4051,22 @@
       const display=closed&&kindOf(saved)!=='virtual'&&displayOf(saved);
       const modes=connected?(features.resolution?item.resolution_modes||[]:[]):kindOf(saved)==='virtual'?away.virtual_modes||[]:display?display.modes:[];
       const chosen=connected?item.resolution_current:kindOf(saved)==='virtual'?(away.virtual_sizes?.[saved.id]||[1920,1080]).join('x'):display?.mode;
-      if(modes.length)dropdownSetting('Resolution','Screen resolution',
+      // A virtual monitor stands either way: its sizes for the way it stands now, and the other way
+      // round (the same size turned, else the nearest the driver offers) where any are offered.
+      const tall=mode=>Array.isArray(mode?.size)&&mode.size[1]>mode.size[0];
+      const current=modes.find(mode=>mode.id===chosen);
+      if(kindOf(saved)==='virtual'&&current&&modes.some(mode=>tall(mode)!==tall(current))){
+        const turn=portrait=>{if(portrait===tall(current))return;
+          const [w,h]=current.size,same=modes.find(mode=>mode.size[0]===h&&mode.size[1]===w);
+          const other=same||modes.filter(mode=>tall(mode)===portrait).sort((a,b)=>Math.abs(a.size[0]*a.size[1]-w*h)-Math.abs(b.size[0]*b.size[1]-w*h))[0];
+          if(other)screenAction('resolution',{screen:saved.id,value:other.id});};
+        setting('Orientation',segmented('Monitor orientation',[[false,'Landscape'],[true,'Portrait']],tall(current),turn,screensBusy),'',{stack:true});
+      }
+      const shownModes=kindOf(saved)==='virtual'&&current?modes.filter(mode=>tall(mode)===tall(current)):modes;
+      if(shownModes.length)dropdownSetting('Resolution','Screen resolution',
         modeText(modes.find(mode=>mode.id===chosen)?.label)||sizeOf(saved)||'—',screensResolutionOpen,
         ()=>{screensResolutionOpen=!screensResolutionOpen;render();},options=>{
-          for(const mode of modes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
+          for(const mode of shownModes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
             button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===chosen));options.appendChild(button);}
         });
       else if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'This display’s own sizes show once SteamVR finds it.');
@@ -4083,9 +4095,13 @@
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
       setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
+      // Seen only from in front: within this angle of straight ahead (as the Bracer's button is).
+      if(features.view_angle||closed)setting('Viewing Angle',slideControl('Monitor viewing angle',10,90,5,Number(saved.view_angle??90),
+        v=>v>=90?'Anywhere in front':'Within '+Math.round(v)+'°',view_angle=>screenAction('set',{screen:saved.id,settings:{view_angle}}),
+        screensBusy),'Hidden from behind, and when you look at it from further to the side.',{stack:true});
       // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
-      // rather than standing in the room. In VR, letting go of it at the other wrist docks it there,
-      // and Undock beside its lock puts it back in the room.
+      // rather than standing in the room. In VR, while it's held, outlines on the Bracers show where
+      // it can dock: let go on one. Undock beside its lock puts it back where it last stood in the room.
       if(features.mounting||closed){
         setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
           value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
@@ -5272,7 +5288,7 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75',
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'',
       ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
@@ -5370,6 +5386,10 @@
       if (keyboard.takeover && catalog)
         setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
           layout => setKeyboard({layout}), false, true), '', {stack:true});
+      // Docked on a Bracer: its own (often smaller) layout, or the same one.
+      if (keyboard.takeover && catalog)
+        setting('Layout on a Bracer', segmented('Keyboard layout on a Bracer', [['', 'Same'], ...catalog.order.map(id => [id, catalog.names[id]])],
+          keyboard.bracer_layout || '', bracer_layout => setKeyboard({bracer_layout}), false, true), '', {stack:true});
       if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
         block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
       switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
@@ -5906,6 +5926,20 @@
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
   const VISOR_ZONE_LIMIT = 30;
   let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  // The PC's monitors docked on the Visor, shown (and placed) on the map: read every few seconds
+  // while it shows.
+  let visorScreens = null, visorScreensAt = 0, visorScreensLoading = false;
+  const visorMonitors = status => (status?.settings?.screens || []).filter(s => s.mount === 'visor' && s.mount_at && -s.mount_at.z > 0.05);
+  async function refreshVisorScreens() {
+    if (visorScreensLoading || typeof screensEnabled !== 'function' || !screensEnabled()) return;
+    visorScreensLoading = true;
+    const reply = await call('screens_status');
+    visorScreensLoading = false; visorScreensAt = Date.now();
+    if (!reply.ok) return;
+    const before = JSON.stringify(visorMonitors(visorScreens));
+    visorScreens = reply.value;
+    if (JSON.stringify(visorMonitors(visorScreens)) !== before && visible && page === 'visor' && !visorDrag) render();
+  }
   // A free module's place as shown: to a tenth of a degree.
   const visorDegrees = value => Math.round((Number(value) || 0) * 10) / 10 || 0;
   const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
@@ -6267,12 +6301,37 @@
           {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
+    // The PC's monitors docked on the Visor, where they sit in view (as far out as they are); dragged,
+    // one keeps its distance and turns to face the eye where it is let go.
+    if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
+    const liveScreens = visorScreens?.status?.screens || [];
+    for (const monitor of visorMonitors(visorScreens)) {
+      const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
+      const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
+      const w = Number(monitor.width || 1) / d * U, h = w * aspect, cx = at.x / d * U, cy = -at.y / d * U;
+      const name = 'Monitor ' + (Number(String(monitor.id).split('-')[1]) + 1);
+      const rect = svgNode('rect', {x:cx - w / 2, y:cy - h / 2, width:w, height:h, rx:1.5, fill:'var(--fw-blue, #30b9ff)', 'fill-opacity':0.12,
+        stroke:'var(--fw-blue, #30b9ff)', 'stroke-width':0.7});
+      rect.dataset.fwVisorMonitor = monitor.id;
+      rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
+      rect.style.cursor = 'grab';
+      const label = text(cx, cy, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d]}));
+      append(svg, rect, label);
+    }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
     // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
     // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
+      if (drag.kind === 'monitor') {
+        const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
+        drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
+        drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
+        drag.label.setAttribute('x', drag.to[0] * U); drag.label.setAttribute('y', -drag.to[1] * U);
+        return;
+      }
       if (drag.kind === 'module') {
         const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
         drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
@@ -6307,7 +6366,17 @@
       svg.releasePointerCapture?.(drag.id);
       if (drag.moved && !cancel) {
         const round = v => Math.round(v * 10) / 10 || 0;
-        if (drag.kind === 'module' && drag.to)
+        if (drag.kind === 'monitor' && drag.to) {
+          // Out along the line to the new place, as far as before, facing back along it.
+          const {monitor, d} = drag, x = drag.to[0] * d, y = drag.to[1] * d, r = Math.hypot(x, y, d);
+          const deg = v => Math.round(v * 180 / Math.PI * 10) / 10 || 0, m = v => Math.round(v * 1000) / 1000 || 0;
+          const mount_at = {x:m(x), y:m(y), z:m(-d), yaw:deg(Math.atan2(-x, d)), pitch:deg(Math.asin(y / r)), roll:Number(monitor.mount_at.roll || 0)};
+          monitor.mount_at = mount_at;
+          call('screens_action', {action:'set', screen:monitor.id, settings:{mount_at}}).then(reply => {
+            if (!reply.ok) setError(reply.error || 'Could not place the monitor');
+            visorScreensAt = 0; render();
+          });
+        } else if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
           setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});
@@ -7375,21 +7444,21 @@
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
       });
       // SteamVR's keyboard docked on this arm (by dragging it there by the bar under FrameWork's
-      // keyboard): its place, and Undock; Keep Open is the bar's pin too.
+      // keyboard), and its dock point (shown while unlocked, and as an outline during a drag), set
+      // here whether or not it is docked; Keep Open is the bar's pin too.
       group('Keyboard',()=>{
-        if(wrist.keyboardMount===true){
-          setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
-          slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
-          for(const [key,label,low,high,step,fallback,format] of [
-            ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
-            ['keyboardTilt','Tilt',-90,90,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
-            slider(label,key,low,high,step,fallback,format,'');
-          actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
-            keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));
-        }else{
+        if(wrist.keyboardMount===true)setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
+        else{
           const row=setting('Not Docked',node('span','Drag it here','fw-muted'),'');
-          if(row)row.title='Open the keyboard, grab the handle under it and let go on this Bracer.';
+          if(row)row.title='Open the keyboard, grab the handle under it and let go on the outline on this Bracer.';
         }
+        slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
+        for(const [key,label,low,high,step,fallback,format] of [
+          ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
+          ['keyboardTilt','Tilt',-90,90,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
+          slider(label,key,low,high,step,fallback,format,'');
+        actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
+          keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));
         switchSetting('Keep Keyboard Open',wrist.keyboardKeep===true,keyboardKeep=>native.wrist({keyboardKeep}),
           {hint:'Only the Keyboard button closes it.'});
       });

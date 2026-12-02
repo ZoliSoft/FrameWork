@@ -494,10 +494,22 @@
       const display=closed&&kindOf(saved)!=='virtual'&&displayOf(saved);
       const modes=connected?(features.resolution?item.resolution_modes||[]:[]):kindOf(saved)==='virtual'?away.virtual_modes||[]:display?display.modes:[];
       const chosen=connected?item.resolution_current:kindOf(saved)==='virtual'?(away.virtual_sizes?.[saved.id]||[1920,1080]).join('x'):display?.mode;
-      if(modes.length)dropdownSetting('Resolution','Screen resolution',
+      // A virtual monitor stands either way: its sizes for the way it stands now, and the other way
+      // round (the same size turned, else the nearest the driver offers) where any are offered.
+      const tall=mode=>Array.isArray(mode?.size)&&mode.size[1]>mode.size[0];
+      const current=modes.find(mode=>mode.id===chosen);
+      if(kindOf(saved)==='virtual'&&current&&modes.some(mode=>tall(mode)!==tall(current))){
+        const turn=portrait=>{if(portrait===tall(current))return;
+          const [w,h]=current.size,same=modes.find(mode=>mode.size[0]===h&&mode.size[1]===w);
+          const other=same||modes.filter(mode=>tall(mode)===portrait).sort((a,b)=>Math.abs(a.size[0]*a.size[1]-w*h)-Math.abs(b.size[0]*b.size[1]-w*h))[0];
+          if(other)screenAction('resolution',{screen:saved.id,value:other.id});};
+        setting('Orientation',segmented('Monitor orientation',[[false,'Landscape'],[true,'Portrait']],tall(current),turn,screensBusy),'',{stack:true});
+      }
+      const shownModes=kindOf(saved)==='virtual'&&current?modes.filter(mode=>tall(mode)===tall(current)):modes;
+      if(shownModes.length)dropdownSetting('Resolution','Screen resolution',
         modeText(modes.find(mode=>mode.id===chosen)?.label)||sizeOf(saved)||'—',screensResolutionOpen,
         ()=>{screensResolutionOpen=!screensResolutionOpen;render();},options=>{
-          for(const mode of modes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
+          for(const mode of shownModes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
             button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===chosen));options.appendChild(button);}
         });
       else if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'This display’s own sizes show once SteamVR finds it.');
@@ -526,9 +538,13 @@
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
       setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
+      // Seen only from in front: within this angle of straight ahead (as the Bracer's button is).
+      if(features.view_angle||closed)setting('Viewing Angle',slideControl('Monitor viewing angle',10,90,5,Number(saved.view_angle??90),
+        v=>v>=90?'Anywhere in front':'Within '+Math.round(v)+'°',view_angle=>screenAction('set',{screen:saved.id,settings:{view_angle}}),
+        screensBusy),'Hidden from behind, and when you look at it from further to the side.',{stack:true});
       // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
-      // rather than standing in the room. In VR, letting go of it at the other wrist docks it there,
-      // and Undock beside its lock puts it back in the room.
+      // rather than standing in the room. In VR, while it's held, outlines on the Bracers show where
+      // it can dock: let go on one. Undock beside its lock puts it back where it last stood in the room.
       if(features.mounting||closed){
         setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
           value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),

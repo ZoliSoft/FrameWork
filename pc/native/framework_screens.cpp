@@ -11,6 +11,7 @@
 #include "screens_capture_portal.hpp"
 #endif
 #include "screens_arrange_vr.hpp"
+#include "screens_dock_points.hpp"
 #include "screens_config.hpp"
 #include "screens_budget.hpp"
 #include "screens_network_budget.hpp"
@@ -123,7 +124,8 @@ struct Monitor {
   std::unique_ptr<ScreensArrange> arranger;
   ScreensChrome chrome;
   std::thread renderer;
-  bool shown=false, geometryValid=false, dirty=false, dockHint=false;
+  bool shown=false, geometryValid=false, dirty=false, dockHint=false, inView=true;
+  QString dockSpot;  // the Bracer dock point ("left/panel") it will dock on if let go now
   float appliedCurvature=0;
   int64_t lastChange=0;
   vr::HmdMatrix34_t pose{};
@@ -131,7 +133,19 @@ struct Monitor {
   // place in the room. Its overlays are placed on that device, so they move with it at once.
   vr::TrackedDeviceIndex_t anchor=vr::k_unTrackedDeviceIndexInvalid;
   screens::Matrix anchorPose;
-  bool carried() const {return anchor!=vr::k_unTrackedDeviceIndexInvalid && settings.mountAt.has_value();}
+  // Docked and its carrier tracked; carried: placed on the carrier, which it isn't while held
+  // (`loose`: free in the room, so turning the carrier doesn't turn it, until it is let go).
+  bool loose=false;
+  bool docked() const {return anchor!=vr::k_unTrackedDeviceIndexInvalid && settings.mountAt.has_value();}
+  bool carried() const {return docked() && !loose;}
+  // Where it is on the carrier, from where it is in the room.
+  void rebase() {
+    const auto local=composeRigid(invertRigid(anchorPose),screens::frame({settings.x,settings.y,settings.z,settings.yaw,settings.width,settings.curvature,settings.pitch,settings.roll}));
+    screens::Layout l;screens::angles(local,l);
+    l.x=std::clamp(local.m[0][3],-3.f,3.f);l.y=std::clamp(local.m[1][3],-3.f,3.f);l.z=std::clamp(local.m[2][3],-3.f,3.f);
+    l.yaw=std::remainder(l.yaw,360.f);l.pitch=std::clamp(l.pitch,-90.f,90.f);l.roll=std::remainder(l.roll,360.f);
+    settings.mountAt=l;
+  }
   // Its room place, from where it is on the device (each frame while carried; not saved).
   void follow() {
     const auto world=composeRigid(anchorPose,screens::frame(*settings.mountAt));
@@ -142,18 +156,12 @@ struct Monitor {
   }
   // Moved in the room while carried (dragged): where it is on the device follows.
   void moved(vr::IVROverlay *overlay) {
-    if(carried()){
-      const auto local=composeRigid(invertRigid(anchorPose),screens::frame({settings.x,settings.y,settings.z,settings.yaw,settings.width,settings.curvature,settings.pitch,settings.roll}));
-      screens::Layout l;screens::angles(local,l);
-      l.x=std::clamp(local.m[0][3],-3.f,3.f);l.y=std::clamp(local.m[1][3],-3.f,3.f);l.z=std::clamp(local.m[2][3],-3.f,3.f);
-      l.yaw=std::remainder(l.yaw,360.f);l.pitch=std::clamp(l.pitch,-90.f,90.f);l.roll=std::remainder(l.roll,360.f);
-      settings.mountAt=l;
-    }
+    if(carried())rebase();
     apply(overlay);
   }
   void apply(vr::IVROverlay *overlay) {
     auto matrix=screens::frame({settings.x,settings.y,settings.z,settings.yaw,settings.width,settings.curvature,settings.pitch,settings.roll});
-    vr::EVROverlayError placed;
+    vr::EVROverlayError placed=vr::VROverlayError_None;
     if(carried()){
       const auto local=screens::frame(*settings.mountAt);
       vr::HmdMatrix34_t relative{};std::memcpy(relative.m,local.m,sizeof(relative.m));
@@ -235,7 +243,7 @@ int main(int argc,char **argv) {
   std::vector<std::unique_ptr<Monitor>> monitors;
   std::set<Shared *> adopted;
   screens::Links links;ScreensTheme theme;theme.read();
-  ControlAttachments controlAttachments;
+  ControlAttachments controlAttachments;DockOutlines dockOutlines;
   try{links=readLinks();}catch(const std::exception &e){std::fprintf(stderr,"%s; links ignored\n",e.what());}
   int sessionFps=144;
   const int selectionRevision=config.selectionRevision;
@@ -329,20 +337,24 @@ int main(int argc,char **argv) {
     header.pose=screens::frame(placement.layout);header.width=placement.layout.width;header.height=placement.height;header.curvature=placement.layout.curvature;
     header.enabled=placement.owner==id;
     // Docked: controls in step with the monitor's size; on a Bracer, over it, clear of the hand.
-    if(m.carried()){header.carried=true;header.scale=monitor_controls::carriedScale(m.settings.width);header.above=m.settings.mount!="visor";}
+    if(m.docked()){header.carried=true;header.scale=monitor_controls::carriedScale(m.settings.width);header.above=m.settings.mount!="visor";}
     return header;
   };
-  // Docked on the Visor or a Bracer ("left"/"right"), or back in the room (""): saved at once; a
-  // monitor undocked stays where it is, and one docked takes its first place on its new carrier.
-  auto setMount=[&](Monitor &m,const QString &mount,int64_t now){
+  // Docked on the Visor or a Bracer ("left"/"right"), or back in the room (""): saved at once. It
+  // goes back to where (and how big) it last was there (screens_config remount), else docked it
+  // takes its first place on its new carrier, or `at` (a Bracer's dock point) when given.
+  auto setMount=[&](Monitor &m,const QString &mount,int64_t now,std::optional<screens::Layout> at={}){
     if(m.dirty)persist(m);
     Config fresh=readConfig();
     auto found=std::find_if(fresh.screens.begin(),fresh.screens.end(),[&](const auto &v){return v.id==m.settings.id;});
     if(found==fresh.screens.end())return;
-    copyGeometry(*found,m.settings);found->mount=mount;found->mountAt.reset();
+    copyGeometry(*found,m.settings);
+    if(found->mount==m.settings.mount)found->mountAt=m.settings.mountAt;
+    remount(*found,mount);
+    if(at){found->mountAt=*at;found->width=at->width;}
     if(found->id=="monitor-0")copyGeometry(fresh,*found);
     writeConfig(fresh);config=fresh;m.settings=*found;m.dirty=false;m.lastChange=now;
-    m.anchor=vr::k_unTrackedDeviceIndexInvalid;m.apply(overlay);
+    m.anchor=vr::k_unTrackedDeviceIndexInvalid;m.loose=false;m.apply(overlay);
     std::fprintf(stderr,"Monitor %s %s\n",qPrintable(m.settings.id),mount.isEmpty()?"undocked":qPrintable("docked on the "+mount));
   };
   auto applyLinked=[&](const std::vector<screens::LinkedScreen> &nodes,int64_t now){
@@ -566,7 +578,7 @@ int main(int argc,char **argv) {
       r["locked"]=locked; r["width_m"]=m->settings.width;
       r["curvature"]=m->settings.curvature;
       r["pitch"]=m->settings.pitch;r["roll"]=m->settings.roll;
-      r["mount"]=m->settings.mount;r["carried"]=m->carried();
+      r["mount"]=m->settings.mount;r["carried"]=m->docked();r["in_view"]=m->inView;
       const auto outside=controlAttachments.insets(m->settings.id,reportNow);
       r["controls"]=QJsonObject{{"left_extent",outside.left},{"right_extent",outside.right},{"top_extent",outside.top}};
       r["group_header"]=headerFor(*m).enabled;
@@ -593,7 +605,7 @@ int main(int argc,char **argv) {
       anyWanted=anyWanted||m->state->wanted; anyReady=anyReady||m->state->frameReady;
       if (m->arranger) anyDragging|=m->arranger->dragging();
       if (!width) {width=m->state->width; height=m->state->height; std::lock_guard<std::mutex> guard(m->state->mutex); texture=m->state->texture;}
-      if (m->geometryValid && m->state->frameReady && m->state->width>0 && m->state->height>0 && !m->carried()){
+      if (m->geometryValid && m->state->frameReady && m->state->width>0 && m->state->height>0 && !m->docked()){
         auto target=m->target();const auto group=screens::component(links,m->settings.id.toStdString());
         target["linked_above"]=r["linked_above"];target["linked_below"]=r["linked_below"];
         target["linked_left"]=QString::fromStdString(screens::neighbor(links,m->settings.id.toStdString(),-1));
@@ -618,7 +630,7 @@ int main(int argc,char **argv) {
         {"virtual_sessions",virtualSessions},{"virtual_count",config.virtualCount},
         {"selection_pending",config.selectionRevision!=selectionRevision},
         {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.measured?(ratePolicy.degraded?10:config.secondaryFps):15},{"transport",transportBudget}}},
-        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true}}},
+        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"opacity_button",true},{"bracer_mounts",true}}},
         {"placement",QJsonObject{{"playspace_checked",!spacePending},{"carried",placementCarries}}},
         {"input",QJsonObject{{"controller_arrangement",true},{"arrange_enabled",config.arrange},
             {"requested_mode",laser.active()?"laser":"none"},{"laser_requested",laser.active()},{"dragging",anyDragging},
@@ -631,11 +643,11 @@ int main(int argc,char **argv) {
     while (auto *client=server.nextPendingConnection()) {
       auto *expiry=new QTimer(client); expiry->setSingleShot(true); expiry->start(2000);
       QObject::connect(expiry,&QTimer::timeout,client,&QLocalSocket::abort);
-      QObject::connect(client,&QLocalSocket::disconnected,client,&QObject::deleteLater); client->setReadBufferSize(4096);
+      QObject::connect(client,&QLocalSocket::disconnected,client,&QObject::deleteLater); client->setReadBufferSize(8192);
       QObject::connect(client,&QLocalSocket::readyRead,[&,client]{
-        if (!client->canReadLine()) {if(client->bytesAvailable()>=4096)client->abort();return;}
+        if (!client->canReadLine()) {if(client->bytesAvailable()>=8192)client->abort();return;}
         std::lock_guard<std::mutex> vrGuard(vrLock);
-        const auto doc=QJsonDocument::fromJson(client->readLine(4097));
+        const auto doc=QJsonDocument::fromJson(client->readLine(8193));
         QJsonObject reply;
         const auto request=doc.object();const auto action=request.value("action").toString();
         if(doc.isObject() && action=="attachments"){
@@ -827,9 +839,31 @@ int main(int argc,char **argv) {
           m.dirty=true;m.lastChange=now;fresh=true;
           std::fprintf(stderr,"Monitor %s carried on the %s\n",qPrintable(m.settings.id),qPrintable(m.settings.mount));
         }
-        m.follow();
+        if(!m.loose)m.follow();
         if(fresh)m.apply(overlay);
       };
+      // A Bracer's dock points (from the Frame) on its hand now, for a monitor `m` held by `holder`
+      // (not on the holding hand's own Bracer): where it would sit there and how big.
+      struct DockTarget{QString side,key;screens::Layout at;screens::Matrix world;float width,height;};
+      auto dockTargets=[&](const Monitor &m,vr::TrackedDeviceIndex_t holder){
+        std::vector<DockTarget> out;
+        const float aspect=m.state->width>0?float(m.state->height.load())/m.state->width.load():0.5625f;
+        for(const auto &spot:controlAttachments.spots){
+          const auto device=system->GetTrackedDeviceIndexForControllerRole(spot.side=="left"?vr::TrackedControllerRole_LeftHand:vr::TrackedControllerRole_RightHand);
+          if(device>=vr::k_unMaxTrackedDeviceCount || device==holder || !devicePoses[device].bPoseIsValid || !devicePoses[device].bDeviceIsConnected)continue;
+          const auto place=m.settings.mountPlaces.find(spot.side);
+          const float width=place!=m.settings.mountPlaces.end()?place->second.width:0.35f,height=width*aspect;
+          auto local=spot.pose;
+          if(spot.base)for(int r=0;r<3;++r)local.m[r][3]+=local.m[r][1]*height/2;
+          screens::Layout at;screens::angles(local,at);
+          at.x=local.m[0][3];at.y=local.m[1][3];at.z=local.m[2][3];at.width=width;at.curvature=0;
+          at.yaw=std::remainder(at.yaw,360.f);at.pitch=std::clamp(at.pitch,-90.f,90.f);at.roll=std::remainder(at.roll,360.f);
+          screens::Matrix hand;std::memcpy(hand.m,devicePoses[device].mDeviceToAbsoluteTracking.m,sizeof(hand.m));
+          out.push_back({spot.side,spot.side+"/"+spot.spot,at,composeRigid(hand,local),width,height});
+        }
+        return out;
+      };
+      bool dockShown=false;dockOutlines.colors(theme.blue,theme.active);
       for(auto &m:monitors) {
         if(m->state->retired)continue;
         auto &state=*m->state;
@@ -840,7 +874,19 @@ int main(int argc,char **argv) {
           const int rate=allocatedFps.count(m->settings.id.toStdString())?allocatedFps[m->settings.id.toStdString()]:effectiveFps(config,m->settings,sessionFps);
           const bool wanted=rate>0 && config.enabled && !capturePaused && config.visible && m->settings.visible && !pauseRequested.load() && healthy;
           state.wanted=wanted; state.fps=std::max(1,rate);
-          const bool visible=wanted && state.frameReady && m->geometryValid && (m->settings.pinned.value_or(config.pinned) || dashboardVisible);
+          // Seen only from in front, within its viewing angle (4 degrees more to stay shown); the
+          // capture keeps running, so it is back at once. Never hidden while held.
+          if(devicePoses[vr::k_unTrackedDeviceIndex_Hmd].bPoseIsValid && !(m->arranger && m->arranger->dragging())){
+            const auto &head=devicePoses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking.m;
+            const float dx=head[0][3]-m->pose.m[0][3],dy=head[1][3]-m->pose.m[1][3],dz=head[2][3]-m->pose.m[2][3];
+            const float distance=std::hypot(dx,dy,dz);
+            if(distance>0.05f){
+              const float facing=(dx*m->pose.m[0][2]+dy*m->pose.m[1][2]+dz*m->pose.m[2][2])/distance;
+              const float limit=std::min(m->settings.viewAngle+(m->inView?4.f:0.f),94.f);
+              m->inView=facing>=std::cos(limit*3.14159265f/180.f);
+            }
+          }
+          const bool visible=wanted && state.frameReady && m->geometryValid && m->inView && (m->settings.pinned.value_or(config.pinned) || dashboardVisible);
           if(m->handle && (visible!=m->shown || (visible && !overlay->IsOverlayVisible(m->handle)))) {
             const auto rc=visible?overlay->ShowOverlay(m->handle):overlay->HideOverlay(m->handle);
             if(rc!=vr::VROverlayError_None)throw std::runtime_error("monitor visibility update failed");
@@ -878,15 +924,66 @@ int main(int argc,char **argv) {
               }
             }
             if(moving && m->arranger->released()){auto nodes=linkedNodes();if(screens::snapEdges(nodes,links,id))applyLinked(nodes,now);}
-            // Docking by hand: let go of a monitor with the holding hand at the other wrist, and it
-            // docks on that arm's Bracer (a buzz says it will). Linked monitors stay in the room.
+            // Docking on a Bracer: while a monitor is held, outlines show where it can dock on each
+            // arm (the Frame's dock points); the one it is near, or the holding laser points at,
+            // lights up (with a buzz), and letting go docks it there. Linked monitors stay in the room.
             const auto holding=m->arranger->holder();
-            const bool atWrist=moving && group.size()<=1 && !bracerBeside(holding,devicePoses).isEmpty();
-            if(atWrist && !m->dockHint)system->TriggerHapticPulse(holding,0,2500);
-            m->dockHint=atWrist;
-            if(moving && m->arranger->released() && group.size()<=1){
-              const QString arm=bracerBeside(m->arranger->releasedBy(),devicePoses);
-              if(!arm.isEmpty() && m->settings.mount!=arm)setMount(*m,arm,now);
+            const auto by=holding!=vr::k_unTrackedDeviceIndexInvalid?holding:m->arranger->releasedBy();
+            const auto targets=moving && group.size()<=1?dockTargets(*m,by):std::vector<DockTarget>{};
+            if(!targets.empty()){
+              QString best;float bestScore=1;
+              if(holding!=vr::k_unTrackedDeviceIndexInvalid){
+                screens::Point from,direction;const bool ray=m->arranger->holderRay(from,direction);
+                for(const auto &t:targets){
+                  const auto &w=t.world.m;
+                  const float dx=m->settings.x-w[0][3],dy=m->settings.y-w[1][3],dz=m->settings.z-w[2][3];
+                  float score=std::hypot(dx,dy,dz)/std::max(0.15f,t.width*0.6f);
+                  if(ray){
+                    const float facing=direction.x*w[0][2]+direction.y*w[1][2]+direction.z*w[2][2];
+                    if(std::abs(facing)>1e-3f){
+                      const float along=((w[0][3]-from.x)*w[0][2]+(w[1][3]-from.y)*w[1][2]+(w[2][3]-from.z)*w[2][2])/facing;
+                      const float hx=from.x+direction.x*along-w[0][3],hy=from.y+direction.y*along-w[1][3],hz=from.z+direction.z*along-w[2][3];
+                      const float lx=hx*w[0][0]+hy*w[1][0]+hz*w[2][0],ly=hx*w[0][1]+hy*w[1][1]+hz*w[2][1];
+                      if(along>0 && std::abs(lx)<=t.width/2+0.03f && std::abs(ly)<=t.height/2+0.03f)score=std::min(score,0.5f);
+                    }
+                  }
+                  if(score<bestScore){bestScore=score;best=t.key;}
+                }
+                if(best!=m->dockSpot && !best.isEmpty())system->TriggerHapticPulse(holding,0,3000);
+                m->dockSpot=best;
+              }
+              std::vector<DockOutlines::Outline> outlines;
+              for(const auto &t:targets){DockOutlines::Outline o;std::memcpy(o.pose.m,t.world.m,sizeof(o.pose.m));
+                o.width=t.width;o.height=t.height;o.lit=t.key==m->dockSpot;outlines.push_back(o);}
+              dockOutlines.show(overlay,outlines);dockShown=true;
+              if(m->arranger->released()){
+                const auto chosen=std::find_if(targets.begin(),targets.end(),[&](const auto &t){return t.key==m->dockSpot;});
+                if(chosen!=targets.end()){
+                  if(by<vr::k_unMaxTrackedDeviceCount)system->TriggerHapticPulse(by,0,3999);
+                  setMount(*m,chosen->side,now,chosen->at);
+                  std::fprintf(stderr,"Monitor %s docked at %s\n",qPrintable(m->settings.id),qPrintable(chosen->key));
+                }
+                m->dockSpot.clear();
+              }
+            }else{
+              m->dockSpot.clear();
+              // No dock points from the Frame: let go with the holding hand at the other wrist, and
+              // it docks on that arm's Bracer (a buzz says it will).
+              const bool atWrist=moving && group.size()<=1 && !bracerBeside(holding,devicePoses).isEmpty();
+              if(atWrist && !m->dockHint)system->TriggerHapticPulse(holding,0,2500);
+              m->dockHint=atWrist;
+              if(moving && m->arranger->released() && group.size()<=1){
+                const QString arm=bracerBeside(m->arranger->releasedBy(),devicePoses);
+                if(!arm.isEmpty() && m->settings.mount!=arm)setMount(*m,arm,now);
+              }
+            }
+            // Held, a docked monitor is free in the room; let go, it rides its carrier from there.
+            const bool held=m->arranger->dragging();
+            if(held && m->docked() && !m->loose){m->loose=true;m->apply(overlay);}
+            else if(!held && m->loose){
+              m->loose=false;
+              if(m->docked()){m->rebase();m->dirty=true;m->lastChange=now;}
+              m->apply(overlay);
             }
             if(m->arranger->released() && !spacePending)if(const auto head=headNow()){
               try{rememberViewer(*head);}catch(const std::exception &e){std::fprintf(stderr,"Monitor playspace: %s\n",e.what());}}
@@ -906,6 +1003,15 @@ int main(int argc,char **argv) {
                 other->settings=next;
                 if(other->arranger && other->arranger->dragging() && (!fresh.arrange || next.locked))other->arranger->cancel();
               }
+            }
+            // The header's opacity button: the next step down (100, 80, 60, 40%), then back to full.
+            if(m->arranger->takeOpacityRequest()){
+              float next=1;for(const float step:{0.8f,0.6f,0.4f})if(step<m->settings.opacity-0.01f){next=step;break;}
+              if(m->dirty)persist(*m);
+              auto fresh=readConfig();for(auto &s:fresh.screens)if(group.count(s.id.toStdString()))s.opacity=next;
+              writeConfig(fresh);config=fresh;
+              for(auto &other:monitors)if(group.count(other->settings.id.toStdString())){other->settings.opacity=next;other->apply(overlay);}
+              std::fprintf(stderr,"Monitor %s opacity %d%%\n",qPrintable(m->settings.id),int(std::lround(next*100)));
             }
             if(m->arranger->takeHideRequest()){
               auto fresh=readConfig();for(auto &s:fresh.screens)if(group.count(s.id.toStdString()))s.visible=false;
@@ -940,6 +1046,7 @@ int main(int argc,char **argv) {
           state.fail("monitor update failed; connection retained");
         }
       }
+      if(!dockShown)dockOutlines.hide(overlay);
       const bool desktopBusy=std::any_of(monitors.begin(),monitors.end(),[](const auto &m){return m->arranger && m->arranger->dragging();});
       auto active=desktopLaser.device();
       if(active==vr::k_unTrackedDeviceIndexInvalid)for(auto &m:monitors)if(m->shown && m->arranger && m->arranger->surfaceAimed()){
@@ -1037,6 +1144,7 @@ int main(int argc,char **argv) {
   for(auto &m:monitors)if(m->renderer.joinable())m->renderer.join();
   // Overlays first, then OpenVR, and only then the Vulkan devices their images live on.
   laser.release();
+  dockOutlines.destroy(overlay);
   for(auto &m:monitors){m->chrome.destroy(overlay);if(m->handle){overlay->ClearOverlayTexture(m->handle);overlay->DestroyOverlay(m->handle);}}
   if(placeholder)overlay->DestroyOverlay(placeholder);
   vr::VR_Shutdown();

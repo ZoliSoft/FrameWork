@@ -5,6 +5,7 @@
 #include <openvr.h>
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 #include <functional>
@@ -102,7 +103,10 @@ class ScreensArrange {
     }
     return false;
   }
-  enum Part {Move=0,Resize=1,Lock=2,BendLeft=3,BendRight=4,Remove=5,Link=6,Surface=7,Add=8,Framework=9,Hide=10,Undock=11};
+  enum Part {Move=0,Resize=1,Lock=2,BendLeft=3,BendRight=4,Remove=5,Link=6,Surface=7,Add=8,Framework=9,Hide=10,Undock=11,Opacity=12};
+  // Buttons drawn on the header's grip texture (told apart by where on it they are), and every one-shot button.
+  static bool onGrip(int part){return part==Add || part==Framework || part==Hide || part==Undock || part==Opacity;}
+  static bool oneShot(int part){return part==Lock || part==Remove || part==Link || onGrip(part);}
   ScreensArrange(vr::IVRSystem *system,vr::IVROverlay *overlay,vr::VROverlayHandle_t monitor,
                  std::array<vr::VROverlayHandle_t,7> controls,ScreensInput *input=nullptr):input(input),system(system),overlay(overlay) {
     for(size_t i=0;i<controls.size();++i)parts[i]=controls[i];
@@ -158,7 +162,7 @@ class ScreensArrange {
     for(int i:{Lock,Remove,Link,Move,Resize,BendLeft,BendRight,Surface})if(parts[i] && eligible(i) && aimedAt(parts[i])){hoveredPart=i;break;}
     if(hoveredPart==Move)for(const auto &hand:hands){vr::VROverlayIntersectionResults_t hit{};if(hits(hand,parts[Move],&hit)){
       const int part=monitor_controls::headerPart(hit.vUVs.v[0]*monitor_controls::headerPixelsWidth,hit.vUVs.v[1]*monitor_controls::headerPixelsHeight,locked,header.carried);
-      if(part==Add || part==Framework || part==Hide || part==Undock){hoveredPart=part;break;}
+      if(onGrip(part)){hoveredPart=part;break;}
     }}
     if(hoveredPart==Lock || hoveredPart==Remove || hoveredPart==Link){if(!wasLock)lockAimSince=now;}else lockAimSince=-1;
     if(down && now-downAt>5000)down=false; // A release that never came (the surface went away).
@@ -188,11 +192,11 @@ class ScreensArrange {
         if(!(event.data.mouse.button&vr::VRMouseButton_Left))continue;
         if(event.eventType==vr::VREvent_MouseButtonDown) {
           down=true;downAt=now;
-          if(i==Move)++headerPresses;
+          if(i==Move){++headerPresses;std::fprintf(stderr,"Monitor header: pressed %d by device %u\n",channel,unsigned(event.trackedDeviceIndex));}
           if(channel<0 || channel==Surface || !eligible(channel) || (channel==Move && locked))continue;
           // A lock is a one-shot overlay click, not a controller-owned drag.
           // VR Link can omit the source index on a quick/light trigger tap.
-          if(channel==Lock || channel==Remove || channel==Link || channel==Add || channel==Framework || channel==Hide || channel==Undock){
+          if(oneShot(channel)){
             const bool consumed=std::any_of(std::begin(hands),std::end(hands),[](const Hand &h){return h.lockConsumed;});
             if(!consumed)requestAction(channel,now,false);
             for(auto &hand:hands)if(hand.trigger)hand.lockConsumed=true;
@@ -227,8 +231,8 @@ class ScreensArrange {
     // Some streamed runtimes display the laser on a padlock without delivering
     // its mouse-down. Use the same tracked tip ray plus a fresh trigger edge;
     // moving an already-held trigger over the icon must never toggle it.
-    if(!dragging() && eligible(hoveredPart) && (hoveredPart==Lock || hoveredPart==Remove || hoveredPart==Link || hoveredPart==Add || hoveredPart==Framework || hoveredPart==Hide || hoveredPart==Undock))for(int h=0;h<2;++h)if(rising[h] && !hands[h].lockConsumed &&
-        (hits(hands[h],parts[hoveredPart==Add || hoveredPart==Framework || hoveredPart==Hide || hoveredPart==Undock?Move:hoveredPart]) || (now-headerAt<250 && monitor_controls::headerPart(headerMouse.x,headerMouse.y,locked,header.carried)==hoveredPart &&
+    if(!dragging() && eligible(hoveredPart) && oneShot(hoveredPart))for(int h=0;h<2;++h)if(rising[h] && !hands[h].lockConsumed &&
+        (hits(hands[h],parts[onGrip(hoveredPart)?Move:hoveredPart]) || (now-headerAt<250 && monitor_controls::headerPart(headerMouse.x,headerMouse.y,locked,header.carried)==hoveredPart &&
           (headerDevice==hands[h].device || headerDevice==vr::k_unTrackedDeviceIndexInvalid)))) {
       requestAction(hoveredPart,now,true);hands[h].lockConsumed=true;
     }
@@ -283,6 +287,7 @@ class ScreensArrange {
   bool takeLockRequest(){const bool value=lockRequested;lockRequested=false;return value;}
   bool removeArmed(int64_t now)const{return removeUntil>now;}
   bool takeHideRequest(){const bool value=hideRequested;hideRequested=false;return value;}
+  bool takeOpacityRequest(){const bool value=opacityRequested;opacityRequested=false;return value;}
   bool takeUndockRequest(){const bool value=undockRequested;undockRequested=false;return value;}
   // The controller holding the monitor (none when it isn't held), and its place this frame.
   vr::TrackedDeviceIndex_t holder()const{return dragging()?heldDevice:vr::k_unTrackedDeviceIndexInvalid;}
@@ -290,6 +295,19 @@ class ScreensArrange {
   bool takeRemoveRequest(){const bool value=removeRequested;removeRequested=false;return value;}
   bool takeLinkRequest(){const bool value=linkRequested;linkRequested=false;return value;}
   bool moving()const{return move.active();}
+  // The laser of the hand holding the monitor, in the room: from, and a unit direction.
+  bool holderRay(screens::Point &from,screens::Point &direction)const{
+    if(!dragging() || !tracked(heldDevice))return false;
+    for(const auto &hand:hands)if(hand.device==heldDevice){
+      const auto m=convert(poses[heldDevice].mDeviceToAbsoluteTracking);if(!screens::valid(m))return false;
+      from=screens::apply(m,hand.at);
+      const auto end=screens::apply(m,{hand.at.x+hand.forward.x,hand.at.y+hand.forward.y,hand.at.z+hand.forward.z});
+      direction={end.x-from.x,end.y-from.y,end.z-from.z};
+      const float length=std::hypot(direction.x,direction.y,direction.z);if(length<1e-4f)return false;
+      direction={direction.x/length,direction.y/length,direction.z/length};return true;
+    }
+    return false;
+  }
   void cancel() {
     endDrag();down=false;rawLockHeld=false;removeUntil=0;
     for(auto h:parts)if(h){vr::VREvent_t stale{};for(int n=0;n<128 && overlay->PollNextOverlayEvent(h,&stale,sizeof(stale));++n){}}
@@ -307,6 +325,7 @@ class ScreensArrange {
     if(part==Add)addRequested=true;
     else if(part==Framework)frameworkRequested=true;
     else if(part==Hide)hideRequested=true;
+    else if(part==Opacity)opacityRequested=true;
     else if(part==Undock)undockRequested=true;
     else if(part==Remove){if(removeUntil>now){removeRequested=true;removeUntil=0;}else removeUntil=now+4000;}
     else if(part==Link){linkRequested=true;++linkClicks;}
@@ -316,7 +335,7 @@ class ScreensArrange {
   bool eligible(int part)const{
     if(customHeader && !header.enabled && monitor_controls::headerPart(part))return false;
     if(part==Undock)return header.carried;
-    return part==Hide || part==Framework || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
+    return part==Hide || part==Opacity || part==Framework || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
   }
   void endDrag(){move.end();size.end();bend.end();}
   bool tracked(vr::TrackedDeviceIndex_t d)const{return d<poses.size() && poses[d].bPoseIsValid && poses[d].bDeviceIsConnected;}
@@ -392,7 +411,7 @@ class ScreensArrange {
   vr::TrackedDeviceIndex_t heldDevice=vr::k_unTrackedDeviceIndexInvalid;
   size_t heldChannel=0;int64_t lastDevices=0,downAt=0;float aspect=0.5625f,curvature=0;
   int hoveredPart=-1;
-  int64_t removeUntil=0;bool hideRequested=false,undockRequested=false;
+  int64_t removeUntil=0;bool hideRequested=false,undockRequested=false,opacityRequested=false;
   bool addRequested=false,frameworkRequested=false;
   bool locked=true,leftLinked=false,rightLinked=false,devicesKnown=false,triggerSeen=false,finished=false,lockRequested=false,removeRequested=false,linkRequested=false,wasVisible=false,down=false;
 };

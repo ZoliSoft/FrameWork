@@ -431,6 +431,20 @@
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
   const VISOR_ZONE_LIMIT = 30;
   let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  // The PC's monitors docked on the Visor, shown (and placed) on the map: read every few seconds
+  // while it shows.
+  let visorScreens = null, visorScreensAt = 0, visorScreensLoading = false;
+  const visorMonitors = status => (status?.settings?.screens || []).filter(s => s.mount === 'visor' && s.mount_at && -s.mount_at.z > 0.05);
+  async function refreshVisorScreens() {
+    if (visorScreensLoading || typeof screensEnabled !== 'function' || !screensEnabled()) return;
+    visorScreensLoading = true;
+    const reply = await call('screens_status');
+    visorScreensLoading = false; visorScreensAt = Date.now();
+    if (!reply.ok) return;
+    const before = JSON.stringify(visorMonitors(visorScreens));
+    visorScreens = reply.value;
+    if (JSON.stringify(visorMonitors(visorScreens)) !== before && visible && page === 'visor' && !visorDrag) render();
+  }
   // A free module's place as shown: to a tenth of a degree.
   const visorDegrees = value => Math.round((Number(value) || 0) * 10) / 10 || 0;
   const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
@@ -792,12 +806,37 @@
           {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
+    // The PC's monitors docked on the Visor, where they sit in view (as far out as they are); dragged,
+    // one keeps its distance and turns to face the eye where it is let go.
+    if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
+    const liveScreens = visorScreens?.status?.screens || [];
+    for (const monitor of visorMonitors(visorScreens)) {
+      const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
+      const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
+      const w = Number(monitor.width || 1) / d * U, h = w * aspect, cx = at.x / d * U, cy = -at.y / d * U;
+      const name = 'Monitor ' + (Number(String(monitor.id).split('-')[1]) + 1);
+      const rect = svgNode('rect', {x:cx - w / 2, y:cy - h / 2, width:w, height:h, rx:1.5, fill:'var(--fw-blue, #30b9ff)', 'fill-opacity':0.12,
+        stroke:'var(--fw-blue, #30b9ff)', 'stroke-width':0.7});
+      rect.dataset.fwVisorMonitor = monitor.id;
+      rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
+      rect.style.cursor = 'grab';
+      const label = text(cx, cy, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d]}));
+      append(svg, rect, label);
+    }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
     // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
     // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
+      if (drag.kind === 'monitor') {
+        const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
+        drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
+        drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
+        drag.label.setAttribute('x', drag.to[0] * U); drag.label.setAttribute('y', -drag.to[1] * U);
+        return;
+      }
       if (drag.kind === 'module') {
         const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
         drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
@@ -832,7 +871,17 @@
       svg.releasePointerCapture?.(drag.id);
       if (drag.moved && !cancel) {
         const round = v => Math.round(v * 10) / 10 || 0;
-        if (drag.kind === 'module' && drag.to)
+        if (drag.kind === 'monitor' && drag.to) {
+          // Out along the line to the new place, as far as before, facing back along it.
+          const {monitor, d} = drag, x = drag.to[0] * d, y = drag.to[1] * d, r = Math.hypot(x, y, d);
+          const deg = v => Math.round(v * 180 / Math.PI * 10) / 10 || 0, m = v => Math.round(v * 1000) / 1000 || 0;
+          const mount_at = {x:m(x), y:m(y), z:m(-d), yaw:deg(Math.atan2(-x, d)), pitch:deg(Math.asin(y / r)), roll:Number(monitor.mount_at.roll || 0)};
+          monitor.mount_at = mount_at;
+          call('screens_action', {action:'set', screen:monitor.id, settings:{mount_at}}).then(reply => {
+            if (!reply.ok) setError(reply.error || 'Could not place the monitor');
+            visorScreensAt = 0; render();
+          });
+        } else if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
           setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});

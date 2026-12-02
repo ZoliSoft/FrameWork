@@ -16,6 +16,8 @@ class KeyboardDock {
       : overlay(overlay), arms{&primary, &secondary} {
     bar = make("framework.keyboard.bar", "FrameWork Keyboard Bar", 30);
     ghost = make("framework.keyboard.ghost", "FrameWork Keyboard Outline", 30);
+    for (int i = 0; i < 2; ++i)
+      spots[i].handle = make(i ? "framework.keyboard.spot.1" : "framework.keyboard.spot.0", "FrameWork Keyboard Dock Point", 29);
     if (bar != vr::k_ulOverlayHandleInvalid) {
       const vr::HmdVector2_t scale{{float(kCell * 3), float(kCell)}};
       overlay->SetOverlayMouseScale(bar, &scale);
@@ -32,6 +34,7 @@ class KeyboardDock {
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft; barDrawn = ghostDrawn = -1;
+    for (Spot &spot : spots) spot.drawn = -1;
   }
   bool busy() const { return stage != Stage::None; }
   void laserSurfaces(std::vector<LaserGate::Surface> &out) const {
@@ -198,6 +201,14 @@ class KeyboardDock {
     held = target ? (length(column(free, 3) - target->bracerCentre()) <= 0.30f ? target->keyboardSnap(free) : target->keyboardWorld()) : free;
     const float width = target ? target->settings.keyboardWidth : keyboardWidth;
     placeGhost(held, width, target ? 2 : 1);
+    // Each other arm's dock point (its keyboard place, set in Fit → Keyboard): a dashed outline to
+    // aim for, until the carried one is over it.
+    for (int i = 0; i < 2; ++i) {
+      WristMenu *arm = arms[i];
+      const bool want = arm != target && arm->armSeen() && arm->keyboardHand() != device;
+      if (want) placeSpot(spots[i], arm->keyboardWorld(), arm->settings.keyboardWidth);
+      else hideSpot(spots[i]);
+    }
     // Let go of the trigger to let go (5 s without the trigger's state seen, or 20 s at most).
     vr::VRControllerState_t state{};
     const auto physical = gate ? gate->physicalTrigger(device) : std::optional<bool>{};
@@ -231,6 +242,7 @@ class KeyboardDock {
   void finish() {
     stage = Stage::None; target = nullptr; carryStart = -1;
     if (ghostShown) { overlay->HideOverlay(ghost); ghostShown = false; }
+    for (Spot &spot : spots) hideSpot(spot);
     if (openKeyboard) openKeyboard();
   }
   void placeGhost(const vr::HmdMatrix34_t &world, float width, int look) {
@@ -239,6 +251,19 @@ class KeyboardDock {
     overlay->SetOverlayTransformAbsolute(ghost, vr::TrackingUniverseStanding, &world);
     if (!ghostShown) { overlay->ShowOverlay(ghost); ghostShown = true; }
   }
+  struct Spot { vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid; bool shown = false; int drawn = -1; float width = 0; };
+  void placeSpot(Spot &spot, const vr::HmdMatrix34_t &world, float width) {
+    if (spot.handle == vr::k_ulOverlayHandleInvalid) return;
+    if (spot.drawn != 3 || spot.width != width) {
+      spot.drawn = 3; spot.width = width;
+      upload(spot.handle, outline(3), width);
+    }
+    overlay->SetOverlayTransformAbsolute(spot.handle, vr::TrackingUniverseStanding, &world);
+    if (!spot.shown) { overlay->ShowOverlay(spot.handle); spot.shown = true; }
+  }
+  void hideSpot(Spot &spot) {
+    if (spot.shown) { overlay->HideOverlay(spot.handle); spot.shown = false; }
+  }
   void upload(vr::VROverlayHandle_t surface, const QImage &image, float width) {
     overlay->SetOverlayRaw(surface, const_cast<uchar *>(image.constBits()), uint32_t(image.width()), uint32_t(image.height()), 4);
     overlay->SetOverlayWidthInMeters(surface, width);
@@ -246,16 +271,31 @@ class KeyboardDock {
   // The keyboard's outline (as the Bracer's stand-in): dashed while carried, solid over a Bracer.
   void drawGhost(int look, float width) {
     ghostDrawn = look; ghostWidth = width;
+    upload(ghost, outline(look), width);
+  }
+  // 1 carried (dashed), 2 over a Bracer (solid), 3 a dock point (dashed frame and a dock mark).
+  QImage outline(int look) const {
     const float aspect = arms[0]->keyboardShape();
     const int w = 640, h = std::max(64, int(std::lround(640 * aspect)));
     QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    QColor back = colors[0]; back.setAlphaF(0.72);
-    painter.setPen(QPen(look == 2 ? colors[1] : colors[2], 6, look == 2 ? Qt::SolidLine : Qt::DashLine));
+    QColor back = colors[0]; back.setAlphaF(look == 3 ? 0.28 : 0.72);
+    painter.setPen(QPen(look == 1 ? colors[2] : colors[1], 6, look == 2 ? Qt::SolidLine : Qt::DashLine));
     painter.setBrush(back);
     painter.drawRoundedRect(QRectF(4, 4, w - 8, h - 8), 22, 22);
+    if (look == 3) {
+      // A down arrow onto a base line, as on the bar's Undock reversed.
+      const float x = w / 2.f, y = h / 2.f, s = std::min(h * 0.3f, 60.f);
+      painter.setPen(QPen(colors[1], 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); painter.setBrush(Qt::NoBrush);
+      painter.drawLine(QPointF(x - s, y + s), QPointF(x + s, y + s));
+      painter.drawLine(QPointF(x, y - s), QPointF(x, y + s * 0.6f));
+      painter.drawLine(QPointF(x - s * 0.5f, y + s * 0.1f), QPointF(x, y + s * 0.6f));
+      painter.drawLine(QPointF(x + s * 0.5f, y + s * 0.1f), QPointF(x, y + s * 0.6f));
+      painter.end();
+      return image;
+    }
     painter.setPen(Qt::NoPen);
     QColor key = colors[3]; key.setAlphaF(0.55); painter.setBrush(key);
     const float top = h * 0.12f, rows = 4, gap = 8, rowH = (h - top - 24 - gap * (rows - 1)) / rows;
@@ -265,7 +305,7 @@ class KeyboardDock {
       for (int k = 0; k < count; ++k) painter.drawRoundedRect(QRectF(inset + k * (kw + gap), top + r * (rowH + gap), kw, rowH), 8, 8);
     }
     painter.end();
-    upload(ghost, image, width);
+    return image;
   }
   // Three round cells: a pin (lit while kept open), the panels' grip pill, Undock (docked only).
   void drawBar(int look) {
@@ -306,6 +346,7 @@ class KeyboardDock {
   std::array<WristMenu *, 2> arms;
   std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
   vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, ghost = vr::k_ulOverlayHandleInvalid;
+  std::array<Spot, 2> spots{};
   QColor colors[4] = {QColor(28, 31, 38), QColor(166, 117, 255), QColor(48, 185, 255), QColor(70, 76, 90)};
   bool barShown = false, barPlaced = false, ghostShown = false, triggerSeen = false;
   int barDrawn = -1, ghostDrawn = -1, hovered = -1;

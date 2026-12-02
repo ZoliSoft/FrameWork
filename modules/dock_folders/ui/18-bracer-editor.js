@@ -566,21 +566,21 @@
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
       });
       // SteamVR's keyboard docked on this arm (by dragging it there by the bar under FrameWork's
-      // keyboard): its place, and Undock; Keep Open is the bar's pin too.
+      // keyboard), and its dock point (shown while unlocked, and as an outline during a drag), set
+      // here whether or not it is docked; Keep Open is the bar's pin too.
       group('Keyboard',()=>{
-        if(wrist.keyboardMount===true){
-          setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
-          slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
-          for(const [key,label,low,high,step,fallback,format] of [
-            ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
-            ['keyboardTilt','Tilt',-90,90,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
-            slider(label,key,low,high,step,fallback,format,'');
-          actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
-            keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));
-        }else{
+        if(wrist.keyboardMount===true)setting('Docked Here',action('Undock',()=>native.wrist({keyboardMount:false})),'');
+        else{
           const row=setting('Not Docked',node('span','Drag it here','fw-muted'),'');
-          if(row)row.title='Open the keyboard, grab the handle under it and let go on this Bracer.';
+          if(row)row.title='Open the keyboard, grab the handle under it and let go on the outline on this Bracer.';
         }
+        slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
+        for(const [key,label,low,high,step,fallback,format] of [
+          ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
+          ['keyboardTilt','Tilt',-90,90,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
+          slider(label,key,low,high,step,fallback,format,'');
+        actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
+          keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));
         switchSetting('Keep Keyboard Open',wrist.keyboardKeep===true,keyboardKeep=>native.wrist({keyboardKeep}),
           {hint:'Only the Keyboard button closes it.'});
       });

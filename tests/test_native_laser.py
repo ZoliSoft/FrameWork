@@ -70,8 +70,10 @@ class BracerRetractTests(unittest.TestCase):
         self.assertIn('settings.retractAway && unseen>1500', SOURCE)
         self.assertIn('settings.retractAfter>0 && idle>', SOURCE)
         # The timer waits while a module is open or something is held or touched.
-        self.assertIn("grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear) sinceActive.restart();",
+        self.assertIn("grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear || keyboardUp) sinceActive.restart();",
                       SOURCE)
+        # A keyboard up is use: the Bracer never retracts (taking the keyboard with it) under it.
+        self.assertIn('if (!expanded || menuShow || keyboardUp) sinceViewed.restart();', SOURCE)
 
 
 if __name__ == '__main__':

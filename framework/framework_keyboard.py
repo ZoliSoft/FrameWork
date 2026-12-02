@@ -42,12 +42,15 @@ def layout_catalog():
     return {key: KEYBOARD_LAYOUTS[key] for key in ('order', 'names', 'labels', 'shifted', 'layouts')}
 
 
-def takeover_config(customization, theme, enabled=True, mode='text'):
-    """What framework_keyboard.js applies, or None for Steam's own keyboard."""
+def takeover_config(customization, theme, enabled=True, mode='text', docked=False):
+    """What framework_keyboard.js applies, or None for Steam's own keyboard. `docked`: the keyboard
+    sits on a Bracer, where its own layout (`bracer_layout`, '' for the same one) is used."""
     keyboard = keyboard_settings(customization)
     if not enabled or not keyboard.get('takeover'):
         return None
     layout_id = keyboard.get('layout') if keyboard.get('layout') in LAYOUT_IDS else DEFAULT_LAYOUT
+    if docked and keyboard.get('bracer_layout') in LAYOUT_IDS:
+        layout_id = keyboard['bracer_layout']
     config = {'layout_id': layout_id, 'layout': KEYBOARD_LAYOUTS['layouts'][layout_id],
               'labels': KEYBOARD_LAYOUTS['labels'], 'shifted': KEYBOARD_LAYOUTS['shifted'],
               'mode': mode if mode in MODES else 'text',
@@ -70,19 +73,28 @@ class FrameworkKeyboard(SystemTheme):
         self.touched = set()
         self.settings = None
         self.mode = 'text'
+        self.docked = False
 
     def targets(self, tabs, port):
         return keyboard_pages(tabs, port)
 
     def configure(self, customization, theme, enabled=True):
         self.settings = (customization, theme, enabled)
-        self.want(takeover_config(customization, theme, enabled, self.mode))
+        self.want(takeover_config(customization, theme, enabled, self.mode, self.docked))
 
     def set_mode(self, mode):
         """'desktop' while the Monitors desktop keyboard is open, otherwise 'text'."""
         mode = mode if mode in MODES else 'text'
         if mode != self.mode:
             self.mode = mode
+            if self.settings:
+                self.configure(*self.settings)
+
+    def set_docked(self, docked):
+        """True while SteamVR's keyboard is docked on a Bracer."""
+        docked = docked is True
+        if docked != self.docked:
+            self.docked = docked
             if self.settings:
                 self.configure(*self.settings)
 
@@ -109,4 +121,4 @@ class FrameworkKeyboard(SystemTheme):
         active = wanted and any(result.get('active') for result in results)
         error = '' if active or not wanted else next((result.get('error') for result in results if result.get('error')), '')
         return {'wanted': wanted, 'active': active, 'error': error or ('' if active or not wanted else 'waiting'),
-                'mode': self.mode}
+                'mode': self.mode, 'docked': self.docked}

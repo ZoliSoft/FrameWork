@@ -3,7 +3,7 @@
 #include <cmath>
 
 // Physical control geometry shared by the PC controls and Frame attachments. The button row
-// (move, add, hide, lock, remove, link, FrameWork) sits below a monitor or its linked group, clear
+// (opacity, hide, add, move, undock, lock, remove, link, FrameWork) sits below a monitor or its linked group, clear
 // of the Panel and Command Bar, which dock above, beside or across the top.
 namespace monitor_controls {
 constexpr float bottomOffset=0.11f,lockOffset=0.25f;
@@ -16,10 +16,10 @@ template<class Matrix> struct Header {Matrix pose;float width=2,height=1.125f,cu
 // The controls' size for a monitor `w` wide: full size in the room; carried, in step with the
 // monitor (a 35 cm Bracer monitor gets controls a third the size).
 inline float carriedScale(float w){return std::clamp(w/1.8f,0.3f,1.f);}
-constexpr float undockOffset=0.13f;
+constexpr float undockOffset=0.13f,opacityOffset=0.5f;
 constexpr float width(int part){return part==0?1.44f:part==2?0.09f:0.075f;}
 constexpr float height(int part){return part==0?0.12f:(part==3||part==4)?0.075f*96/64:width(part);}
-constexpr bool headerPart(int part){return part==0 || part==2 || part==5 || part==6 || part==8 || part==9 || part==10;}
+constexpr bool headerPart(int part){return part==0 || part==2 || part==5 || part==6 || part==8 || part==9 || part==10 || part==12;}
 inline float headerRadius(float w,float curve,float scale=1){return curve>0.0001f?std::max(w/(2*3.14159265358979323846f*curve),width(0)*scale/(2*3.14159265358979323846f*0.35f)):0;}
 inline float headerCurve(float w,float curve,float scale=1){const float r=headerRadius(w,curve,scale);return r?std::clamp(width(0)*scale/(2*3.14159265358979323846f*r),0.f,0.35f):0;}
 // Which header button (x, y) in its texture's pixels is on; the same at any scale.
@@ -27,6 +27,7 @@ inline int headerPart(float x,float y,bool locked,bool carried=false){
   const float local=(x/headerPixelsWidth-0.5f)*width(0);
   if(y<0 || y>headerPixelsHeight || x<0 || x>headerPixelsWidth)return -1;
   if(std::abs(local+0.37f)<0.05f)return 10;
+  if(std::abs(local+opacityOffset)<0.05f)return 12;
   if(std::abs(local-0.63f)<0.05f)return 9;
   if(carried && std::abs(local-undockOffset)<0.045f)return 11;
   if(!locked && std::abs(local+0.13f)<0.045f)return 8;

@@ -448,8 +448,9 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
-  // The keyboard: docked by dragging it onto the arm in VR; here, its place and Undock once docked.
-  assert.equal(byLabel('Across'),undefined,'its place shows once it is docked');
+  // The keyboard: docked by dragging it onto the arm in VR; here, its dock point (set whether or not
+  // it is docked) and Undock once docked.
+  assert.ok(byLabel('Across'),'its dock point is set before it is docked');
   assert.ok(find(panel,e=>e.textContent==='Not Docked'));
   assert.equal(find(panel,e=>e.attributes.get('aria-label')==='Carry the Keyboard'),undefined,'no switch: it is docked by hand');
   byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');

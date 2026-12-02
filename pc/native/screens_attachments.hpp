@@ -3,10 +3,16 @@
 #include "../../native/monitor_controls.hpp"
 #include "screens_grip.hpp"
 
+// Where a monitor can dock on a Bracer (from the Frame): in that hand's controller space; `base`:
+// the point is the middle of the monitor's bottom edge, else its middle.
+struct BracerSpot { QString side,spot; bool base=false; screens::Matrix pose; };
+
 // Session-bound UI dimensions from the paired Frame, never remote VR handles.
 class ControlAttachments {
  public:
   ScreensGripRelay grip;
+  // The Bracers' dock points, kept until the Frame says otherwise (they change only with its fit).
+  std::vector<BracerSpot> spots;
   void update(const QJsonObject &o,const QString &session,qint64 revision,qint64 now){
     if(o.value("runtime_session_id").toString()!=session || !o.value("space_revision").isDouble() || o.value("space_revision").toDouble(-1)!=double(revision))throw std::runtime_error("Monitor attachment origin changed");
     const auto value=o.value("attachments");if(!value.isArray() || value.toArray().size()>2)throw std::runtime_error("Invalid attachment list");
@@ -46,6 +52,22 @@ class ControlAttachments {
     if(o.contains("panel") && (panel.size()!=2 || !panel.value("open").isBool() ||
         (!panel.value("screen").isNull() && (!panel.value("screen").isString() || !QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(panel.value("screen").toString()).hasMatch()))))throw std::runtime_error("Invalid monitor panel state");
     panelScreen=panel.value("open").toBool()?panel.value("screen").toString():QString();
+    if(o.contains("bracers")){
+      if(!o.value("bracers").isObject())throw std::runtime_error("Invalid Bracer dock points");
+      const auto sides=o.value("bracers").toObject();std::vector<BracerSpot> next;
+      for(auto it=sides.begin();it!=sides.end();++it){
+        if((it.key()!="left" && it.key()!="right") || !it.value().isArray() || it.value().toArray().size()>3)throw std::runtime_error("Invalid Bracer dock points");
+        for(const auto &v:it.value().toArray()){
+          const auto p=v.toObject();const auto pose=p.value("pose").toArray();const auto name=p.value("spot").toString();
+          if(!v.isObject() || p.size()!=3 || (name!="panel" && name!="outer" && name!="inner") || !p.value("base").isBool() || pose.size()!=12)
+            throw std::runtime_error("Invalid Bracer dock point");
+          BracerSpot spot{it.key(),name,p.value("base").toBool(),{}};
+          for(int i=0;i<12;++i){const double n=pose[i].toDouble(NAN);if(!std::isfinite(n) || std::abs(n)>2)throw std::runtime_error("Invalid Bracer dock point");spot.pose.m[i/4][i%4]=float(n);}
+          next.push_back(spot);
+        }
+      }
+      spots=next;
+    }
     attachments=clean;at=now;
     if(source.isEmpty())grip.invalidate();else grip.update(source.toStdString(),uint64_t(sequence),hands,now,int64_t(reference));
   }
@@ -58,6 +80,6 @@ class ControlAttachments {
     return out;
   }
   QString openPanel(qint64 now)const{return now>=at && now-at<=750?panelScreen:QString();}
-  void clear(){attachments={};at=0;panelScreen.clear();grip.clear();}
+  void clear(){attachments={};at=0;panelScreen.clear();grip.clear();}  // spots stay: they're in each hand's own space
  private:QJsonArray attachments;QString panelScreen;qint64 at=0;
 };

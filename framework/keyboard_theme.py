@@ -29,7 +29,7 @@ STYLES = ('glow', 'flat', 'outline', 'raised')
 # are the Highlight until chosen: as they were before they could be chosen).
 FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
 DEFAULTS = {'enabled': False, 'style': 'glow', 'roundness': 6, 'key_opacity': 100,
-            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75'}
+            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75', 'bracer_layout': ''}
 LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100)}
 
 
@@ -50,6 +50,8 @@ def validate_keyboard(keyboard):
         raise ValueError('Invalid FrameWork Keyboard switch')
     if keyboard.get('layout', '75') not in LAYOUTS:
         raise ValueError('Choose a keyboard layout')
+    if keyboard.get('bracer_layout', '') not in ('',) + LAYOUTS:
+        raise ValueError('Choose a keyboard layout for the Bracer')
     if keyboard.get('style', 'glow') not in STYLES:
         raise ValueError('Choose a keyboard style')
     for name, (low, high) in LIMITS.items():

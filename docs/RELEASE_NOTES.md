@@ -1,3 +1,33 @@
+# FrameWork v1.1.3-beta.10 (beta) · Dock points, a steadier Bracer, and monitor fixes
+
+- **The Bracer stays out while the keyboard is open.** Opening the keyboard from the Bracer used to
+  let the Bracer retract after a while, and retracting closed the keyboard. Now neither happens.
+- **The keyboard's bar shows.** FrameWork's keyboard opens in front of you, low and tilted up, so
+  its bar (pin, handle, Undock) appears under it and you can drag it.
+- **Dock points for the keyboard.** While you carry the keyboard, a dashed outline on your other
+  arm shows where it docks. **Fit → Keyboard** sets that spot (size, place, tilt) whether or not
+  it's docked, and the outline shows on the Bracer while it's unlocked.
+- **Layout on a Bracer.** **Customization → Keyboard → Layout on a Bracer** gives FrameWork's
+  keyboard its own layout while it's docked, or **Same** for your usual one.
+- **The Bracer's handle stays put.** The four-arrow handle no longer turns to face you as you move
+  - it's fixed to its rail, so it looks the same from every side.
+- **Dock points for monitors.** Hold a monitor and dashed outlines show where it can dock on your
+  arms: standing where the module panel opens, or lying along the outside or inside of the
+  forearm. Bring it near one or point at it - it lights up and buzzes - and let go.
+- **Docked monitors hold still while you move them.** Turning the arm a monitor is docked on no
+  longer swings it while you're holding it; it rides the arm again from where you let go.
+- **Undock goes back.** Undocking puts a monitor back where it stood in the room, at its old
+  size; docking it again puts it back at its last place and size on that Visor or arm.
+- **Opacity in VR.** A new button at the left of a monitor's header steps its opacity through
+  100, 80, 60 and 40%.
+- **No more black backs.** Monitors hide when you're behind them, and a new **Viewing Angle**
+  hides one when you're too far off to the side.
+- **Portrait virtual monitors.** A virtual monitor's **Orientation** can be Landscape or Portrait.
+  On Windows, portrait sizes come with this version's virtual display driver.
+- **Visor monitors on the Visor map.** The PC App's Visor map shows monitors docked on the Visor;
+  drag one to place it in your view.
+- Restart SteamVR on the PC once to load the monitor changes.
+
 # FrameWork v1.1.3-beta.9 (beta) · Drag the keyboard and monitors onto a Bracer
 
 - **Dock the keyboard by dragging it.** FrameWork's keyboard has a small bar under it: a pin, a

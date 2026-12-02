@@ -180,10 +180,33 @@ def panel_target(targets, screen_id, side):
     return target
 
 
+BRACER_SPOTS=('panel','outer','inner')
+
+
+def validate_bracer_spots(value):
+    """Where monitors can dock on each arm, from the Frame's Bracers: {'left'|'right': [{'spot',
+    'base', 'pose'}]}, each pose a 3x4 matrix (row-major) in that hand's controller space."""
+    if value is None:return {}
+    if not isinstance(value,dict) or set(value)-{'left','right'}:raise ValueError('Invalid Bracer dock points')
+    clean={}
+    for side,points in value.items():
+        if not isinstance(points,list) or not 1<=len(points)<=len(BRACER_SPOTS):raise ValueError('Invalid Bracer dock points')
+        names=set();clean[side]=[]
+        for point in points:
+            if (not isinstance(point,dict) or set(point)!={'spot','base','pose'} or point['spot'] not in BRACER_SPOTS or
+                    point['spot'] in names or type(point['base']) is not bool or not isinstance(point['pose'],list) or len(point['pose'])!=12 or
+                    any(not number(v,-2,2) for v in point['pose'])):
+                raise ValueError('Invalid Bracer dock point')
+            names.add(point['spot'])
+            clean[side].append({'spot':point['spot'],'base':point['base'],'pose':[round(float(v),4) for v in point['pose']]})
+    return clean
+
+
 def validate_attachments(value):
     required={'runtime_session_id','space_revision','attachments'}
-    if not isinstance(value,dict) or not required<=set(value) or set(value)-required-{'controller_input','panel'}:
+    if not isinstance(value,dict) or not required<=set(value) or set(value)-required-{'controller_input','panel','bracers'}:
         raise ValueError('Invalid monitor attachments')
+    if 'bracers' in value:value['bracers']=validate_bracer_spots(value['bracers'])
     if not isinstance(value['runtime_session_id'],str) or not re.fullmatch(r'[a-zA-Z0-9_-]{8,64}',value['runtime_session_id']):
         raise ValueError('Invalid monitor attachment session')
     if type(value['space_revision']) is not int or not 0<=value['space_revision']<=2**53:

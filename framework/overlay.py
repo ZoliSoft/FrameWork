@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 from .desktop_keys import decode as decode_desktop_keys, split_unfinished
+from .screen_docking import validate_bracer_spots
 from .visor import GAZE_STATES
 
 LOG = logging.getLogger('framework.overlay')
@@ -458,6 +459,8 @@ class OverlayWorker:
         self.bracer_slots = False
         self.bracer_secondary = None
         self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
+        # Where monitors can dock on each arm (hand space), passed to the PC's Monitors helper.
+        self.bracer_mounts = {}
         self.monitor_tracking = None
         self.monitor_tracking_at = 0.0
         # The headset resting (in SteamVR's standby: taken off a few seconds ago). The service's
@@ -628,6 +631,11 @@ class OverlayWorker:
                     if keyboard is not None:
                         keyboard.set_mode('desktop' if message.get('on') is True else 'text')
                     continue
+                if kind == 'keyboard_docked':
+                    keyboard = getattr(self.app, 'framework_keyboard', None)
+                    if keyboard is not None:
+                        keyboard.set_docked(message.get('on') is True)
+                    continue
                 if kind == 'monitor_snap':
                     asyncio.create_task(self._monitor_snap(message.get('arg')))
                     continue
@@ -666,6 +674,11 @@ class OverlayWorker:
                             self.bracer_secondary = status
                         else:
                             self.bracer = status
+                elif kind == 'bracer_mounts':
+                    try:
+                        self.bracer_mounts = validate_bracer_spots(message.get('spots'))
+                    except ValueError as exc:
+                        LOG.warning('Bracer dock points ignored: %s', exc)
                 elif kind == 'visor':
                     if 'armed' in message:
                         self.visor_armed = message.get('armed') is True

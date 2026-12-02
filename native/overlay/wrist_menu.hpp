@@ -125,6 +125,27 @@ class WristMenu {
     settings.keyboardMount = false; if (grab == Grab::Keyboard) cancelGrab();
     log("Bracer: keyboard undocked"); if (changed) changed();
   }
+  // Where a monitor can dock on this arm, in the hand's space, for the PC's Monitors helper
+  // (`bracers` in its controls): standing at the panel's place (`base`: the point is the middle of
+  // its bottom edge), or lying along the arm on its Outer (back of the hand) or Inner (palm) face.
+  QJsonArray monitorSpots() const {
+    QJsonArray out;
+    if (!settings.on) return out;
+    auto put = [&](const char *name, bool base, const vr::HmdMatrix34_t &m) {
+      QJsonArray pose;
+      for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) pose.append(std::round(double(m.m[r][c]) * 1e4) / 1e4);
+      out.append(QJsonObject{{"spot", name}, {"base", base}, {"pose", pose}});
+    };
+    put("panel", true, armPanel(panelFrame(), 0));
+    for (const auto &[name, order] : {std::pair<const char *, int>{"outer", 2}, {"inner", 6}}) {
+      const Frame f = spotFrame({settings.railFace(order), settings.bracerLength * .5f, 0});
+      // Its width along the arm, read from the wrist toward the elbow as the arm crosses the body.
+      const V3 x = settings.left ? f.down * -1.f : f.down, z = f.face, y = cross(z, x);
+      put(name, false, fromAxes(x, y, z, f.origin + f.face * .02f));
+    }
+    return out;
+  }
+  QString side() const { return settings.left ? "left" : "right"; }
   void keepKeyboard(bool on) { if (settings.keyboardKeep == on) return; settings.keyboardKeep = on; if (changed) changed(); }
   float keyboardShape() const { return keyboardAspect; }
   // The keyboard's height over its width, as last seen: its stand-in is drawn to it.
@@ -231,12 +252,7 @@ class WristMenu {
       liveNow = poseOk;
       if (poseOk || hidden) {
         poseOk = true;
-        wristPose = lastWrist; headPose = lastHead;
-        // The wearer's eyes and the world's up, in the controller's space: the handle turns to face them.
-        const vr::HmdMatrix34_t toHand=invertRigid(wristPose);
-        viewer=::apply(toHand,column(headPose,3));
-        viewerUp=unit(::apply(toHand,column(wristPose,3)+V3{0,1,0})-::apply(toHand,column(wristPose,3)));
-        haveViewer=true;
+        wristPose = lastWrist; headPose = head.bPoseIsValid ? head.mDeviceToAbsoluteTracking : lastHead;
         const V3 centre = ::apply(wristPose, column(offset, 3));
         const V3 face = unit(::apply(wristPose, column(offset, 3) + column(offset, 2)) - centre);
         const float facing = dot(face, unit(column(headPose, 3) - centre));
@@ -315,8 +331,9 @@ class WristMenu {
     // Retracting by itself, if chosen in Settings → Bracer: out of view (past the panel's reading
     // angle, or untracked) for 1.5 s; or, with no module open, nothing touched or pressed for
     // `retractAfter` seconds.
-    if (!expanded || grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear) sinceActive.restart();
-    if (!expanded || menuShow) sinceViewed.restart();
+    // A keyboard up counts as use: the Bracer never retracts (and takes the keyboard with it) under it.
+    if (!expanded || grab != Grab::None || holding != Hold::None || !wanted.isEmpty() || railNear || keyboardUp) sinceActive.restart();
+    if (!expanded || menuShow || keyboardUp) sinceViewed.restart();
     const bool canRetract=settings.frameworkButton && settings.locked && grab==Grab::None && holding==Hold::None;
     if(canRetract)retractIfIdle(sinceViewed.elapsed(),sinceActive.elapsed());
     // The rail follows the button out; it goes back in once the panel is down.
@@ -523,10 +540,10 @@ class WristMenu {
       if (hintShow) overlay->ShowOverlay(hint); else overlay->HideOverlay(hint);
       hintShown = hintShow;
     }
-    // Unlocked, with the keyboard on this arm: a stand-in where it opens, picked up as the panel
-    // is (hold the tip on it, or the laser). SteamVR's own keyboard can't be: while it shows,
-    // SteamVR keeps the controllers' places from other apps.
-    const bool standShow = stand != vr::k_ulOverlayHandleInvalid && settings.keyboardMount && poseOk && !hidden &&
+    // Unlocked: a stand-in where the keyboard sits on this arm (docked, or once docked here), picked
+    // up as the panel is (hold the tip on it, or the laser). SteamVR's own keyboard can't be: while
+    // it shows, SteamVR keeps the controllers' places from other apps.
+    const bool standShow = stand != vr::k_ulOverlayHandleInvalid && poseOk && !hidden &&
                            (arranging || grab == Grab::Keyboard) && !keyboardUp;
     standHover = false;
     if (standShow) {
@@ -657,21 +674,13 @@ class WristMenu {
   // Every module opens in the same place: from the FrameWork button, wherever the wearer has put
   // the panel (panelX..panelRoll), not beside whichever arm button opened it.
   Frame panelFrame()const{return spotFrame(settings.spot("framework"));}
-  // The four-arrow handle: standing out from its rail, turned to face the wearer (upright as the
-  // world is), so it shows from wherever the arm is held. Its Lock button and guide go with it.
+  // The four-arrow handle: standing out from its rail and fixed to it, so it looks the same from
+  // every view and turns only as the arm does. Its Lock button and guide go with it.
   Frame handleFrame()const{
     auto f=spotFrame({settings.handleRail(),settings.handleAlong*settings.bracerLength,0});
     f.origin=f.origin+f.face*(settings.handleOffset*settings.bracerScale);
-    if(haveViewer){
-      const V3 toward=viewer-f.origin;
-      if(length(toward)>.05f){
-        const V3 face=unit(toward),across=cross(viewerUp,face);
-        if(length(across)>.1f){f.face=face;f.across=unit(across);f.up=cross(f.face,f.across);}
-      }
-    }
     turnAxes(f.across,f.up,settings.handleRotation);return f;
   }
-  V3 viewer{},viewerUp{0,1,0};bool haveViewer=false;
   // Just off the cuff's face (as the arm's buttons are): in the face's own plane, the two fight
   // over which is in front and the button shows the cuff through it in dark bars.
   vr::HmdMatrix34_t buttonPose(const QString &name) const {
@@ -1247,7 +1256,7 @@ class WristMenu {
     const bool anyLaser = settings.on && (buttons || settings.panelInput != WristSettings::Touch);
     setLaser(grip, anyLaser, gripLaser);
     setLaser(lockButton, anyLaser, lockLaser);
-    setLaser(stand, settings.on && settings.keyboardMount && !settings.locked, standLaser);
+    setLaser(stand, settings.on && !settings.locked, standLaser);
   }
   void lock(vr::IVRSystem *system, vr::TrackedDeviceIndex_t by) {
     if(grab!=Grab::None)drop(system);

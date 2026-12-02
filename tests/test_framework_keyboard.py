@@ -305,9 +305,22 @@ class WatcherTest(unittest.TestCase):
         self.assertEqual(keyboard.wanted['mode'], 'desktop')
         keyboard.results = {('p', 'k'): {'active': False, 'error': 'Steam keyboard not found'}}
         self.assertEqual(keyboard.status(), {'wanted': True, 'active': False, 'error': 'Steam keyboard not found',
-                                             'mode': 'desktop'})
+                                             'mode': 'desktop', 'docked': False})
         keyboard.results = {('p', 'k'): {'active': True}}
         self.assertEqual(keyboard.status()['active'], True)
+
+    def test_docked_on_a_bracer_it_uses_the_bracer_layout(self):
+        keyboard = FrameworkKeyboard(list_pages=None)
+        conf = {'theme': 'ember', 'keyboard': {'takeover': True, 'layout': '1800', 'bracer_layout': '60'}}
+        keyboard.configure(conf, theme_colors(conf))
+        self.assertEqual(keyboard.wanted['layout_id'], '1800')
+        keyboard.set_docked(True)
+        self.assertEqual(keyboard.wanted['layout_id'], '60')
+        keyboard.set_docked(False)
+        self.assertEqual(keyboard.wanted['layout_id'], '1800')
+        same = {'theme': 'ember', 'keyboard': {'takeover': True, 'layout': '1800'}}
+        keyboard.configure(same, theme_colors(same)); keyboard.set_docked(True)
+        self.assertEqual(keyboard.wanted['layout_id'], '1800', 'Same: the base layout on the arm too')
 
     def test_a_page_that_did_not_take_is_tried_again(self):
         tab = {'type': 'page', 'id': 'kb', 'webSocketDebuggerUrl': 'ws://x/devtools/page/kb',

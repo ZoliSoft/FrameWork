@@ -68,10 +68,21 @@ int main(){
   physical["sample_id"]=3;physical["pc_clock_ms"]=3040;
   const QJsonObject pointer{{"known",true},{"grip",true},{"trigger_known",true},{"trigger",true},{"stick",QJsonArray{0.2,-0.7}},{"ui_distance",1.4}};
   physical["hands"]=QJsonObject{{"left",unknown},{"right",pointer}};request["controller_input"]=physical;
+  // The Bracers' dock points: kept as sent (in each hand's space), and only well-formed ones.
+  {QJsonArray pose;for(int i=0;i<12;++i)pose.append(i%5==0?1.0:i==7?0.2:0.0);
+    request["bracers"]=QJsonObject{{"left",QJsonArray{QJsonObject{{"spot","panel"},{"base",true},{"pose",pose}},
+      QJsonObject{{"spot","outer"},{"base",false},{"pose",pose}}}}};
+    attachments.update(request,"test-session",2,3035);
+    assert(attachments.spots.size()==2 && attachments.spots[0].side=="left" && attachments.spots[0].base && std::abs(attachments.spots[0].pose.m[1][3]-0.2f)<1e-6f);
+    auto bad=pose;bad[3]=5;request["bracers"]=QJsonObject{{"right",QJsonArray{QJsonObject{{"spot","panel"},{"base",true},{"pose",bad}}}}};rejected=false;
+    try{attachments.update(request,"test-session",2,3036);}catch(...){rejected=true;}assert(rejected && attachments.spots.size()==2);
+    request.remove("bracers");attachments.clear();assert(attachments.spots.size()==2);}
   attachments.update(request,"test-session",2,3040);const auto input=attachments.grip.read(1,3050);
   assert(input.grip && input.triggerKnown && input.trigger && input.stickKnown && std::abs(input.uiDistance-1.4)<0.001f);
   auto hit=[](float metres,bool locked=false){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked);};
   assert(hit(-0.13f)==8 && hit(0)==0 && hit(0.63f)==9 && hit(0.5f)==-1 && hit(0.63f,true)==9 && hit(-0.13f,true)==-1);
+  // Opacity, beside the eye, locked or not.
+  assert(hit(-monitor_controls::opacityOffset)==12 && hit(-monitor_controls::opacityOffset,true)==12 && monitor_controls::headerPart(12));
   // Docked: Undock beside the lock, locked or not; never on a monitor in the room.
   auto docked=[](float metres,bool locked){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked,true);};
   assert(docked(monitor_controls::undockOffset,false)==11 && docked(monitor_controls::undockOffset,true)==11 && hit(monitor_controls::undockOffset)==-1);

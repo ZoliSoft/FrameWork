@@ -77,6 +77,10 @@ inline Canvas grip(bool locked=false,bool carried=false) {
     return std::min(std::abs(std::hypot(x,y)-1.f)*15-2.f,std::hypot(u-eye,v-64)-4.f);});
   // New controls share this persistent header texture.
   auto px=[](float metres){return monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0));};
+  // Opacity (steps through 100, 80, 60 and 40%): a ring, half filled.
+  {const float x=px(-monitor_controls::opacityOffset);
+    c.shape([x](float u,float v){const float r=std::hypot(u-x,v-64);
+      return std::min(std::abs(r-22.f)-3.f,std::max(r-22.f,u-x));});}
   if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
   // Carried (docked on the Visor or a Bracer): Undock, beside the lock - an arrow up and away
   // from a base line.
@@ -215,7 +219,7 @@ class ScreensChrome {
     auto add=[&](float x,float half){vr::VROverlayIntersectionMaskPrimitive_t m{};m.m_nPrimitiveType=vr::OverlayIntersectionPrimitiveType_Rectangle;
       const float scale=monitor_controls::headerPixelsWidth/monitor_controls::width(0);
       m.m_Primitive.m_Rectangle={(0.5f+x/monitor_controls::width(0))*monitor_controls::headerPixelsWidth-half*scale,20,2*half*scale,88};masks.push_back(m);};
-    add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);
+    add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);add(-monitor_controls::opacityOffset,0.05f);
     if(drawnCarried)add(monitor_controls::undockOffset,0.045f);
     if(!locked){add(0,0.055f);add(-0.13f,0.045f);add(-monitor_controls::lockOffset,0.06f);add(monitor_controls::lockOffset+0.12f,0.06f);}
     overlay->SetOverlayIntersectionMask(handles[0],masks.data(),uint32_t(masks.size()));
@@ -234,7 +238,7 @@ class ScreensChrome {
       const bool framework=local>0.5f,add=std::abs(local+0.13f)<0.05f;
       const float t=std::clamp(float(y)/canvas.h,0.f,1.f);
       for(int channel=0;channel<3;++channel){const int shift=16-8*channel;
-        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f) || (headerHighlight==11 && std::abs(local-monitor_controls::undockOffset)<0.045f))?activeColor:restColor)>>shift)&255;
+        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f) || (headerHighlight==12 && std::abs(local+monitor_controls::opacityOffset)<0.05f) || (headerHighlight==11 && std::abs(local-monitor_controls::undockOffset)<0.045f))?activeColor:restColor)>>shift)&255;
         pixels[pixel+channel]=uint8_t(std::lround(pixels[pixel+channel]*color/255));}
     }
     // The explicit intersection mask supplies the button hit areas. Keep the
