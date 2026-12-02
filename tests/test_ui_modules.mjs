@@ -208,17 +208,8 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     button('Unlink Monitor').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'unlink',screen:'monitor-0'}]);
     assert.ok(find(panel,el=>el.textContent==='Trigger to click · joystick to scroll.'));
-    control('Attach Panel: Right').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,'monitor-0');
-    assert.ok(button('Undock from Monitor'));
-    control('Attach Command Bar: Left').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar_screen,'monitor-0');
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'left');
-    control('Attach Panel above: Center').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].side,'top-center');
-    button('Undock from Monitor').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,null);
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'free');
+    // Docking to a monitor is done in the headset, by dragging the Panel or Bar onto it: no Docking group here.
+    assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'));
     const removedBefore=calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length;
     // The list's trash can, with a second tap to confirm.
     assert.match(find(panel,el=>String(el.className).includes('fw-monitor-row')).textContent,/^Monitor 11920 × 1080 · Auto, 30 FPS in VR/);
@@ -300,7 +291,7 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   assert.deepEqual(last(),['screens_action',{action:'unlink',screen:'monitor-0'}]);
   assert.equal(control('Lock placement'),undefined);
   assert.equal(button('Lock All'),undefined,'placement locks are for VR');
-  assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking needs the Frame');
+  assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking is done in the headset');
   // Choosing another line opens its settings: a virtual monitor's sizes are FrameWork's.
   control('Virtual Monitor 1, 2560 × 1440 · Auto, 30 FPS in VR · hidden').fire('click');await flush();
   assert.ok(find(panel,el=>el.dataset?.fwGroup==='Virtual Monitor 1'));

@@ -333,7 +333,7 @@
     const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
     return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
   }
-  let captureTimerElement=null;
+  let captureTimerElement=null,captureCopyElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
   function setCaptureParts(parts){return request('set_capture_parts',{parts});}
@@ -342,7 +342,7 @@
     const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
-    captureTimerElement=null;
+    captureTimerElement=null;captureCopyElement=null;
     leadGroup('Capture',()=>{
       switchSetting('Recording Capture',parts.record,record=>setCaptureParts({record}),{aria:'Enable Recording Capture',icon:'record'});
       switchSetting('Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),{aria:'Enable Screenshot Capture',icon:'camera'});
@@ -360,8 +360,8 @@
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
       const copy=state.copy||{};
-      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
-        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      if(rec.to_pc&&(copy.sending||copy.error)){const line=node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted');block(line);if(copy.sending)captureCopyElement=line;}
       setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
       setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
       setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),

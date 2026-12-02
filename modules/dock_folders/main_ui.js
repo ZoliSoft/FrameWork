@@ -82,7 +82,9 @@
   #framework-main .fw-set-grid .fw-set.fw-arrange-before{box-shadow:inset 3px 0 0 var(--fw-accent)}
   #framework-main .fw-set-grid .fw-set.fw-arrange-after{box-shadow:inset -3px 0 0 var(--fw-accent)}
   #framework-main .fw-group-lock{margin-left:auto;align-self:center}
-  #framework-main .fw-group-lock .fw-symbol-button{width:30px;height:30px;min-width:30px;min-height:30px}
+  #framework-main .fw-group-lock .fw-symbol-button{width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
+  /* The octagon is the button: drawn to its edges, never past them into the group below. */
+  #framework-main .fw-group-lock .fw-symbol-button .fw-symbol{width:100%;height:100%}
   #framework-main .fw-subhead{margin:10px 4px 4px;font-size:11.5px;font-weight:700;color:var(--fw-muted,#9fb1c6);
     letter-spacing:.04em;text-transform:uppercase}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
@@ -278,6 +280,8 @@
     height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
   #framework-main .fw-state .fw-symbol path:last-child,#framework-main .fw-state .fw-symbol circle{stroke:var(--fw-inactive)}
   #framework-main .fw-state.fw-on .fw-symbol path:last-child,#framework-main .fw-state.fw-on .fw-symbol circle{stroke:var(--fw-accent);filter:drop-shadow(0 0 4px var(--fw-accent))}
+  /* The primary monitor's star is filled in, so choosing it shows on the star itself. */
+  #framework-main .fw-monitor-star.fw-on .fw-symbol path:last-child{fill:var(--fw-accent)}
   #framework-main .fw-symbol{width:var(--fw-action-icon);height:var(--fw-action-icon);display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
@@ -2555,14 +2559,38 @@
     return location === PANEL ? (dock().root_members || []) :
       (folders().find(f => f.id === location)?.members || []);
   }
+  // The state without what changes while FrameWork is simply in use: a recording's seconds and its
+  // copy's progress, where the eyes are, and the Bracers' tracking (outside the Bracer view, the one
+  // page that draws it). Counted as changes, they rebuilt the open page every second or so while
+  // recording or wearing the headset, swapping out what the pointer was over: the stutter. The
+  // recording clock, copy progress and Look line are kept up to date in place (liveLines).
+  function stateShape(state) {
+    const capture = state.capture && {...state.capture, seconds:0,
+      copy:state.capture.copy && {...state.capture.copy, progress:0}};
+    const visor = state.visor && {...state.visor, gaze:''};
+    const live = state.panel_state;
+    const panelState = live && page !== 'bracer' ? {...live, bracer:null, bracerSecondary:null} : live;
+    return {...state, capture, visor, panel_state:panelState};
+  }
+  function liveLines() {
+    const copy = captureState().copy || {};
+    if (captureCopyElement?.isConnected && copy.sending)
+      captureCopyElement.textContent = `Copying ${copy.sending} to the PC… ${Math.round((copy.progress || 0) * 100)}%`;
+    if (visorGazeElement?.isConnected) {
+      const gaze = visorGazeElement.dataset.fwLooks === 'true' ? (snapshot?.visor?.gaze || 'waiting') : 'off';
+      visorGazeElement.textContent = VISOR_GAZE[gaze] || '';
+      visorGazeElement.className = gaze === 'unavailable' ? 'fw-error' : 'fw-muted';
+    }
+  }
   function receiveState(state, force = false) {
     if (!state?.config?.modules?.dock_folders) return;
     // The same state again (a refresh, or a push for something this page does not show)
     // leaves the panel as it is.
     const native = window.frameworkPanel;
-    const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
+    const changed = replyChanged('state', [stateShape(state), native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    if (!changed) liveLines();
     const controls = state.config.modules.controls;
     if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
       controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
@@ -3605,13 +3633,6 @@
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
     screensStatus={...screensStatus,...reply.value};error='';render();
   }
-  async function monitorDock(change) {
-    if(screensBusy)return;screensBusy=true;
-    const dock={screen:null,side:'right',bar:'across',...(screensStatus?.dock||(desktopControls?snapshot?.config?.modules?.screens?.dock:null)),...change};
-    const reply=await call('screens_dock',dock);screensBusy=false;
-    if(!reply.ok){setError(reply.error||'Monitor docking failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
-  }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
   function renderAccessibility() {
     block(node('p','Desktop tools stay on this wrist rail. Turn your wrist back to return to your modules.','fw-muted'));
@@ -3948,9 +3969,6 @@
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
         live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
-    // Docking is the Frame's: the PC app answers the rest itself and reads it from the Frame's settings.
-    const dockSaved=screensStatus.dock||(desktopControls&&!frameOffline&&snapshot?.config?{screen:null,side:'right',bar:'across',...snapshot.config.modules?.screens?.dock}:null);
-    const docked=dockSaved||{screen:null,side:'right',bar:'across'};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
     const waiting=closed?Math.max(0,away.virtual_waiting??((conf.virtual_count||0)-savedVirtual)):0;   // made when SteamVR starts
@@ -4079,26 +4097,6 @@
       if(item.error)block(node('p',item.error,'fw-error'));
       if(connected)block(node('p',live.input?.desktop_control?'Trigger to click · joystick to scroll.':windows?'Desktop control starts with the monitor’s capture.':
         'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
-    });
-    if(saved&&dockSaved)group('Docking',()=>{
-      block(node('p','Drag the Panel or Command Bar toward a monitor or Steam Dashboard. Release when the docking outline appears. The Panel also docks at either side.','fw-muted'));
-      const unavailable=screensBusy||!(connected?item.visible:saved.visible);
-      setting('Panel',segmented('Attach Panel',[['left','Left','Attach Panel: Left'],['right','Right','Attach Panel: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      setting('Panel above',segmented('Attach Panel above',[['top-left','Left','Attach Panel above: Left'],['top-center','Center','Attach Panel above: Center'],['top-right','Right','Attach Panel above: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      const barScreen=['left','center','right','across'].includes(docked.bar)?(docked.bar_screen||docked.screen):null;
-      setting('Command Bar',segmented('Attach Command Bar',[['left','Left','Attach Command Bar: Left'],['center','Center','Attach Command Bar: Center'],['right','Right','Attach Command Bar: Right']],
-        barScreen===saved.id?docked.bar:'',bar=>monitorDock({bar_screen:saved.id,bar}),unavailable,true),'',{stack:true});
-      if(docked.screen===saved.id || barScreen===saved.id)actions(
-        action('Undock from Monitor',()=>monitorDock({screen:docked.screen===saved.id?null:docked.screen,
-          bar_screen:barScreen===saved.id?null:docked.bar_screen,bar:barScreen===saved.id?'free':docked.bar}),'',screensBusy));
-      if(screensStatus.dock_status?.reason)
-        block(node('p',screensStatus.dock_status.reason,'fw-muted'));
     });
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
@@ -4453,7 +4451,7 @@
     const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
     return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
   }
-  let captureTimerElement=null;
+  let captureTimerElement=null,captureCopyElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
   function setCaptureParts(parts){return request('set_capture_parts',{parts});}
@@ -4462,7 +4460,7 @@
     const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
-    captureTimerElement=null;
+    captureTimerElement=null;captureCopyElement=null;
     leadGroup('Capture',()=>{
       switchSetting('Recording Capture',parts.record,record=>setCaptureParts({record}),{aria:'Enable Recording Capture',icon:'record'});
       switchSetting('Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),{aria:'Enable Screenshot Capture',icon:'camera'});
@@ -4480,8 +4478,8 @@
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
       const copy=state.copy||{};
-      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
-        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      if(rec.to_pc&&(copy.sending||copy.error)){const line=node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted');block(line);if(copy.sending)captureCopyElement=line;}
       setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
       setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
       setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),
@@ -5659,6 +5657,7 @@
       .filter(Boolean).join(' · ');
   }
   // The eye tracking's state for Look modules (the native panel's report).
+  let visorGazeElement = null;   // the Look line, kept current in place (liveLines)
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
     waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
@@ -5734,7 +5733,10 @@
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     if (section === 'behavior') group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
-      block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      // Kept up to date in place as the eyes move (liveLines): the gaze is not a reason to redraw.
+      visorGazeElement = node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted');
+      visorGazeElement.dataset.fwLooks = String(looks);
+      block(visorGazeElement);
       // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
       const progress = visor.calibration, fitted = !!look.calibration, running = progress?.state === 'running';
       const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',

@@ -256,6 +256,12 @@ class FrameViewMixin:
         if self.preview_view:
             return
         self.preview_view = QWebEngineView(self.preview_surface)
+        # Laid out in its surface, so it is always exactly the surface's size: resized only with the
+        # window, it kept an older, taller size when the tab rows changed, and the surface cut off
+        # its bottom (the rail's Settings button).
+        fill = self.preview_surface.layout() or QVBoxLayout(self.preview_surface)
+        fill.setContentsMargins(0, 0, 0, 0)
+        fill.addWidget(self.preview_view)
         self.preview_view.page().setBackgroundColor(QColor(self.colors['surface']))
         channel = QWebChannel(self.preview_view.page())
         self.preview_bridge = FrameBridge(self, self.preview_view)

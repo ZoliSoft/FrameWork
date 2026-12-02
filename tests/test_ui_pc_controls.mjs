@@ -599,3 +599,53 @@ test('PC app Modules tab: each module with its own switch, kept open while it is
   assert.deepEqual(tabs.map(e=>[e.textContent,e.getAttribute('aria-selected')]),[['Recording','true']],'one part on: its tab, open');
   assert.ok(byLabel('Recording folder'));
 });
+
+test('a page is not rebuilt for what changes while FrameWork is simply in use', async () => {
+  // Recording seconds, copy progress, where the eyes are and the Bracers' tracking change every
+  // second or so while recording or wearing the headset. They rebuilt the open page each time,
+  // swapping what the pointer was over (the stutter reported after v1.1.3-beta.5).
+  const head = new Element('head'), body = new Element('body');
+  const document = {head, body, documentElement:new Element('html'), createElement:tag => new Element(tag), visibilityState:'visible',
+    createElementNS:(_, tag) => new Element(tag), addEventListener() {}, removeEventListener() {}};
+  const base = () => ({config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},
+      capture:{enabled:true,recording:{to_pc:true}}}},
+    themes:[], candidates:[], visor:{enabled:true, gaze:'tracking', items:{clock:{on:true,place:'top-right',show:'look',opacity:90}}},
+    capture:{recording:true, since:1000, seconds:5, copy:{sending:'a.mp4', progress:.1, error:''}},
+    panel_state:{available:true, bracer:{on:true,tracked:true,open:false,module:''}}});
+  const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:'controls', frameworkCall(raw) {
+    const req = JSON.parse(raw);
+    const value = req.action === 'controls_status' ? {settings:{screenshots:{folder:'',to_steam:true,to_pc:false}},status:{}} : base();
+    queueMicrotask(() => window.FrameWorkUI.receive(req.id, {ok:true, value}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval() {}, setTimeout:() => 1, clearTimeout() {}, Date, Math, Promise, JSON});
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.receiveState(base()); await flush();
+  const panel = body.children.find(e => e.id === 'framework-main');
+  const content = () => find(panel, e => e.className?.split?.(' ').includes('fw-content'));
+  window.FrameWorkUI.openPage('capture'); await flush(); await flush();
+  const drawn = content();
+  assert.match(panel.textContent, /Copying a\.mp4 to the PC… 10%/);
+  for (let i = 0; i < 4; i++) {
+    const next = base();
+    next.capture.seconds = 6 + i; next.capture.copy.progress = .2 + i * .2;
+    next.visor.gaze = i % 2 ? 'tracking' : 'waiting'; next.panel_state.bracer.tracked = i % 2 === 1;
+    window.FrameWorkUI.receiveState(next); await flush();
+  }
+  assert.equal(content(), drawn, 'the Capture page stays as drawn');
+  assert.match(panel.textContent, /Copying a\.mp4 to the PC… 80%/, 'its copy progress kept up to date in place');
+  // A real change still redraws: the recording stops.
+  const stopped = base(); stopped.capture.recording = false;
+  window.FrameWorkUI.receiveState(stopped); await flush();
+  assert.notEqual(content(), drawn);
+  // The Visor's Look line follows the eyes in place.
+  window.FrameWorkUI.setView('visor'); await flush(); await flush();
+  openTab(panel, 'visor:behavior'); await flush();
+  const look = content(), line = () => find(panel, e => e.tag === 'p' && e.dataset?.fwLooks === 'true');
+  assert.ok(line(), 'the Look line');
+  const waiting = base(); waiting.capture.recording = false; waiting.visor.gaze = 'waiting';
+  window.FrameWorkUI.receiveState({...waiting, visor:{...waiting.visor, gaze:'tracking'}}); await flush();
+  const tracking = line().textContent;
+  window.FrameWorkUI.receiveState(waiting); await flush();
+  assert.equal(content(), look, 'the Visor page stays as drawn');
+  assert.notEqual(line().textContent, tracking, 'its Look line follows the eyes');
+  window.FrameWorkUI.dispose();
+});

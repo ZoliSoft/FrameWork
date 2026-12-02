@@ -198,6 +198,7 @@
       .filter(Boolean).join(' · ');
   }
   // The eye tracking's state for Look modules (the native panel's report).
+  let visorGazeElement = null;   // the Look line, kept current in place (liveLines)
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
     waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
@@ -273,7 +274,10 @@
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     if (section === 'behavior') group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
-      block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      // Kept up to date in place as the eyes move (liveLines): the gaze is not a reason to redraw.
+      visorGazeElement = node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted');
+      visorGazeElement.dataset.fwLooks = String(looks);
+      block(visorGazeElement);
       // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
       const progress = visor.calibration, fitted = !!look.calibration, running = progress?.state === 'running';
       const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',

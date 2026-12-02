@@ -1,3 +1,19 @@
+# FrameWork v1.1.3-beta.6 (beta) · No more pointer stutter, polish before release
+
+- **The pointer doesn't stutter any more.** While you recorded, copied a recording to the PC or
+  wore the headset, the open page was rebuilt every second or so - in the headset's Panel and in
+  the PC App alike - because the recording's seconds, the copy's progress, where your eyes were
+  and whether a controller was tracked all counted as changes. Whatever the pointer was over got
+  swapped out under it. Pages now stay as drawn: the recording clock, the copy percentage and
+  the Visor's Look line update in place, and the Bracer view alone redraws for tracking.
+- **The VR Preview shows the whole rail.** Its bottom was cut off under the Settings button when
+  the tab rows changed height; the preview now always fits its frame.
+- **Locks fit their buttons.** The lock beside Modules (and Command Bar Items) is drawn to the
+  edges of its button, not past them onto the list below.
+- **The primary monitor's star fills in**, so choosing it shows on the star itself.
+- **Monitors has no Docking section.** You dock the Panel and Command Bar to a monitor in the
+  headset, by dragging them onto it.
+
 # FrameWork v1.1.3-beta.5 (beta) · Bracer preview keeps Top on top, plainer Hide while Recording
 
 - **The PC's Bracer preview marks the rail you're actually looking at.** Turn the model over and the

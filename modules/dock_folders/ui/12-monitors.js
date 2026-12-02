@@ -76,13 +76,6 @@
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
     screensStatus={...screensStatus,...reply.value};error='';render();
   }
-  async function monitorDock(change) {
-    if(screensBusy)return;screensBusy=true;
-    const dock={screen:null,side:'right',bar:'across',...(screensStatus?.dock||(desktopControls?snapshot?.config?.modules?.screens?.dock:null)),...change};
-    const reply=await call('screens_dock',dock);screensBusy=false;
-    if(!reply.ok){setError(reply.error||'Monitor docking failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
-  }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
   function renderAccessibility() {
     block(node('p','Desktop tools stay on this wrist rail. Turn your wrist back to return to your modules.','fw-muted'));
@@ -419,9 +412,6 @@
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
         live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
-    // Docking is the Frame's: the PC app answers the rest itself and reads it from the Frame's settings.
-    const dockSaved=screensStatus.dock||(desktopControls&&!frameOffline&&snapshot?.config?{screen:null,side:'right',bar:'across',...snapshot.config.modules?.screens?.dock}:null);
-    const docked=dockSaved||{screen:null,side:'right',bar:'across'};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
     const waiting=closed?Math.max(0,away.virtual_waiting??((conf.virtual_count||0)-savedVirtual)):0;   // made when SteamVR starts
@@ -550,26 +540,6 @@
       if(item.error)block(node('p',item.error,'fw-error'));
       if(connected)block(node('p',live.input?.desktop_control?'Trigger to click · joystick to scroll.':windows?'Desktop control starts with the monitor’s capture.':
         'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
-    });
-    if(saved&&dockSaved)group('Docking',()=>{
-      block(node('p','Drag the Panel or Command Bar toward a monitor or Steam Dashboard. Release when the docking outline appears. The Panel also docks at either side.','fw-muted'));
-      const unavailable=screensBusy||!(connected?item.visible:saved.visible);
-      setting('Panel',segmented('Attach Panel',[['left','Left','Attach Panel: Left'],['right','Right','Attach Panel: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      setting('Panel above',segmented('Attach Panel above',[['top-left','Left','Attach Panel above: Left'],['top-center','Center','Attach Panel above: Center'],['top-right','Right','Attach Panel above: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      const barScreen=['left','center','right','across'].includes(docked.bar)?(docked.bar_screen||docked.screen):null;
-      setting('Command Bar',segmented('Attach Command Bar',[['left','Left','Attach Command Bar: Left'],['center','Center','Attach Command Bar: Center'],['right','Right','Attach Command Bar: Right']],
-        barScreen===saved.id?docked.bar:'',bar=>monitorDock({bar_screen:saved.id,bar}),unavailable,true),'',{stack:true});
-      if(docked.screen===saved.id || barScreen===saved.id)actions(
-        action('Undock from Monitor',()=>monitorDock({screen:docked.screen===saved.id?null:docked.screen,
-          bar_screen:barScreen===saved.id?null:docked.bar_screen,bar:barScreen===saved.id?'free':docked.bar}),'',screensBusy));
-      if(screensStatus.dock_status?.reason)
-        block(node('p',screensStatus.dock_status.reason,'fw-muted'));
     });
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
