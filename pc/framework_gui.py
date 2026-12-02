@@ -26,7 +26,7 @@ from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
 from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
-                           TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
+                           TAB_MODULES, TAB_UPDATES, TAB_UTILITIES)
 from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
@@ -80,6 +80,13 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_content_root = settings['frame_content_root']
         self.pc_content_folders = settings['pc_content_folders']
         self.frame_content_folders = settings['frame_content_folders']
+        # This PC's content folders are there from the start (Recordings, Screenshots and the rest),
+        # not only once something is first saved into them.
+        for folder in self.pc_content_folders.values():
+            try:
+                Path(folder).expanduser().mkdir(mode=0o700, parents=True, exist_ok=True)
+            except OSError:
+                pass
         self.card_order = settings['card_order']
         self.card_sizes = settings['card_sizes']
         self.card_rows = settings['card_rows']
@@ -270,9 +277,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.preview_handle.hide()
         self._paint_preview_handle()
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
-        self.tweaks_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
-                 TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
+                 TAB_MODULES: self._modules_page(), TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
                  TAB_ABOUT: self._about_page()}
         # In the user's order; dragging a tab moves it, and the order is kept for the next start.
         self.tab_pages = {}
@@ -422,7 +428,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         grid.addWidget(start, 0, 0)
         grid.addWidget(end, 0, 2)
-        self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar())
+        self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar(), self.module_switch)
         grid.addWidget(self.subtabs, 1, 1)
         return rail
 
@@ -446,7 +452,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
     def _tab_changed(self, _index):
         tab = self._current_tab()
         self.tab_actions.setCurrentIndex(1 if tab == TAB_DASHBOARD else 2 if tab in SHARED_PAGE_TABS else 0)
-        self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2}.get(tab, 0))
+        self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2, TAB_MODULES: 3}.get(tab, 0))
         self._place_preview_handle()
         if tab == TAB_DASHBOARD and self.isVisible():
             self.refresh_dashboard_widgets()

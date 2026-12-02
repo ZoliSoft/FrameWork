@@ -95,7 +95,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
             await self.app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': module, 'enabled': False}})
         status = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
         self.assertEqual(set(status), {'battery', 'radios', 'tray', 'stream_links', 'stream', 'wifi_signal', 'audio',
-                                       'microphone', 'notifications', 'clock', 'items'},
+                                       'microphone', 'notifications', 'clock', 'items', 'pc_stuck'},
                          'controls for turned-off modules are not shown')
 
     async def test_items_can_be_switched_off_one_by_one(self):

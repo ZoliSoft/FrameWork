@@ -1,3 +1,41 @@
+# FrameWork v1.1.3-beta.2 (beta) · Modules in the PC App, Capture tabs, no room in recordings
+
+- **Block Passthrough means blocked.** With **Block Passthrough while Recording** on, passthrough
+  can't come on at all until you stop: the passthrough button, knocks, taps, the Command Bar and
+  SteamVR's own Room View button are all refused, so nothing flips it on and then off again. The
+  recording also holds its newest frames for a moment, so if the room ever shows, those frames are
+  blacked out before they're written. With the switch off, passthrough works normally while you
+  record.
+- **FrameWork Keyboard types the right thing.** Delete, End, Home, Num Lock and the other editing
+  keys used to type junk like `[3~` (and Delete closed the keyboard). Games and apps only take
+  characters and arrows from a headset keyboard, so the keys that can't be sent there do nothing.
+  In Steam's own text boxes (the library search, chat, the browser) Delete, Home, End, Page Up and
+  Down, Shift and Ctrl selection, and Ctrl+A, Z, Y, C and X really edit. Num Lock now switches the
+  numpad between numbers and arrows.
+- **No more big black box behind the keyboard.** The background is now a panel that fits snugly
+  around the keys. **Background Opacity** at 0% makes it fully clear.
+- **Capture has Recording and Screenshots tabs.** Capture's one switch is now two:
+  **Recording Capture** and **Screenshot Capture**, each with its own tab. With only one on, its tab
+  is open straight away. Turning Recording off also stops a recording that's running.
+- **Hide while Recording.** "Leave Out" is now **Hide while Recording**, and each switch says
+  "Enable to hide this feature while recording."
+- **Recordings folder on the PC.** The PC App now makes the **Recordings** folder in FrameWork's
+  folder (beside Screenshots) and lists it under **Settings → PC App → Folders**.
+- **Look zones are even.** A module's look zone now reaches out the same on every side. Dragging any
+  side on the Visor map sets all four, and zones saved lopsided (the clock's was) are evened out to
+  their widest side.
+- **Modules tab in the PC App.** The PC App's Tweaks tab is now **Modules**: Apps, Cooling,
+  Diagnostics, Devices, Controls, Customization and Capture, each the same page as in the headset
+  and each with its own on/off switch at the top. Set up folders, fan profiles, Controls,
+  Customization and Capture with the Frame away or not streaming; the changes are kept on the PC
+  and sent when it's back. Diagnostics and Devices need the Frame there, since they're live.
+- **Tweaks is gone; its settings moved.** **Send tracking over OSC**, **SteamVR Compatibility** and
+  **Desktop Capture** are in **Settings → General**. VRChat's OSC address is in **Controls →
+  Preferences**, next to the mute action that uses it. A Bracer button that opened Tweaks now opens
+  Settings, and Settings gets the attention mark when the PC Desktop capture is stuck.
+- **Fix:** Capture's Screenshots settings sometimes stayed on "Reading screenshot settings…" until
+  Controls had been opened.
+
 # FrameWork v1.1.3-beta.1 (beta) · Recording card, quick Stop, arrange the Bar
 
 - **Recording card on the Visor.** While you record, a card shows a red dot and how long it's been

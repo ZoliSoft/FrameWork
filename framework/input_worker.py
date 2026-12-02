@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import audio, controls, vrsettings
 from .overlay import steamvr_running
+from .recorder import capture_parts
 from .visor import visor_settings
 
 LOG = logging.getLogger('framework.controls')
@@ -27,6 +28,7 @@ CHECK_SECONDS = 3.0
 QUICK_EXIT = 10.0      # a helper that ends this soon after starting...
 RETRY_AFTER = 30.0     # ...is started again only after this long
 ROOM_VIEW_CONFIRM = 1.2
+BLOCKED_WHILE_RECORDING = 'Passthrough stays off while recording (Block Passthrough)'
 # The helper's calibration (native/gestures.hpp Calibrator) and check (its trial).
 CALIBRATION_KNOCKS, CALIBRATION_GET_READY, CALIBRATION_SECONDS, CALIBRATION_CHECK_SECONDS = 10, 3.0, 90, 30
 
@@ -357,6 +359,8 @@ class InputWorker:
             await asyncio.to_thread(audio.set_muted, not status['muted'], target=audio.SOURCE)
             return 'unmuted' if status['muted'] else 'muted'
         if action == 'screenshot':
+            if not capture_parts(self.app.store.state['modules'].get('capture'))['screenshots']:
+                raise ValueError('Screenshots are switched off in Capture')
             folder = os.path.expanduser(self.app.screenshot_folder())
             await asyncio.to_thread(os.makedirs, folder, 0o755, True)
             path = await self.helper('screenshot', urllib.parse.quote(folder, safe=''),
@@ -481,6 +485,9 @@ class InputWorker:
             word = 'on' if want else 'off'
             if want == before:
                 return word
+            recorder = getattr(self.app, 'recorder', None)
+            if want and recorder is not None and recorder.blocks_room():
+                raise ValueError(BLOCKED_WHILE_RECORDING)
             self.room_view_changed.clear()
             try:
                 await self.set_room_view(want)

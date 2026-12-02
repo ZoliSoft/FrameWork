@@ -467,7 +467,7 @@
       streaming:() => streamButton(status),
       // Capture's record button: lit (a stop square) while recording.
       record:() => {
-        if (!captureEnabled()) return null;
+        if (!recordingEnabled()) return null;
         const recording = !preview && !!captureState().recording;
         const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
           'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
@@ -482,7 +482,7 @@
       if (made) strip.appendChild(made);
     }
     if (!preview && status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage(captureEnabled() ? 'capture' : 'tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; showTab('manage', 'general'); openPage('manage'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));

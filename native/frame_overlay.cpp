@@ -1498,7 +1498,7 @@ int main(int argc, char **argv) {
         HeadsetRecorder::Settings wanted;
         wanted.fps=object.value("fps").toInt(30);wanted.width=object.value("width").toInt(1920);
         wanted.height=object.value("height").toInt(1056);wanted.fifo=object.value("fifo").toString().toStdString();
-        wanted.blank=object.value("blank").toBool(false);
+        wanted.blank=object.value("blank").toBool(false);wanted.delay=object.value("delay").toInt(0);
         const bool started=recorder.start(uploader.vulkanInstance(),uploader.vulkanPhysical(),wanted);
         recordingReported=-1;
         if(!started)sendLine(QJsonObject{{"type","capture_state"},{"running",false},{"frames",0},

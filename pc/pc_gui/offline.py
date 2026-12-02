@@ -13,6 +13,8 @@ import uuid
 from pathlib import Path
 from PySide6.QtCore import QObject
 import controls
+import cooling
+import panel_edits
 from release_files import version_tuple
 from customization import delete_theme, reset_theme, save_theme, theme_catalog
 from vrsettings import FRAME_SETTINGS
@@ -38,6 +40,22 @@ MERGED = {'set_panel_gaps': ('dock_gap', 'bar_gap'), 'set_panel_sides': ('dock_s
 NAMED = {'set_module_enabled': 'module_id', 'set_strip_item': 'item', 'set_vr_setting': 'name', 'set_strip_order': 'kind'}
 STRIP_ORDER_KEYS = {'cards': 'card_order', 'buttons': 'button_order'}
 PANEL_ACTIONS = ('wrist', 'zoomTo', 'stripPlace', 'strip')
+# The modules' own changes (Apps' folders, Cooling): the Frame's rules (panel_edits, cooling), made here
+# in the same order as they will be there. They never merge: each may depend on the one before.
+FOLDER_ACTIONS = {'create_folder': ('name', 'create_id'), 'rename_folder': ('folder_id', 'name'),
+                  'reorder_folder': ('folder_id', 'before_folder_id'), 'delete_folder': ('folder_id',),
+                  'set_folder_open': ('folder_id', 'open'), 'remove_member': ('folder_id', 'key'),
+                  'rename_member': ('folder_id', 'key', 'name'), 'reorder_member': ('folder_id', 'key', 'direction'),
+                  'place_member': ('folder_id', 'key', 'before_key')}
+COOLING_ACTIONS = {'set_cooling_profile': ('set_profile', 'profile'), 'set_performance_profile': ('set_performance', 'profile'),
+                   'set_cooling_curve': ('set_curve', 'points'), 'save_cooling_profile': ('save_profile', 'id', 'name', 'points', 'create_id'),
+                   'use_cooling_profile': ('use_profile', 'id'), 'delete_cooling_profile': ('delete_profile', 'id')}
+ORDERED = {*FOLDER_ACTIONS, *COOLING_ACTIONS} - {'set_performance_profile', 'set_cooling_profile'}
+CAPTURE_PARTS = ('record', 'screenshots')
+KEYBOARD_KEYS = {'enabled', 'style', 'roundness', 'key_opacity', 'background_opacity', 'colors', 'takeover', 'layout'}
+# Status replies kept for the modules' pages while the Frame is away (Cooling's live readings are not).
+STATUSES = ('cooling_status', 'customization_status')
+COOLING_LIVE = ('rpm_estimate', 'hottest', 'pwm', 'fan_alarm', 'temperatures_c')
 
 
 def queueable(action, arg):
@@ -51,11 +69,20 @@ def queueable(action, arg):
             return isinstance(arg.get('enabled'), bool)
         return isinstance(arg.get('theme' if action == 'set_theme' else 'id'), str)
     if action == 'set_controls':
+        # Any of Controls' settings (controls.apply_changes checks them when queued).
         changes = arg.get('changes')
-        paths = (['screenshots', 'folder'], ['screenshots', 'to_pc'], ['screenshots', 'to_steam'],
-                 ['osc', 'host'], ['osc', 'port'])
-        return (isinstance(changes, list) and 0 < len(changes) <= len(paths) and
-                all(isinstance(pair, list) and len(pair) == 2 and pair[0] in paths for pair in changes))
+        return (isinstance(changes, list) and 0 < len(changes) <= 64 and
+                all(isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], list) and
+                    0 < len(pair[0]) <= 6 and all(isinstance(part, (str, int)) for part in pair[0]) for pair in changes))
+    if action in FOLDER_ACTIONS or action in COOLING_ACTIONS:
+        return True
+    if action == 'set_capture_parts':
+        parts = arg.get('parts')
+        return (isinstance(parts, dict) and bool(parts) and set(parts) <= set(CAPTURE_PARTS) and
+                all(type(value) is bool for value in parts.values()))
+    if action == 'set_keyboard_theme':
+        changes = arg.get('changes')
+        return isinstance(changes, dict) and bool(changes) and set(changes) <= KEYBOARD_KEYS
     if action in SIMPLE or action in MERGED:
         return True
     if action in NAMED:
@@ -92,6 +119,11 @@ def _combined(action, before, arg):
         return {'changes': _merged(before['changes'], arg['changes'])}
     if action == 'set_recording':
         return {'changes': {**before['changes'], **arg['changes']}}
+    if action == 'set_capture_parts':
+        return {'parts': {**before['parts'], **arg['parts']}}
+    if action == 'set_keyboard_theme':
+        colors = {**(before['changes'].get('colors') or {}), **(arg['changes'].get('colors') or {})}
+        return {'changes': {**before['changes'], **arg['changes'], **({'colors': colors} if colors else {})}}
     return dict(arg)
 
 
@@ -136,6 +168,38 @@ def apply(state, action, arg):
         module['enabled'] = arg.get('enabled')
         if arg['module_id'] == 'cooling' and arg.get('enabled') is False:
             module.update(profile='stock', performance='stock')
+        if arg['module_id'] == 'capture' and arg.get('enabled') is True and \
+                not any(module.get(part, True) is not False for part in CAPTURE_PARTS):
+            module.update(record=True, screenshots=True)  # on again with both parts off: both on
+    elif action in FOLDER_ACTIONS:
+        dock = modules.setdefault('dock_folders', {})
+        dock.setdefault('folders', []), dock.setdefault('root_members', [])
+        getattr(panel_edits, action)(modules, *(arg.get(name) for name in FOLDER_ACTIONS[action]))
+    elif action in COOLING_ACTIONS:
+        rule, *names = COOLING_ACTIONS[action]
+        getattr(cooling, rule)(modules.setdefault('cooling', {'enabled': True, 'profile': 'stock'}),
+                               *(arg.get(name) for name in names))
+    elif action == 'set_capture_parts':
+        capture = modules.setdefault('capture', {'enabled': True})
+        on = capture.get('enabled', True) is not False
+        parts = {part: on and capture.get(part, True) is not False for part in CAPTURE_PARTS}
+        parts.update(arg['parts'])
+        capture.update(parts, enabled=any(parts.values()))
+    elif action == 'set_keyboard_theme':
+        custom = modules.setdefault('customization', {'theme': 'classic', 'profiles': []})
+        keyboard = dict(custom.get('keyboard') or {})
+        for name, value in arg['changes'].items():
+            if name == 'colors' and isinstance(value, dict):
+                colors = dict(keyboard.get('colors') or {})
+                for role, color in value.items():
+                    if color is None:
+                        colors.pop(role, None)
+                    else:
+                        colors[role] = color.lower() if isinstance(color, str) else color
+                keyboard['colors'] = colors
+            else:
+                keyboard[name] = value
+        custom['keyboard'] = keyboard
     elif action == 'set_strip_item':
         modules.setdefault('control_strip', {}).setdefault('items', {})[arg['item']] = arg.get('enabled')
     elif action == 'set_strip_order':
@@ -183,6 +247,9 @@ class OfflineFrame:
         self.state = saved.get('state') if isinstance(saved.get('state'), dict) else None
         self.version = saved.get('version') or (self.state or {}).get('version')
         self.frame_vr = saved.get('frame_vr') if isinstance(saved.get('frame_vr'), dict) else None
+        statuses = saved.get('statuses')
+        self.statuses = {name: value for name, value in (statuses.items() if isinstance(statuses, dict) else ())
+                         if name in STATUSES and isinstance(value, dict)}
         self.revision = 0  # changes acknowledged since this window opened
         self.sending = None  # the change on its way to the Frame: later ones do not merge into it
         self.pending = [item for item in saved.get('pending', []) if isinstance(item, dict) and
@@ -190,7 +257,7 @@ class OfflineFrame:
 
     def _save(self):
         data = json.dumps({'schema_version': 1, 'version': self.version, 'host': self.host, 'state': self.state, 'frame_vr': self.frame_vr,
-                           'pending': self.pending}, ensure_ascii=True, separators=(',', ':'))
+                           'statuses': self.statuses, 'pending': self.pending}, ensure_ascii=True, separators=(',', ':'))
         if len(data) > STATE_LIMIT + 1024 * 1024:
             return False
         part = self.path.with_suffix('.part')
@@ -209,6 +276,7 @@ class OfflineFrame:
         if host != self.host:
             self.version = None
             self.host, self.state, self.frame_vr, self.pending, self.sending = host, None, None, [], None
+            self.statuses = {}
 
     def has_pending(self, host):
         return host == self.host and bool(self.pending)
@@ -234,6 +302,22 @@ class OfflineFrame:
             self._for(host)
             self.version = version
             self._save()
+
+    def remember_status(self, host, action, value):
+        """A module's status reply (STATUSES), for its page while the Frame is away."""
+        if action not in STATUSES or not isinstance(value, dict) or host != self.host:
+            return
+        if action == 'cooling_status':
+            value = {**value, **{name: None for name in COOLING_LIVE if name in value}}
+        if value != self.statuses.get(action) and len(json.dumps(value, ensure_ascii=True)) <= 1024 * 1024:
+            self.statuses[action] = copy.deepcopy(value)
+            self._save()
+
+    def status(self, host, action):
+        """The remembered status reply for `action`, or None."""
+        if host == self.host and action in self.statuses:
+            return {**copy.deepcopy(self.statuses[action]), 'offline': True}
+        return None
 
     def controls_status(self, host):
         state = self.shown(host)
@@ -306,13 +390,22 @@ class OfflineFrame:
             if action == 'save_theme' and arg.get('id') is None:
                 arg['create_id'] = 'user_' + uuid.uuid4().hex
             apply(self.shown(host, offline=True), action, arg)
+        if action in FOLDER_ACTIONS or action in COOLING_ACTIONS or action in ('set_capture_parts', 'set_keyboard_theme'):
+            arg = dict(arg)
+            # Made here, a new folder or fan profile gets its ID now, so later changes can name it.
+            if action == 'create_folder' and arg.get('create_id') is None:
+                arg['create_id'] = 'folder_' + uuid.uuid4().hex[:12]
+            if action == 'save_cooling_profile' and arg.get('id') is None and arg.get('create_id') is None:
+                arg['create_id'] = uuid.uuid4().hex[:12]
+            apply(self.shown(host), action, arg)  # its problems now, as the Frame would give them
         before = self.pending.copy()
         key = _key(action, arg)
         candidates = range(len(self.pending))
-        if action == 'set_theme':
+        if action in ('set_theme', 'set_cooling_profile'):
+            # Only straight after another: a choice between saves stays between them.
             candidates = range(max(0, len(self.pending) - 1), len(self.pending))
-        elif action in THEME_ACTIONS:
-            # Saving, selecting, resetting and deleting profiles depend on their original order.
+        elif action in THEME_ACTIONS or action in ORDERED:
+            # Saving, selecting, resetting and deleting profiles (and folders) depend on their original order.
             candidates = ()
         elif key in ('strip', 'stripPlace'):
             candidates = range(max(0, len(self.pending) - 1), len(self.pending))
@@ -329,6 +422,27 @@ class OfflineFrame:
             self.pending = before
             raise ValueError('Could not save the offline change on this PC')
         return True
+
+    def adopt_ids(self, item, config):
+        """An older Frame names a new folder or fan profile itself: the changes after it take its name."""
+        created = item['arg'].get('create_id')
+        modules = config.get('modules', {})
+        if item['action'] == 'create_folder' and created:
+            found = [f['id'] for f in modules.get('dock_folders', {}).get('folders', [])
+                     if f.get('name') == str(item['arg'].get('name', '')).strip()]
+            fields = ('folder_id', 'before_folder_id')
+        elif item['action'] == 'save_cooling_profile' and created:
+            found = [p['id'] for p in modules.get('cooling', {}).get('saved_profiles', [])
+                     if p.get('name') == str(item['arg'].get('name', '')).strip()]
+            fields = ('id',)
+        else:
+            return
+        if not found or created in found:
+            return
+        for change in self.pending:
+            for field in fields:
+                if change is not item and change['arg'].get(field) == created:
+                    change['arg'][field] = found[-1]
 
     def first(self, host):
         self.sending = self.pending[0] if self.has_pending(host) else None
@@ -408,6 +522,8 @@ class OfflineSync(QObject):
                     if change['action'] in THEME_ACTIONS and change['arg'].get(field) == created:
                         change['arg'][field] = actual
             store.remember(host, value, persist=False)
+            if ok:
+                store.adopt_ids(item, value['config'])
         elif ok and store.state is not None:
             apply(store.state, item['action'], item['arg'])
             if item['action'] == 'set_vr_setting' and store.frame_vr is not None:

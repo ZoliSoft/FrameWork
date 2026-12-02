@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,8 +60,10 @@ class LayoutTest(unittest.TestCase):
         validate_module_order(old_order)
         self.assertEqual(complete_module_order(old_order), list(MODULE_PAGES), 'placed before Tweaks')
         self.assertEqual(complete_module_order(['tweaks', *old_order[:-1]])[:2], ['capture', 'tweaks'])
+        # Tweaks (now in Settings and Controls) may be left out; any other page may not.
+        validate_module_order(old_order[:-1])
         with self.assertRaises(ValueError):
-            validate_module_order(old_order[:-1])
+            validate_module_order(old_order[1:])
         with self.assertRaises(ValueError):
             validate_module_order(old_order + ['home'])
         with tempfile.TemporaryDirectory() as folder:
@@ -151,7 +154,27 @@ with open(args[-1], 'wb') as out:
 '''
 
 
+class FakeGuard:
+    """framework.steam_room_view.RoomGuard: SteamVR's UI answers from `room` (None: unreachable)."""
+    room = None
+    looks = released = 0
+
+    async def look(self):
+        FakeGuard.looks += 1
+        on = FakeGuard.room['on'] if FakeGuard.room is not None else None
+        return None if on is None or FakeGuard.room.get('ui') is False else {'showing': on, 'enabled': on, 'refused': 0}
+
+    async def release(self):
+        FakeGuard.released += 1
+
+
 class RecorderTest(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch('framework.recorder.RoomGuard', FakeGuard)
+        patch.start()
+        self.addCleanup(patch.stop)
+        FakeGuard.room, FakeGuard.looks, FakeGuard.released = None, 0, 0
+
     def test_start_and_stop(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
@@ -160,6 +183,7 @@ class RecorderTest(unittest.TestCase):
             ffmpeg.write_text(FAKE_FFMPEG)
             ffmpeg.chmod(0o755)
             sent, saved, room = [], [], {'on': True}
+            FakeGuard.room = room
 
             class Overlay:
                 writer = None
@@ -217,7 +241,9 @@ class RecorderTest(unittest.TestCase):
             self.assertEqual(kinds, ['capture_veil', 'capture_start', 'capture_stop', 'capture_veil'])
             self.assertEqual(sent[0], {'type': 'capture_veil', 'panel': False, 'bracers': True, 'visor': False})
             self.assertEqual(sent[1]['width'], 1920)
-            self.assertFalse(sent[1]['blank'], 'the room went off, so the view goes in')
+            self.assertTrue(sent[1]['blank'], 'black while the room fades out')
+            self.assertEqual(sent[1]['delay'], 12, 'frames wait 0.4 s, so a blank covers them too')
+            self.assertEqual(FakeGuard.released, 1, "SteamVR's own switch given back")
             self.assertFalse(any(sent[-1][k] for k in ('panel', 'bracers', 'visor')), 'everything shown again')
 
 
@@ -230,6 +256,7 @@ class RecorderTest(unittest.TestCase):
             ffmpeg.write_text(FAKE_FFMPEG)
             ffmpeg.chmod(0o755)
             sent, room, asked = [], {'on': True}, []
+            FakeGuard.room = room
 
             class Overlay:
                 writer = None
@@ -264,14 +291,30 @@ class RecorderTest(unittest.TestCase):
                 start = next(m for m in sent if m['type'] == 'capture_start')
                 self.assertTrue(start['blank'], 'starts black while the room shows')
                 room['on'] = False
-                await asyncio.sleep(0.8)
+                await asyncio.sleep(0.3)
+                self.assertEqual(blanks(), [], 'still black while the room fades out')
+                await asyncio.sleep(0.6)
                 self.assertEqual(blanks(), [False], 'the view goes in once the room is gone')
                 room['on'] = True
-                await asyncio.sleep(0.8)
+                await asyncio.sleep(0.25)
                 self.assertEqual(blanks(), [False, True], 'black again as soon as the room is back')
                 room['on'] = None
                 await asyncio.sleep(0.8)
                 self.assertEqual(blanks(), [False, True], 'still black while SteamVR cannot say')
+                room['on'], room['ui'] = False, False
+                await asyncio.sleep(0.9)
+                self.assertEqual(blanks(), [False, True, False], "Controls' answer when SteamVR's UI is away")
+                self.assertTrue(recorder.blocks_room())
+                capture['recording']['block_passthrough'] = False
+                room['ui'] = True
+                room['on'] = True
+                await asyncio.sleep(0.3)
+                self.assertFalse(recorder.blocks_room(), 'Block Passthrough switched off while recording')
+                self.assertEqual(blanks(), [False, True, False], 'and the room is allowed in')
+                capture['recording']['block_passthrough'] = True
+                await asyncio.sleep(0.3)
+                self.assertTrue(recorder.blocks_room())
+                self.assertEqual(blanks(), [False, True, False, True], 'switched back on: black at once')
                 await recorder.stop()
                 self.assertFalse(recorder.blanked)
 

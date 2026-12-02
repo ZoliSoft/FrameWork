@@ -6,6 +6,21 @@
     return lock;
   }
 
+  // The PC app's Modules tab: each module's page starts with its own switch (in the headset they are in
+  // Settings → Systems → Panel → Buttons). Capture has its two parts' switches instead. Returns
+  // whether the page goes on.
+  const PC_MODULE_SWITCHES = {home:['dock_folders', 'Apps', appsEnabled], cooling:['cooling', 'Cooling', coolingEnabled],
+    diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled], devices:['devices', 'Devices', devicesEnabled],
+    controls:['controls', 'Controls', controlsEnabled], customization:['customization', 'Customization', customizationEnabled]};
+  function pcModuleSwitch() {
+    const entry = desktopControls && PC_MODULE_SWITCHES[page];
+    if (!entry) return true;
+    const [id, label, enabled] = entry, on = enabled();
+    leadGroup(label, () => switchSetting('Enable ' + label, on, value => request('set_module_enabled', {module_id:id, enabled:value}),
+      {aria:`Enable ${label} module`, icon:'module:' + page}));
+    return on;
+  }
+
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     reportEditLock();
@@ -100,11 +115,6 @@
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
-    const tweaksTab = tweaksEnabled() ? iconAction('module:tweaks', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
-      if (collapseIfOpen(page === 'tweaks')) return;
-      leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
-    tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const captureTab = captureEnabled() ? iconAction('module:capture', captureState().recording ? 'Capture: recording' : 'Capture', () => {
       if (collapseIfOpen(page === 'capture')) return;
       openPage('capture');
@@ -122,13 +132,14 @@
         else await request('set_panel_attachment', {attached:!attached});
       }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
-    const settingsTab = iconAction('module:manage', 'FrameWork settings', () => {
+    // The PC Desktop's capture fix is in Settings → General (it was in Tweaks).
+    const settingsTab = iconAction('module:manage', pcStuck() ? 'FrameWork settings: PC Desktop needs attention' : 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
-      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab,tweaks:tweaksTab};
+      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
     append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
@@ -152,7 +163,7 @@
     }
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
-      page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
+      page === 'diagnostics' ? 'Diagnostics' : page === 'devices' ? 'Devices' :
       page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
@@ -166,12 +177,16 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      // The PC app has one lock for the module order, in its VR Preview's header (toggleEditLock).
-      ...(appPage ? [...(window.FrameWorkDesktop ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      // The PC app's Systems → Panel has one lock for the module order, in its VR Preview's header
+      // (toggleEditLock); its Modules → Apps, with no preview, has the page's own.
+      ...(appPage ? [...(window.FrameWorkDesktop && !desktopControls ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     if (!systemsPane()) {
       content.appendChild(header);
       updateDiagnosticsTime();
       content.appendChild(node('div', null, 'fw-home-divider'));
+    } else if (desktopControls && page === 'home') {
+      // Modules → Apps: its lock and Add, without a title (the tab names the page).
+      title.remove(); header.classList.add('fw-head-tools'); content.appendChild(header);
     }
     // The PC's own displays: shown with the Frame away too.
     if (page === 'arrangement') { renderArrangement(); return; }
@@ -181,10 +196,10 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    if (page === 'manage') renderSettings();
+    if (!pcModuleSwitch()) { /* switched off: its switch alone */ }
+    else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();
-    else if (page === 'tweaks') renderTweaks();
     else if (page === 'devices') renderDevices();
     else if (page === 'controls') renderControls();
     else if (page === 'accessibility') renderAccessibility();

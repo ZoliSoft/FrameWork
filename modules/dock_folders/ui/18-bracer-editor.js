@@ -649,7 +649,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -690,7 +690,7 @@
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));

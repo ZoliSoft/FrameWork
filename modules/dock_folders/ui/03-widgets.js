@@ -422,14 +422,14 @@
     if (body.children.length) content.appendChild(box);
     return box;
   }
-  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Tweaks, and Settings →
+  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Modules, and Settings →
   // FrameWork) and the Bracers' and Visor's VR Previews: the tab names the page, so it starts with
   // its first card: no module title, and in Systems the first group's title (which only repeated
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
+    return !['add', 'edit', 'folder_edit'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);

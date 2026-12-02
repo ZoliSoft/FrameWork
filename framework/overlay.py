@@ -99,11 +99,22 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
+# Buttons for pages that moved: a saved one becomes the page's new home (unless that is on the arm already).
+WRIST_RENAMED = {'tweaks': 'manage'}
 WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'capture', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
 # A button that runs one of Controls' actions (the user's own commands too): `run:<action>`.
 # The helper sends its press back as `controls_bracer_run` (WristMenu::runAction).
 WRIST_RUN = re.compile(r'^run:(command:)?[a-z0-9_-]{1,32}$')
 WRIST_RUN_LIMIT = 16
+
+
+def renamed_keys(values):
+    """A button's saved rotation or spot follows it to its new page (WRIST_RENAMED)."""
+    result = {key: value for key, value in values.items() if key not in WRIST_RENAMED}
+    for old, new in WRIST_RENAMED.items():
+        if old in values and new not in result:
+            result[new] = values[old]
+    return result
 
 
 def wrist_page(key):
@@ -170,14 +181,14 @@ def valid_wrist(value):
                 any(not wrist_page(page) and page not in WRIST_RETIRED_ACTIONS for page in rail) or len(set(rail)) != len(rail) or \
                 sum(page.startswith('run:') for page in rail) > WRIST_RUN_LIMIT:
             return None
-        result['rail'] = [page for page in rail if page not in WRIST_RETIRED_ACTIONS]
+        result['rail'] = list(dict.fromkeys(WRIST_RENAMED.get(page, page) for page in rail if page not in WRIST_RETIRED_ACTIONS))
     if 'buttonRotations' in value:
         rotations=value['buttonRotations']
         if not isinstance(rotations,dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS
                                                   for key in rotations) or any(
                 type(angle) not in (int,float) or not math.isfinite(angle) or not -180<=angle<=180 for angle in rotations.values()):
             return None
-        result['buttonRotations']={key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS}
+        result['buttonRotations']=renamed_keys({key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS})
     if 'placements' in value:
         spots = value['placements']
         if not isinstance(spots, dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS for key in spots):
@@ -191,7 +202,7 @@ def valid_wrist(value):
                    for k, low, high in (('along', 0, .60), ('across', -.12, .12))):
                 return None
             if key not in WRIST_RETIRED_ACTIONS:clean[key] = dict(spot)
-        result['placements'] = clean
+        result['placements'] = renamed_keys(clean)
     for key, (low, high) in WRIST_LIMITS.items():
         if key not in value:
             continue

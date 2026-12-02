@@ -91,9 +91,15 @@
   const BITS = {shift:1, alt:2, ctrl:4, super:8};
   const KEYPAD = {KP_Divide:'/', KP_Multiply:'*', KP_Subtract:'-', KP_Add:'+', KP_Decimal:'.'};
   for (let n = 0; n < 10; n++) KEYPAD['KP_' + n] = String(n);
-  // Steam's own names for the keys it handles itself (Enter's label and Done, Backspace and the arrows,
-  // which it sends on as \b and xterm's ESC [ D…). Every other key goes on as the desktop keyboard's
-  // sequence, which Steam passes to the app untouched, as it does its arrows'.
+  // Steam's own names for the keys its text channel carries (Enter's label and Done, Backspace and the
+  // arrows, which it sends on as \b and xterm's ESC [ D…). Nothing else gets through it: a lone ESC
+  // reads as Escape (the keyboard closes) and the rest as typed text. So the other keys (Delete, Home,
+  // End, the page keys, selection and Ctrl shortcuts) edit Steam's own focused field directly
+  // (editField), and do nothing in a game's or an app's text box rather than type junk there.
+  const EDIT = '\u0000edit:';
+  // NumLock off (text mode): the keypad's second meanings.
+  const NAV = {KP_7:'Home', KP_8:'Up', KP_9:'PageUp', KP_4:'Left', KP_5:'Clear', KP_6:'Right', KP_1:'End',
+    KP_2:'Down', KP_3:'PageDown', KP_0:'Insert', KP_Decimal:'Delete'};
   const TEXT_KEYS = {Backspace:'Backspace', Enter:'Enter', KP_Enter:'Enter', Tab:'Tab', Space:' ',
     Left:'ArrowLeft', Right:'ArrowRight', Up:'ArrowUp', Down:'ArrowDown'};
   // The desktop keyboard's keys as xterm/kitty terminal sequences (framework/desktop_keys.py).
@@ -109,7 +115,7 @@
     'PrintScreen', 'Menu', 'Fn', 'Insert', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12']);
 
   // Latches: Shift is one key (tap) or locked (tap twice); Ctrl, Alt, Super and Fn last one key.
-  const latch = {shift:0, ctrl:0, alt:0, super:0, fn:0, caps:false};
+  const latch = {shift:0, ctrl:0, alt:0, super:0, fn:0, caps:false, num:true};
   const isChar = id => [...id].length === 1;
   const target = id => (latch.fn && fnMap[id]) || id;
   const bits = () => Object.entries(BITS).reduce((sum, [name, bit]) => sum + (latch[name] ? bit : 0), 0);
@@ -119,13 +125,18 @@
   };
   // What the key does now: a string for Steam's keyboard manager, or null when it does nothing here.
   function meaning(id) {
-    const key = target(id), mods = bits();
+    let key = target(id);
+    const mods = bits();
     if (key === 'Hide') return 'VKClose';
     if (!desktop) {
+      if (key === 'NumLock') return null;   // a switch here (press)
+      if (!latch.num && NAV[key]) key = NAV[key];
       if (mods === BITS.ctrl && key === 'v') return 'VKPaste';  // Steam's paste
       if (!(mods & ~BITS.shift) && (isChar(key) || KEYPAD[key])) return KEYPAD[key] || charFor(key);
       if (!mods && TEXT_KEYS[key]) return TEXT_KEYS[key];
-      if (!mods && key === 'Escape') return '\x1b';  // (the desktop keyboard's is kitty's, unmistakable)
+      if (mods === BITS.shift && ['Space', 'Enter', 'KP_Enter', 'Backspace'].includes(key)) return TEXT_KEYS[key];
+      if (!mods && key === 'Escape') return '\x1b';  // Steam's Escape: the keyboard closes
+      return EDIT + key + ':' + mods;
     }
     const param = 1 + mods;
     if (isChar(key) || key === 'Space') {
@@ -149,7 +160,89 @@
     state.error = reason;
     return false;
   }
+  // ---- Editing Steam's own field: the window Steam's keyboard types into, while it is open for one
+  // of Steam's fields (never a game's or an app's: Steam's flag for that is off then). ----
+  function steamField() {
+    try {
+      const manager = findManager();
+      if (manager?.m_bVRKeyboardOpenForThisInstance?.Value !== true) return null;
+      const win = manager.m_ownerWindow, element = win?.document?.activeElement;
+      if (!element) return null;
+      if (element.isContentEditable) return {win, element, rich:true};
+      if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT' && typeof element.selectionStart === 'number')
+        return {win, element, rich:false};
+    } catch (_) {}
+    return null;
+  }
+  const WORD = /[\p{L}\p{N}_]/u;
+  const wordEnd = (text, at) => { while (at < text.length && !WORD.test(text[at])) at++; while (at < text.length && WORD.test(text[at])) at++; return at; };
+  const wordStart = (text, at) => { while (at > 0 && !WORD.test(text[at - 1])) at--; while (at > 0 && WORD.test(text[at - 1])) at--; return at; };
+  const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1;
+  const lineEnd = (text, at) => { const end = text.indexOf('\n', at); return end < 0 ? text.length : end; };
+  function editField(key, mods) {
+    const field = steamField();
+    if (!field) return;   // a game's or an app's text box: only Steam's text channel reaches it
+    const {win, element, rich} = field, doc = win.document;
+    const shift = !!(mods & BITS.shift), ctrl = !!(mods & BITS.ctrl);
+    if (mods & (BITS.alt | BITS.super)) return;
+    const exec = command => { try { doc.execCommand(command, false); } catch (_) {} };
+    if (ctrl && !shift && ({a:1, z:1, y:1, c:1, x:1})[key]) {
+      if (key === 'a') rich ? exec('selectAll') : element.select();
+      else exec({z:'undo', y:'redo', c:'copy', x:'cut'}[key]);
+      return;
+    }
+    if (ctrl && shift && key === 'z') return exec('redo');
+    if (rich) {
+      const selection = win.getSelection();
+      if (!selection) return;
+      if (key === 'Delete' || key === 'Backspace') {
+        if (ctrl && selection.isCollapsed) selection.modify('extend', key === 'Delete' ? 'forward' : 'backward', 'word');
+        return exec(selection.isCollapsed ? (key === 'Delete' ? 'forwardDelete' : 'delete') : 'delete');
+      }
+      const move = {Home:['backward', ctrl ? 'documentboundary' : 'lineboundary'], End:['forward', ctrl ? 'documentboundary' : 'lineboundary'],
+        Left:['backward', ctrl ? 'word' : 'character'], Right:['forward', ctrl ? 'word' : 'character'], Up:['backward', 'line'],
+        Down:['forward', 'line'], PageUp:['backward', 'documentboundary'], PageDown:['forward', 'documentboundary']}[key];
+      if (move) selection.modify(shift ? 'extend' : 'move', ...move);
+      return;
+    }
+    const text = element.value || '', start = element.selectionStart, end = element.selectionEnd;
+    if (start === null || end === null) return;
+    const backward = element.selectionDirection === 'backward';
+    const anchor = backward ? end : start, focus = backward ? start : end;
+    const multi = element.tagName === 'TEXTAREA';
+    if (key === 'Delete' || key === 'Backspace') {
+      if (start === end && ctrl) {
+        if (key === 'Delete') element.setSelectionRange(start, wordEnd(text, start));
+        else element.setSelectionRange(wordStart(text, start), start);
+      }
+      return exec(element.selectionStart === element.selectionEnd && key === 'Delete' ? 'forwardDelete' : 'delete');
+    }
+    let to = null;
+    if (key === 'Left') to = ctrl ? wordStart(text, focus) : shift ? Math.max(0, focus - 1) : Math.min(start, end);
+    else if (key === 'Right') to = ctrl ? wordEnd(text, focus) : shift ? Math.min(text.length, focus + 1) : Math.max(start, end);
+    else if (key === 'Home') to = ctrl || !multi ? 0 : lineStart(text, focus);
+    else if (key === 'End') to = ctrl || !multi ? text.length : lineEnd(text, focus);
+    else if (key === 'PageUp') to = 0;
+    else if (key === 'PageDown') to = text.length;
+    else if (key === 'Up' || key === 'Down') {
+      if (!multi) to = key === 'Up' ? 0 : text.length;
+      else {
+        const column = focus - lineStart(text, focus);
+        if (key === 'Up') { const here = lineStart(text, focus); to = here ? Math.min(lineStart(text, here - 1) + column, here - 1) : 0; }
+        else { const next = lineEnd(text, focus); to = next < text.length ? Math.min(next + 1 + column, lineEnd(text, next + 1)) : text.length; }
+      }
+    }
+    if (to === null) return;   // F-keys, Insert, Print Screen…: nothing in a text box
+    if (shift) element.setSelectionRange(Math.min(anchor, to), Math.max(anchor, to), to < anchor ? 'backward' : 'forward');
+    else element.setSelectionRange(to, to);
+  }
+
   function type(text) {
+    if (text.startsWith(EDIT)) {
+      const [key, mods] = text.slice(EDIT.length).split(':');
+      try { editField(key, Number(mods) || 0); } catch (_) {}
+      return true;
+    }
     const manager = findManager();
     if (!manager) return fallBack('Steam keyboard lost');
     try { manager.HandleVirtualKeyDown(text); } catch (_) { return fallBack('Steam keyboard refused a key'); }
@@ -174,8 +267,11 @@
   style.id = STYLE_ID; style.dataset.framework = 'framework-keyboard';  // the system theme leaves it alone
   style.textContent =
     `body>:not(${R}):not(style):not(script){visibility:hidden!important}` +
-    `${R}{position:fixed;inset:0;z-index:2147483647;background:${rgba(colors.background, look.background_opacity / 100)};` +
+    `${R}{position:fixed;inset:0;z-index:2147483647;background:transparent;` +
       `font:600 12px/1 "Motiva Sans","Noto Sans",Arial,sans-serif;color:${label};user-select:none;overflow:hidden;touch-action:none}` +
+    // The background is a panel just around the keys (Background Opacity); the rest stays clear.
+    `${R} .panel{position:absolute;box-sizing:border-box;border-radius:${look.roundness + 4}px;` +
+      `background:${rgba(colors.background, look.background_opacity / 100)};pointer-events:none}` +
     `${R} .k{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex-direction:column;` +
       `border-radius:${look.roundness}px;background:${rgba(colors.key, alpha)};box-shadow:${rest};color:${label};` +
       `white-space:nowrap;overflow:hidden;cursor:default;transition:background .06s,box-shadow .06s}` +
@@ -193,6 +289,9 @@
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'FrameWork Keyboard');
   const keys = [];   // [element, id, x, y, w, h] in key units
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  root.appendChild(panel);
 
   // Rows of [id, width, height] and {gap}; "gap_after" adds space below a row.
   let y = 0, widest = 0;
@@ -232,6 +331,9 @@
     const unit = Math.max(8, Math.min(width / widest, height / tall));
     const left = box.l + (width - widest * unit) / 2, top = box.t + (height - tall * unit) / 2;
     root.style.fontSize = Math.round(unit * 0.34) + 'px';
+    const pad = Math.max(3, unit * 0.12);
+    Object.assign(panel.style, {left:left - pad + 'px', top:top - pad + 'px', width:widest * unit + 2 * pad + 'px',
+      height:tall * unit + 2 * pad + 'px'});
     for (const [element, , x, y, w, h] of keys) {
       Object.assign(element.style, {left:left + (x + gap / 2) * unit + 'px', top:top + (y + gap / 2) * unit + 'px',
         width:(w - gap) * unit + 'px', height:(h - gap) * unit + 'px'});
@@ -253,8 +355,9 @@
         document.createTextNode(text));
       if (text.length > 4) element.style.fontSize = '.78em'; else element.style.fontSize = '';
       const lockedNow = modifier === 'shift' ? latch.shift === 2 : id === 'CapsLock' && latch.caps;
-      const on = modifier ? !!latch[modifier] : id === 'Fn' ? !!latch.fn : id === 'CapsLock' && latch.caps;
-      const works = !!modifier || id === 'Fn' || id === 'CapsLock' || meaning(id) !== null;
+      const numLock = !desktop && shown === 'NumLock';
+      const on = modifier ? !!latch[modifier] : id === 'Fn' ? !!latch.fn : numLock ? latch.num : id === 'CapsLock' && latch.caps;
+      const works = !!modifier || id === 'Fn' || id === 'CapsLock' || numLock || meaning(id) !== null;
       element.classList.toggle('on', on);
       element.classList.toggle('locked', lockedNow);
       element.classList.toggle('fn', !!latch.fn && !!fnMap[id]);
@@ -280,6 +383,7 @@
     }
     if (id === 'Fn') { latch.fn = latch.fn ? 0 : 1; paint(); return; }
     if (id === 'CapsLock') { latch.caps = !latch.caps; paint(); return; }
+    if (!desktop && target(id) === 'NumLock') { latch.num = !latch.num; paint(); return; }
     const text = meaning(id);
     if (text === null) return;
     if (type(text) === false) return;

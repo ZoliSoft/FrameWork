@@ -42,13 +42,13 @@
       `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
   }
   async function refreshTweaks() {
-    if (tweaksLoading || !visible || !['tweaks','manage'].includes(page) || (page==='tweaks' && !tweaksEnabled())) return;
+    if (tweaksLoading || !visible || page!=='manage') return;
     tweaksLoading = true;
-    let reply = await call(page==='manage'?'settings_status':'tweaks_status');
-    if(!reply.ok && page==='manage' && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
+    let reply = await call('settings_status');
+    if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!visible || !['tweaks','manage'].includes(page)) return;
-    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    if (!visible || page!=='manage') return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
@@ -103,10 +103,11 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks' || page === 'capture') refreshTweaks();
+    if (page === 'manage') refreshTweaks();
   }
   function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
+    if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage','accessibility'].includes(target)) return;
     desktopPanelSetup = false;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
@@ -114,10 +115,9 @@
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') { refreshControls(); refreshTweaks(); }  // screenshots; the PC's Desktop Capture
+    if (target === 'capture') refreshControls();  // screenshots
   }

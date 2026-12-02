@@ -144,7 +144,7 @@
       block(node('div', 'Cards', 'fw-subhead'));
       arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
       block(node('div', 'Buttons', 'fw-subhead'));
-      const buttons = stripOrder('buttons').filter(id => id !== 'record' || captureEnabled());
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || recordingEnabled());
       arrangeGrid(items(buttons), barItemsUnlocked,
         order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
     }, lock);
@@ -385,12 +385,11 @@
       ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
       'Look: when you look toward it, and while interacting.');
     if (current.show === 'look') {
-      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-      const same = sides.every(v => v === sides[0]);
-      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+      // The same reach on every side (an older, uneven zone reads as its widest side).
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, reach,
         value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
-        (desktopControls ? ' Drag its sides on the map.' : ''));
+        'How far round it a look counts, on every side.' + (desktopControls ? ' Drag its edge on the map.' : ''));
     }
     if (item === 'panel') {
       // Where the open Panel stands: beside its button, or where it was moved on its own.
@@ -606,7 +605,7 @@
       }
       const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
         playspace:'playspace', record:'record', notifications:'bell'};
-      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || captureEnabled()))
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || recordingEnabled()))
         .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
@@ -736,7 +735,9 @@
       }
     };
     for (const box of boxes.filter(b => items[b.item]?.show === 'look')) {
-      const current = items[box.item], zone = visorZone(box, current.zone, tans);
+      const current = items[box.item];
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      const zone = visorZone(box, {left:reach, right:reach, up:reach, down:reach}, tans);
       const rect = svgNode('rect', {fill:'var(--fw-accent)', 'fill-opacity':0.14, stroke:'var(--fw-text)',
         'stroke-opacity':0.75, 'stroke-width':0.9, 'stroke-dasharray':'2.5 2'});
       rect.dataset.fwVisorZone = box.item;
@@ -747,7 +748,7 @@
         handle.dataset.fwZoneHandle = box.item + ':' + side;
         handle.style.cursor = zoneSides[side][1] === 'x' ? 'ew-resize' : 'ns-resize';
         handle.addEventListener('pointerdown', event => start(event, {kind:'zone', item:box.item, side, box, rect, handles,
-          zone:{left:6, right:6, up:6, down:6, ...(current.zone || {})}}));
+          zone:{left:reach, right:reach, up:reach, down:reach}}));
         handles[side] = handle;
       }
       drawZone(rect, zone, handles);
@@ -788,7 +789,8 @@
       }
     }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
-    // is let go; a zone's side follows it, 0 to 30 degrees out from its module.
+    // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
+    // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
@@ -805,7 +807,9 @@
       const reach = {left:angle(x0) - angle(at[0]), right:angle(at[0]) - angle(x1),
         down:angle(y0) - angle(at[1]), up:angle(at[1]) - angle(y1)}[drag.side];
       drag.value = Math.round(Math.min(VISOR_ZONE_LIMIT, Math.max(0, reach)));
-      drawZone(drag.rect, visorZone(box, {...drag.zone, [drag.side]:drag.value}, tans), drag.handles);
+      // A zone grows the same on every side: dragging one side moves them all.
+      const even = {left:drag.value, right:drag.value, up:drag.value, down:drag.value};
+      drawZone(drag.rect, visorZone(box, even, tans), drag.handles);
     };
     svg.addEventListener('pointermove', event => {
       const drag = visorDrag;
@@ -827,7 +831,7 @@
         if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
-          setVisor({items:{[drag.item]:{zone:{[drag.side]:drag.value}}}});
+          setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});
       }
       if (drag.moved) { if (cancel) renderPending = true; releaseRender(); }
     };
@@ -985,11 +989,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor, Monitors
-    // and Capture, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
+    // Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors'],['capture','Capture']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -997,6 +1001,7 @@
         },{aria:'Interface sounds',hint:'Play feedback for FrameWork buttons and menus.'});
       });
       renderVrSettings();
+      renderPcSettings();
     }else if(tab==='panel'){
       // As the Bracers' are, three tabs. Buttons: the modules its rail offers, their icons and
       // order. Fit: its text size and how it docks. Behavior: how it shares the view with Steam.
@@ -1009,8 +1014,7 @@
         const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
           diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
           controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
-          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()],
-          tweaks:['tweaks', 'Tweaks', tweaksEnabled()]};
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
         group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
           const [id, label, enabled] = modules[rail];
           return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
@@ -1072,8 +1076,6 @@
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
-    }else if(tab==='capture'){
-      renderCapture();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }

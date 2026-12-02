@@ -342,14 +342,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(descendants(rail.children[5]).filter(el => el.tag === 'circle').length >= 5,
     'Customization uses a painter palette with paint wells');
   assert.equal(rail.children[6].attributes.get('aria-label'), 'Capture');
-  assert.equal(rail.children[7].attributes.get('aria-label'), 'Tweaks');
-  for (const tab of rail.children.slice(0, 8))
+  assert.ok(!rail.children.some(tab => tab.attributes?.get('aria-label') === 'Tweaks'), 'Tweaks is in Settings and Controls now');
+  for (const tab of rail.children.slice(0, 7))
     assert.equal(tab.children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
       tab.attributes.get('aria-label') + ' has the octagon frame');
   // A break, then Settings (Dock just above Settings when available).
-  assert.equal(rail.children[8].className, 'fw-rail-break fw-rail-bottom');
-  assert.equal(rail.children[9].attributes.get('aria-label'), 'FrameWork settings');
-  assert.equal(rail.children[9].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
+  assert.equal(rail.children[7].className, 'fw-rail-break fw-rail-bottom');
+  assert.equal(rail.children[8].attributes.get('aria-label'), 'FrameWork settings');
+  assert.equal(rail.children[8].children[0].children[1].attributes.get('d'), 'M20 3H44L61 20V44L44 61H20L3 44V20Z',
     'Settings has the same octagon frame');
 
   rail.children[5].fire('click'); await flush(); await flush();
@@ -652,9 +652,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   await flush(); await flush();
   assert.ok(panel.textContent.includes('No paired devices yet.'));
 
-  // Tweaks: a stuck PC Desktop capture asks before restarting Steam on the PC.
-  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
-  assert.ok(!panel.textContent.includes('Running PC games'));
+  // Settings: a stuck PC Desktop capture asks before restarting Steam on the PC.
   window.FrameWorkUI.openPage('manage');openTab(panel,'manage-general:streaming');await flush();await flush();
   const multi = find(panel, el => el.attributes.get('aria-label') === 'Multi-Link streaming');
   assert.equal(multi.checked, true);
@@ -690,7 +688,6 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   // Without a PC stream, streaming settings keep their values but cannot be changed.
   stream.active = false; stream.links = 0;
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
-  find(panel, el => el.attributes.get('aria-label') === 'Tweaks').fire('click'); await flush(); await flush();
   window.FrameWorkUI.openPage('manage');await flush();await flush();openTab(panel,'manage-general:streaming');
   assert.ok(panel.textContent.includes('Not streaming'));
   assert.ok(panel.textContent.includes('Start streaming from the PC to change this.'), 'locked rows say why');
@@ -705,10 +702,13 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     "the Frame's own eye tracking stays editable");
   stream.active = true; stream.links = 2;
   find(panel, el => el.attributes.get('aria-label') === 'Apps').fire('click'); await flush();
-  assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives on the Capture page only');
-  find(panel, el => el.attributes.get('aria-label') === 'Capture').fire('click'); await flush(); await flush();
-  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'Desktop Capture is with the rest of Capture');
-  openTab(panel,'tweaks:desktop');
+  assert.ok(!panel.textContent.includes('PC Desktop capture is stuck'), 'the fix lives in Settings only');
+  state.pc_desktop = {stuck:true}; window.FrameWorkUI.receiveState(state); await flush();
+  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings: PC Desktop needs attention'),
+    'Settings is marked while it is stuck');
+  delete state.pc_desktop; window.FrameWorkUI.receiveState(state); await flush();
+  window.FrameWorkUI.openPage('manage'); await flush(); await flush();
+  assert.ok(panel.textContent.includes('PC Desktop capture is stuck'), 'Desktop Capture is in Settings → General');
   assert.equal(repairs, 0);
   find(panel, el => el.tag === 'button' && el.textContent === 'Restart Steam on PC').fire('click');
   assert.equal(repairs, 0, 'first press only asks');
@@ -980,7 +980,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const reenable = find(panel, el => el.attributes.get('aria-label') === 'Enable Apps module');
   reenable.checked = true; reenable.fire('change'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Apps'));
-  for (const label of ['Apps','Cooling','Diagnostics','Devices','Monitors','Customization','Capture','Tweaks']) {
+  for (const label of ['Apps','Cooling','Diagnostics','Devices','Monitors','Customization','Capture']) {
     openTab(panel,'manage-system:modules');
     const toggle = find(panel, el => el.attributes.get('aria-label') === `Enable ${label} module`);
     toggle.checked = false; toggle.fire('change'); await flush();

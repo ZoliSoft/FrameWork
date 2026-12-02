@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest import mock
 
@@ -332,6 +333,20 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(asyncio.run(knocks()), ['on', 'off', 'on', 'off'])
         self.assertEqual(room['sent'], [True, False, True, False])
         self.assertEqual(room['pressed'], 0)
+
+    def test_passthrough_stays_off_while_a_recording_blocks_it(self):
+        worker, app = self.worker()
+        room = self.room(worker)
+        app.recorder = SimpleNamespace(blocks_room=lambda: True)
+        with self.assertRaisesRegex(ValueError, 'stays off while recording'):
+            asyncio.run(worker.passthrough(None))
+        with self.assertRaisesRegex(ValueError, 'stays off while recording'):
+            asyncio.run(worker.passthrough(True))
+        self.assertEqual(room['sent'], [], 'nothing sent to SteamVR')
+        room['on'] = True
+        self.assertEqual(asyncio.run(worker.passthrough(False)), 'off', 'off is always allowed')
+        app.recorder = SimpleNamespace(blocks_room=lambda: False)
+        self.assertEqual(asyncio.run(worker.passthrough(True)), 'on')
 
     def test_the_control_bars_stale_copy_is_not_trusted(self):
         # The Command Bar still showed passthrough off; SteamVR had it on.

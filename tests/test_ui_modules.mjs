@@ -336,7 +336,7 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   window.FrameWorkUI.dispose();
 });
 
-test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{
+test('Settings uses four tabs, Controls has motion-friendly brightness, and Tweaks\' settings live in Settings and Controls',async()=>{
   const head=new Element('head'),body=new Element('body');
   const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
   const conf={aux:{enabled:false},knocks:{enabled:false},taps:{enabled:false},feedback:{haptics:true,sounds:true},
@@ -355,45 +355,44 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
   assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Systems','Updates','About']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
-  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
+  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));
+  // Once Tweaks: OSC tracking, SteamVR compatibility and Desktop Capture are in General.
+  assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Disable floor reflections'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
   assert.ok(!byLabel('Brightness steps in percent'),'no comma-separated text input');
-  assert.ok(!byLabel('Screenshot folder')&&!byLabel('VRChat PC address'));
+  assert.ok(!byLabel('Screenshot folder'));assert.ok(byLabel('VRChat PC address'),'VRChat\'s address is with its mute action, in Controls');
   byLabel('Brightness step 2: more').fire('click');await flush();await flush();
   assert.deepEqual(conf.brightness_levels,[100,65,40]);
   find(byLabel('Number of brightness steps'),e=>e.tag==='button'&&e.textContent==='4').fire('click');await flush();await flush();
   assert.deepEqual(conf.brightness_levels,[100,65,40,40]);assert.ok(byLabel('Brightness step 4: more'));
+  // An old Tweaks link (a Bracer button) opens Settings.
   window.FrameWorkUI.openPage('tweaks');await flush();await flush();
-  assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
-  openTab(panel,'tweaks:screenshots');await flush();await flush();
-  // Tweaks is one pane (the integrations); screenshots live in Capture while it is on.
-  assert.ok(byLabel('VRChat PC address'),'the integrations are in Tweaks');
-  assert.ok(!byLabel('Screenshot folder'),'screenshots are Capture\'s');
+  assert.ok(find(panel,e=>e.dataset.fwTab==='manage:general'));
   window.FrameWorkUI.openPage('capture');await flush();await flush();
+  // Capture has a tab for each of its parts, Recording first.
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('capture:')).map(e=>e.textContent),['Recording','Screenshots']);
+  assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
+  assert.ok(byLabel('Recording folder'));assert.ok(!byLabel('Screenshot folder'));
+  openTab(panel,'capture:screenshots');await flush();await flush();
   // Screenshots go to Screenshots in the root folder unless one is chosen.
   assert.equal(byLabel('Screenshot folder').value,'');
   assert.equal(byLabel('Screenshot folder').placeholder,'~/Documents/FrameWork/Screenshots');
-  assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
-  assert.ok(byLabel('Recording folder'));
   byLabel('Copy to PC').checked=false;byLabel('Copy to PC').fire('change');await flush();await flush();
   assert.equal(conf.screenshots.to_pc,false);
   byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
-  // Desktop Capture (Steam's capture of the PC Desktop) is with the rest of Capture: one group, Capture Protection first.
-  await flush();await flush();
+  // Desktop Capture (Steam's capture of the PC Desktop) is in Settings → General: one group, Capture Protection first.
+  window.FrameWorkUI.openPage('manage');await flush();await flush();
   const capture=find(panel,e=>e.dataset?.fwGroup==='Desktop Capture');
   const protection=capture&&find(capture,e=>e.attributes?.get?.('aria-label')==='Keep SteamVR Status from taking focus');
   assert.ok(protection,'Capture Protection is in Desktop Capture');
   const rows=capture.children.flatMap(function walk(e){return [e,...(e.children||[]).flatMap(walk)];}).filter(e=>e.className?.split?.(' ').includes('fw-set'));
   assert.ok(find(rows[0],e=>e===protection),'and first in it');
-  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
-  openTab(panel,'tweaks:integrations');await flush();await flush();
-  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
-  assert.ok(!find(panel,e=>e.dataset?.fwGroup==='Desktop Capture'),'Desktop Capture lives in Capture now');
-  // OSC is one group: where it goes, then the tracking sent over it.
-  const osc=find(panel,e=>e.dataset?.fwGroup==='OSC');
-  assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address')&&find(osc,e=>e.attributes?.get?.('aria-label')==='Send tracking over OSC'));
-  assert.ok(!find(panel,e=>['VRChat Mute','OSC Tracking'].includes(e.dataset?.fwGroup)));
+  assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  // Where VRChat's mute action sends: with the action, in Controls → Preferences.
+  window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
+  const osc=find(panel,e=>e.dataset?.fwGroup==='VRChat OSC');
+  assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address'));
   byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its

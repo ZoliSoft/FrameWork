@@ -13,8 +13,9 @@ can't, or loses it later, it removes itself and Steam's keyboard is back at once
 (SystemTheme) re-applies it to every new or reloaded keyboard page and re-checks every 30 s, so it
 heals itself after Steam updates or restarts; switching it off restores Steam's keyboard exactly.
 
-Modes: 'text' types characters and the keys a text field understands (Backspace, Enter, Tab, the
-arrows, Paste); 'desktop' (the Monitors desktop keyboard is open) also sends F-keys, navigation
+Modes: 'text' types characters and the keys Steam's text channel carries (Backspace, Enter, Tab, the
+arrows, Paste); in Steam's own fields the rest (Delete, Home, End, the page keys, selection, Ctrl
+shortcuts) edit the focused field directly, and in a game's or an app's they do nothing; 'desktop' (the Monitors desktop keyboard is open) also sends F-keys, navigation
 keys, the numpad and chords, as terminal escape sequences that framework/desktop_keys.py turns
 back into PC key presses.
 """

@@ -7,9 +7,11 @@ playable even if the recording is cut off. The file goes in the Recordings folde
 root folder (or the chosen one), and to the paired PC when Copy to PC is on
 (framework/recording_copy.py).
 
-SteamVR's view has every layer the wearer sees, so leaving a FrameWork surface out of the recording
-hides it from the wearer too while recording; Block Passthrough turns the room off for the length of
-the recording (and keeps it off) so the room never shows in it.
+SteamVR's view has every layer the wearer sees, so hiding a FrameWork surface from the recording
+hides it from the wearer too while recording. Block Passthrough turns the room off for the length of
+the recording and keeps it off: FrameWork's own passthrough actions are refused, SteamVR's are vetoed
+(framework/steam_room_view.py RoomGuard), and should the room show anyway (SteamVR can force it), the
+frames are black from the moment it appeared (the panel holds frames back briefly for that).
 """
 import asyncio
 import copy
@@ -19,6 +21,8 @@ import shutil
 import signal
 import time
 from pathlib import Path
+
+from .steam_room_view import RoomGuard
 
 LOG = logging.getLogger('framework')
 WIDTH, HEIGHT = 1920, 1056  # the middle of SteamVR's view (~1925 × 1075 used); the encoder wants height % 32
@@ -30,8 +34,10 @@ DEFAULTS = {'fps': 30, 'quality': 'high', 'codec': 'hevc', 'audio': True, 'micro
 MIN_FREE = 2 * 1024 ** 3      # to start
 STOP_FREE = 1024 ** 3         # stops by itself below this
 CHECK_SECONDS = 2
-ROOM_SECONDS = 0.3   # Block Passthrough: how often it looks for the room
-RETRY_OFF = 3        # and how often it asks SteamVR again to turn passthrough off
+ROOM_SECONDS = 0.1   # Block Passthrough: how often it looks for the room
+RETRY_OFF = 2        # and how often it asks SteamVR again to turn passthrough off
+ROOM_SETTLE = 0.6    # the room fades out: the view goes in once it has been gone this long
+HOLD_SECONDS = 0.4   # frames wait this long before the encoder, so a blank covers them too
 END_GRACE = 2.0      # ffmpeg ends by itself (-shortest) once the panel closes the FIFO; then it is asked
 
 
@@ -41,9 +47,36 @@ def recording_settings(capture):
     return {**DEFAULTS, **(saved if isinstance(saved, dict) else {})}
 
 
+# Capture's two parts, each with its own switch and tab: Recording and Screenshots. The module is on
+# while either is.
+PARTS = ('record', 'screenshots')
+
+
+def capture_parts(capture):
+    """{'record': bool, 'screenshots': bool}: which parts are on (both off with the module off)."""
+    capture = capture if isinstance(capture, dict) else {}
+    on = capture.get('enabled', True) is not False
+    return {part: on and capture.get(part, True) is not False for part in PARTS}
+
+
+def change_parts(capture, changes):
+    """`capture` with parts switched (validated); the module is on while either part is."""
+    if not isinstance(changes, dict) or not changes or set(changes) - set(PARTS) or \
+            any(type(value) is not bool for value in changes.values()):
+        raise ValueError('Choose Recording or Screenshots')
+    out = copy.deepcopy(capture if isinstance(capture, dict) else {'enabled': True})
+    parts = {**capture_parts(out), **changes} if out.get('enabled', True) is not False else \
+        {**{part: False for part in PARTS}, **changes}
+    out.update(parts)
+    out['enabled'] = any(parts.values())
+    validate_capture(out)
+    return out
+
+
 def validate_capture(capture):
     """Raises ValueError unless `capture` is a valid modules.capture value."""
-    if not isinstance(capture, dict) or set(capture) - {'enabled', 'recording'} or type(capture.get('enabled', True)) is not bool:
+    if not isinstance(capture, dict) or set(capture) - {'enabled', 'recording', *PARTS} or \
+            any(type(capture.get(key, True)) is not bool for key in ('enabled', *PARTS)):
         raise ValueError('Invalid Capture settings')
     recording = capture.get('recording', {})
     if not isinstance(recording, dict) or set(recording) - set(DEFAULTS):
@@ -127,6 +160,8 @@ class Recorder:
         self.blocked_room = None  # passthrough was on when recording started (and is put back)
         self.blanked = False      # black frames go in while the room may still show
         self.asked_off = 0.0
+        self.room_gone = 0.0      # when the room was last seen gone (monotonic), 0 while it shows
+        self.room_guard = None    # while the room is kept out (Block Passthrough)
         self.native_error = ''
         self.stopping = False   # Stop pressed: the file is being finished
         self.stopper = None
@@ -159,8 +194,8 @@ class Recorder:
         async with self.lock:
             if self.recording():
                 return self.target.name
-            if not self.app.module_enabled('capture'):
-                raise ValueError('Capture is switched off')
+            if not capture_parts(self.app.store.state['modules'].get('capture'))['record']:
+                raise ValueError('Recording is switched off in Capture')
             ffmpeg = shutil.which('ffmpeg')
             if not ffmpeg:
                 raise ValueError('ffmpeg is missing on the Frame')
@@ -185,7 +220,8 @@ class Recorder:
             try:
                 await self._cover(settings)
                 await self.app.overlay.send({'type': 'capture_start', 'fifo': str(self.fifo), 'fps': settings['fps'],
-                                             'width': WIDTH, 'height': HEIGHT, 'blank': self.blanked})
+                                             'width': WIDTH, 'height': HEIGHT, 'blank': self.blanked,
+                                             'delay': round(settings['fps'] * HOLD_SECONDS) if self.room_guard else 0})
             except Exception:
                 await self._finish('FrameWork could not start recording')
                 raise
@@ -194,24 +230,38 @@ class Recorder:
             self.app.recording_changed()
             return self.target.name
 
+    def blocks_room(self):
+        """Whether passthrough is kept off now (a recording with Block Passthrough on)."""
+        return self.room_guard is not None
+
     async def _cover(self, settings):
-        """Leaves out what the settings say: the room (Block Passthrough), and FrameWork's surfaces."""
+        """Hides what the settings say: the room (Block Passthrough), and FrameWork's surfaces."""
         await self.app.overlay.send({'type': 'capture_veil', 'panel': settings['hide_panel'],
                                      'bracers': settings['hide_bracers'], 'visor': settings['hide_visor']})
         self.blocked_room = None
-        # Block Passthrough starts on black frames, which stay until SteamVR says the room is gone.
-        self.blanked = bool(settings['block_passthrough'])
+        self.blanked = False
         if settings['block_passthrough']:
-            try:
-                if await self.app.controls.room_view_now():
-                    self.blocked_room = True
-                    self.asked_off = time.monotonic()
-                    await self.app.controls.passthrough(False)
-                self.blanked = await self.app.controls.room_view_now()
-            except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
-                LOG.warning('Recording: passthrough could not be blocked: %s', exc)
-            if self.blanked:
-                LOG.warning('Recording: the room still shows, so black frames go in until it is gone')
+            await self._guard_room(running=False)
+
+    async def _guard_room(self, running):
+        """SteamVR's "on" vetoed, the room turned off, and black frames until it has gone (none when
+        it was not there to begin with). `running`: the panel is recording already."""
+        self.room_guard = RoomGuard()
+        self.room_gone, self.asked_off = 0.0, 0.0
+        if await self._room_shows() is False:
+            self.room_gone = time.monotonic() - ROOM_SETTLE
+            return
+        if running:
+            await self._blank(True)
+        else:
+            self.blanked = True
+            LOG.info('Recording: the room shows, black frames until it is gone')
+        await self._keep_room_out()
+
+    async def _unguard_room(self):
+        guard, self.room_guard = self.room_guard, None
+        if guard is not None:
+            await guard.release()
 
     async def _blank(self, on):
         if on == self.blanked:
@@ -220,19 +270,31 @@ class Recorder:
         await self.app.overlay.send({'type': 'capture_blank', 'on': on})
         LOG.info('Recording: %s', 'the room shows, black frames go in' if on else 'the room is gone, the view goes in')
 
-    async def _keep_room_out(self):
-        """Black frames whenever the room shows (or SteamVR cannot say), and passthrough asked off again."""
+    async def _room_shows(self):
+        """True, False, or None when neither SteamVR's UI nor Controls can say."""
+        state = await self.room_guard.look() if self.room_guard else None
+        if state is not None:
+            return state['showing']
         try:
-            room = await self.app.controls.room_view_now()
+            return await self.app.controls.room_view_now()
         except (OSError, ConnectionError, TimeoutError, ValueError):
-            room = None
+            return None
+
+    async def _keep_room_out(self):
+        """Black frames whenever the room shows (or nothing can say), passthrough asked off again, and
+        the view back only once the room has been gone a moment (it fades out)."""
+        room = await self._room_shows()
+        now = time.monotonic()
         if room is False:
-            await self._blank(False)
+            self.room_gone = self.room_gone or now
+            if now - self.room_gone >= ROOM_SETTLE:
+                await self._blank(False)
             return
+        self.room_gone = 0.0
         await self._blank(True)
-        if room and time.monotonic() - self.asked_off >= RETRY_OFF:
+        if room and now - self.asked_off >= RETRY_OFF:
             self.blocked_room = True
-            self.asked_off = time.monotonic()
+            self.asked_off = now
             try:
                 await self.app.controls.passthrough(False)
             except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
@@ -240,6 +302,7 @@ class Recorder:
 
     async def _uncover(self):
         self.blanked = False
+        await self._unguard_room()
         try:
             await self.app.overlay.send({'type': 'capture_veil', 'panel': False, 'bracers': False, 'visor': False})
         except (OSError, ConnectionError, RuntimeError) as exc:
@@ -252,13 +315,14 @@ class Recorder:
                 LOG.warning('Recording: passthrough not put back: %s', exc)
 
     async def _watch(self, settings):
-        """Keeps the room out and stops when the disk fills or the encoder ends by itself."""
+        """Keeps the room out (Block Passthrough, switched on or off as it runs) and stops when the
+        disk fills or the encoder ends by itself."""
         process = self.process
-        guard = settings['block_passthrough']
         checked = time.monotonic()
         while self.process is process:
             try:
-                await asyncio.wait_for(asyncio.shield(process.wait()), ROOM_SECONDS if guard else CHECK_SECONDS)
+                await asyncio.wait_for(asyncio.shield(process.wait()),
+                                       ROOM_SECONDS if self.room_guard else CHECK_SECONDS / 4)
             except TimeoutError:
                 pass
             if self.process is not process or self.stopping:
@@ -267,9 +331,15 @@ class Recorder:
                 await self.stop(self.native_error or 'The recording stopped by itself')
                 return
             try:
-                if guard:
+                block = self.settings()['block_passthrough']
+                if block and not self.room_guard:
+                    await self._guard_room(running=True)
+                elif not block and self.room_guard:
+                    await self._unguard_room()
+                    await self._blank(False)
+                elif block:
                     await self._keep_room_out()
-                if time.monotonic() - checked < CHECK_SECONDS and guard:
+                if time.monotonic() - checked < CHECK_SECONDS:
                     continue
                 checked = time.monotonic()
                 if (await asyncio.to_thread(shutil.disk_usage, self.target.parent)).free < STOP_FREE:

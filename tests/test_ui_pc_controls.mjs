@@ -394,13 +394,13 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   // Pointer at a plane point (1 px a unit).
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
   const px = (x, y) => ({clientX:x * 100 - vx, clientY:-y * 100 - vy, pointerId:7});
-  // Dragging the zone's right side 10 degrees out from the clock sets that side alone.
+  // Dragging the zone's right side 10 degrees out from the clock sets every side alike (zones are even).
   const right = descendants(map).find(e => e.dataset?.fwZoneHandle === 'clock:right');
   const edgeX = extent(s.clock, 0, Math.max), midY = (extent(s.clock, 1, Math.min) + extent(s.clock, 1, Math.max)) / 2;
   right.fire('pointerdown', px(T(D(edgeX) + 6), midY));
   map.fire('pointermove', px(T(D(edgeX) + 10), midY));
   map.fire('pointerup', {pointerId:7}); await flush();
-  assert.deepEqual(lastSet(), {clock:{zone:{right:10}}});
+  assert.deepEqual(lastSet(), {clock:{zone:{left:10, up:10, right:10, down:10}}});
   // Dragging the clock 10 degrees right and 5 down places it freely there.
   map = find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || ''));
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
@@ -563,4 +563,39 @@ test('idle polls never rebuild a page that does not show what changed', async ()
   await visor.poll();
   assert.notEqual(content(visor.panel), drawn, 'the battery changed: redrawn');
   for (const view of [controls, bracer, visor]) view.window.FrameWorkUI.dispose();
+});
+
+test('PC app Modules tab: each module with its own switch, kept open while it is off', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),visibilityState:'visible',
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},
+    cooling:{enabled:false,profile:'stock'},capture:{enabled:true,screenshots:false}}},themes:[],candidates:[]};
+  const calls=[];
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){
+    const req=JSON.parse(raw);calls.push(req);
+    if(req.action==='set_module_enabled')state.config.modules[req.arg.module_id].enabled=req.arg.enabled;
+    const value=req.action==='cooling_status'?{rpm_estimate:null,hottest:null,pwm:null,fan_alarm:null,offline:true}:
+      req.action==='controls_status'?{settings:{screenshots:{folder:'',to_steam:true,to_pc:false}},status:{}}:state;
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  window.FrameWorkUI.toggleMenu();window.FrameWorkUI.receiveState(state);await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  window.FrameWorkUI.openPage('cooling');await flush();await flush();
+  // Off: its page stays, with its switch alone (the headset's rail would have no Cooling to open).
+  assert.ok(byLabel('Enable Cooling module'));
+  assert.equal(byLabel('Enable Cooling module').checked,false);
+  assert.ok(!byLabel('Choose Cooling profile'));
+  assert.ok(!find(panel,e=>e.className==='fw-head-title'),'the Modules tab names the page');
+  byLabel('Enable Cooling module').checked=true;byLabel('Enable Cooling module').fire('change');await flush();await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_module_enabled').arg,{module_id:'cooling',enabled:true});
+  assert.ok(byLabel('Choose Cooling profile'),'on: the rest of Cooling');
+  // Capture: its two parts' switches; with one on, its tab is open without a click.
+  window.FrameWorkUI.openPage('capture');await flush();await flush();
+  assert.ok(byLabel('Enable Recording Capture')&&byLabel('Enable Screenshot Capture'));
+  assert.ok(!byLabel('Enable Capture module'));
+  const tabs=descendants(panel).filter(e=>e.dataset?.fwTab?.startsWith('capture:'));
+  assert.deepEqual(tabs.map(e=>[e.textContent,e.getAttribute('aria-selected')]),[['Recording','true']],'one part on: its tab, open');
+  assert.ok(byLabel('Recording folder'));
 });

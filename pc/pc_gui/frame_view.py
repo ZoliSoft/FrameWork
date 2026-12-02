@@ -9,7 +9,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from .bridge import FrameBridge
 from .widgets import SeparatedTabBar, action_icon
-from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_MODULES, TAB_SETTINGS
 
 
 class FrameViewMixin:
@@ -20,8 +20,31 @@ class FrameViewMixin:
                    'bar': ('Bar', 'The Command Bar: its items, sizes and docking'),
                    'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset'),
                    'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view'),
-                   'screens': ('Monitors', 'PC capture, monitor placement and Frame integration'),
-                   'capture': ('Capture', 'Recording what you see, screenshots and the PC Desktop capture')}
+                   'screens': ('Monitors', 'PC capture, monitor placement and Frame integration')}
+    # The Frame's modules, each its Panel page (the Modules tab; Monitors is a system, above).
+    MODULE_VIEWS = {'home': ('Apps', 'Your apps and folders on the Panel'),
+                    'cooling': ('Cooling', 'Fan and performance profiles'),
+                    'diagnostics': ('Diagnostics', 'Temperatures, load, network and incidents'),
+                    'devices': ('Devices', 'Controllers, trackers and Bluetooth'),
+                    'controls': ('Controls', 'The aux button, knocks and taps'),
+                    'customization': ('Customization', 'Themes, the keyboard, the room and startup'),
+                    'capture': ('Capture', 'Recording what you see, and screenshots')}
+
+    def _modules_page(self):
+        """The Modules tab: its sub-tabs are on the navigation rail's second row; the page is the
+        shared Frame view, as on Systems and Settings."""
+        self.module_switch = SeparatedTabBar(objectName='moduleSwitch')
+        self.module_switch.setDrawBase(False)
+        self.module_switch.setExpanding(False)
+        for name, tip in self.MODULE_VIEWS.values():
+            self.module_switch.setTabToolTip(self.module_switch.addTab(name), tip)
+        self.module_switch.currentChanged.connect(lambda _index: self._activate_shared_page())
+        self.modules_surface = QWidget(objectName='frameSurface')
+        self.modules_surface.setMinimumHeight(360)
+        return self.modules_surface
+
+    def _module_view_name(self):
+        return list(self.MODULE_VIEWS)[max(0, self.module_switch.currentIndex())]
 
     def _frame_panel(self):
         page = QWidget(objectName='framePage')
@@ -58,8 +81,8 @@ class FrameViewMixin:
             return self.frame_surface
         if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
-        if tab == TAB_TWEAKS:
-            return self.tweaks_surface
+        if tab == TAB_MODULES:
+            return self.modules_surface
         return None
 
     def _position_frame_view(self):
@@ -104,7 +127,7 @@ class FrameViewMixin:
             if self.preview_view:
                 self.preview_view.page().runJavaScript(command)
         else:
-            page = 'manage' if tab == TAB_SETTINGS else 'tweaks'
+            page = 'manage' if tab == TAB_SETTINGS else self._module_view_name()
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
         if self._frame_view_ready:
             self.frame_view.page().runJavaScript(command)

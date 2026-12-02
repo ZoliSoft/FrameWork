@@ -1345,7 +1345,7 @@ from PySide6.QtCore import QCoreApplication, QPoint
 from PySide6.QtWidgets import QApplication
 from unittest.mock import Mock, patch
 import framework_gui
-from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+from pc_gui.common import TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_MODULES
 app = QApplication([])
 def frame_view(win):
     win.frame_view = Mock()

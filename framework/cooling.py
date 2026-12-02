@@ -1,6 +1,7 @@
 """Shared Cooling profile rules. The root controller validates again before use."""
 import json
 import re
+import uuid
 from pathlib import Path
 
 MIN_PWM = 30
@@ -76,6 +77,70 @@ def validate_saved_profiles(profiles):
             raise ValueError('Fan profile names must be different')
         seen.add(profile['id']); names.add(profile['name'].casefold())
     return profiles
+
+
+# The Cooling page's changes: the Frame's rules (rpc/system.py, which first checks that no other fan
+# control is running), shared with the PC app, which makes them to its copy of the settings while the
+# Frame is away. Each takes the settings' `cooling` module and changes it, or raises ValueError.
+def set_profile(cooling, profile):
+    if not isinstance(profile, str) or profile not in PROFILE_NAMES:
+        raise ValueError('Invalid Cooling profile')
+    cooling.update(profile=profile, **({} if profile == 'custom' else {'active_profile': ''}))
+
+
+def set_performance(cooling, name):
+    if not isinstance(name, str) or name not in PERFORMANCE_NAMES:
+        raise ValueError('Invalid performance profile')
+    cooling['performance'] = name
+
+
+def set_curve(cooling, points):
+    points = validate_curve(points)
+    cooling.update(profile='custom', custom_curve=[point.copy() for point in points], active_profile='')
+
+
+def save_profile(cooling, ident, name, points, create_id=None):
+    """Saves a named curve (a new one when `ident` is None, as `create_id` when given) and uses it."""
+    points = validate_curve(points)
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 30:
+        raise ValueError('Give the fan profile a name of up to 30 characters')
+    if ident is not None and not isinstance(ident, str):
+        raise ValueError('Invalid fan profile')
+    if create_id is not None and (not isinstance(create_id, str) or not PROFILE_ID.fullmatch(create_id)):
+        raise ValueError('Invalid fan profile')
+    saved = cooling.setdefault('saved_profiles', [])
+    if ident is None and create_id:
+        ident = create_id if any(item['id'] == create_id for item in saved) else None
+    entry = next((item for item in saved if item['id'] == ident), None) if ident else None
+    if ident and not entry:
+        raise ValueError('That fan profile no longer exists')
+    if any(item is not entry and item['name'].casefold() == name.strip().casefold() for item in saved):
+        raise ValueError('Another fan profile already has that name')
+    if not entry:
+        if len(saved) >= MAX_SAVED_PROFILES:
+            raise ValueError('Remove a saved fan profile before adding another')
+        entry = {'id': create_id or uuid.uuid4().hex[:12]}
+        saved.append(entry)
+    entry.update(name=name.strip(), curve=[point.copy() for point in points])
+    cooling.update(profile='custom', custom_curve=[point.copy() for point in points], active_profile=entry['id'])
+    return entry['id']
+
+
+def use_profile(cooling, ident):
+    entry = next((item for item in cooling.get('saved_profiles', []) if item['id'] == ident), None)
+    if not entry:
+        raise ValueError('That fan profile no longer exists')
+    cooling.update(profile='custom', custom_curve=[point.copy() for point in entry['curve']], active_profile=entry['id'])
+
+
+def delete_profile(cooling, ident):
+    saved = cooling.get('saved_profiles', [])
+    if not any(item['id'] == ident for item in saved):
+        raise ValueError('That fan profile no longer exists')
+    cooling['saved_profiles'] = [item for item in saved if item['id'] != ident]
+    if cooling.get('active_profile') == ident:
+        # The fan never keeps running a curve that no longer has a name.
+        cooling.update(active_profile='', profile='stock')
 
 
 def validate_cooling(value):

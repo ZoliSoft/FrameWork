@@ -714,8 +714,7 @@ class FrameWork(*MIXINS):
                     self._notes = (time.monotonic(), notifications.parse(None))
             out['notifications'] = self._notes[1]
         out['items'] = items
-        if self.module_enabled('tweaks'):
-            out['pc_stuck'] = self.pc_stuck
+        out['pc_stuck'] = self.pc_stuck
         self._strip = (time.monotonic(), out)
         return out
 
@@ -796,13 +795,15 @@ class FrameWork(*MIXINS):
             await self.pause(10, 60)
 
     def tweaks_enabled(self):
-        return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
+        # Tweaks' settings are in Settings → General and Controls now: always there. A saved
+        # 'tweaks' switch is kept (older apps read it) but no longer turns anything off.
+        return True
 
     def incident_capture_on(self):
         return self.store.state['modules'].get('diagnostics', {}).get('incident_capture', False) is True
 
     async def pc_status(self):
-        """The PC companion's view of Steam's desktop capture, for the Tweaks page."""
+        """The PC companion's view of Steam's desktop capture, for Settings → General."""
         if not self.pc.paired():
             result = {'paired': False}
         else:

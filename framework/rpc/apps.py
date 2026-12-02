@@ -2,8 +2,8 @@
 import asyncio
 import json
 import time
-import uuid
-from ..config import MAX_FOLDERS, MAX_MEMBERS
+from .. import panel_edits as edits
+from ..panel_edits import MAX_MEMBERS
 from ..programs import PREFIX as PROGRAM
 from .common import LAUNCH_SECONDS, LOG, PANEL, rpc_action
 
@@ -192,93 +192,45 @@ class AppsActions:
 
     @rpc_action('place_member', which=('main',))
     async def _rpc_place_member(self, action, arg, which):
-        folder_id, key, before_key = arg.get('folder_id'), arg.get('key'), arg.get('before_key')
+        folder_id = arg.get('folder_id')
         self._members(folder_id)
-        if not isinstance(key, str) or not any(m['key'] == key for m in
-            [*self._members(PANEL), *(m for f in self.store.state['modules']['dock_folders']['folders']
-                                     for m in f['members'])]):
-            raise ValueError('Item is not assigned')
-        if before_key is not None and (not isinstance(before_key, str) or before_key == key or
-            not any(m['key'] == before_key for m in self._members(folder_id))):
-            raise ValueError('Invalid drop target')
         async with self.lock:
-            def place(conf):
-                dock = conf['modules']['dock_folders']
-                locations = [dock['root_members'], *(f['members'] for f in dock['folders'])]
-                member = next(m for group in locations for m in group if m['key'] == key)
-                for group in locations:
-                    group[:] = [m for m in group if m['key'] != key]
-                target = (dock['root_members'] if folder_id == PANEL else
-                          next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
-                if len(target) >= MAX_MEMBERS:
-                    raise ValueError('Destination is full')
-                index = next((i for i, m in enumerate(target) if m['key'] == before_key), len(target))
-                target.insert(index, member)
-            self.store.mutate(place)
+            self.store.mutate(lambda c: edits.place_member(c['modules'], folder_id, arg.get('key'), arg.get('before_key')))
         await self.publish()
         return self.state()
 
+    # The folder and app changes are panel_edits' (the PC app makes the same ones while the Frame is away).
     @rpc_action('create_folder', which=('main',), locked=True)
     async def _rpc_create_folder(self, action, arg, which):
-        name = str(arg.get('name', '')).strip()
-        if not (1 <= len(name) <= 42):
-            raise ValueError('Folder name must be 1–42 characters')
-        identifier = 'folder_' + uuid.uuid4().hex[:12]
-        def create(conf):
-            folders = conf['modules']['dock_folders']['folders']
-            if len(folders) >= MAX_FOLDERS:
-                raise ValueError('Folder limit reached')
-            folders.append({'id': identifier, 'name': name, 'members': []})
-        self.store.mutate(create)
+        self.store.mutate(lambda c: edits.create_folder(c['modules'], arg.get('name', ''), arg.get('create_id')))
 
     @rpc_action('rename_folder', which=('main',), locked=True)
     async def _rpc_rename_folder(self, action, arg, which):
         folder_id = arg.get('folder_id')
-        name = str(arg.get('name', '')).strip()
-        if not (1 <= len(name) <= 42):
+        if not 1 <= len(str(arg.get('name', '')).strip()) <= 42:
             raise ValueError('Invalid folder name')
         self._folder(folder_id)
-        self.store.mutate(lambda c: next(f for f in c['modules']['dock_folders']['folders']
-                                         if f['id'] == folder_id).update(name=name))
+        self.store.mutate(lambda c: edits.rename_folder(c['modules'], folder_id, arg.get('name', '')))
 
     @rpc_action('reorder_folder', which=('main',), locked=True)
     async def _rpc_reorder_folder(self, action, arg, which):
-        folder_id = arg.get('folder_id')
-        before_id = arg.get('before_folder_id')
+        folder_id, before_id = arg.get('folder_id'), arg.get('before_folder_id')
         self._folder(folder_id)
         if before_id is not None:
             self._folder(before_id)
-        if before_id == folder_id:
-            raise ValueError('Invalid folder drop target')
-        def reorder_folder(conf):
-            items = conf['modules']['dock_folders']['folders']
-            moving = next(f for f in items if f['id'] == folder_id)
-            items.remove(moving)
-            index = next((i for i, f in enumerate(items) if f['id'] == before_id), len(items))
-            items.insert(index, moving)
-        self.store.mutate(reorder_folder)
+        self.store.mutate(lambda c: edits.reorder_folder(c['modules'], folder_id, before_id))
 
     @rpc_action('delete_folder', which=('main',), locked=True)
     async def _rpc_delete_folder(self, action, arg, which):
         folder_id = arg.get('folder_id')
         self._folder(folder_id)
-        self.store.mutate(lambda c: c['modules']['dock_folders'].update(
-            folders=[f for f in c['modules']['dock_folders']['folders'] if f['id'] != folder_id],
-            open_folders=[f for f in c['modules']['dock_folders'].get('open_folders', []) if f != folder_id]))
+        self.store.mutate(lambda c: edits.delete_folder(c['modules'], folder_id))
 
     @rpc_action('remove_member', which=('main',), locked=True)
     async def _rpc_remove_member(self, action, arg, which):
-        folder_id, key = arg.get('folder_id'), arg.get('key')
-        if not isinstance(key, str) or not any(m['key'] == key for m in self._members(folder_id)):
-            raise ValueError('Invalid key')
-        def remove(conf):
-            dock = conf['modules']['dock_folders']
-            if folder_id == PANEL:
-                dock['root_members'] = [m for m in dock['root_members'] if m['key'] != key]
-            else:
-                folder = next(f for f in dock['folders'] if f['id'] == folder_id)
-                folder['members'] = [m for m in folder['members'] if m['key'] != key]
-        self.store.mutate(remove)
+        folder_id = arg.get('folder_id')
+        self._members(folder_id)
+        self.store.mutate(lambda c: edits.remove_member(c['modules'], folder_id, arg.get('key')))
         self.icons.prune({m['icon'] for m in self.assigned_members() if m.get('icon')})
 
     @rpc_action('set_member_icon', which=('main',), locked=True)
@@ -289,10 +241,7 @@ class AppsActions:
             raise ValueError('Invalid member icon')
         icon = await asyncio.to_thread(self.icons.save, path) if path else None
         def set_icon(conf):
-            dock = conf['modules']['dock_folders']
-            items = (dock['root_members'] if folder_id == PANEL else
-                     next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
-            member = next(m for m in items if m['key'] == key)
+            member = next(m for m in edits.members(conf['modules'], folder_id) if m['key'] == key)
             if icon:
                 member['icon'] = icon
             else:
@@ -302,45 +251,18 @@ class AppsActions:
 
     @rpc_action('rename_member', which=('main',), locked=True)
     async def _rpc_rename_member(self, action, arg, which):
-        folder_id, key = arg.get('folder_id'), arg.get('key')
-        members = self._members(folder_id)
-        name = arg.get('name')
-        if (not isinstance(key, str) or not any(m['key'] == key for m in members)
-            or not isinstance(name, str) or not (1 <= len(name.strip()) <= 100)):
-            raise ValueError('Invalid member name or key')
-        def rename(conf):
-            dock = conf['modules']['dock_folders']
-            items = (dock['root_members'] if folder_id == PANEL else
-                     next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
-            next(m for m in items if m['key'] == key)['label'] = name.strip()
-        self.store.mutate(rename)
+        folder_id = arg.get('folder_id')
+        self._members(folder_id)
+        self.store.mutate(lambda c: edits.rename_member(c['modules'], folder_id, arg.get('key'), arg.get('name')))
 
     @rpc_action('set_folder_open', which=('main',), locked=True)
     async def _rpc_set_folder_open(self, action, arg, which):
-        folder_id, opened = arg.get('folder_id'), arg.get('open')
+        folder_id = arg.get('folder_id')
         self._folder(folder_id)
-        if not isinstance(opened, bool):
-            raise ValueError('Invalid folder state')
-        def open_folder(conf):
-            dock = conf['modules']['dock_folders']
-            ids = {f['id'] for f in dock['folders']}
-            current = [item for item in dock.get('open_folders', []) if item in ids and item != folder_id]
-            dock['open_folders'] = current + [folder_id] if opened else current
-        self.store.mutate(open_folder)
+        self.store.mutate(lambda c: edits.set_folder_open(c['modules'], folder_id, arg.get('open')))
 
     @rpc_action('reorder_member', which=('main',), locked=True)
     async def _rpc_reorder_member(self, action, arg, which):
-        folder_id, key, direction = arg.get('folder_id'), arg.get('key'), arg.get('direction')
-        items = self._members(folder_id)
-        if (not isinstance(key, str) or not any(m['key'] == key for m in items)
-            or type(direction) is not int or direction not in (-1, 1)):
-            raise ValueError('Invalid reorder request')
-        index = next(i for i, member in enumerate(items) if member['key'] == key)
-        if not (0 <= index + direction < len(items)):
-            raise ValueError('Item is already at the edge')
-        def reorder(conf):
-            dock = conf['modules']['dock_folders']
-            target = (dock['root_members'] if folder_id == PANEL else
-                      next(f for f in dock['folders'] if f['id'] == folder_id)['members'])
-            target[index], target[index + direction] = target[index + direction], target[index]
-        self.store.mutate(reorder)
+        folder_id = arg.get('folder_id')
+        self._members(folder_id)
+        self.store.mutate(lambda c: edits.reorder_member(c['modules'], folder_id, arg.get('key'), arg.get('direction')))

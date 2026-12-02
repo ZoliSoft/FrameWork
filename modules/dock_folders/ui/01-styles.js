@@ -240,6 +240,7 @@
   #framework-main .fw-grid.fw-home-grid{margin:0 0 12px}
   #framework-main .fw-home-grid + .fw-home-divider{margin:0 0 10px}
   #framework-main .fw-head-title{flex:1;min-width:0}
+  #framework-main .fw-head.fw-head-tools{justify-content:flex-end}
   #framework-main .fw-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
   #framework-main button{background:var(--fw-control);color:var(--fw-text);border:1px solid var(--fw-border);
     padding:9px 13px;min-height:42px;border-radius:8px;font:inherit;cursor:pointer}

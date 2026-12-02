@@ -1,9 +1,9 @@
   async function refreshControls() {
-    if (controlsLoading || !visible || !['controls','tweaks'].includes(page)) return;
+    if (controlsLoading || !visible || !['controls','capture'].includes(page)) return;
     controlsLoading = true;
     const reply = await call('controls_status');
     controlsLoading = false;
-    if (!visible || !['controls','tweaks'].includes(page)) return;
+    if (!visible || !['controls','capture'].includes(page)) return;
     controlsStatus = reply.ok ? reply.value : {error:reply.error || 'Controls unavailable'};
     if (replyChanged('controls', controlsStatus)) renderSoon();
   }
@@ -238,6 +238,7 @@
         rec?.state === 'saved' ? `Saved to ${rec.path.split('/').pop()} in Logs` : rec?.state === 'failed' ? 'The recording failed.' :
           'If knocks are missed or heard when they should not be, record yourself knocking for a report.');
     });
+    if (conf.osc) group('VRChat OSC', () => renderControlIntegration('integrations'));
   }
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
@@ -287,7 +288,7 @@
         vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
-        'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
+        'Allow PC apps to read eye tracking during streaming.',pcLocked);
     },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
@@ -307,7 +308,7 @@
       if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
         {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
-    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    // Controls → Preferences: where VRChat's mute action sends (inside the group it is called in).
     if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
@@ -327,18 +328,21 @@
   let captureTimerElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
+  function setCaptureParts(parts){return request('set_capture_parts',{parts});}
+  // Capture: two parts, each switched on its own and with its own tab (one on: its tab opens).
   function renderCapture(){
-    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+    const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;
-    // A system (Settings → Systems → Capture, the PC app's Systems → Capture): its switch first, and
-    // switched off, nothing else.
-    if(page==='manage'||desktopControls){
-      leadGroup('Capture',()=>switchSetting('Capture',captureEnabled(),enabled=>request('set_module_enabled',{module_id:'capture',enabled}),
-        {aria:'Enable Capture module',icon:'module:capture'}));
-      if(!captureEnabled())return;
-    }
+    leadGroup('Capture',()=>{
+      switchSetting('Recording Capture',parts.record,record=>setCaptureParts({record}),{aria:'Enable Recording Capture',icon:'record'});
+      switchSetting('Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),{aria:'Enable Screenshot Capture',icon:'camera'});
+    });
+    const tabs=[...(parts.record?[['recording','Recording']]:[]),...(parts.screenshots?[['screenshots','Screenshots']]:[])];
+    if(!tabs.length)return;
+    const tab=subnav('capture','Capture sections',tabs);
+    if(tab==='screenshots'){renderControlIntegration('screenshots');return;}
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
@@ -361,43 +365,33 @@
     });
     group('Privacy',()=>{
       switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
-        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
+        {hint:'Passthrough stays off until you stop, and your room never shows in a recording.'});
     });
-    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
-    group('Leave Out',()=>{
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
-        hint:'Hidden while recording. The FrameWork button brings them back.'});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+    // SteamVR's view has every layer: what is hidden from the recording is hidden from the wearer too.
+    group('Hide while Recording',()=>{
+      const hint='Enable to hide this feature while recording.';
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',hint});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
       const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
-    renderControlIntegration('screenshots');
-    // Steam's capture of the PC's desktop (the PC Desktop tab): with the rest of what is captured.
-    if(tweaksStatus&&!tweaksStatus.error)renderPcDesktop(tweaksStatus);
   }
-  // Tweaks is one pane: SteamVR compatibility and OSC (VRChat's mute and tracking); the PC Desktop's capture
-  // and screenshots while Capture is switched off.
-  function renderTweaks() {
-    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
-    else{
-      if(!captureEnabled())renderPcDesktop(tweaksStatus);
-      const {pc,pcReason,pcLocked}=vrContext();
-      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
-    }
-    // Screenshots live in Capture; here only while Capture is switched off.
-    if(!captureEnabled())renderControlIntegration('screenshots');
-    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
-    const vr=tweaksStatus?vrContext():null;
+  // Settings → General, after streaming and eye tracking (once Tweaks): the tracking sent over OSC,
+  // SteamVR compatibility, and the PC Desktop's capture. renderVrSettings shows the notice while loading.
+  function renderPcSettings() {
+    if(!tweaksStatus)return;
+    const vr=vrContext();
     group('OSC',()=>{
-      renderControlIntegration('integrations');
-      if(!vr)return;
       vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
         (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
       if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
     });
+    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',vr.pc,vr.pcReason,
+      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',vr.pcLocked,true));
+    renderPcDesktop(tweaksStatus);
   }
+

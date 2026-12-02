@@ -129,7 +129,7 @@ DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
 DASHBOARD_VERSION = 2
 
 
-DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'tweaks'),
+DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'settings'),
                      'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'controls': ('Controls', 'controls'),
@@ -143,11 +143,13 @@ DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_captur
 
 # The window's tabs, by name: the user can drag them into any order, which is kept
 # (`tab_order`); TAB_ORDER is the order they start in. Settings has two tabs of its own.
-TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES = (
-    'dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates')
+# Modules: every Frame module's page, as the Panel shows it (Tweaks was one tab; its settings are now
+# in Settings → General and Controls; a saved order's 'tweaks' becomes Modules, in its place).
+TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_MODULES, TAB_SETTINGS, TAB_UPDATES = (
+    'dashboard', 'utilities', 'systems', 'modules', 'settings', 'updates')
 TAB_ABOUT = 'about'
-TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
-TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_TWEAKS: 'Tweaks',
+TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_MODULES, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
+TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_MODULES: 'Modules',
              TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates', TAB_ABOUT: 'About'}
 SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 
@@ -155,7 +157,9 @@ SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 def tab_order(saved):
     """The tabs in the user's order: the names saved that still exist, then any new ones in
     their default places."""
-    order = [name for name in saved if name in TAB_ORDER] if isinstance(saved, list) else []
+    renamed = {'tweaks': TAB_MODULES}
+    order = [renamed.get(name, name) for name in saved] if isinstance(saved, list) else []
+    order = [name for name in order if name in TAB_ORDER]
     order = list(dict.fromkeys(order))
     for index, name in enumerate(TAB_ORDER):
         if name not in order:
@@ -164,7 +168,7 @@ def tab_order(saved):
             order.insert(order.index(before[-1]) + 1 if before else 0, name)
     return order
 # Tabs that show the shared Frame page (and its Refresh button).
-SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS)
+SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_MODULES)
 
 
 # A restart after a PC companion update brings the window back: the tray service starts hidden

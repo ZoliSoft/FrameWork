@@ -97,6 +97,27 @@ for (const step of steps) {
     out.push({left: Math.min(...boxes.map(b => b[0])), top: Math.min(...boxes.map(b => b[1])),
               right: Math.max(...boxes.map(b => b[2])), bottom: Math.max(...boxes.map(b => b[3]))});
   } else if (step.break) manager.broken = true;
+  else if (step.field) {
+    // A Steam text field the keyboard is open for (or, open:false, a game's keyboard).
+    const f = step.field, commands = [];
+    const input = {tagName: f.tag || 'INPUT', value: f.value, selectionStart: f.start, selectionEnd: f.end ?? f.start,
+      selectionDirection: 'forward', isContentEditable: false,
+      setSelectionRange(s, e, d) { this.selectionStart = s; this.selectionEnd = e; this.selectionDirection = d || 'forward'; },
+      select() { this.setSelectionRange(0, this.value.length); }};
+    const exec = command => {
+      commands.push(command);
+      const s = input.selectionStart, e = input.selectionEnd;
+      if (command === 'delete') { const from = s === e ? Math.max(0, s - 1) : s; input.value = input.value.slice(0, from) + input.value.slice(e); input.setSelectionRange(from, from); }
+      if (command === 'forwardDelete') { const to = s === e ? Math.min(input.value.length, e + 1) : e; input.value = input.value.slice(0, s) + input.value.slice(to); input.setSelectionRange(s, s); }
+      return true;
+    };
+    manager.m_bVRKeyboardOpenForThisInstance = {Value: f.open !== false};
+    manager.m_ownerWindow = {document: {activeElement: input, execCommand: exec}};
+    manager.field = {input, commands};
+  } else if (step.read_field) {
+    const {input, commands} = manager.field;
+    out.push({value: input.value, start: input.selectionStart, end: input.selectionEnd, commands: commands.splice(0)});
+  }
 }
 console.log(JSON.stringify(out));
 '''
@@ -180,7 +201,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(out[1]['typed'], ['h', 'I', ' ', 'Backspace', 'Enter', 'VKClose'])
         self.assertEqual(out[2]['label'], 'Search', "Enter says what Steam's field calls it")
         self.assertFalse(out[3]['off'], 'Alt works in a text field too')
-        self.assertEqual(out[4]['typed'], ['VKPaste', '\x1b[97;5u'], "Ctrl+V is Steam's paste; Ctrl+A goes on as a chord")
+        self.assertEqual(out[4]['typed'], ['VKPaste'], "Ctrl+V is Steam's paste; Ctrl+A never types junk")
         self.assertEqual(out[5]['result'], {'active': True, 'unchanged': True})
         self.assertEqual(out[6], {'result': {'active': False, 'restored': True}, 'root': False, 'keys': 0})
 
@@ -191,14 +212,36 @@ class PageTest(unittest.TestCase):
         # Shift twice locks it; Fn lasts one key (q types 1 then q); Fn+h is Left.
         self.assertEqual(out[1]['typed'], ['A', 'B', 'c', '1', 'q', 'ArrowLeft'])
 
-    def test_text_mode_sends_every_key(self):
-        # Steam's names where it has them; the rest as the xterm sequences Steam sends its arrows as.
-        out = run_page([{'config': config_for('100')},
-                        {'press': ['F5', 'Home', 'Delete', 'PageDown', 'KP_7', 'KP_Add', 'KP_Enter', 'Up', 'Escape', 'AltL', 'x']},
-                        {'look': 'F5'}, {'look': 'SuperL'}, {'look': 'PrintScreen'}])
-        self.assertEqual(out[1]['typed'], ['\x1b[15~', '\x1b[H', '\x1b[3~', '\x1b[6~', '7', '+', 'Enter', 'ArrowUp', '\x1b',
-                                           '\x1b[120;3u'])
-        self.assertFalse(any(look['off'] for look in out[2:]), 'nothing is greyed out')
+    def test_text_mode_types_only_what_steam_can_carry(self):
+        # Steam's text channel takes characters, Backspace, Enter, Tab and the arrows (a lone ESC is
+        # Escape and closes the keyboard). The other keys never type junk into a game's text box.
+        out = run_page([{'config': config_for('100')}, {'field': {'value': 'abc', 'start': 1, 'open': False}},
+                        {'press': ['F5', 'Home', 'Delete', 'PageDown', 'KP_7', 'KP_Add', 'KP_Enter', 'Up', 'ShiftL', 'Space',
+                                   'AltL', 'x', 'ShiftL', 'Left', 'Escape']},
+                        {'look': 'F5'}, {'look': 'SuperL'}, {'look': 'PrintScreen'}, {'look': 'NumLock'}, {'read_field': True}])
+        self.assertEqual(out[1]['typed'], ['7', '+', 'Enter', 'ArrowUp', ' ', '\x1b'])
+        self.assertFalse(any(look['off'] for look in out[2:6]), 'nothing is greyed out')
+        self.assertTrue(out[5]['on'], 'NumLock starts on')
+        self.assertEqual(out[6], {'value': 'abc', 'start': 1, 'end': 1, 'commands': []}, "a game's field is left alone")
+
+    def test_steams_own_field_gets_real_editing_keys(self):
+        steps = [{'config': config_for('100')}, {'field': {'value': 'hello big world', 'start': 5}}]
+        for keys in (['Delete'], ['End'], ['ShiftL', 'Home'], ['Home', 'CtrlL', 'Right'], ['CtrlL', 'Delete'],
+                     ['CtrlL', 'a'], ['End', 'CtrlL', 'Backspace'], ['NumLock', 'KP_7', 'KP_4', 'NumLock', 'KP_4'],
+                     ['CtrlL', 'z'], ['F5', 'Insert']):
+            steps += [{'press': keys}, {'read_field': True}]
+        out = run_page(steps)
+        fields = out[2::2]
+        self.assertEqual(fields[0], {'value': 'hellobig world', 'start': 5, 'end': 5, 'commands': ['forwardDelete']})
+        self.assertEqual(fields[1]['start'], 14, 'End')
+        self.assertEqual((fields[2]['start'], fields[2]['end']), (0, 14), 'Shift+Home selects back to the start')
+        self.assertEqual(fields[3]['start'], 8, 'Ctrl+Right jumps a word')
+        self.assertEqual(fields[4]['value'], 'hellobig', 'Ctrl+Delete removes the next word')
+        self.assertEqual((fields[5]['start'], fields[5]['end']), (0, 8), 'Ctrl+A selects all')
+        self.assertEqual(fields[6]['value'], '', 'Ctrl+Backspace removes the word before')
+        self.assertEqual(out[15]['typed'], ['ArrowLeft', '4'], 'NumLock off: 7 is Home, 4 is Left; on again: 4')
+        self.assertEqual(fields[8]['commands'], ['undo'])
+        self.assertEqual(out[19]['typed'], [], 'F-keys and Insert do nothing in a text box')
 
     def test_desktop_keys_round_trip_through_the_frames_decoder(self):
         out = run_page([{'config': config_for('100', 'desktop')},

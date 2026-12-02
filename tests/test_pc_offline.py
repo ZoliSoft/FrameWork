@@ -171,6 +171,74 @@ class OfflineStoreTests(unittest.TestCase):
             'items': {'clock': {'place': 'top', 'zone': {'left': 9, 'right': 2}, 'at': {'x': 1, 'y': 2}}},
             'look': {'ring': 3, 'calibration': None}})
 
+    def test_module_pages_changes_wait_with_the_frames_own_rules(self):
+        """Apps' folders, Cooling, Capture's parts, the keyboard and any Controls setting, set from the PC
+        app's Modules tab while the Frame is away: shown at once, sent in order, IDs kept."""
+        store = OfflineFrame(self.path)
+        state = frame_state()
+        curve = [[40, 30], [55, 40], [70, 58], [80, 80], [90, 98]]
+        state['config']['modules']['dock_folders'].update(
+            folders=[{'id': 'folder_aaaaaaaaaaaa', 'name': 'Games', 'members': [{'key': 'app:1', 'label': 'One'}]}],
+            root_members=[{'key': 'app:2', 'label': 'Two'}, {'key': 'app:3', 'label': 'Three'}], open_folders=[])
+        state['config']['modules'].update(cooling={'enabled': True, 'profile': 'stock', 'saved_profiles': []},
+                                          capture={'enabled': True}, customization={'theme': 'classic'})
+        store.remember(HOST, state)
+        store.queue(HOST, 'create_folder', {'name': 'Tools'})
+        made = store.pending[-1]['arg']['create_id']
+        self.assertRegex(made, r'^folder_[0-9a-f]{12}$')
+        for action, arg in (
+                ('rename_folder', {'folder_id': made, 'name': 'Utilities'}),
+                ('place_member', {'folder_id': made, 'key': 'app:2', 'before_key': None}),
+                ('rename_member', {'folder_id': '@panel', 'key': 'app:3', 'name': 'Third'}),
+                ('reorder_folder', {'folder_id': made, 'before_folder_id': 'folder_aaaaaaaaaaaa'}),
+                ('set_folder_open', {'folder_id': made, 'open': True}),
+                ('save_cooling_profile', {'id': None, 'name': 'Quiet night', 'points': curve}),
+                ('set_performance_profile', {'profile': 'battery_saver'}),
+                ('set_capture_parts', {'parts': {'screenshots': False}}),
+                ('set_keyboard_theme', {'changes': {'enabled': True, 'colors': {'key': '#AABBCC'}}}),
+                ('set_controls', {'changes': [[['aux', 'enabled'], True]]})):
+            self.assertTrue(store.queue(HOST, action, arg), action)
+        fan = store.pending[6]['arg']['create_id']
+        self.assertTrue(store.queue(HOST, 'use_cooling_profile', {'id': fan}))
+        # The Frame's own rules: a change it would refuse is refused here at once.
+        for action, arg in (('rename_folder', {'folder_id': 'folder_bbbbbbbbbbbb', 'name': 'X'}),
+                            ('set_cooling_profile', {'profile': 'turbo'}),
+                            ('reorder_member', {'folder_id': '@panel', 'key': 'app:3', 'direction': 1})):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                store.queue(HOST, action, arg)
+        modules = OfflineFrame(self.path).shown(HOST, offline=True)['config']['modules']
+        dock = modules['dock_folders']
+        self.assertEqual([(f['id'], f['name']) for f in dock['folders']], [(made, 'Utilities'), ('folder_aaaaaaaaaaaa', 'Games')])
+        self.assertEqual(dock['folders'][0]['members'], [{'key': 'app:2', 'label': 'Two'}])
+        self.assertEqual(dock['root_members'], [{'key': 'app:3', 'label': 'Third'}])
+        self.assertEqual(dock['open_folders'], [made])
+        self.assertEqual(modules['cooling']['saved_profiles'], [{'id': fan, 'name': 'Quiet night', 'curve': curve}])
+        self.assertEqual((modules['cooling']['profile'], modules['cooling']['active_profile'], modules['cooling']['performance']),
+                         ('custom', fan, 'battery_saver'))
+        self.assertEqual((modules['capture']['enabled'], modules['capture']['record'], modules['capture']['screenshots']),
+                         (True, True, False))
+        self.assertEqual(modules['customization']['keyboard'], {'enabled': True, 'colors': {'key': '#aabbcc'}})
+        self.assertTrue(modules['controls']['aux']['enabled'])
+        # An older Frame names the new folder and fan profile itself: the changes after them follow.
+        sync = SimpleNamespace(window=SimpleNamespace(_offline_frame=store, frame_host=HOST), start=Mock(), sent=0, refused=[])
+        confirmed = frame_state()
+        confirmed['config']['modules']['dock_folders']['folders'] = [{'id': 'folder_cccccccccccc', 'name': 'Tools', 'members': []}]
+        OfflineSync._answered(sync, store.first(HOST), HOST, 0, {'ok': True, 'value': confirmed})
+        self.assertEqual(store.pending[0]['arg']['folder_id'], 'folder_cccccccccccc')
+        self.assertEqual(store.pending[3]['arg']['before_folder_id'], 'folder_aaaaaaaaaaaa')
+
+    def test_module_statuses_are_kept_for_their_pages_without_live_readings(self):
+        store = OfflineFrame(self.path)
+        store.remember(HOST, frame_state())
+        store.remember_status(HOST, 'cooling_status', {'rpm_estimate': 4000, 'pwm': 50, 'hottest': {'celsius': 60},
+                                                       'framework_controller': True})
+        store.remember_status(HOST, 'diagnostics_status', {'cpu': 3})
+        again = OfflineFrame(self.path)
+        self.assertEqual(again.status(HOST, 'cooling_status'),
+                         {'rpm_estimate': None, 'pwm': None, 'hottest': None, 'framework_controller': True, 'offline': True})
+        self.assertIsNone(again.status(HOST, 'diagnostics_status'), 'live readings only')
+        self.assertIsNone(again.status('steamos@other', 'cooling_status'))
+
     def test_a_change_on_its_way_is_not_merged_into_and_a_failed_send_keeps_it(self):
         store = OfflineFrame(self.path)
         store.remember(HOST, frame_state())

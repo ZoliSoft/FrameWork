@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from . import controls
 from .screen_docking import validate_dock
+from .panel_edits import MAX_FOLDERS, MAX_MEMBERS  # noqa: F401 (also imported from here)
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .keyboard_theme import validate_keyboard
 from .recorder import validate_capture
@@ -19,8 +20,6 @@ from .desktop_utilities import (DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, D
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework'
 CONFIG = ROOT / 'layout.json'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
-MAX_FOLDERS = 16
-MAX_MEMBERS = 64
 # Command Bar items that can be switched off one by one; a missing entry means shown.
 # The Command Bar clock's size in Settings.
 CLOCK_SIZES = ('small', 'medium', 'large')
@@ -44,11 +43,13 @@ MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','c
 # Pages added since a saved module order was made: a saved order may leave them out, and gets them
 # placed (before the page named) when the settings load.
 LATER_PAGES = {'capture': 'tweaks'}
+# Pages a saved order may still hold but that no longer show (Tweaks moved into Settings and Controls).
+RETIRED_PAGES = {'tweaks'}
 
 
 def validate_module_order(order):
     if (not isinstance(order,list) or any(not isinstance(p,str) for p in order) or len(set(order))!=len(order) or
-            not set(MODULE_PAGES)-set(LATER_PAGES)<=set(order)<=set(MODULE_PAGES)):
+            not set(MODULE_PAGES)-set(LATER_PAGES)-RETIRED_PAGES<=set(order)<=set(MODULE_PAGES)):
         raise ValueError('Choose each Panel module once')
     return order
 

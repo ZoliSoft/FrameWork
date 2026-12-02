@@ -263,6 +263,7 @@
   #framework-main .fw-grid.fw-home-grid{margin:0 0 12px}
   #framework-main .fw-home-grid + .fw-home-divider{margin:0 0 10px}
   #framework-main .fw-head-title{flex:1;min-width:0}
+  #framework-main .fw-head.fw-head-tools{justify-content:flex-end}
   #framework-main .fw-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
   #framework-main button{background:var(--fw-control);color:var(--fw-text);border:1px solid var(--fw-border);
     padding:9px 13px;min-height:42px;border-radius:8px;font:inherit;cursor:pointer}
@@ -1020,7 +1021,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'capture' || page === 'manage')) refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && page === 'manage') refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The recording's running time on the Capture page (the state only changes when it starts or stops).
   const recordingClock = setInterval(() => {
@@ -1460,14 +1461,14 @@
     if (body.children.length) content.appendChild(box);
     return box;
   }
-  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Tweaks, and Settings →
+  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Modules, and Settings →
   // FrameWork) and the Bracers' and Visor's VR Previews: the tab names the page, so it starts with
   // its first card: no module title, and in Systems the first group's title (which only repeated
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
+    return !['add', 'edit', 'folder_edit'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);
@@ -1632,19 +1633,24 @@
   function appsEnabled() { return snapshot?.config?.modules?.dock_folders?.enabled !== false; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
   function diagnosticsEnabled() { return snapshot?.config?.modules?.diagnostics?.enabled !== false; }
-  function tweaksEnabled() { return snapshot?.config?.modules?.tweaks?.enabled !== false; }
   function devicesEnabled() { return snapshot?.config?.modules?.devices?.enabled !== false; }
   // Off until turned on (it takes the aux button from SteamVR).
   function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
   function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
   function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
   function captureEnabled() { return snapshot?.config?.modules?.capture?.enabled !== false; }
+  // Capture's two parts, each with its own switch and tab (framework/recorder.py capture_parts).
+  function captureParts() {
+    const capture = snapshot?.config?.modules?.capture || {}, on = capture.enabled !== false;
+    return {record:on && capture.record !== false, screenshots:on && capture.screenshots !== false};
+  }
+  function recordingEnabled() { return captureParts().record; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
-  function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
+  function pcStuck() { return !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
-      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : tweaksEnabled() ? 'tweaks' : 'manage';
+      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : 'manage';
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {
@@ -1892,13 +1898,13 @@
       `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
   }
   async function refreshTweaks() {
-    if (tweaksLoading || !visible || !['tweaks','manage'].includes(page) || (page==='tweaks' && !tweaksEnabled())) return;
+    if (tweaksLoading || !visible || page!=='manage') return;
     tweaksLoading = true;
-    let reply = await call(page==='manage'?'settings_status':'tweaks_status');
-    if(!reply.ok && page==='manage' && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
+    let reply = await call('settings_status');
+    if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!visible || !['tweaks','manage'].includes(page)) return;
-    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    if (!visible || page!=='manage') return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
@@ -1953,10 +1959,11 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks' || page === 'capture') refreshTweaks();
+    if (page === 'manage') refreshTweaks();
   }
   function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
+    if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage','accessibility'].includes(target)) return;
     desktopPanelSetup = false;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
@@ -1964,12 +1971,11 @@
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') { refreshControls(); refreshTweaks(); }  // screenshots; the PC's Desktop Capture
+    if (target === 'capture') refreshControls();  // screenshots
   }
   // ── ui/07-command-bar.js ──
   function chip(kind, label, click, pressed, busyName, title) {
@@ -2441,7 +2447,7 @@
       streaming:() => streamButton(status),
       // Capture's record button: lit (a stop square) while recording.
       record:() => {
-        if (!captureEnabled()) return null;
+        if (!recordingEnabled()) return null;
         const recording = !preview && !!captureState().recording;
         const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
           'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
@@ -2456,7 +2462,7 @@
       if (made) strip.appendChild(made);
     }
     if (!preview && status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage(captureEnabled() ? 'capture' : 'tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; showTab('manage', 'general'); openPage('manage'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
@@ -2539,15 +2545,18 @@
       controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
-    if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
-    if (page === 'cooling' && !coolingEnabled()) page = firstPage();
-    if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
-    if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
-    if (page === 'devices' && !devicesEnabled()) page = firstPage();
-    if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
-    if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !desktopControls && !captureEnabled()) page = firstPage();
+    // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).
+    if (!appsEnabled() && ['add','edit','folder_edit'].includes(page)) page = desktopControls ? 'home' : firstPage();
+    if (!desktopControls) {
+      if (!appsEnabled() && page === 'home') page = firstPage();
+      if (page === 'cooling' && !coolingEnabled()) page = firstPage();
+      if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
+      if (page === 'devices' && !devicesEnabled()) page = firstPage();
+      if (page === 'controls' && !controlsEnabled()) page = firstPage();
+      if (page === 'screens' && !screensEnabled()) page = firstPage();
+      if (page === 'customization' && !customizationEnabled()) page = firstPage();
+      if (page === 'capture' && !captureEnabled()) page = firstPage();
+    }
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -2557,7 +2566,7 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if ((page === 'tweaks' || page === 'capture') && !tweaksStatus) refreshTweaks();
+      if (page === 'capture' && !controlsStatus) refreshControls();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
@@ -2591,7 +2600,6 @@
     if (!moduleClosed) {
       if (page === 'cooling') refreshCooling();
       if (page === 'diagnostics') refreshDiagnostics();
-      if (page === 'tweaks') refreshTweaks();
       if (page === 'devices') refreshDevices();
       if (page === 'controls') refreshControls();
       if (page === 'customization') refreshCustomization();
@@ -4044,11 +4052,11 @@
   }
   // ── ui/13-controls-tweaks.js ──
   async function refreshControls() {
-    if (controlsLoading || !visible || !['controls','tweaks'].includes(page)) return;
+    if (controlsLoading || !visible || !['controls','capture'].includes(page)) return;
     controlsLoading = true;
     const reply = await call('controls_status');
     controlsLoading = false;
-    if (!visible || !['controls','tweaks'].includes(page)) return;
+    if (!visible || !['controls','capture'].includes(page)) return;
     controlsStatus = reply.ok ? reply.value : {error:reply.error || 'Controls unavailable'};
     if (replyChanged('controls', controlsStatus)) renderSoon();
   }
@@ -4283,6 +4291,7 @@
         rec?.state === 'saved' ? `Saved to ${rec.path.split('/').pop()} in Logs` : rec?.state === 'failed' ? 'The recording failed.' :
           'If knocks are missed or heard when they should not be, record yourself knocking for a report.');
     });
+    if (conf.osc) group('VRChat OSC', () => renderControlIntegration('integrations'));
   }
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
@@ -4332,7 +4341,7 @@
         vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
-        'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
+        'Allow PC apps to read eye tracking during streaming.',pcLocked);
     },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
@@ -4352,7 +4361,7 @@
       if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
         {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
     });
-    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    // Controls → Preferences: where VRChat's mute action sends (inside the group it is called in).
     if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
@@ -4372,18 +4381,21 @@
   let captureTimerElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
+  function setCaptureParts(parts){return request('set_capture_parts',{parts});}
+  // Capture: two parts, each switched on its own and with its own tab (one on: its tab opens).
   function renderCapture(){
-    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+    const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
       block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;
-    // A system (Settings → Systems → Capture, the PC app's Systems → Capture): its switch first, and
-    // switched off, nothing else.
-    if(page==='manage'||desktopControls){
-      leadGroup('Capture',()=>switchSetting('Capture',captureEnabled(),enabled=>request('set_module_enabled',{module_id:'capture',enabled}),
-        {aria:'Enable Capture module',icon:'module:capture'}));
-      if(!captureEnabled())return;
-    }
+    leadGroup('Capture',()=>{
+      switchSetting('Recording Capture',parts.record,record=>setCaptureParts({record}),{aria:'Enable Recording Capture',icon:'record'});
+      switchSetting('Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),{aria:'Enable Screenshot Capture',icon:'camera'});
+    });
+    const tabs=[...(parts.record?[['recording','Recording']]:[]),...(parts.screenshots?[['screenshots','Screenshots']]:[])];
+    if(!tabs.length)return;
+    const tab=subnav('capture','Capture sections',tabs);
+    if(tab==='screenshots'){renderControlIntegration('screenshots');return;}
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
@@ -4406,46 +4418,36 @@
     });
     group('Privacy',()=>{
       switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
-        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
+        {hint:'Passthrough stays off until you stop, and your room never shows in a recording.'});
     });
-    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
-    group('Leave Out',()=>{
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
-        hint:'Hidden while recording. The FrameWork button brings them back.'});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+    // SteamVR's view has every layer: what is hidden from the recording is hidden from the wearer too.
+    group('Hide while Recording',()=>{
+      const hint='Enable to hide this feature while recording.';
+      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',hint});
+      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint});
+      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
       const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
-    renderControlIntegration('screenshots');
-    // Steam's capture of the PC's desktop (the PC Desktop tab): with the rest of what is captured.
-    if(tweaksStatus&&!tweaksStatus.error)renderPcDesktop(tweaksStatus);
   }
-  // Tweaks is one pane: SteamVR compatibility and OSC (VRChat's mute and tracking); the PC Desktop's capture
-  // and screenshots while Capture is switched off.
-  function renderTweaks() {
-    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
-    else{
-      if(!captureEnabled())renderPcDesktop(tweaksStatus);
-      const {pc,pcReason,pcLocked}=vrContext();
-      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
-    }
-    // Screenshots live in Capture; here only while Capture is switched off.
-    if(!captureEnabled())renderControlIntegration('screenshots');
-    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
-    const vr=tweaksStatus?vrContext():null;
+  // Settings → General, after streaming and eye tracking (once Tweaks): the tracking sent over OSC,
+  // SteamVR compatibility, and the PC Desktop's capture. renderVrSettings shows the notice while loading.
+  function renderPcSettings() {
+    if(!tweaksStatus)return;
+    const vr=vrContext();
     group('OSC',()=>{
-      renderControlIntegration('integrations');
-      if(!vr)return;
       vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
         (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
       if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
     });
+    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',vr.pc,vr.pcReason,
+      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',vr.pcLocked,true));
+    renderPcDesktop(tweaksStatus);
   }
+
   // ── ui/14-devices.js ──
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',
@@ -5528,7 +5530,7 @@
       block(node('div', 'Cards', 'fw-subhead'));
       arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
       block(node('div', 'Buttons', 'fw-subhead'));
-      const buttons = stripOrder('buttons').filter(id => id !== 'record' || captureEnabled());
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || recordingEnabled());
       arrangeGrid(items(buttons), barItemsUnlocked,
         order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
     }, lock);
@@ -5769,12 +5771,11 @@
       ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
       'Look: when you look toward it, and while interacting.');
     if (current.show === 'look') {
-      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-      const same = sides.every(v => v === sides[0]);
-      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+      // The same reach on every side (an older, uneven zone reads as its widest side).
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, reach,
         value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
-        (desktopControls ? ' Drag its sides on the map.' : ''));
+        'How far round it a look counts, on every side.' + (desktopControls ? ' Drag its edge on the map.' : ''));
     }
     if (item === 'panel') {
       // Where the open Panel stands: beside its button, or where it was moved on its own.
@@ -5990,7 +5991,7 @@
       }
       const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
         playspace:'playspace', record:'record', notifications:'bell'};
-      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || captureEnabled()))
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || recordingEnabled()))
         .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
@@ -6120,7 +6121,9 @@
       }
     };
     for (const box of boxes.filter(b => items[b.item]?.show === 'look')) {
-      const current = items[box.item], zone = visorZone(box, current.zone, tans);
+      const current = items[box.item];
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      const zone = visorZone(box, {left:reach, right:reach, up:reach, down:reach}, tans);
       const rect = svgNode('rect', {fill:'var(--fw-accent)', 'fill-opacity':0.14, stroke:'var(--fw-text)',
         'stroke-opacity':0.75, 'stroke-width':0.9, 'stroke-dasharray':'2.5 2'});
       rect.dataset.fwVisorZone = box.item;
@@ -6131,7 +6134,7 @@
         handle.dataset.fwZoneHandle = box.item + ':' + side;
         handle.style.cursor = zoneSides[side][1] === 'x' ? 'ew-resize' : 'ns-resize';
         handle.addEventListener('pointerdown', event => start(event, {kind:'zone', item:box.item, side, box, rect, handles,
-          zone:{left:6, right:6, up:6, down:6, ...(current.zone || {})}}));
+          zone:{left:reach, right:reach, up:reach, down:reach}}));
         handles[side] = handle;
       }
       drawZone(rect, zone, handles);
@@ -6172,7 +6175,8 @@
       }
     }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
-    // is let go; a zone's side follows it, 0 to 30 degrees out from its module.
+    // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
+    // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
@@ -6189,7 +6193,9 @@
       const reach = {left:angle(x0) - angle(at[0]), right:angle(at[0]) - angle(x1),
         down:angle(y0) - angle(at[1]), up:angle(at[1]) - angle(y1)}[drag.side];
       drag.value = Math.round(Math.min(VISOR_ZONE_LIMIT, Math.max(0, reach)));
-      drawZone(drag.rect, visorZone(box, {...drag.zone, [drag.side]:drag.value}, tans), drag.handles);
+      // A zone grows the same on every side: dragging one side moves them all.
+      const even = {left:drag.value, right:drag.value, up:drag.value, down:drag.value};
+      drawZone(drag.rect, visorZone(box, even, tans), drag.handles);
     };
     svg.addEventListener('pointermove', event => {
       const drag = visorDrag;
@@ -6211,7 +6217,7 @@
         if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
-          setVisor({items:{[drag.item]:{zone:{[drag.side]:drag.value}}}});
+          setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});
       }
       if (drag.moved) { if (cancel) renderPending = true; releaseRender(); }
     };
@@ -6369,11 +6375,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor, Monitors
-    // and Capture, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
+    // Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors'],['capture','Capture']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -6381,6 +6387,7 @@
         },{aria:'Interface sounds',hint:'Play feedback for FrameWork buttons and menus.'});
       });
       renderVrSettings();
+      renderPcSettings();
     }else if(tab==='panel'){
       // As the Bracers' are, three tabs. Buttons: the modules its rail offers, their icons and
       // order. Fit: its text size and how it docks. Behavior: how it shares the view with Steam.
@@ -6393,8 +6400,7 @@
         const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
           diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
           controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
-          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()],
-          tweaks:['tweaks', 'Tweaks', tweaksEnabled()]};
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
         group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
           const [id, label, enabled] = modules[rail];
           return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
@@ -6456,8 +6462,6 @@
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
-    }else if(tab==='capture'){
-      renderCapture();
     }else if(tab==='updates'){
       renderFrameUpdates();
     }
@@ -7361,7 +7365,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -7402,7 +7406,7 @@
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));
@@ -7470,7 +7474,7 @@
     } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage'].includes(panelPage)) page = panelPage;
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage'].includes(panelPage)) page = panelPage;
       leavePage(); error = '';
       if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
       render();
@@ -7731,6 +7735,21 @@
     return lock;
   }
 
+  // The PC app's Modules tab: each module's page starts with its own switch (in the headset they are in
+  // Settings → Systems → Panel → Buttons). Capture has its two parts' switches instead. Returns
+  // whether the page goes on.
+  const PC_MODULE_SWITCHES = {home:['dock_folders', 'Apps', appsEnabled], cooling:['cooling', 'Cooling', coolingEnabled],
+    diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled], devices:['devices', 'Devices', devicesEnabled],
+    controls:['controls', 'Controls', controlsEnabled], customization:['customization', 'Customization', customizationEnabled]};
+  function pcModuleSwitch() {
+    const entry = desktopControls && PC_MODULE_SWITCHES[page];
+    if (!entry) return true;
+    const [id, label, enabled] = entry, on = enabled();
+    leadGroup(label, () => switchSetting('Enable ' + label, on, value => request('set_module_enabled', {module_id:id, enabled:value}),
+      {aria:`Enable ${label} module`, icon:'module:' + page}));
+    return on;
+  }
+
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     reportEditLock();
@@ -7825,11 +7844,6 @@
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
-    const tweaksTab = tweaksEnabled() ? iconAction('module:tweaks', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
-      if (collapseIfOpen(page === 'tweaks')) return;
-      leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
-    tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const captureTab = captureEnabled() ? iconAction('module:capture', captureState().recording ? 'Capture: recording' : 'Capture', () => {
       if (collapseIfOpen(page === 'capture')) return;
       openPage('capture');
@@ -7847,13 +7861,14 @@
         else await request('set_panel_attachment', {attached:!attached});
       }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
-    const settingsTab = iconAction('module:manage', 'FrameWork settings', () => {
+    // The PC Desktop's capture fix is in Settings → General (it was in Tweaks).
+    const settingsTab = iconAction('module:manage', pcStuck() ? 'FrameWork settings: PC Desktop needs attention' : 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
-      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab,tweaks:tweaksTab};
+      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
     append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
@@ -7877,7 +7892,7 @@
     }
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
-      page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
+      page === 'diagnostics' ? 'Diagnostics' : page === 'devices' ? 'Devices' :
       page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
@@ -7891,12 +7906,16 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      // The PC app has one lock for the module order, in its VR Preview's header (toggleEditLock).
-      ...(appPage ? [...(window.FrameWorkDesktop ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+      // The PC app's Systems → Panel has one lock for the module order, in its VR Preview's header
+      // (toggleEditLock); its Modules → Apps, with no preview, has the page's own.
+      ...(appPage ? [...(window.FrameWorkDesktop && !desktopControls ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
     if (!systemsPane()) {
       content.appendChild(header);
       updateDiagnosticsTime();
       content.appendChild(node('div', null, 'fw-home-divider'));
+    } else if (desktopControls && page === 'home') {
+      // Modules → Apps: its lock and Add, without a title (the tab names the page).
+      title.remove(); header.classList.add('fw-head-tools'); content.appendChild(header);
     }
     // The PC's own displays: shown with the Frame away too.
     if (page === 'arrangement') { renderArrangement(); return; }
@@ -7906,10 +7925,10 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    if (page === 'manage') renderSettings();
+    if (!pcModuleSwitch()) { /* switched off: its switch alone */ }
+    else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();
-    else if (page === 'tweaks') renderTweaks();
     else if (page === 'devices') renderDevices();
     else if (page === 'controls') renderControls();
     else if (page === 'accessibility') renderAccessibility();
@@ -8089,7 +8108,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && page === 'manage') refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -8102,7 +8121,7 @@
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
-    tweaks:tweaksEnabled, manage:() => true};
+    manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';

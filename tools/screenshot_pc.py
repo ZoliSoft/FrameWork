@@ -46,7 +46,7 @@ def scratch_config(pairing=True):
 
 def steps(win, js, preview_js):
     """(name, [actions]) for the tour. Actions run 400 ms apart; the shot follows."""
-    from pc_gui.common import TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES
+    from pc_gui.common import TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_MODULES, TAB_SETTINGS, TAB_UPDATES, TAB_UTILITIES
     from pc_gui.common import SETTINGS_FRAMEWORK, SETTINGS_PC
     tab = lambda key: lambda: win._select_tab(key)
     frame = lambda view: lambda: (win._select_tab(TAB_FRAME),
@@ -57,6 +57,8 @@ def steps(win, js, preview_js):
                                  preview_js(f'window.FrameWorkUI?.openPage?.({json.dumps(name)})'))
     click = lambda selector: lambda: js(f'document.querySelector({json.dumps(selector)})?.click()')
     settings = lambda index: lambda: win.settings_tabs.setCurrentIndex(index)
+    module = lambda name: lambda: (win._select_tab(TAB_MODULES),
+                                   win.module_switch.setCurrentIndex(list(win.MODULE_VIEWS).index(name)))
     to_bottom = ('for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 40 && '
                  'getComputedStyle(e).overflowY !== "visible") e.scrollTop = e.scrollHeight;')
     tour = [('dashboard', [tab(TAB_DASHBOARD)]), ('utilities', [tab(TAB_UTILITIES)]),
@@ -83,12 +85,14 @@ def steps(win, js, preview_js):
     tour.append(('frame-monitors', [frame('screens')]))
     tour.append(('frame-visor', [frame('visor')]))
     tour.append(('frame-visor-bottom', [frame('visor'), lambda: js(to_bottom)]))
-    # Settings → General and Tweaks are single panes: their top and their end.
+    # Settings → General is a single pane: its top and its end.
     tour.append(('settings-framework', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK)]))
     tour.append(('settings-framework-bottom', [tab(TAB_SETTINGS), settings(SETTINGS_FRAMEWORK), lambda: js(to_bottom)]))
     tour.append(('settings-pc', [tab(TAB_SETTINGS), settings(SETTINGS_PC)]))
-    tour.append(('tweaks', [tab(TAB_TWEAKS)]))
-    tour.append(('tweaks-bottom', [tab(TAB_TWEAKS), lambda: js(to_bottom)]))
+    # Modules: each module's page, as the headset has it, with its own switch at the top.
+    for name in ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'customization', 'capture'):
+        tour.append((f'modules-{name}', [module(name)]))
+    tour.append(('modules-capture-screenshots', [module('capture'), click('[data-fw-tab="capture:screenshots"]')]))
     tour.append(('updates', [tab(TAB_UPDATES)]))
     tour.append(('about', [tab(TAB_ABOUT)]))
     # The headset's About, as the VR Preview shows it.

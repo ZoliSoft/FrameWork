@@ -137,11 +137,12 @@ Controller trigger selects things, the thumbstick scrolls, and text fields open 
 
 ![The PC App's Dashboard](images/dashboard.png)
 
-The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Tweaks**, **Settings**, **Updates** and **About**. Systems and Settings show their own sub-tabs on the second row. The badge at the top right shows whether the Frame is connected, and its battery.
+The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Modules**, **Settings**, **Updates** and **About**. Systems, Modules and Settings show their own sub-tabs on the second row. The badge at the top right shows whether the Frame is connected, and its battery.
 
 - **Rearranging tabs.** Open the padlock at the right end of the tab row (or right-click a tab), drag the tabs into the order you like, then lock it again. It starts locked so you don't drag tabs by accident.
 - **The VR Preview.** On the Systems tabs, the right side shows what the headset shows, live. It's a real copy of the headset's view - you can click around in it. To give the settings the whole window, click the slim handle halfway down the preview's left edge. Click it again to bring the preview back. The app remembers which way you left it.
 - **The preview's padlock.** Anything you can rearrange - the Panel's modules, a Bracer, the Visor's cards, your display arrangement - has a padlock in the VR Preview's header. Open it to move things, close it when you're done.
+- **Modules.** Every module's page from the headset - Apps, Cooling, Diagnostics, Devices, Controls, Customization and Capture - with its own on/off switch at the top. You can set them up with the Frame away or not streaming: the PC App keeps your changes and sends them when the Frame is back. Diagnostics and Devices are live readings, so they need the Frame there.
 - **Right-click** works on Dashboard cards, the Bracer's button graph, the VR Preview's Bracer buttons, file lists and the tab row, with short menus of what you can do there.
 - **Tooltips.** Hover over a button or setting to see what it does.
 
@@ -269,8 +270,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Controls** | What the aux button, controller knocks and headset taps do. |
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
 | **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
-| **Capture** | Recording what you see, screenshots and the PC Desktop capture. See [Capture](#capture). |
-| **Tweaks** | OSC and SteamVR fixes (and Desktop Capture, if Capture is off). |
+| **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |
 
 ### Customization
 
@@ -279,7 +279,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 Customization has four tabs:
 
 - **Theme** - select a theme to preview it, then the save button to apply it. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. **Edit Theme** lets you change a theme's colours, grouped by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset. Pick a **Layout**: **40%**, **60%**, **75%**, **TKL**, **1800** or **100%** - the preview shows it. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both.
+- **Keyboard** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset. Pick a **Layout**: **40%**, **60%**, **75%**, **TKL**, **1800** or **100%** - the preview shows it. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both. The keys sit on a panel that fits around them; set **Background Opacity** to 0% to make it fully clear. Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there - in Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X. Num Lock switches the numpad between numbers and arrows.
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
 - **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then preview and select them here.
 
@@ -293,7 +293,7 @@ Controls turns the Frame's extra inputs into shortcuts.
 
 - **Aux button** - turn on **Use the aux button**, then pick what one to five presses and a hold do: mute the mic, take a screenshot, show SteamVR's performance graph, passthrough while held, and more. **Timing** sets how long a hold is and the gap between presses. With it off, the aux button does what SteamVR normally does.
 - **Knocks & taps** - knock on a controller or tap the headset to trigger an action. **Calibrate** your knocks before relying on them, and add games to **Games without knocks** if a game's own motions set them off.
-- **Preferences** - feedback (a buzz or a sound), the **Brightness Steps** a brightness action cycles through, your own **Commands**, and **Motion recording** for when a knock isn't being picked up the way you'd like.
+- **Preferences** - feedback (a buzz or a sound), the **Brightness Steps** a brightness action cycles through, your own **Commands**, **VRChat OSC** (where VRChat's mute action is sent - **Auto** uses the paired PC; turn on OSC in VRChat too), and **Motion recording** for when a knock isn't being picked up the way you'd like.
 
 Test one binding at a time while you set things up. If you used other aux or knock apps before FrameWork, Controls offers to **Take over** - it copies their settings across, stops them and keeps them from starting. Nothing is deleted.
 
@@ -323,37 +323,29 @@ Shows your controllers, trackers and other devices and whether they're connected
 
 ### Capture
 
-Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved.
+Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved. It has two switches at the top, **Recording Capture** and **Screenshot Capture**, and a tab for each one that's on. With only one on, its tab is open straight away.
 
 - **Recording** - **Record** starts and **Stop** ends it. You can also put **Record** on the Command Bar (**Systems → Bar → Buttons**), on a Bracer button, or on a Controls binding. Pick the **Frame Rate** (30 or 60), **Quality** and **Format** (HEVC is smaller, H.264 plays almost anywhere), and whether to **Record Sound** and **Record Microphone**. **Copy to PC** sends each finished recording to your PC's `Recordings` folder, and picks up where it left off if the connection drops.
-- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record, so your room stays out of it, and back on afterwards. If SteamVR won't turn it off, the recording gets black frames instead of your room until it's gone.
+- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record and keeps it off until you stop: the passthrough button, knocks, taps and SteamVR's own Room View button can't turn it on. If the room ever shows, those frames are blacked out before they're saved. Turn the switch off if you want passthrough while you record.
 - **Recording card** - while you record, the Visor shows a red dot and the time so far. Move or hide it in **Systems → Visor**.
-- **Leave Out** - leave the **Panel & Command Bar**, **Bracers** or **Visor** out of a recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
+- **Hide while Recording** - hide the **Panel & Command Bar**, **Bracers** or **Visor** while you record, so they stay out of the recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
 - **Save Folder** - where recordings go on the Frame. Blank means the `Recordings` folder in FrameWork's root. Recording stops by itself if the Frame runs low on space, and a recording that gets cut off still plays.
-- **Screenshots** - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
-- **Desktop Capture** (PC App) - **Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture. The Dashboard's Desktop Capture card has the same switch, plus **Auto-Restart When Stuck** and **Restart Steam and SteamVR**.
+- **Screenshots** (its own tab) - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
 
 Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/framework/current/tools/repair_recording.py FILE.mp4` on the Frame - it writes `FILE_repaired.mp4` beside it and leaves the original alone.
-
-### Tweaks
-
-![The PC App's Tweaks tab](images/tweaks.png)
-
-- **SteamVR Compatibility** - **Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears. It fully applies after SteamVR restarts.
-- **OSC** - where VRChat's mute action is sent (**Auto** uses the paired PC - turn on OSC in VRChat too), and whether to share tracking and face tracking with OSC apps on the PC.
 
 ## Settings
 
 **In the headset**, Settings has four tabs:
 
-- **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
-- **Systems** - the Panel, Bar, Bracers, Visor, Monitors and Capture, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
+- **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **OSC** (sharing tracking and face tracking with OSC apps on the PC); **SteamVR Compatibility** (**Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears - it fully applies after SteamVR restarts); **Desktop Capture** (**Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture, plus a fix when it's stuck); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
+- **Systems** - the Panel, Bar, Bracers, Visor and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
 - **Updates** - see [Updates](#updates).
 - **About** - the installed version, **Exit FrameWork**, the license, third-party notices and where to find the source.
 
-**In the PC App**, the Systems tab has the same six systems, and Settings has two tabs:
+**In the PC App**, the Systems tab has the same five systems, and Settings has two tabs:
 
-- **General** - the same Interface, Streaming and Eye Tracking settings as the headset's General tab.
+- **General** - the same settings as the headset's General tab.
 - **PC App** - everything about this PC (below).
 
 ![Settings → PC App](images/pc-settings.png)

@@ -419,7 +419,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('Apps').fire('click');
   byLabel('Unlock layout').fire('click');
   byLabel('Monitors').fire('keydown',{key:'ArrowUp',altKey:true});await flush();await flush();
-  const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','capture','tweaks'];
+  const reordered=['home','cooling','diagnostics','devices','screens','controls','customization','capture'];
   assert.deepEqual(calls.findLast(c=>c[0]==='set_module_order'),['set_module_order',{order:reordered}]);
   const rail=find(panel,el=>el.className==='fw-rail');
   const labels=rail.children.map(el=>el.attributes.get('aria-label'));

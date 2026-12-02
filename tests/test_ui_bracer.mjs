@@ -270,7 +270,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     for(const tab of ['general','systems','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
     openTab(panel,'manage:systems');await flush();
     assert.deepEqual(descendants(panel).filter(el=>el.dataset?.fwTab?.startsWith('systems:')).map(el=>el.textContent),
-      ['Panel','Bar','Bracers','Visor','Monitors','Capture']);
+      ['Panel','Bar','Bracers','Visor','Monitors']);
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
     assert.ok(find(panel,el=>el.className==='fw-head-title'),'the headset keeps its Settings title');
     openTab(panel,'manage:general');await flush();await flush();

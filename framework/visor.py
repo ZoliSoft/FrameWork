@@ -70,7 +70,8 @@ LOOK_LIMITS = {'dwell_ms': 2000, 'linger_ms': 10000}
 RING_LIMIT = 15
 RING_SHOW = ('moving', 'always', 'never')
 EXPAND = {'x': ('auto', 'left', 'right'), 'y': ('auto', 'down', 'up')}
-# A Look module's zone: degrees round it on each side (kept within the edges).
+# A Look module's zone: degrees round it, the same on every side (kept within the edges). Saved per
+# side (older Visors could set each side); read and changed as one reach, the widest side's.
 ZONE_SIDES = ('left', 'right', 'up', 'down')
 ZONE_LIMIT = 30
 # The Visor's edges, in degrees from the middle of the view: (smallest, largest) for each.
@@ -114,6 +115,12 @@ DEFAULTS = {
 }
 
 
+def even_zone(zone):
+    """The same reach on every side: the widest side's."""
+    reach = max((v for v in zone.values() if type(v) is int), default=6)
+    return {side: reach for side in ZONE_SIDES}
+
+
 def visor_settings(visor):
     """The saved Visor settings with every default filled in."""
     saved = visor if isinstance(visor, dict) else {}
@@ -127,6 +134,9 @@ def visor_settings(visor):
                       for key in ('zone', 'expand') if key in out['items'][item]}
             out['items'][item].update(values)
             out['items'][item].update(merged)
+    for values in out['items'].values():
+        if isinstance(values.get('zone'), dict):
+            values['zone'] = even_zone(values['zone'])
     for key in ('chord', 'edges', 'look'):
         if isinstance(saved.get(key), dict):
             out[key].update(saved[key])
@@ -286,9 +296,13 @@ def change_visor(modules, changes):
                     raise ValueError('Invalid Visor module settings')
                 before = items.get(name) or {}
                 items[name] = {**before, **item}
-                for key in ('zone', 'expand'):  # one side (or axis) at a time
-                    if isinstance(item.get(key), dict) and isinstance(before.get(key), dict):
-                        items[name][key] = {**before[key], **item[key]}
+                if isinstance(item.get('expand'), dict) and isinstance(before.get('expand'), dict):
+                    items[name]['expand'] = {**before['expand'], **item['expand']}   # one axis at a time
+                if isinstance(item.get('zone'), dict) and item['zone']:
+                    # A zone grows evenly: any side given sets them all (the widest one given).
+                    sides = [v for v in item['zone'].values()]
+                    if all(type(v) is int for v in sides) and set(item['zone']) <= set(ZONE_SIDES):
+                        items[name]['zone'] = {side: max(sides) for side in ZONE_SIDES}
         elif key in ('chord', 'edges', 'look'):
             if not isinstance(value, dict) or not value:
                 raise ValueError(f'Invalid Visor {key}')

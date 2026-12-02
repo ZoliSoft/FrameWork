@@ -134,12 +134,18 @@ class VisorSettingsTest(unittest.TestCase):
         change_visor(modules, {'items': {'clock': {'place': 'free', 'at': {'x': -12.5, 'y': 4}}}})
         change_visor(modules, {'items': {'bar': {'place': 'free', 'at': {'x': 0, 'y': 18}}}})
         change_visor(modules, {'items': {'panel': {'place': 'free', 'at': {'x': 20, 'y': -3}}}})
-        # A zone's sides change one at a time, the rest kept; unset sides are the default.
+        # A zone reaches the same way round: any side given sets every side.
         change_visor(modules, {'items': {'clock': {'zone': {'left': 12}}}})
+        self.assertEqual(visor_settings(modules['visor'])['items']['clock']['zone'],
+                         {'left': 12, 'right': 12, 'up': 12, 'down': 12})
         change_visor(modules, {'items': {'clock': {'zone': {'up': 0}}}})
         settings = visor_settings(modules['visor'])
         self.assertEqual(settings['items']['clock']['at'], {'x': -12.5, 'y': 4})
-        self.assertEqual(settings['items']['clock']['zone'], {'left': 12, 'right': 6, 'up': 0, 'down': 6})
+        self.assertEqual(settings['items']['clock']['zone'], {'left': 0, 'right': 0, 'up': 0, 'down': 0})
+        # An uneven zone saved by an older Visor reads as its widest side, all round.
+        modules['visor']['items']['clock']['zone'] = {'left': 0, 'right': 2, 'up': 0, 'down': 2}
+        self.assertEqual(visor_settings(modules['visor'])['items']['clock']['zone'],
+                         {'left': 2, 'right': 2, 'up': 2, 'down': 2})
         self.assertEqual(settings['items']['battery']['zone'], {'left': 6, 'right': 6, 'up': 6, 'down': 6})
         for bad in ({'clock': {'at': {'x': 61, 'y': 0}}}, {'clock': {'at': {'x': 0}}}, {'clock': {'at': {'x': 'a', 'y': 0}}},
                     {'clock': {'at': {'x': float('nan'), 'y': 0}}}, {'clock': {'zone': {'left': 31}}},

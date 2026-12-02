@@ -51,15 +51,18 @@
       controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
-    if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
-    if (page === 'cooling' && !coolingEnabled()) page = firstPage();
-    if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
-    if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
-    if (page === 'devices' && !devicesEnabled()) page = firstPage();
-    if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
-    if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !desktopControls && !captureEnabled()) page = firstPage();
+    // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).
+    if (!appsEnabled() && ['add','edit','folder_edit'].includes(page)) page = desktopControls ? 'home' : firstPage();
+    if (!desktopControls) {
+      if (!appsEnabled() && page === 'home') page = firstPage();
+      if (page === 'cooling' && !coolingEnabled()) page = firstPage();
+      if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
+      if (page === 'devices' && !devicesEnabled()) page = firstPage();
+      if (page === 'controls' && !controlsEnabled()) page = firstPage();
+      if (page === 'screens' && !screensEnabled()) page = firstPage();
+      if (page === 'customization' && !customizationEnabled()) page = firstPage();
+      if (page === 'capture' && !captureEnabled()) page = firstPage();
+    }
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -69,7 +72,7 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if ((page === 'tweaks' || page === 'capture') && !tweaksStatus) refreshTweaks();
+      if (page === 'capture' && !controlsStatus) refreshControls();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
@@ -103,7 +106,6 @@
     if (!moduleClosed) {
       if (page === 'cooling') refreshCooling();
       if (page === 'diagnostics') refreshDiagnostics();
-      if (page === 'tweaks') refreshTweaks();
       if (page === 'devices') refreshDevices();
       if (page === 'controls') refreshControls();
       if (page === 'customization') refreshCustomization();

@@ -115,7 +115,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && page === 'manage') refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -128,7 +128,7 @@
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
-    tweaks:tweaksEnabled, manage:() => true};
+    manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';

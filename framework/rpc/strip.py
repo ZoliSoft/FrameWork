@@ -82,6 +82,9 @@ class StripActions:
                 await notifications.act(arg.get('do'), arg.get('id'))
                 self._notes = None
             elif name in TRAY_NAMES:
+                recorder = getattr(self, 'recorder', None)
+                if name == 'room_view' and recorder is not None and recorder.blocks_room():
+                    raise ValueError('Passthrough stays off while recording (Block Passthrough)')
                 if not await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray(%s)' % json.dumps(name),
                                           require_truthy=True):
                     raise ValueError('That SteamVR button is not available right now')

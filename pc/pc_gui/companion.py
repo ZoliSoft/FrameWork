@@ -155,7 +155,7 @@ class CompanionMixin:
             root.setMinimumWidth(340)
             root.returnPressed.connect(self.save_content_folders)
             self.content_folder_edits[side]['root'] = root
-            group.add(setting_row(heading + ' Root', 'Transfer, Logs, Boot Videos, Splash Images and Screenshots are kept inside it.'
+            group.add(setting_row(heading + ' Root', 'Transfer, Logs, Boot Videos, Splash Images, Screenshots and Recordings are kept inside it.'
                                   if side == 'pc' else 'On the Frame, under its home folder (~/).', root))
             # Where each kind of content goes, read from the root (the transfer folder can differ).
             grid = QGridLayout()
@@ -165,7 +165,8 @@ class CompanionMixin:
             for number, (kind, label) in enumerate((('transfer', 'Transfer'), ('logs', 'Logs'),
                                                      ('boot_videos', 'Boot Videos'),
                                                      ('splash_images', 'Splash Images'),
-                                                     ('screenshots', 'Screenshots'))):
+                                                     ('screenshots', 'Screenshots'),
+                                                     ('recordings', 'Recordings'))):
                 path = QLabel(folders[kind], objectName='folderPath')
                 path.setAccessibleName(heading + ' ' + label + ' folder')
                 path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

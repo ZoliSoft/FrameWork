@@ -29,19 +29,24 @@
   function appsEnabled() { return snapshot?.config?.modules?.dock_folders?.enabled !== false; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
   function diagnosticsEnabled() { return snapshot?.config?.modules?.diagnostics?.enabled !== false; }
-  function tweaksEnabled() { return snapshot?.config?.modules?.tweaks?.enabled !== false; }
   function devicesEnabled() { return snapshot?.config?.modules?.devices?.enabled !== false; }
   // Off until turned on (it takes the aux button from SteamVR).
   function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
   function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
   function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
   function captureEnabled() { return snapshot?.config?.modules?.capture?.enabled !== false; }
+  // Capture's two parts, each with its own switch and tab (framework/recorder.py capture_parts).
+  function captureParts() {
+    const capture = snapshot?.config?.modules?.capture || {}, on = capture.enabled !== false;
+    return {record:on && capture.record !== false, screenshots:on && capture.screenshots !== false};
+  }
+  function recordingEnabled() { return captureParts().record; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
-  function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
+  function pcStuck() { return !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
-      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : tweaksEnabled() ? 'tweaks' : 'manage';
+      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : 'manage';
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {

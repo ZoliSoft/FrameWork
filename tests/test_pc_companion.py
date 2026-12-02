@@ -763,9 +763,9 @@ class TweaksRpcTests(unittest.IsolatedAsyncioTestCase):
                       'frame_vr_saved': None, 'streaming': {'active': False, 'links': 0}, 'pc_vr_saved': None})
             with self.assertRaisesRegex(ValueError, 'confirmation'):
                 await app.rpc('main', {'action': 'repair_pc_desktop', 'arg': {}})
+            # Tweaks' settings are in Settings and Controls now: a saved Tweaks switch turns nothing off.
             await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'tweaks', 'enabled': False}})
-            with self.assertRaisesRegex(ValueError, 'disabled'):
-                await app.rpc('main', {'action': 'tweaks_status'})
+            self.assertEqual((await app.rpc('main', {'action': 'tweaks_status'}))['paired'], False)
             self.assertEqual((await app.rpc('main', {'action': 'settings_status'}))['streaming'],{'active':False,'links':0})
             writes=[];app.frame_vr.write=lambda name,value:writes.append((name,value))
             await app.rpc('main',{'action':'set_vr_setting','arg':{'name':'eye_tracking','value':False}})
