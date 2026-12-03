@@ -79,7 +79,7 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
                  'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
                  'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':-1,'handleKnown':True,'handleAlong':.5,'handleOffset':.025,
                  'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {},
-                 'keyboardKeep': False, 'keyboardRoom': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
+                 'keyboardKeep': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
                  'keyboardY': -0.06, 'keyboardZ': 0.04, 'keyboardTilt': 0.0, 'keyboardTurn': 0.0, 'keyboardRoll': 0.0}
 DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
@@ -134,18 +134,18 @@ WRIST_PLACE_KEYS = ('side', 'lift', 'along', 'tilt', 'roll', 'spin', 'railTurn',
                     'panelTilt', 'panelTurn', 'panelRoll')
 # Settings of the floating Settings window (November 13, replaced by the arm panel): accepted in
 # saved placements and dropped.
-WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop', 'keyboardMount'}
+WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop', 'keyboardMount', 'keyboardRoom'}
 
 
 def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
                           'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown',
-                          'rotationKnown', 'keyboardKeep', 'keyboardRoom', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'rotationKnown', 'keyboardKeep', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
     for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown',
-                'keyboardKeep', 'keyboardRoom'):
+                'keyboardKeep'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None

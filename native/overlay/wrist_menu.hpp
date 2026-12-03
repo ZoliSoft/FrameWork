@@ -96,9 +96,6 @@ class WristMenu {
   // A keyboard on this arm: the hand it is placed on, and where, in that hand's space.
   vr::TrackedDeviceIndex_t keyboardHand() const { return hand; }
   vr::HmdMatrix34_t keyboardOffset() const { return armKeyboard(panelFrame()); }
-  // That place in the room, from where the arm was last seen (SteamVR hides the hands while its
-  // keyboard shows).
-  vr::HmdMatrix34_t keyboardRoomPose() const { return compose(lastWrist, keyboardOffset()); }
   // Moving it (keyboard_dock.hpp): whether the arm is seen this frame (not remembered while
   // SteamVR's keyboard hides it), where it is, and a keyboard put down at `world` near it, kept as
   // its place here (within the Fit → Keyboard limits).

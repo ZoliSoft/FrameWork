@@ -2,24 +2,21 @@
 // Part of frame_overlay.cpp, included after its anonymous namespace at this point: one translation unit,
 // so it uses what the file defines above it (and WristMenu). Not a standalone header.
 #pragma once
-// Three things open a keyboard: the left Bracer's Keyboard button, the right one's, and anything
-// else (Steam's own UI, a game, a text box on the Panel: "Steam's keyboard" here). Each goes to a
-// place: a Bracer (its place on that arm, Fit → Keyboard) or the room (KeyboardPlaces: in front of
-// the wearer, as they face when it opens). By default each Bracer's on its own arm, Steam's in the
-// room; moving one anywhere changes that.
+// Every keyboard opens in the room, at one place kept relative to the way the wearer faces when
+// it opens (KeyboardPlaces): a Bracer's Keyboard button, Steam's menus, games, a text box on the
+// Panel. (Keyboards on a Bracer's arm were retired in beta.17: SteamVR hides the controllers from
+// every other app while its keyboard shows, so an arm keyboard could only stay where the arm was
+// when it opened, and Steam moved it to its own place for its text boxes anyway.)
 //
-// While a SteamVR keyboard shows, SteamVR keeps the controllers' places from every other app (its
-// keyboard privacy), so nothing can be carried by hand over a keyboard that is open. Moving is a
-// mode of its own: the keyboard closes and a stand-in takes its place, the laser picks it up (it
-// follows the hand, turning with it) and lets it go - by letting go of the trigger after a drag,
-// or a second click after a click. Near a Bracer's forearm (other than the carrying hand's) the
-// stand-in shrinks to that arm's keyboard size (about where the laser holds it) and lights up;
-// let go, it goes on that arm exactly as it is. Anywhere else it goes in the room, as it is. It can be moved
-// again and again; Done under it ends the mode (FrameWork's keyboard opens again there). Started by
-// the handle under a keyboard, or from Fit → Keyboard (no keyboard need be open). If Steam's own
-// keyboard can't be closed, the stand-in says so and waits.
+// While a SteamVR keyboard shows, nothing can be carried by hand over it (the hands are hidden).
+// Moving is a mode of its own: the keyboard closes and a stand-in takes its place, the laser picks
+// it up (it follows the hand, turning with it) and lets it go - by letting go of the trigger after
+// a drag, or a second click after a click - where it is. It can be moved again and again; Done
+// under it ends the mode (FrameWork's keyboard opens again there). Started by the handle under a
+// keyboard, or from Controls → Keyboard (no keyboard need be open). If Steam's own keyboard can't
+// be closed, the stand-in says so and waits.
 //
-// Under a keyboard FrameWork placed (where its place can be read), a slim bar sized to it:
+// Under a keyboard FrameWork placed (and still where FrameWork put it), a slim bar sized to it:
 //   [pin] (FrameWork's own keyboard only: Keep Open) [handle] (Move)
 // In Move mode the same bar, under the stand-in, is Done.
 
@@ -65,47 +62,21 @@ struct KeyboardRoom {
   }
 };
 
-// Where each opener's keyboard goes. Openers: 0 the left Bracer's button, 1 the right one's, 2
-// anything else ("steam"). Each goes to "left" or "right" (a Bracer's arm: its place there is that
-// Bracer's, Fit → Keyboard) or "room" (its own room place; a Bracer button's, until moved, is
-// Steam's). Saved with the panel placement as {Steam's room place..., openers, rooms}.
+// The keyboard's room place, the same for every opener (0 the left Bracer's button, 1 the right
+// one's, 2 anything else: "steam"). Saved with the panel placement as the room place's keys
+// (older saves' per-opener arms and rooms are ignored: Steam's room place is the one kept).
 struct KeyboardPlaces {
   static constexpr int kOther = 2;
-  static constexpr const char *kOpeners[3] = {"left", "right", "steam"};
-  std::array<QString, 3> anchors{QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("room")};
-  std::array<KeyboardRoom, 3> rooms{};
-  std::array<bool, 2> ownRoom{};
-  const KeyboardRoom &room(int opener) const { return opener < kOther && !ownRoom[size_t(opener)] ? rooms[kOther] : rooms[size_t(opener)]; }
-  bool setRoom(int opener, const vr::HmdMatrix34_t &world, const vr::HmdMatrix34_t &head) {
-    KeyboardRoom next = room(opener);
+  KeyboardRoom place{};
+  const KeyboardRoom &room(int) const { return place; }
+  bool setRoom(const vr::HmdMatrix34_t &world, const vr::HmdMatrix34_t &head) {
+    KeyboardRoom next = place;
     if (!next.set(world, head)) return false;
-    rooms[size_t(opener)] = next;
-    if (opener < kOther) ownRoom[size_t(opener)] = true;
+    place = next;
     return true;
   }
-  QJsonObject json() const {
-    QJsonObject o, openers, own;
-    rooms[kOther].write(o);
-    for (int i = 0; i < 3; ++i) openers[kOpeners[i]] = anchors[size_t(i)];
-    for (int i = 0; i < kOther; ++i)
-      if (ownRoom[size_t(i)]) { QJsonObject r; rooms[size_t(i)].write(r); own[kOpeners[i]] = r; }
-    o["openers"] = openers;
-    if (!own.isEmpty()) o["rooms"] = own;
-    return o;
-  }
-  void load(const QJsonObject &o) {
-    rooms[kOther].load(o);
-    const QJsonObject openers = o.value("openers").toObject(), own = o.value("rooms").toObject();
-    for (int i = 0; i < 3; ++i) {
-      const QString at = openers.value(kOpeners[i]).toString();
-      if (at == "left" || at == "right" || at == "room") anchors[size_t(i)] = at;
-    }
-    for (int i = 0; i < kOther; ++i) {
-      KeyboardRoom r = rooms[kOther];
-      ownRoom[size_t(i)] = own.value(kOpeners[i]).isObject() && r.load(own.value(kOpeners[i]).toObject());
-      if (ownRoom[size_t(i)]) rooms[size_t(i)] = r;
-    }
-  }
+  QJsonObject json() const { QJsonObject o; place.write(o); return o; }
+  void load(const QJsonObject &o) { place.load(o); }
 };
 
 class KeyboardDock {
@@ -129,8 +100,8 @@ class KeyboardDock {
   // FrameWork's keyboard opening again (kept open, or after Move): it goes back there then.
   std::optional<vr::HmdMatrix34_t> lastRoom;
   bool again = false;
-  // Steam's keyboard's own width (the room keyboard's).
-  float roomWidth = 0;
+  // Steam's keyboard's own width, and the size it is shown at (Controls → Keyboard: % of that).
+  float roomWidth = 0, scale = 1.0f;
   // Where `opener`'s keyboard goes in the room now (from the way the wearer faces).
   std::optional<vr::HmdMatrix34_t> roomPose(int opener) const {
     vr::TrackedDevicePose_t head{};
@@ -138,27 +109,7 @@ class KeyboardDock {
     if (!head.bPoseIsValid) return std::nullopt;
     return places.room(opener).pose(head.mDeviceToAbsoluteTracking);
   }
-  // The Bracer a keyboard from `opener` goes on (on, with its hand known), or none: the room.
-  WristMenu *armFor(int opener) const {
-    const QString &at = places.anchors[size_t(std::clamp(opener, 0, 2))];
-    for (WristMenu *arm : arms)
-      if (arm->side() == at && arm->settings.on && arm->keyboardHand() < vr::k_unMaxTrackedDeviceCount) return arm;
-    return nullptr;
-  }
   static int openerOf(const WristMenu &arm) { return arm.side() == "right" ? 1 : 0; }
-  // Each Bracer's "opens in the room" setting (keyboardRoom) says what its button's place is: kept
-  // the same as that place (Move into the room, or onto an arm, changes both).
-  void mirrorRoom() {
-    for (WristMenu *arm : arms) {
-      const bool room = places.anchors[size_t(openerOf(*arm))] == "room";
-      if (arm->settings.keyboardRoom != room) { arm->settings.keyboardRoom = room; if (arm->changed) arm->changed(); }
-    }
-  }
-  // A Bracer's keyboardRoom set from Settings: its button's keyboard in the room, or back on its arm.
-  void setRoom(WristMenu &arm, bool room) {
-    QString &anchor = places.anchors[size_t(openerOf(arm))];
-    if (room) anchor = "room"; else if (anchor == "room") anchor = arm.side();
-  }
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft; barDrawn = -1; standDrawn.clear();
@@ -179,27 +130,25 @@ class KeyboardDock {
     const Placement now = up ? placementOf(keyboard) : Placement{};
     if (closeKeyboard) closeKeyboard();
     if (up) overlay->HideKeyboard();
-    WristMenu *arm = armFor(moveOpener);
-    if (!arm) {
-      const auto place = now.valid && now.device >= vr::k_unMaxTrackedDeviceCount ? std::optional<vr::HmdMatrix34_t>(now.at) : roomPose(moveOpener);
-      if (!place) { log("Keyboard: Move needs the headset's place"); return; }
-      standRoom = *place;
-    }
-    moving = true; dragging = false; target = nullptr; lastUse = clock.elapsed();
+    const auto place = now.valid && now.device >= vr::k_unMaxTrackedDeviceCount ? std::optional<vr::HmdMatrix34_t>(now.at) : roomPose(moveOpener);
+    if (!place) { log("Keyboard: Move needs the headset's place"); return; }
+    standRoom = *place;
+    moving = true; dragging = false; lastUse = clock.elapsed();
     log(QString("Keyboard: Move (%1)").arg(title()));
   }
   // Leaves Move mode (a keyboard opening, the Bracer's button).
   void cancel() { if (moving) finish(false); }
   // Each frame. `keyboardNow`: Steam's keyboard overlay; `own`: FrameWork's keyboard is the one
-  // showing (it has the pin); `opener`: whose place the one showing takes (the handle moves that).
-  void update(vr::IVRSystem *system, vr::VROverlayHandle_t keyboardNow, bool own, int opener) {
+  // showing (it has the pin); `opener`: who opened the one showing; `placedHere`: it is where
+  // FrameWork put it (the bar shows only then: not under a keyboard Steam moved itself).
+  void update(vr::IVRSystem *system, vr::VROverlayHandle_t keyboardNow, bool own, int opener, bool placedHere) {
     if (!system) return;
     keyboard = keyboardNow;
     poses.fill({});
     system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses.data(), uint32_t(poses.size()));
     if (moving) { arrange(system); return; }
     const bool visible = keyboard != vr::k_ulOverlayHandleInvalid && overlay->IsOverlayVisible(keyboard);
-    Placement p = visible ? placementOf(keyboard) : Placement{};
+    Placement p = visible && placedHere ? placementOf(keyboard) : Placement{};
     float width = 0; if (p.valid) overlay->GetOverlayWidthInMeters(keyboard, &width);
     barMode = own ? Bar::PinMove : Bar::Move;
     if (p.valid && width > 0) placeBar(p, width); else showBar(false);
@@ -295,26 +244,17 @@ class KeyboardDock {
   }
 
   // ---- Move mode ----
-  QString title() const {
-    return moveOpener == 0 ? "Left Bracer keyboard" : moveOpener == 1 ? "Right Bracer keyboard" : "Steam keyboard";
-  }
-  // Where the stand-in rests: on its Bracer, or in the room.
+  QString title() const { return "keyboard"; }
+  // Where the stand-in rests: in the room, at the keyboard's size.
   Placement restPlace(float &width) const {
-    Placement p; p.valid = true;
-    if (WristMenu *arm = armFor(moveOpener)) {
-      p.device = arm->keyboardHand(); p.at = arm->keyboardOffset(); width = arm->settings.keyboardWidth;
-    } else {
-      p.at = standRoom; width = roomWidth > 0 ? roomWidth : 0.6f;
-    }
+    Placement p; p.valid = true; p.at = standRoom;
+    width = (roomWidth > 0 ? roomWidth : 0.6f) * scale;
     return p;
   }
   vr::TrackedDeviceIndex_t otherHand(vr::IVRSystem *system) const {
-    // The laser's hand when SteamVR didn't name it: the one not wearing the stand-in.
+    // The laser's hand when SteamVR didn't name it.
     const auto left = system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_LeftHand);
     const auto right = system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_RightHand);
-    WristMenu *arm = armFor(moveOpener);
-    if (arm && arm->keyboardHand() == left) return right;
-    if (arm && arm->keyboardHand() == right) return left;
     return right < vr::k_unMaxTrackedDeviceCount ? right : left;
   }
   void arrange(vr::IVRSystem *system) {
@@ -323,37 +263,15 @@ class KeyboardDock {
     float width = 0;
     Placement rest = restPlace(width);
     if (dragging) {
-      if (!seen(device)) { log("Keyboard: tracking lost while moved; put back"); dragging = false; target = nullptr; }
-      else {
-        held = compose(poses[device].mDeviceToAbsoluteTracking, grabRel);
-        // Near a Bracer's forearm (the laser's grab point within 18 cm of it; once there, until
-        // 28 cm away, so it doesn't flicker at the edge), other than the carrying hand's.
-        WristMenu *found = nullptr; float best = 1e9f;
-        const V3 grip = column(held, 3) + column(held, 0) * grabX + column(held, 1) * grabY;
-        for (WristMenu *arm : arms) {
-          if (!arm->armSeen() || arm->keyboardHand() == device) continue;
-          const float d = arm->armDistance(grip), reach = arm == target ? 0.28f : 0.18f;
-          if (d < reach && d < best) { best = d; found = arm; }
-        }
-        if (found != target) { target = found; system->TriggerHapticPulse(device, 0, found ? 3000 : 800); }
-      }
+      if (!seen(device)) { log("Keyboard: tracking lost while moved; put back"); dragging = false; }
+      else held = compose(poses[device].mDeviceToAbsoluteTracking, grabRel);
     }
     Placement shown = rest;
     if (dragging) { shown.device = vr::k_unTrackedDeviceIndexInvalid; shown.at = held; width = dragWidth; }
-    // Over an arm: the stand-in at that arm's keyboard size, about the point the laser holds (so it
-    // stays under the laser), lit; it lands exactly as it is.
-    if (dragging && target) {
-      width = target->settings.keyboardWidth;
-      const float shrink = 1.0f - width / std::max(dragWidth, 0.01f);
-      const V3 at = column(held, 3) + column(held, 0) * (grabX * shrink) + column(held, 1) * (grabY * shrink);
-      shown.at = fromAxes(column(held, 0), column(held, 1), column(held, 2), at);
-    }
     const QString hint = keyboardUp ? QString("Close the keyboard to move it")
-                         : !dragging ? QString("Drag to move it")
-                         : target ? QString("Let go: on the %1 Bracer").arg(target->side())
-                                  : QString("Let go: here in the room");
+                         : !dragging ? QString("Drag to move it") : QString("Let go: here");
     standLive = !keyboardUp;
-    placeStand(shown, width, hint, dragging && target);
+    placeStand(shown, width, hint, false);
     if (dragging) showBar(false);
     else { barMode = Bar::Done; placeBar(rest, width); }
     // The stand-in: picked up by a press on it (the laser stays on it, as it follows the hand),
@@ -369,12 +287,8 @@ class KeyboardDock {
         vr::TrackedDeviceIndex_t by = e.trackedDeviceIndex;
         if (by >= vr::k_unMaxTrackedDeviceCount || by == vr::k_unTrackedDeviceIndex_Hmd) by = otherHand(system);
         if (!seen(by)) continue;
-        device = by; dragging = true; target = nullptr; dragWidth = width; pickedAt = clock.elapsed();
+        device = by; dragging = true; dragWidth = width; pickedAt = clock.elapsed();
         held = world(rest); grabRel = compose(invertRigid(poses[device].mDeviceToAbsoluteTracking), held);
-        // Where on it the laser holds it, in metres from its middle (overlay mouse y is from the bottom).
-        const float wide = float(std::max(standPx[0], 1)), tall = float(std::max(standPx[1], 1));
-        grabX = (e.data.mouse.x / wide - 0.5f) * width;
-        grabY = (e.data.mouse.y / tall - 0.5f) * width * tall / wide;
         system->TriggerHapticPulse(device, 0, 2000);
       } else if (e.eventType == vr::VREvent_MouseButtonUp && left && dragging && clock.elapsed() - pickedAt > 350) {
         drop(system);
@@ -385,27 +299,20 @@ class KeyboardDock {
   }
   void drop(vr::IVRSystem *system) {
     dragging = false;
-    QString &anchor = places.anchors[size_t(moveOpener)];
-    if (target) {
-      target->placeKeyboard(standAt);
-      anchor = target->side();
-      log(QString("Keyboard: %1 put on the %2 Bracer").arg(title(), target->side()));
-    } else if (seen(vr::k_unTrackedDeviceIndex_Hmd) && places.setRoom(moveOpener, held, poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking)) {
-      standRoom = held; anchor = "room";
-      if (roomWidth <= 0) roomWidth = dragWidth;
-      log(QString("Keyboard: %1 put in the room").arg(title()));
+    if (seen(vr::k_unTrackedDeviceIndex_Hmd) && places.setRoom(held, poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking)) {
+      standRoom = held;
+      if (roomWidth <= 0) roomWidth = dragWidth / std::max(scale, 0.1f);
+      log("Keyboard: put in the room");
     }
-    target = nullptr;
-    mirrorRoom();
     if (saved) saved();
     system->TriggerHapticPulse(device, 0, 3000);
   }
   void finish(bool reopen) {
-    moving = dragging = false; target = nullptr;
+    moving = dragging = false;
     hideStand(); showBar(false);
     log("Keyboard: Move done");
     if (reopen && openKeyboard) {
-      if (!armFor(moveOpener)) lastRoom = standRoom;
+      lastRoom = standRoom;
       again = true; openKeyboard();
     }
   }
@@ -415,7 +322,6 @@ class KeyboardDock {
     const QString look = QString("%1|%2|%3|%4|%5").arg(width, 0, 'f', 3).arg(hint).arg(lit).arg(aspect(), 0, 'f', 3).arg(standLive);
     if (look != standDrawn) drawStand(width, hint, lit, look);
     put(stand, p);
-    standAt = world(p);
     if (!standShown) { overlay->ShowOverlay(stand); standShown = true; }
   }
   void upload(vr::VROverlayHandle_t surface, const QImage &image, float width) {
@@ -425,12 +331,11 @@ class KeyboardDock {
     overlay->SetOverlayMouseScale(surface, &scale);
   }
   // The stand-in: the keyboard's outline at its size with rows of keys, which keyboard it is, and
-  // what to do (lit in the accent while it would go on a Bracer). While a keyboard still shows it
+  // what to do. While a keyboard still shows it
   // is only an outline and its words, so that keyboard (and its hide key) can be seen through it.
   void drawStand(float width, const QString &hint, bool lit, const QString &look) {
     standDrawn = look;
     const int w = 640, h = std::max(96, int(std::lround(640 * aspect())));
-    standPx = {w, h};
     QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
@@ -504,10 +409,8 @@ class KeyboardDock {
   bool barShown = false, barPlaced = false, standShown = false, standLive = true, moving = false, dragging = false, reopenAfter = false;
   int barDrawn = -1, hovered = -1, moveOpener = KeyboardPlaces::kOther;
   QString standDrawn;
-  std::array<int, 2> standPx{640, 160};
-  float barWidth = 0.06f, dragWidth = 0.4f, grabX = 0, grabY = 0;
-  vr::HmdMatrix34_t barPose{}, grabRel{}, held{}, standRoom{}, standAt{};
+  float barWidth = 0.06f, dragWidth = 0.4f;
+  vr::HmdMatrix34_t barPose{}, grabRel{}, held{}, standRoom{};
   vr::TrackedDeviceIndex_t barDevice = vr::k_unTrackedDeviceIndexInvalid, device = vr::k_unTrackedDeviceIndexInvalid;
-  WristMenu *target = nullptr;
   QElapsedTimer clock; qint64 lastUse = 0, pickedAt = 0;
 };

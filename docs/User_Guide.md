@@ -252,17 +252,19 @@ Open **Controls → Keyboard**, in the headset or in the PC App's **Modules → 
 
 **Use FrameWork Keyboard** is at the top. Off, you get Steam's keyboard wherever Steam puts it, and the rest of the page hides. On, you get:
 
-- **Layout** and **Layout on a Bracer** (say a 60% on your arm and your 1800 in the room; **Same** keeps one layout), and **Keep Keyboard Open**, which keeps it open while you use FrameWork. The keyboard's look - key style and colours - is in **Customization → Keyboard**.
-- **Bracer Keyboard Button** - pick **Left** or **Right**, then whether that Bracer's **Keyboard** button opens it **On the Bracer** or **In the Room**. **Move with the Laser** (headset only) lets you place it by hand.
-- **Place on the Bracer** - a drawing of where that arm's keyboard sits (facing the Bracer, and from the side), then sliders for its width, place and angle in 1° steps. **Reset Keyboard Place** puts it back.
-- **Everything Else** - Steam's menus and games open the keyboard in the room. **Move Steam's Keyboard** (headset only) places that one.
+- **Layout** - **40%**, **60%**, **75%**, **TKL**, **1800** or **100%**.
+- **Size** - how big the keyboard is, from 50% to 200% of Steam's own.
+- **Keep Keyboard Open** - keeps it open while you use FrameWork.
+- **Move Keyboard** (headset only) - places it by hand.
 
-There are three keyboards, as far as FrameWork is concerned: the left Bracer's (its **Keyboard** button), the right Bracer's, and Steam's (everything else - Steam's menus, games, a text box on the Panel). Out of the box the Bracer ones open on their own arm and Steam's opens in the room in front of you, but each one can go anywhere: on either Bracer, or in the room.
+The keyboard's look - key style and colours - is in **Customization → Keyboard**.
 
-- **Move one:** click the handle under the keyboard, or use a **Move** button on the Keyboard page (no keyboard needs to be open). The keyboard closes and a stand-in takes its place. Point at it, hold the trigger, and drag - it follows your hand and turns with it, smoothly, at any angle. Bring the spot you're holding within about 18 cm of a Bracer's forearm and the stand-in shrinks to that arm's keyboard size and lights up. Let go and it goes on that arm exactly as you hold it. Anywhere else, it stays in the room where you let go. Drag it again to fine-tune, then press **Done** under it. (A click on the stand-in, then another click, works too.)
-- On a Bracer it stays put relative to that arm. In the room, it's kept relative to the way you're facing when it opens, so it's always in front of you.
-- **Typing in Steam's own text boxes:** with a Bracer's keyboard open, clicking a Steam text box keeps the keyboard on that Bracer (Steam takes it over, and FrameWork asks SteamVR to keep it where the arm was when it opened). This is new in beta.16 - if it still jumps into the room, tell me. Anything else that opens Steam's keyboard puts it where Steam wants it.
-- **No touching while a keyboard is open.** SteamVR hides your controllers from every other app while one of its keyboards is open, so the Bracer can't feel your finger. Use the laser instead - the Panel, Bracers and monitors still take laser clicks while a keyboard is open. It's also why moving happens with the keyboard closed. If Steam's keyboard doesn't close when you click the handle, the stand-in shows just an outline and asks you to close it - then you can drag.
+Every keyboard opens in the same spot in front of you: a Bracer's **Keyboard** button, Steam's menus, games, a text box on the Panel. That spot is kept relative to the way you're facing when it opens, so it's always in front of you.
+
+- **Move it:** click the handle under the keyboard, or use **Move Keyboard** (no keyboard needs to be open). The keyboard closes and a stand-in takes its place. Point at it, hold the trigger, and drag - it follows your hand and turns with it. Let go and it stays there. Drag it again to fine-tune, then press **Done** under it. (A click on the stand-in, then another click, works too.)
+- **Typing in Steam's own text boxes:** Steam takes its keyboard over for those and moves it to its own spot. FrameWork leaves it there for that time, because moving it back stops your typing from reaching Steam. The handle hides while Steam has it.
+- **Why not on your arm?** SteamVR hides your controllers from every other app while one of its keyboards is open. So a keyboard on a Bracer could only stay where your arm was when it opened, and Steam moved it away for its text boxes anyway - so the keyboard lives in front of you instead.
+- **No touching while a keyboard is open,** for the same reason: the Bracer can't feel your finger. Use the laser - the Panel, Bracers and monitors still take laser clicks while a keyboard is open. If Steam's keyboard doesn't close when you click the handle, the stand-in shows just an outline and asks you to close it - then you can drag.
 - The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
 - **The pin** under FrameWork's keyboard is **Keep Keyboard Open**: clicking the Bracer, the Panel or the bar doesn't close it, and it comes back in the same place. The keyboard's own hide key, or the Bracer's **Keyboard** button, still closes it.
 

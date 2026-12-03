@@ -72,9 +72,9 @@ class KeyboardSettingsTest(unittest.TestCase):
 
     def test_config_validation(self):
         config = default()
-        config['modules']['customization']['keyboard'] = {'enabled': True, 'style': 'raised', 'colors': {'label': '#ffffff'}}
+        config['modules']['customization']['keyboard'] = {'enabled': True, 'style': 'raised', 'colors': {'label': '#ffffff'}, 'size': 150}
         validate(config)
-        for bad in ({'enabled': 1}, {'style': 'x'}, {'colors': {'key': '#fff'}}, {'extra': True}, []):
+        for bad in ({'enabled': 1}, {'style': 'x'}, {'colors': {'key': '#fff'}}, {'extra': True}, [], {'size': 40}, {'size': 1.5}):
             config['modules']['customization']['keyboard'] = bad
             with self.assertRaises(ValueError, msg=bad):
                 validate(config)

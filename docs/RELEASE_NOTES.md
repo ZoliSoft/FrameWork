@@ -1,4 +1,21 @@
-# FrameWork v1.1.3-beta.16 (beta) · Keyboard in Controls, faster monitors
+# FrameWork v1.1.3-beta.17 (beta) · The keyboard lives in front of you
+
+beta.16 wasn't published (GitHub's build storage was full), so its changes below come with this one.
+
+- **Every keyboard opens in front of you.** A Bracer's Keyboard button, Steam's menus and games
+  all open the keyboard at one room place, kept relative to the way you face. Keyboards on a
+  Bracer's arm are gone: SteamVR hides the controllers while its keyboard is open, so an arm
+  keyboard could only stay where the arm was, and Steam moved it away for its own text boxes
+  anyway (beta.16's fix for that didn't hold - Steam re-placed it within a frame).
+- **Keyboard Size.** **Controls → Keyboard → Size** sets the keyboard from 50% to 200% of Steam's
+  own size, in the headset or from the PC App (with the Frame away too).
+- **No more stray handle.** The handle under the keyboard only shows while the keyboard is where
+  FrameWork put it, not under one Steam moved for its text box.
+- **Virtual monitors connect again.** beta.16 asked a new virtual monitor for exactly its frame
+  rate (120), and KDE's virtual displays only go to 60, so the desktop refused the stream. It now
+  asks for "up to" its frame rate. Restart SteamVR normally to load the fix.
+
+# FrameWork v1.1.3-beta.16 (beta, not published) · Keyboard in Controls, faster monitors
 
 - **Keyboard settings moved to Controls.** **Controls → Keyboard** (in the headset, and Modules →
   Controls in the PC App) replaces Systems → Keyboard. **Use FrameWork Keyboard** is at the top;

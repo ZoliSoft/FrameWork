@@ -52,7 +52,7 @@ COOLING_ACTIONS = {'set_cooling_profile': ('set_profile', 'profile'), 'set_perfo
                    'use_cooling_profile': ('use_profile', 'id'), 'delete_cooling_profile': ('delete_profile', 'id')}
 ORDERED = {*FOLDER_ACTIONS, *COOLING_ACTIONS} - {'set_performance_profile', 'set_cooling_profile'}
 CAPTURE_PARTS = ('record', 'screenshots')
-KEYBOARD_KEYS = {'enabled', 'style', 'roundness', 'key_opacity', 'background_opacity', 'colors', 'takeover', 'layout'}
+KEYBOARD_KEYS = {'enabled', 'style', 'roundness', 'key_opacity', 'background_opacity', 'colors', 'takeover', 'layout', 'size'}
 # Status replies kept for the modules' pages while the Frame is away (Cooling's live readings are not).
 STATUSES = ('cooling_status', 'customization_status')
 COOLING_LIVE = ('rpm_estimate', 'hottest', 'pwm', 'fan_alarm', 'temperatures_c')

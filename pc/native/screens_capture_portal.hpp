@@ -350,7 +350,7 @@ class Capture {
             SPA_FORMAT_VIDEO_format,SPA_POD_CHOICE_ENUM_Id(5,SPA_VIDEO_FORMAT_BGRx,SPA_VIDEO_FORMAT_BGRx,SPA_VIDEO_FORMAT_BGRA,SPA_VIDEO_FORMAT_RGBx,SPA_VIDEO_FORMAT_RGBA),
             SPA_FORMAT_VIDEO_size,SPA_POD_CHOICE_RANGE_Rectangle(&preferred,&low,&high),
             SPA_FORMAT_VIDEO_framerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minimum,&rate),
-            SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_Fraction(&rate)))};
+            SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minimum,&rate)))};
           pw_thread_loop_lock(loop);const int result=pw_stream_update_params(node.stream,params,1);pw_thread_loop_unlock(loop);
           node.appliedFps=rateWanted;
           if(result<0)node.s.fail("Desktop rejected the requested monitor resolution/frame rate");
@@ -479,7 +479,7 @@ class Capture {
                                                       SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA),
         SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&preferred, &low, &high),
         SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&rate, &minRate, &rate),
-        SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_Fraction(&rate)))};
+        SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minRate,&rate)))};
     node.appliedFps=node.s.fps.load();
     if (pw_stream_connect(node.stream, PW_DIRECTION_INPUT, serial ? PW_ID_ANY : node.node,
         pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_DONT_RECONNECT),

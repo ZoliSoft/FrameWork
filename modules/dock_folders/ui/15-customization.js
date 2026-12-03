@@ -622,7 +622,7 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'',
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'', size:100,
       ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
@@ -712,7 +712,7 @@
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
     let preview = null;
-    // Which keyboard and its layouts are in Systems → Keyboard; here, its look.
+    // Which keyboard and its layouts are in Controls → Keyboard; here, its look.
     group('Keyboard', () => {
       switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
         {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});

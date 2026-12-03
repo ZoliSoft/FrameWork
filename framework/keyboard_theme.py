@@ -29,8 +29,9 @@ STYLES = ('glow', 'flat', 'outline', 'raised')
 # are the Highlight until chosen: as they were before they could be chosen).
 FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
 DEFAULTS = {'enabled': False, 'style': 'glow', 'roundness': 6, 'key_opacity': 100,
-            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75', 'bracer_layout': ''}
-LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100)}
+            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75', 'bracer_layout': '', 'size': 100}
+# size: the keyboard's width in the room, in % of Steam's own.
+LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100), 'size': (50, 200)}
 
 
 def keyboard_settings(customization):
