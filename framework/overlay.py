@@ -407,12 +407,17 @@ def valid_placement(value):
             saved[key] = round(float(number), 4)
         result['strip'] = saved
     if 'keyboard' in value:
-        # Where keyboards open (native KeyboardPlaces): the room place, relative to the head and
-        # levelled, and each opener's place (a Bracer's arm or the room).
+        # The keyboard (native KeyboardPlaces): Steam's own keyboard width (`steamWidth`, metres: what
+        # Size is a percentage of). Older saves' room places and openers are still read.
         keyboard = value['keyboard']
-        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS) - {'openers', 'rooms'}:
+        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS) - {'openers', 'rooms', 'steamWidth'}:
             return None
         saved = {}
+        if 'steamWidth' in keyboard:
+            width = keyboard['steamWidth']
+            if type(width) not in (int, float) or not math.isfinite(width) or not 0.1 <= width <= 3:
+                return None
+            saved['steamWidth'] = round(float(width), 4)
 
         def room_place(place):
             if not isinstance(place, dict) or set(place) - set(KEYBOARD_ROOM_LIMITS):
@@ -441,7 +446,7 @@ def valid_placement(value):
                     any(place not in ('left', 'right', 'room') for place in openers.values()):
                 return None
             saved['openers'] = dict(openers)
-        steam = room_place({key: number for key, number in keyboard.items() if key not in ('openers', 'rooms')})
+        steam = room_place({key: number for key, number in keyboard.items() if key not in ('openers', 'rooms', 'steamWidth')})
         if steam is None:
             return None
         result['keyboard'] = {**steam, **saved}

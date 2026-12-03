@@ -458,11 +458,10 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(!byLabel('Across')&&!byLabel('Keep Keyboard Open'),'off: nothing else');
   state.config.modules.customization={enabled:false,keyboard:{takeover:true,layout:'75',bracer_layout:''}};
   window.FrameWorkUI.receive(0,{ok:true,value:state});window.FrameWorkUI.openPage('controls');await flush();await flush();
-  // Every keyboard opens in the room: no Bracer places, a size, and Move (in the headset).
+  // Steam places every keyboard (its own handle moves it): no Bracer places and no Move; a size.
   assert.ok(!byLabel('Across')&&!find(panel,e=>e.textContent==='In the Room'),'no Bracer keyboard places');
+  assert.ok(!find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard'),'no Move');
   assert.equal(Number(byLabel('Keyboard size').value),100);
-  find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"steam","bracer":"primary"}');
   byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
   assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true,"bracer":"primary"}');
   const sizeCalls=[];const frameworkCall=window.frameworkCall;

@@ -1,19 +1,17 @@
-# FrameWork v1.1.3-beta.17 (beta) · The keyboard lives in front of you
+# FrameWork v1.1.3-beta.17 (beta) · Steam's keyboard handle, with a resize grip
 
 beta.16 wasn't published (GitHub's build storage was full), so its changes below come with this one.
 
-- **Every keyboard opens in front of you.** A Bracer's Keyboard button, Steam's menus and games
-  all open the keyboard at one room place, kept relative to the way you face. Keyboards on a
-  Bracer's arm are gone: SteamVR hides the controllers while its keyboard is open, so an arm
-  keyboard could only stay where the arm was, and Steam moved it away for its own text boxes
-  anyway (beta.16's fix for that didn't hold - Steam re-placed it within a frame).
+- **Steam places the keyboard again, and its own handle moves it.** FrameWork's keyboard placing,
+  its bar, Move mode and stand-in are gone, along with keyboards on a Bracer's arm. Steam takes
+  its keyboard back whenever you click something else or type in its own text boxes, and SteamVR
+  hides the controllers while its keyboard is open, so FrameWork's placing kept losing to Steam's.
+- **Resize grip.** The keyboard has a grip at its lower-right corner, drawn like the Panel's. Hold
+  it and move the laser to grow or shrink the keyboard, then let go. It follows the keyboard
+  wherever Steam's handle puts it.
 - **Keyboard Size.** **Controls → Keyboard → Size** sets the keyboard from 50% to 200% of Steam's
-  own size, in the headset or from the PC App (with the Frame away too).
-- **Resize the keyboard in VR.** A grip at the keyboard's lower-right corner, drawn like the
-  Panel's: hold it and move the laser, and the keyboard grows or shrinks live with its top-left
-  corner staying put. Let go and the size is saved.
-- **No more stray handle.** The handle under the keyboard only shows while the keyboard is where
-  FrameWork put it, not under one Steam moved for its text box.
+  own size, in the headset or from the PC App (with the Frame away too). The grip and the slider
+  set the same thing.
 - **Virtual monitors connect again.** beta.16 asked a new virtual monitor for exactly its frame
   rate (120), and KDE's virtual displays only go to 60, so the desktop refused the stream. It now
   asks for "up to" its frame rate. Restart SteamVR normally to load the fix.

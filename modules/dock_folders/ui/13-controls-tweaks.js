@@ -109,11 +109,10 @@
   function controlsTabs() {
     return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['keyboard', 'Keyboard'], ['more', 'Preferences']]);
   }
-  // Controls → Keyboard. Use FrameWork Keyboard first: off, Steam's keyboard opens where Steam
-  // puts it and nothing else here applies. On: its layout, its size and Keep Open, and Move (in the
-  // headset: a stand-in carried by laser). Every keyboard - a Bracer's Keyboard button, Steam's
-  // menus, games - opens at the one room place in front of you. Its look stays in
-  // Customization → Keyboard.
+  // Controls → Keyboard. Use FrameWork Keyboard first: off, Steam's keyboard as it comes and
+  // nothing else here applies. On: its layout, its size (also the grip at the keyboard's
+  // lower-right corner in the headset) and Keep Open. Steam places every keyboard and its own
+  // handle moves it. Its look stays in Customization → Keyboard.
   function renderControlsKeyboard() {
     const keyboard = keyboardSettings(), catalog = snapshot.keyboard_layouts, status = customizationStatus?.framework_keyboard;
     const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
@@ -129,16 +128,11 @@
           layout => setKeyboard({layout}), false, true), '', {stack:true});
       const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
       setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
-        value => setKeyboard({size:Math.round(value)})), '', {stack:true});
+        value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
       // Kept open: the pin under the keyboard sets the same (both Bracers share it).
       if (native && arms.length)
         switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
           keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
-    });
-    if (!keyboard.takeover) return;
-    group('Place', () => {
-      setting('In front of you', null, "Every keyboard opens here - a Bracer's Keyboard button, Steam's menus and games.");
-      if (native && arms.length && !pair.remote) actions(action('Move Keyboard', () => pair.wrist({keyboardMove:'steam', bracer:arms[0][0]})));
     });
   }
   function renderControlsKnocks(conf, live) {
