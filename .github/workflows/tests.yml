@@ -98,4 +98,4 @@ jobs:
         with:
           name: FrameWork-PC-Setup
           path: out/FrameWork-PC-Setup.exe
-          retention-days: 30
+          retention-days: 7
