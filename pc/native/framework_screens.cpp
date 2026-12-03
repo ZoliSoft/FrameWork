@@ -68,17 +68,19 @@ static void render(Shared &s, vr::IVROverlay *overlay, vr::VROverlayHandle_t han
         if (!s.pending || !s.wanted) continue;
         frame.swap(s.latest);frameWidth=s.width;frameHeight=s.height; s.pending = false;
       }
-      std::unique_lock<std::mutex> gpu(uploader.mutex);
-      uploader.vrLock=&vrLock;uploader.quit=&s.quit;uploader.wanted=&s.wanted;
-      if (!uploader.attempted) {
-        {std::lock_guard<std::mutex> guard(vrLock);
-         if(s.quit)break;
-         if(!s.wanted)continue;
-         uploader.init(screens::maxWidth,screens::maxHeight,screens::maxPixels);}
+      {
+        std::unique_lock<std::mutex> once(uploader.mutex);
+        uploader.vrLock=&vrLock;
+        if (!uploader.attempted) {
+          std::lock_guard<std::mutex> guard(vrLock);
+          if(s.quit)break;
+          if(!s.wanted)continue;
+          uploader.init(screens::maxWidth,screens::maxHeight,screens::maxPixels);
+        }
       }
-      const bool ok=uploader.ready && uploader.upload(overlay,handle,frame.data(),frameWidth,frameHeight);
-      const bool deferred=uploader.deferred;
-      gpu.unlock();
+      // Each monitor uploads on its own thread at once: the uploader locks only what is shared.
+      bool deferred=false;
+      const bool ok=uploader.ready && uploader.upload(overlay,handle,frame.data(),frameWidth,frameHeight,&s.quit,&s.wanted,deferred);
       if (!ok) {
         if(s.quit)break;
         if(deferred)continue;
@@ -630,8 +632,8 @@ int main(int argc,char **argv) {
         {"capture_sources",captureSources},
         {"virtual_sessions",virtualSessions},{"virtual_count",config.virtualCount},
         {"selection_pending",config.selectionRevision!=selectionRevision},
-        {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.measured?(ratePolicy.degraded?10:config.secondaryFps):15},{"transport",transportBudget}}},
-        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"lock_place",true},{"min_width",double(monitor_controls::minWidth)},{"opacity_button",true},{"bracer_mounts",true}}},
+        {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.degraded?std::min(30,config.secondaryFps):config.secondaryFps},{"transport",transportBudget}}},
+        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"lock_place",true},{"secondary_fps_max",144},{"min_width",double(monitor_controls::minWidth)},{"opacity_button",true},{"bracer_mounts",true}}},
         {"placement",QJsonObject{{"playspace_checked",!spacePending},{"carried",placementCarries}}},
         {"input",QJsonObject{{"controller_arrangement",true},{"arrange_enabled",config.arrange},
             {"requested_mode",laser.active()?"laser":"none"},{"laser_requested",laser.active()},{"dragging",anyDragging},

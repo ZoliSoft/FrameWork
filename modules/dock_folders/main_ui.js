@@ -4147,10 +4147,10 @@
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
       if(canPrimary&&monitors.length>1){
-        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15 FPS'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS']],conf.secondary_fps||30,
+        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15'],[30,'30'],[60,'60'],...(!connected||features.secondary_fps_max>=144?[[90,'90'],[120,'120']]:[])],conf.secondary_fps||30,
           secondary_fps=>screenAction('budget',{settings:{secondary_fps}}),screensBusy),'The primary monitor (the star) gets the first share of the capture budget; the others are capped here.');
         const budget=live.rate_budget||{},transport=budget.transport||{};
-        if(connected)block(node('p',`${budget.pixel_budget_mpps||800} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||15} FPS. `+
+        if(connected)block(node('p',`${budget.pixel_budget_mpps||1600} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||conf.secondary_fps||30} FPS. `+
           (transport.measured?`Measured stream capacity: ${transport.measured_mbps} Mbit/s; safe ceiling: ${budget.stream_limit_mbps||transport.usable_mbps} Mbit/s. `:transport.note||'Awaiting measured connection capacity. ')+
           'Multi-Link does not automatically multiply this budget.','fw-muted'));
       }
@@ -4203,8 +4203,11 @@
   }
   function renderControls() {
     const status = controlsStatus;
-    if (!status) { block(node('p', 'Reading Controls…', 'fw-muted')); return; }
-    if (status.error) { block(node('p', status.error, 'fw-error')); return; }
+    if (!status?.settings) {
+      // The keyboard does not need Controls' own service: its tab works without it.
+      if (controlsTabs() === 'keyboard') { renderControlsKeyboard(); return; }
+      block(node('p', status?.error || 'Reading Controls…', status?.error ? 'fw-error' : 'fw-muted')); return;
+    }
     const conf = status.settings, live = status.status || {}, replaced = status.replaced || {};
     const auxApp = replaced.aux_shortcuts || {}, knockApp = replaced.knockthru || {};
     const others = [auxApp.running || auxApp.enabled ? 'Frame Aux Shortcuts' : '',
@@ -4233,7 +4236,8 @@
           (result.done.join('. ') || 'Nothing needed stopping.'); render(); }
       }, armed ? 'fw-danger' : ''));
     });
-    const tab = subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['more', 'Preferences']]);
+    const tab = controlsTabs();
+    if (tab === 'keyboard') { renderControlsKeyboard(); return; }
     if (tab === 'aux') {
       group('Aux button', () => {
         switchSetting('Use the aux button', conf.aux.enabled, on => controlsChange(['aux', 'enabled'], on),
@@ -4265,6 +4269,107 @@
         content.appendChild(row);
       }
     });
+  }
+  function controlsTabs() {
+    return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['keyboard', 'Keyboard'], ['more', 'Preferences']]);
+  }
+  // Controls → Keyboard. Use FrameWork Keyboard first: off, Steam's keyboard opens where Steam
+  // puts it and nothing else here applies. On: its layouts, Keep Open, then each Bracer's Keyboard
+  // button (Left, then Right): on that Bracer at its place (drawn below its sliders) or in the room,
+  // and the place everything else's keyboard (Steam's menus, games) opens in the room. Move (in the
+  // headset) carries a stand-in by laser onto a Bracer or into the room. Its look stays in
+  // Customization → Keyboard.
+  let keyboardArm = '';
+  function renderControlsKeyboard() {
+    const keyboard = keyboardSettings(), catalog = snapshot.keyboard_layouts, status = customizationStatus?.framework_keyboard;
+    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
+    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s)
+      .map(([id, s]) => [id, s, s.hand === 'right' ? 'Right' : 'Left']).sort((a, b) => a[2] === b[2] ? 0 : a[2] === 'Left' ? -1 : 1);
+    group('Keyboard', () => {
+      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
+        {hint:"Off: Steam's keyboard, where Steam puts it.", icon:'keyboard'});
+      if (!keyboard.takeover) return;
+      if (status?.wanted && !status.active && status.error && status.error !== 'waiting')
+        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+      if (catalog) {
+        setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
+          layout => setKeyboard({layout}), false, true), '', {stack:true});
+        setting('Layout on a Bracer', segmented('Keyboard layout on a Bracer', [['', 'Same'], ...catalog.order.map(layout => [layout, catalog.names[layout]])],
+          keyboard.bracer_layout || '', bracer_layout => setKeyboard({bracer_layout}), false, true), '', {stack:true});
+      }
+      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
+      if (native && arms.length)
+        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
+          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
+    });
+    if (!keyboard.takeover) return;
+    if (!native || !arms.length) {
+      statusBanner('off', 'Keyboard places unavailable', 'Connect the Frame’s native panel to choose where the keyboard opens.'); return;
+    }
+    if (!arms.some(([id]) => id === keyboardArm)) keyboardArm = arms[0][0];
+    const [id, wrist, side] = arms.find(([arm]) => arm === keyboardArm);
+    const set = change => pair.wrist({...change, bracer:id});
+    const room = wrist.keyboardRoom === true;
+    const cm = value => (Math.round(value * 1000) / 10).toFixed(1) + ' cm', degrees = value => Math.round(value) + '°';
+    const value = (key, fallback) => typeof wrist[key] === 'number' ? wrist[key] : fallback;
+    group('Bracer Keyboard Button', () => {
+      if (arms.length > 1) setting('Bracer', segmented('Keyboard Bracer', arms.map(([arm, , name]) => [arm, name]), keyboardArm,
+        arm => { keyboardArm = arm; render(); }, false, true), '', {stack:true});
+      setting('Opens', segmented(`${side} Bracer keyboard opens`, [['bracer', `On the ${side} Bracer`], ['room', 'In the Room']],
+        room ? 'room' : 'bracer', where => set({keyboardRoom:where === 'room'}), false, true),
+        room ? 'Where Move last put it, in front of you.' : 'Steam text boxes typed into from it stay on this Bracer.', {stack:true});
+      if (!pair.remote) actions(action(room ? `Move ${side} Bracer’s Keyboard` : 'Move with the Laser', () => pair.wrist({keyboardMove:'bracer', bracer:id})));
+    });
+    if (!room) group(`Place on the ${side} Bracer`, () => {
+      keyboardPlaceDiagram(wrist, side);
+      const slider = (label, key, low, high, step, fallback, format) => setting(label, slideControl(label, low, high, step,
+        value(key, fallback), format, next => set({[key]:next})), '', {stack:true});
+      for (const [key, label, low, high, step, fallback, format] of [
+        ['keyboardWidth', 'Width', .15, .8, .01, .4, cm],
+        ['keyboardX', 'Across', -.6, .6, .005, 0, cm], ['keyboardY', 'Up', -.6, .6, .005, -.06, cm], ['keyboardZ', 'Out from the Arm', -.4, .5, .005, .04, cm],
+        ['keyboardTilt', 'Tilt', -180, 180, 1, 0, degrees], ['keyboardTurn', 'Turn', -90, 90, 1, 0, degrees], ['keyboardRoll', 'Roll', -180, 180, 1, 0, degrees]])
+        slider(label, key, low, high, step, fallback, format);
+      actions(action('Reset Keyboard Place', () => set({keyboardWidth:.4, keyboardX:0, keyboardY:-.06, keyboardZ:.04,
+        keyboardTilt:0, keyboardTurn:0, keyboardRoll:0})));
+    });
+    group('Everything Else', () => {
+      setting("Steam's menus and games", null, 'Open the keyboard in the room, where Move last put it.');
+      if (!pair.remote) actions(action("Move Steam's Keyboard", () => pair.wrist({keyboardMove:'steam'})));
+    });
+  }
+  // The keyboard's place drawn two ways: facing the Bracer (across and up, roll), and from its
+  // side (out from the arm and up, tilt). Corners as native's armKeyboardAt makes them.
+  function keyboardPlaceDiagram(wrist, side) {
+    const num = (key, fallback) => typeof wrist[key] === 'number' ? wrist[key] : fallback;
+    const width = num('keyboardWidth', .4), height = width * .36, rad = Math.PI / 180;
+    const turn = (a, b, deg) => { const c = Math.cos(deg * rad), s = Math.sin(deg * rad);
+      return [a.map((v, i) => v * c + b[i] * s), b.map((v, i) => v * c - a[i] * s)]; };
+    let x = [1, 0, 0], y = [0, 1, 0], z = [0, 0, 1];
+    [y, z] = turn(y, z, num('keyboardTilt', 0)); [z, x] = turn(z, x, num('keyboardTurn', 0)); [x, y] = turn(x, y, num('keyboardRoll', 0));
+    const foot = [num('keyboardX', 0), num('keyboardY', -.06), num('keyboardZ', .04)];
+    const corner = (u, v) => foot.map((f, i) => f + x[i] * u * width / 2 + y[i] * v * height);
+    const corners = [corner(-1, 0), corner(1, 0), corner(1, 1), corner(-1, 1)];
+    const scale = 110, view = 0.62;   // metres shown each way from the Bracer
+    const svg = svgNode('svg', {viewBox:'0 0 320 160', class:'fw-visor-map fw-keyboard-place', role:'img',
+      'aria-label':`The keyboard's place on the ${side} Bracer`});
+    const pane = (left, title, h, v, flip) => {
+      const cx = left + 80, cy = 86, at = p => [cx + Math.max(-view, Math.min(view, p[h] * (flip ? -1 : 1))) * scale,
+        cy - Math.max(-view, Math.min(view, p[v])) * scale];
+      svg.appendChild(svgNode('rect', {x:left + 4, y:4, width:152, height:152, rx:10, fill:'none', stroke:'currentColor', 'stroke-opacity':.18}));
+      const label = svgNode('text', {x:cx, y:20, 'text-anchor':'middle', 'font-size':11, fill:'currentColor', 'fill-opacity':.7});
+      label.textContent = title; svg.appendChild(label);
+      svg.appendChild(svgNode('line', {x1:left + 10, y1:cy, x2:left + 150, y2:cy, stroke:'currentColor', 'stroke-opacity':.12}));
+      // The Bracer: its rail facing out (a column), or seen edge-on.
+      svg.appendChild(h === 0 ? svgNode('rect', {x:cx - 4, y:cy - 18, width:8, height:22, rx:3, fill:'var(--fw-accent,#9d66ff)'})
+        : svgNode('rect', {x:cx - 8, y:cy - 18, width:6, height:22, rx:2, fill:'var(--fw-accent,#9d66ff)'}));
+      const points = corners.map(at).map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+      svg.appendChild(svgNode('polygon', {points, fill:'var(--fw-blue,#30b9ff)', 'fill-opacity':.25, stroke:'var(--fw-blue,#30b9ff)', 'stroke-width':1.5}));
+      const [fx, fy] = at(foot);
+      svg.appendChild(svgNode('circle', {cx:fx, cy:fy, r:2.5, fill:'var(--fw-blue,#30b9ff)'}));
+    };
+    pane(0, 'Facing the Bracer', 0, 1, false);
+    pane(160, 'From the side', 2, 1, false);
+    block(svg);
   }
   function renderControlsKnocks(conf, live) {
     const calibrating = live.calibration;
@@ -6300,6 +6405,14 @@
     // one keeps its distance and turns to face the eye where it is let go.
     if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
     const liveScreens = visorScreens?.status?.screens || [];
+    // Clipped to the map's frame: a big monitor up close is wider than the view, and its edges
+    // would otherwise hang off the map. Its name stays inside the part that shows.
+    const clipId = 'fw-visor-monitor-clip', monitorLayer = svgNode('g', {'clip-path':`url(#${clipId})`});
+    const clip = svgNode('clipPath', {id:clipId});
+    clip.appendChild(svgNode('rect', {x:left, y:top, width, height, rx:10}));
+    append(svg, append(svgNode('defs'), clip), monitorLayer);
+    const labelAt = (cx, cy, w, h) => [Math.max(left + 12, Math.min(left + width - 12, Math.max(cx - w / 2 + 12, Math.min(cx + w / 2 - 12, cx)))),
+      Math.max(top + 6, Math.min(top + height - 6, cy))];
     for (const monitor of visorMonitors(visorScreens)) {
       const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
       const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
@@ -6310,9 +6423,10 @@
       rect.dataset.fwVisorMonitor = monitor.id;
       rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
       rect.style.cursor = 'grab';
-      const label = text(cx, cy, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
-      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d]}));
-      append(svg, rect, label);
+      const [lx, ly] = labelAt(cx, cy, w, h);
+      const label = text(lx, ly, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d], labelAt}));
+      append(monitorLayer, rect, label);
     }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
     // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
@@ -6324,7 +6438,8 @@
         const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
         drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
         drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
-        drag.label.setAttribute('x', drag.to[0] * U); drag.label.setAttribute('y', -drag.to[1] * U);
+        const [lx, ly] = drag.labelAt(drag.to[0] * U, -drag.to[1] * U, drag.w, drag.h);
+        drag.label.setAttribute('x', lx); drag.label.setAttribute('y', ly);
         return;
       }
       if (drag.kind === 'module') {
@@ -6536,7 +6651,7 @@
     // Keyboard and Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['keyboard','Keyboard'],['screens','Monitors']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -6617,8 +6732,6 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
-    }else if(tab==='keyboard'){
-      renderKeyboardSystem();
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
     }else if(tab==='updates'){
@@ -7342,62 +7455,6 @@
   // A Bracer's settings, the same in the headset (Settings → Bracers) and on the PC (Frame
   // Controls → Bracer): which Bracer and whether it shows at the top, then three tabs. Buttons:
   // the layout, what is on it, sizes. Fit: the body and where it sits. Behavior: how it responds.
-  // Systems → Keyboard. Fit: where each keyboard opens (a Bracer's Keyboard button on its arm
-  // unless moved; anything else, Steam's, in the room), Move in the headset (a stand-in carried by
-  // laser onto either Bracer, its turns in 15° steps there, or into the room), and each Bracer's
-  // keyboard place. Behavior: which keyboard, its layouts, Keep Open. Its look stays in
-  // Customization → Keyboard.
-  let keyboardFitArm = 'primary';
-  function renderKeyboardSystem() {
-    const pair = panelControls(false);
-    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
-    const side = s => s.hand === 'right' ? 'Right' : 'Left';
-    const cm = value => (Math.round(value * 1000) / 10).toFixed(1) + ' cm', degrees = value => Math.round(value) + '°';
-    const section = subnav('keyboard', 'Keyboard sections', [['fit', 'Fit'], ['behavior', 'Behavior']]);
-    if (section === 'fit') {
-      if (!pair || !arms.length || typeof pair.wrist !== 'function') {
-        statusBanner('off', 'Keyboard places unavailable', 'Connect the Frame’s native panel to place the keyboard.'); return;
-      }
-      if (!pair.remote) group('Move', () => actions(
-        ...arms.map(([id, s]) => action(`Move ${side(s)} Bracer’s Keyboard`, () => pair.wrist({keyboardMove:'bracer', bracer:id}))),
-        action("Move Steam's Keyboard", () => pair.wrist({keyboardMove:'steam'}))));
-      if (!arms.some(([id]) => id === keyboardFitArm)) keyboardFitArm = arms[0][0];
-      const [id, wrist] = arms.find(([arm]) => arm === keyboardFitArm);
-      const set = change => pair.wrist({...change, bracer:id});
-      const slider = (label, key, low, high, step, fallback, format) => setting(label, slideControl(label, low, high, step,
-        typeof wrist[key] === 'number' ? wrist[key] : fallback, format, next => set({[key]:next})), '', {stack:true});
-      group('On a Bracer', () => {
-        if (arms.length > 1) setting('Bracer', segmented('Keyboard Bracer', arms.map(([arm, s]) => [arm, side(s)]), keyboardFitArm,
-          arm => { keyboardFitArm = arm; render(); }), '');
-        slider('Keyboard Width', 'keyboardWidth', .15, .8, .01, .4, cm);
-        for (const [key, label, low, high, step, fallback, format] of [
-          ['keyboardX', 'Across', -.6, .6, .01, 0, cm], ['keyboardY', 'Up', -.6, .6, .01, -.06, cm], ['keyboardZ', 'Out from the Arm', -.4, .5, .01, .04, cm],
-          ['keyboardTilt', 'Tilt', -180, 180, 15, 0, degrees], ['keyboardTurn', 'Turn', -90, 90, 15, 0, degrees], ['keyboardRoll', 'Roll', -180, 180, 15, 0, degrees]])
-          slider(label, key, low, high, step, fallback, format);
-        actions(action('Reset Keyboard Position', () => set({keyboardWidth:.4, keyboardX:0, keyboardY:-.06, keyboardZ:.04,
-          keyboardTilt:0, keyboardTurn:0, keyboardRoll:0})));
-      });
-      return;
-    }
-    const keyboard = keyboardSettings(), catalog = snapshot.keyboard_layouts, status = customizationStatus?.framework_keyboard;
-    group('Keyboard', () => {
-      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
-        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
-      if (keyboard.takeover && catalog)
-        setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
-          layout => setKeyboard({layout}), false, true), '', {stack:true});
-      // On a Bracer: its own (often smaller) layout, or the same one.
-      if (keyboard.takeover && catalog)
-        setting('Layout on a Bracer', segmented('Keyboard layout on a Bracer', [['', 'Same'], ...catalog.order.map(layout => [layout, catalog.names[layout]])],
-          keyboard.bracer_layout || '', bracer_layout => setKeyboard({bracer_layout}), false, true), '', {stack:true});
-      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
-        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
-      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
-      if (pair && arms.length && typeof pair.wrist === 'function')
-        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
-          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only the Keyboard button closes it.'});
-    });
-  }
   function wristSettings(native) {
     const wrist = native.wristSettings;
     if(!wrist){group('',bracerArms);block(node('p','This Bracer needs the updated Frame runtime. Quit SteamVR normally to load the update.','fw-muted'));return;}
@@ -7678,7 +7735,7 @@
   // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
   const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'keyboard', 'screens', 'capture'].includes(view)) return;
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens', 'capture'].includes(view)) return;
     if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
     if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
@@ -8148,7 +8205,8 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    if (!pcModuleSwitch()) { /* switched off: its switch alone */ }
+    // Switched off: its switch alone (Controls also keeps its Keyboard, which works without it).
+    if (!pcModuleSwitch()) { if (page === 'controls') renderControlsKeyboard(); }
     else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();

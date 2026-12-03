@@ -16,7 +16,7 @@ import hostos  # noqa: E402
 
 APP_KEY = 'com.framework.screens'
 DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': True, 'arrange': False,
-            'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':800}
+            'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':1600}
 LIMITS = {'width': (0.15, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
           'yaw': (-180, 180), 'pitch':(-90,90),'roll':(-180,180), 'opacity': (0.1, 1), 'curvature':(0,0.35), 'fps': (1, 144)}
 # A monitor carried with the wearer (screens_config.hpp ScreenConfig::mount): on the Visor (the
@@ -131,9 +131,9 @@ def validate(value):
         raise ValueError('Invalid monitor selection revision')
     if not isinstance(result['primary_screen'], str) or (result['primary_screen'] and not __import__('re').fullmatch(r'monitor-([0-9]|[12][0-9]|3[01])', result['primary_screen'])):
         raise ValueError('Invalid primary monitor')
-    if type(result['secondary_fps']) is not int or not 1 <= result['secondary_fps'] <= 60:
+    if type(result['secondary_fps']) is not int or not 1 <= result['secondary_fps'] <= 144:
         raise ValueError('Secondary monitor cap must be 1–60 FPS')
-    if type(result['pixel_budget_mpps']) not in (int, float) or not math.isfinite(result['pixel_budget_mpps']) or not 100 <= result['pixel_budget_mpps'] <= 2000:
+    if type(result['pixel_budget_mpps']) not in (int, float) or not math.isfinite(result['pixel_budget_mpps']) or not 100 <= result['pixel_budget_mpps'] <= 4000:
         raise ValueError('Invalid capture pixel budget')
     if type(result['virtual_count']) is not int or not 0<=result['virtual_count']<=8:
         raise ValueError('Virtual monitor count must be between zero and eight')
@@ -772,6 +772,10 @@ def configure(action, *, screen=None, value=None, settings=None):
         if action == 'budget':
             if not isinstance(settings, dict) or not settings or set(settings) - {'secondary_fps', 'pixel_budget_mpps'}:
                 raise ValueError('Invalid monitor budget setting')
+            fast = (type(settings.get('secondary_fps')) is int and settings['secondary_fps'] > 60) or \
+                (type(settings.get('pixel_budget_mpps')) in (int, float) and settings['pixel_budget_mpps'] > 2000)
+            if fast and live.get('connected') and live.get('features', {}).get('secondary_fps_max', 60) < 144:
+                raise ValueError('Restart SteamVR normally to load faster secondary monitors')
             config.update(settings)
         elif target is None and isinstance(value, str) and not live.get('connected'):
             # SteamVR is off: one of the PC's displays not shown yet becomes a saved monitor.

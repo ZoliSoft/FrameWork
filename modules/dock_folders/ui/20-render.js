@@ -196,7 +196,8 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    if (!pcModuleSwitch()) { /* switched off: its switch alone */ }
+    // Switched off: its switch alone (Controls also keeps its Keyboard, which works without it).
+    if (!pcModuleSwitch()) { if (page === 'controls') renderControlsKeyboard(); }
     else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();

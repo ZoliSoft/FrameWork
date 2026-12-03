@@ -810,6 +810,14 @@
     // one keeps its distance and turns to face the eye where it is let go.
     if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
     const liveScreens = visorScreens?.status?.screens || [];
+    // Clipped to the map's frame: a big monitor up close is wider than the view, and its edges
+    // would otherwise hang off the map. Its name stays inside the part that shows.
+    const clipId = 'fw-visor-monitor-clip', monitorLayer = svgNode('g', {'clip-path':`url(#${clipId})`});
+    const clip = svgNode('clipPath', {id:clipId});
+    clip.appendChild(svgNode('rect', {x:left, y:top, width, height, rx:10}));
+    append(svg, append(svgNode('defs'), clip), monitorLayer);
+    const labelAt = (cx, cy, w, h) => [Math.max(left + 12, Math.min(left + width - 12, Math.max(cx - w / 2 + 12, Math.min(cx + w / 2 - 12, cx)))),
+      Math.max(top + 6, Math.min(top + height - 6, cy))];
     for (const monitor of visorMonitors(visorScreens)) {
       const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
       const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
@@ -820,9 +828,10 @@
       rect.dataset.fwVisorMonitor = monitor.id;
       rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
       rect.style.cursor = 'grab';
-      const label = text(cx, cy, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
-      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d]}));
-      append(svg, rect, label);
+      const [lx, ly] = labelAt(cx, cy, w, h);
+      const label = text(lx, ly, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d], labelAt}));
+      append(monitorLayer, rect, label);
     }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
     // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
@@ -834,7 +843,8 @@
         const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
         drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
         drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
-        drag.label.setAttribute('x', drag.to[0] * U); drag.label.setAttribute('y', -drag.to[1] * U);
+        const [lx, ly] = drag.labelAt(drag.to[0] * U, -drag.to[1] * U, drag.w, drag.h);
+        drag.label.setAttribute('x', lx); drag.label.setAttribute('y', ly);
         return;
       }
       if (drag.kind === 'module') {
@@ -1046,7 +1056,7 @@
     // Keyboard and Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['keyboard','Keyboard'],['screens','Monitors']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -1127,8 +1137,6 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
-    }else if(tab==='keyboard'){
-      renderKeyboardSystem();
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
     }else if(tab==='updates'){

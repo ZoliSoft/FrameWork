@@ -13,9 +13,8 @@
 // mode of its own: the keyboard closes and a stand-in takes its place, the laser picks it up (it
 // follows the hand, turning with it) and lets it go - by letting go of the trigger after a drag,
 // or a second click after a click. Near a Bracer's forearm (other than the carrying hand's) the
-// stand-in shrinks to that arm's keyboard size (about where the laser holds it) and an outline
-// shows where it lands, its turns in 15° steps relative to the arm; let go, it goes there.
-// Anywhere else it goes in the room, as it is. It can be moved
+// stand-in shrinks to that arm's keyboard size (about where the laser holds it) and lights up;
+// let go, it goes on that arm exactly as it is. Anywhere else it goes in the room, as it is. It can be moved
 // again and again; Done under it ends the mode (FrameWork's keyboard opens again there). Started by
 // the handle under a keyboard, or from Fit → Keyboard (no keyboard need be open). If Steam's own
 // keyboard can't be closed, the stand-in says so and waits.
@@ -115,7 +114,6 @@ class KeyboardDock {
       : overlay(overlay), arms{&primary, &secondary} {
     bar = make("framework.keyboard.bar", "FrameWork Keyboard Bar", 30);
     stand = make("framework.keyboard.stand", "FrameWork Keyboard Stand-in", 30);
-    snap = make("framework.keyboard.snap", "FrameWork Keyboard Landing", 29);
     for (vr::VROverlayHandle_t surface : {bar, stand})
       if (surface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(surface, vr::VROverlayInputMethod_Mouse);
     clock.start();
@@ -148,6 +146,19 @@ class KeyboardDock {
     return nullptr;
   }
   static int openerOf(const WristMenu &arm) { return arm.side() == "right" ? 1 : 0; }
+  // Each Bracer's "opens in the room" setting (keyboardRoom) says what its button's place is: kept
+  // the same as that place (Move into the room, or onto an arm, changes both).
+  void mirrorRoom() {
+    for (WristMenu *arm : arms) {
+      const bool room = places.anchors[size_t(openerOf(*arm))] == "room";
+      if (arm->settings.keyboardRoom != room) { arm->settings.keyboardRoom = room; if (arm->changed) arm->changed(); }
+    }
+  }
+  // A Bracer's keyboardRoom set from Settings: its button's keyboard in the room, or back on its arm.
+  void setRoom(WristMenu &arm, bool room) {
+    QString &anchor = places.anchors[size_t(openerOf(arm))];
+    if (room) anchor = "room"; else if (anchor == "room") anchor = arm.side();
+  }
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
     colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft; barDrawn = -1; standDrawn.clear();
@@ -192,7 +203,7 @@ class KeyboardDock {
     float width = 0; if (p.valid) overlay->GetOverlayWidthInMeters(keyboard, &width);
     barMode = own ? Bar::PinMove : Bar::Move;
     if (p.valid && width > 0) placeBar(p, width); else showBar(false);
-    hideStand(); hideSnap();
+    hideStand();
     // Left over from Move: dropped, so a stale click can't pick the stand-in up next time.
     vr::VREvent_t e;
     while (stand != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(stand, &e, sizeof e)) if (gate) gate->note(stand, e);
@@ -330,21 +341,19 @@ class KeyboardDock {
     Placement shown = rest;
     if (dragging) { shown.device = vr::k_unTrackedDeviceIndexInvalid; shown.at = held; width = dragWidth; }
     // Over an arm: the stand-in at that arm's keyboard size, about the point the laser holds (so it
-    // stays under the laser), and an outline where it lands, snapped.
-    std::array<float, 3> turns{};
+    // stays under the laser), lit; it lands exactly as it is.
     if (dragging && target) {
       width = target->settings.keyboardWidth;
       const float shrink = 1.0f - width / std::max(dragWidth, 0.01f);
       const V3 at = column(held, 3) + column(held, 0) * (grabX * shrink) + column(held, 1) * (grabY * shrink);
       shown.at = fromAxes(column(held, 0), column(held, 1), column(held, 2), at);
-      placeSnap(target->keyboardSnap(shown.at, kSnapStep, turns), width, turns);
-    } else hideSnap();
+    }
     const QString hint = keyboardUp ? QString("Close the keyboard to move it")
                          : !dragging ? QString("Drag to move it")
                          : target ? QString("Let go: on the %1 Bracer").arg(target->side())
                                   : QString("Let go: here in the room");
     standLive = !keyboardUp;
-    placeStand(shown, width, hint, false);
+    placeStand(shown, width, hint, dragging && target);
     if (dragging) showBar(false);
     else { barMode = Bar::Done; placeBar(rest, width); }
     // The stand-in: picked up by a press on it (the laser stays on it, as it follows the hand),
@@ -378,7 +387,7 @@ class KeyboardDock {
     dragging = false;
     QString &anchor = places.anchors[size_t(moveOpener)];
     if (target) {
-      target->placeKeyboard(standAt, kSnapStep);
+      target->placeKeyboard(standAt);
       anchor = target->side();
       log(QString("Keyboard: %1 put on the %2 Bracer").arg(title(), target->side()));
     } else if (seen(vr::k_unTrackedDeviceIndex_Hmd) && places.setRoom(moveOpener, held, poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking)) {
@@ -386,13 +395,14 @@ class KeyboardDock {
       if (roomWidth <= 0) roomWidth = dragWidth;
       log(QString("Keyboard: %1 put in the room").arg(title()));
     }
-    target = nullptr; hideSnap();
+    target = nullptr;
+    mirrorRoom();
     if (saved) saved();
     system->TriggerHapticPulse(device, 0, 3000);
   }
   void finish(bool reopen) {
     moving = dragging = false; target = nullptr;
-    hideStand(); hideSnap(); showBar(false);
+    hideStand(); showBar(false);
     log("Keyboard: Move done");
     if (reopen && openKeyboard) {
       if (!armFor(moveOpener)) lastRoom = standRoom;
@@ -451,32 +461,6 @@ class KeyboardDock {
     painter.end();
     upload(stand, image, width);
   }
-  // Where the stand-in lands on an arm: a solid outline in the accent, its turns written in it.
-  void placeSnap(const vr::HmdMatrix34_t &at, float width, const std::array<float, 3> &turns) {
-    if (snap == vr::k_ulOverlayHandleInvalid) return;
-    const QString look = QString("%1|%2|%3|%4").arg(turns[0]).arg(turns[1]).arg(turns[2]).arg(aspect(), 0, 'f', 3);
-    if (look != snapDrawn) {
-      snapDrawn = look;
-      const int w = 640, h = std::max(96, int(std::lround(640 * aspect())));
-      QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
-      image.fill(Qt::transparent);
-      QPainter painter(&image);
-      painter.setRenderHint(QPainter::Antialiasing);
-      QColor fill = colors[1]; fill.setAlphaF(0.18);
-      painter.setPen(QPen(colors[1], 8)); painter.setBrush(fill);
-      painter.drawRoundedRect(QRectF(6, 6, w - 12, h - 12), 22, 22);
-      QFont font = painter.font(); font.setBold(true); font.setPixelSize(std::clamp(int(h * 0.16f), 18, 44)); painter.setFont(font);
-      painter.setPen(Qt::white);
-      painter.drawText(QRectF(0, 0, w, h), Qt::AlignCenter,
-                       QString("Tilt %1°   Turn %2°   Roll %3°").arg(turns[0], 0, 'f', 0).arg(turns[1], 0, 'f', 0).arg(turns[2], 0, 'f', 0));
-      painter.end();
-      overlay->SetOverlayRaw(snap, const_cast<uchar *>(image.constBits()), uint32_t(image.width()), uint32_t(image.height()), 4);
-    }
-    overlay->SetOverlayWidthInMeters(snap, width);
-    overlay->SetOverlayTransformAbsolute(snap, vr::TrackingUniverseStanding, &at);
-    if (!snapShown) { overlay->ShowOverlay(snap); snapShown = true; }
-  }
-  void hideSnap() { if (snapShown) { overlay->HideOverlay(snap); snapShown = false; } }
   // Pin | handle, the handle alone, or Done (a check).
   void drawBar(int look) {
     barDrawn = look;
@@ -514,16 +498,12 @@ class KeyboardDock {
   vr::IVROverlay *overlay;
   std::array<WristMenu *, 2> arms;
   std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
-  vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, stand = vr::k_ulOverlayHandleInvalid, snap = vr::k_ulOverlayHandleInvalid,
-                        keyboard = vr::k_ulOverlayHandleInvalid;
-  // Turns on an arm go in steps of this many degrees.
-  static constexpr float kSnapStep = 15.0f;
+  vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, stand = vr::k_ulOverlayHandleInvalid, keyboard = vr::k_ulOverlayHandleInvalid;
   QColor colors[4] = {QColor(28, 31, 38), QColor(166, 117, 255), QColor(48, 185, 255), QColor(70, 76, 90)};
   Bar barMode = Bar::Move;
   bool barShown = false, barPlaced = false, standShown = false, standLive = true, moving = false, dragging = false, reopenAfter = false;
   int barDrawn = -1, hovered = -1, moveOpener = KeyboardPlaces::kOther;
-  QString standDrawn, snapDrawn;
-  bool snapShown = false;
+  QString standDrawn;
   std::array<int, 2> standPx{640, 160};
   float barWidth = 0.06f, dragWidth = 0.4f, grabX = 0, grabY = 0;
   vr::HmdMatrix34_t barPose{}, grabRel{}, held{}, standRoom{}, standAt{};

@@ -1,3 +1,30 @@
+# FrameWork v1.1.3-beta.16 (beta) · Keyboard in Controls, faster monitors
+
+- **Keyboard settings moved to Controls.** **Controls → Keyboard** (in the headset, and Modules →
+  Controls in the PC App) replaces Systems → Keyboard. **Use FrameWork Keyboard** is at the top;
+  off, the rest hides and Steam places its own keyboard. Left always comes before Right.
+- **A Bracer's Keyboard button can open in the room.** Each Bracer has **Opens: On the Bracer / In
+  the Room**. Moving that keyboard onto an arm or into the room changes it too.
+- **A drawing of the keyboard's place.** Facing the Bracer and from the side, updating as you
+  slide. Angles go in 1° steps.
+- **Smooth placing on a Bracer.** The 15° snapping and the landing outline are gone: the keyboard
+  goes on the arm exactly as you hold it.
+- **Steam's text boxes keep a Bracer keyboard on the Bracer.** When Steam takes a Bracer keyboard
+  over for its own text box, FrameWork asks SteamVR to keep it at that Bracer instead of moving the
+  overlay itself (which broke typing). It stays where the arm was when it opened, since SteamVR
+  hides the arm while its keyboard is open. Experimental: tell me if it still jumps.
+- **Touching the Bracer with a keyboard open isn't possible.** SteamVR hides controllers from every
+  other app while one of its keyboards shows. The laser works.
+- **Secondary monitors are no longer held at 15 fps.** An unmeasured link held them there. They now
+  run at the **Secondary Limit**, which goes up to 90 and 120, and the capture budget is twice as
+  big.
+- **Steadier, higher monitor frame rates.** Each monitor uploads on its own instead of waiting its
+  turn behind the others, frames are paced to a schedule instead of being dropped when they arrive
+  a little early, and copying a frame takes one pass. Restart SteamVR normally to load the new
+  Monitors helper.
+- **The Visor map's monitors stay inside the map.** Visor-docked monitors are clipped to the map,
+  and their names stay on it.
+
 # FrameWork v1.1.3-beta.15 (beta) · Keyboard as a System, tidier monitors
 
 - **Typing into Steam works again.** When Steam takes a keyboard over for its own text box, it

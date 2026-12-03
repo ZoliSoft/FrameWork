@@ -52,7 +52,7 @@ class Capture {
     pw_stream *stream = nullptr;
     spa_hook listener{};
     spa_video_info_raw format{};double logicalScaleX=1,logicalScaleY=1;
-    Clock::time_point lastFrame{};
+    Clock::time_point lastFrame{}, nextFrame{};
     bool active = true;
     int appliedFps=0;
     uint32_t node = 0;
@@ -415,7 +415,12 @@ class Capture {
     if (!buffer) return;
     try {
       const auto now = Clock::now();
-      if (c.s.wanted && !c.s.quit && !c.s.retired && now - c.lastFrame >= std::chrono::microseconds(1000000 / c.s.fps.load())) {
+      // Paced on a schedule, not on the gap since the last frame: frames arrive with jitter, and
+      // "a whole interval since the last one" dropped every early frame (120 FPS from a 120 Hz
+      // display came out near 70).
+      const auto interval = std::chrono::microseconds(1000000 / std::max(1, c.s.fps.load()));
+      if (c.s.wanted && !c.s.quit && !c.s.retired && now + interval / 4 >= c.nextFrame) {
+        c.nextFrame = std::max(c.nextFrame, now - interval) + interval;
         spa_buffer *b = buffer->buffer;
         if (!b || b->n_datas != 1 || !b->datas[0].chunk ||
             (b->datas[0].type != SPA_DATA_MemFd && b->datas[0].type != SPA_DATA_MemPtr))

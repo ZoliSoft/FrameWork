@@ -69,7 +69,7 @@ struct Config {
   bool enabled = false, visible = true, pinned = true, arrange = false;
   float width = 2, x = 0, y = 1.4f, z = -1.5f, yaw = 0, opacity = 1, curvature = 0, pitch=0, roll=0;
   int fps = 30, selectionRevision = 0, virtualCount = 0;
-  QString primaryScreen;int secondaryFps=30;double pixelBudget=800;
+  QString primaryScreen;int secondaryFps=30;double pixelBudget=1600;
   std::vector<ScreenConfig> screens;
 };
 inline bool configBool(const QJsonObject &o, const char *key, bool fallback) {
@@ -108,8 +108,8 @@ inline Config parseConfig(const QJsonObject &o) {
   c.fps = int(fps); c.selectionRevision = int(revision);
   c.primaryScreen=o.value("primary_screen").toString();
   if(o.contains("primary_screen") && (!o.value("primary_screen").isString() || (!c.primaryScreen.isEmpty() && !QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(c.primaryScreen).hasMatch())))throw std::runtime_error("invalid primary monitor");
-  const double secondary=configNumber(o,"secondary_fps",30,1,60);if(std::floor(secondary)!=secondary)throw std::runtime_error("invalid secondary FPS");c.secondaryFps=int(secondary);
-  c.pixelBudget=configNumber(o,"pixel_budget_mpps",800,100,2000);
+  const double secondary=configNumber(o,"secondary_fps",30,1,144);if(std::floor(secondary)!=secondary)throw std::runtime_error("invalid secondary FPS");c.secondaryFps=int(secondary);
+  c.pixelBudget=configNumber(o,"pixel_budget_mpps",1600,100,4000);
   const double virtualCount=configNumber(o,"virtual_count",0,0,8);
   if(std::floor(virtualCount)!=virtualCount)throw std::runtime_error("invalid virtual monitor count");
   c.virtualCount=int(virtualCount);
@@ -201,7 +201,7 @@ inline void writeConfig(const Config &c) {
   putGeometry(o,c);
   if(!c.primaryScreen.isEmpty())o["primary_screen"]=c.primaryScreen;
   if(c.secondaryFps!=30)o["secondary_fps"]=c.secondaryFps;
-  if(c.pixelBudget!=800)o["pixel_budget_mpps"]=c.pixelBudget;
+  if(c.pixelBudget!=1600)o["pixel_budget_mpps"]=c.pixelBudget;
   if (c.arrange) o["arrange"]=true;
   if (c.selectionRevision) o["selection_revision"]=c.selectionRevision;
   if(c.virtualCount)o["virtual_count"]=c.virtualCount;

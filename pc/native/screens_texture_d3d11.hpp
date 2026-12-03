@@ -26,10 +26,7 @@ class ScreensUploader {
   std::mutex mutex;
   bool attempted = false;
   bool ready = false;
-  bool deferred = false;  // A hidden/quit frame is discarded, as on Linux.
   std::mutex *vrLock = nullptr;
-  const std::atomic<bool> *quit = nullptr;
-  const std::atomic<bool> *wanted = nullptr;
   ~ScreensUploader() { release(); }
 
   bool init(int maxWidth, int maxHeight, size_t pixelLimit = 0) {
@@ -60,7 +57,11 @@ class ScreensUploader {
     return true;
   }
 
-  bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *bgra, int pw, int ph) {
+  // As on Linux: `deferred` when a hidden or quitting frame is dropped. One immediate context,
+  // which is not thread-safe, so uploads take turns here.
+  bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *bgra, int pw, int ph,
+              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred) {
+    std::lock_guard<std::mutex> turn(contextMutex);
     deferred = false;
     if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH || size_t(pw) * ph > capacity) return false;
     Surface &t = surfaces[handle];
@@ -99,6 +100,7 @@ class ScreensUploader {
   }
 
  private:
+  std::mutex contextMutex;
   bool fail(const char *what) {
     std::fprintf(stderr, "Direct3D 11 overlay texture unavailable (%s); capture held until normal restart\n", what);
     return false;
