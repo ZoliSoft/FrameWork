@@ -11,10 +11,13 @@
 // diagonal lines, lit in the accent while pointed at or held). Where Steam's keyboard is can't be
 // read as a transform (Steam mounts it), but where points on it are can
 // (GetTransformForOverlayCoordinates): its corners are read each frame, so the grip follows the
-// keyboard wherever Steam's handle puts it. Hold it and move the laser: the keyboard grows or shrinks
-// about its middle, between half and twice Steam's own width; let go and that size is saved
-// (Controls → Keyboard → Size). The hands are hidden while the keyboard shows, so the drag follows
-// the laser on a large unseen surface laid over the keyboard while the grip is held.
+// keyboard wherever Steam's handle puts it. Two ways to size it, between half and twice Steam's own
+// width (saved as Controls → Keyboard → Size):
+//   - point at it and push the thumbstick up or down (no click, so Steam's keyboard is left alone);
+//   - hold it and move the laser: the keyboard grows or shrinks about its middle until let go. The
+//     hands are hidden while the keyboard shows, so the drag follows the laser's places on the grip
+//     itself (SteamVR keeps sending them to the surface pressed) or on a large faint surface laid
+//     over the keyboard while it is held, whichever reports first.
 
 // The keyboard's saved values: Steam's own keyboard width (what Size is a percentage of), kept so
 // a size Steam kept from an earlier run isn't taken for its own. Saved with the panel placement as
@@ -36,6 +39,7 @@ class KeyboardDock {
     sizing = make("framework.keyboard.sizing", "FrameWork Keyboard Resizing", 32);
     for (vr::VROverlayHandle_t surface : {grip, sizing})
       if (surface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(surface, vr::VROverlayInputMethod_Mouse);
+    if (grip != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayFlag(grip, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
     clock.start();
   }
   // The keyboard shown `width` wide now (the grip held), and its size (% of Steam's own) let go at.
@@ -67,6 +71,8 @@ class KeyboardDock {
     if (visible && places.steamWidth > 0 && read(width)) placeGrip(width);
     else { showGrip(false); if (resizing) endResize("the keyboard closed"); }
     pollGrip(system, width);
+    // Sized by the thumbstick: saved once it rests.
+    if (scrolled && clock.elapsed() - scrolledAt > 900) { scrolled = false; save(""); }
   }
 
  private:
@@ -98,20 +104,28 @@ class KeyboardDock {
       readLogged = true;
       return false;
     }
+    // The points give its lower-left corner and its axes; its coordinates don't span its whole width
+    // (they read about 0.74 of it), so its size is SteamVR's width, and its height that width times
+    // the shape the points give.
     const V3 p00 = column(m00, 3), p10 = column(m10, 3), p01 = column(m01, 3);
-    width = length(p10 - p00);
-    const float height = length(p01 - p00);
-    if (!(width > 0.05f && width < 5) || !(height > 0.01f)) {
-      if (!readLogged) log(QString("Keyboard resize grip: the keyboard reads %1 x %2 m (mouse scale %3 x %4)")
-                               .arg(double(width), 0, 'f', 3).arg(double(height), 0, 'f', 3).arg(double(scale.v[0])).arg(double(scale.v[1])));
+    const float across = length(p10 - p00), up = length(p01 - p00);
+    float reported = 0; overlay->GetOverlayWidthInMeters(keyboard, &reported);
+    if (!(across > 0.01f) || !(up > 0.01f) || !(reported > 0.05f && reported < 5)) {
+      if (!readLogged) log(QString("Keyboard resize grip: the keyboard reads %1 x %2 (mouse scale %3 x %4, width %5 m)")
+                               .arg(double(across), 0, 'f', 3).arg(double(up), 0, 'f', 3).arg(double(scale.v[0])).arg(double(scale.v[1]))
+                               .arg(double(reported), 0, 'f', 3));
       readLogged = true;
       return false;
     }
-    axisX = unit(p10 - p00); axisY = unit(p01 - p00); axisZ = unit(cross(axisX, axisY)); corner = p10; shape = height / width;
+    width = reported; shape = up / across;
+    axisX = unit(p10 - p00); axisY = unit(p01 - p00); axisZ = unit(cross(axisX, axisY));
+    corner = p00 + axisX * width;
     if (!readLogged) {
-      float reported = 0; overlay->GetOverlayWidthInMeters(keyboard, &reported);
-      log(QString("Keyboard resize grip on the keyboard: %1 m wide (reported %2 m), %3 m tall")
-              .arg(double(width), 0, 'f', 3).arg(double(reported), 0, 'f', 3).arg(double(height), 0, 'f', 3));
+      uint32_t tw = 0, th = 0; overlay->GetOverlayTextureSize(keyboard, &tw, &th);
+      vr::VRTextureBounds_t b{0, 0, 1, 1}; overlay->GetOverlayTextureBounds(keyboard, &b);
+      log(QString("Keyboard resize grip on the keyboard: %1 m wide, %2 m tall (its points span %3 x %4 m; mouse scale %5 x %6; texture %7 x %8, bounds u %9-%10)")
+              .arg(double(width), 0, 'f', 3).arg(double(width * shape), 0, 'f', 3).arg(double(across), 0, 'f', 3).arg(double(up), 0, 'f', 3)
+              .arg(double(scale.v[0])).arg(double(scale.v[1])).arg(tw).arg(th).arg(double(b.uMin), 0, 'f', 2).arg(double(b.uMax), 0, 'f', 2));
       readLogged = true;
     }
     return true;
@@ -167,16 +181,24 @@ class KeyboardDock {
     vr::VREvent_t e;
     while (grip != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(grip, &e, sizeof e)) {
       if (gate) gate->note(grip, e);
-      if (e.eventType == vr::VREvent_MouseMove) gripHover = true;
-      else if (e.eventType == vr::VREvent_FocusLeave) gripHover = false;
+      if (e.eventType == vr::VREvent_MouseMove) {
+        gripHover = true;
+        if (resizing) { ++gripMoves; if (source != 2) { source = 1; dragOnGrip(e.data.mouse.x, e.data.mouse.y); } }
+      } else if (e.eventType == vr::VREvent_FocusLeave) gripHover = false;
       else if (e.eventType == vr::VREvent_MouseButtonDown && e.data.mouse.button == vr::VRMouseButton_Left && !resizing && gripShown && width > 0)
         startResize(system, width, e.trackedDeviceIndex);
       else if (e.eventType == vr::VREvent_MouseButtonUp && resizing && clock.elapsed() - resizeFrom > 250) endResize("");
+      else if (e.eventType == vr::VREvent_ScrollSmooth && !resizing && width > 0 && places.steamWidth > 0) {
+        // Up grows it, down shrinks it: about a tenth of Steam's own width per full push.
+        const float own = places.steamWidth;
+        const float w = std::clamp(width + e.data.scroll.ydelta * own * 0.1f, own * 0.5f, own * 2.0f);
+        if (std::abs(w - width) > 1e-4f) { scale = w / own; if (resizeTo) resizeTo(w); scrolled = true; scrolledAt = clock.elapsed(); }
+      }
     }
     while (sizing != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(sizing, &e, sizeof e)) {
       if (gate) gate->note(sizing, e);
       if (!resizing) continue;
-      if (e.eventType == vr::VREvent_MouseMove) dragTo(e.data.mouse.x, e.data.mouse.y);
+      if (e.eventType == vr::VREvent_MouseMove) { ++sizingMoves; if (source != 1) { source = 2; dragTo(e.data.mouse.x, e.data.mouse.y); } }
       else if ((e.eventType == vr::VREvent_MouseButtonUp || e.eventType == vr::VREvent_MouseButtonDown) &&
                e.data.mouse.button == vr::VRMouseButton_Left && clock.elapsed() - resizeFrom > 250) endResize("");
     }
@@ -191,7 +213,8 @@ class KeyboardDock {
     // Centred on the grip, a little in front of it, and fixed there while held (its mouse places
     // are measured from where the drag began).
     if (!sizingDrawn) {
-      QImage image(8, 8, QImage::Format_RGBA8888_Premultiplied); image.fill(Qt::transparent);
+      // Faint, not clear: a fully clear surface may not be one the laser stops on.
+      QImage image(8, 8, QImage::Format_RGBA8888_Premultiplied); image.fill(QColor(0, 0, 0, 3));
       upload(sizing, image, kSizing); sizingDrawn = true;
     }
     const vr::HmdMatrix34_t pose = fromAxes(axisX, axisY, axisZ, column(gripPose, 3) + axisZ * 0.006f);
@@ -202,6 +225,7 @@ class KeyboardDock {
     overlay->SetOverlayMouseScale(sizing, &metres);
     overlay->ShowOverlay(sizing); sizingShown = true;
     resizing = true; resizeFrom = clock.elapsed(); sizeStart = width; sizeAspect = shape; originSet = false;
+    source = 0; gripMoves = sizingMoves = 0; gripGrab = false; liveWidth = width;
     if (by < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(by, 0, 2000);
     drawGrip(1);
   }
@@ -214,15 +238,32 @@ class KeyboardDock {
     const float dx = x - originX, dy = y - originY, a = sizeAspect;
     const float own = places.steamWidth;
     const float w = std::clamp(sizeStart + 2 * (dx - dy * a) / (1 + a * a), own * 0.5f, own * 2.0f);
-    scale = w / own;
+    scale = w / own; liveWidth = w;
+    if (resizeTo) resizeTo(w);
+  }
+  // The laser at (mx, my) on the grip (128 units across, y from the bottom), which sits on the
+  // corner and so moves as the keyboard does: the corner is moved on to where the laser holds the
+  // grip now, measured from where on the grip it was first held.
+  void dragOnGrip(float mx, float my) {
+    const float x = (mx / 128.0f - 0.5f) * gripWidth, y = (my / 128.0f - 0.5f) * gripWidth;
+    if (!gripGrab) { grabX = x; grabY = y; gripGrab = true; return; }
+    const float dx = x - grabX, dy = y - grabY, a = sizeAspect, own = places.steamWidth;
+    const float w = std::clamp(liveWidth + 2 * (dx - dy * a) / (1 + a * a), own * 0.5f, own * 2.0f);
+    if (std::abs(w - liveWidth) < 1e-4f) return;
+    liveWidth = w; scale = w / own;
     if (resizeTo) resizeTo(w);
   }
   void endResize(const QString &why) {
     resizing = false;
     if (sizingShown) { overlay->HideOverlay(sizing); sizingShown = false; }
+    gripDrawn = -1;
+    save(QString("%1 laser moves on the grip, %2 on the surface%3").arg(gripMoves).arg(sizingMoves)
+             .arg(why.isEmpty() ? QString() : QString("; ") + why));
+  }
+  void save(const QString &note) {
     const int percent = int(std::lround(std::clamp(scale, 0.5f, 2.0f) * 100));
-    scale = percent / 100.0f; gripDrawn = -1;
-    log(QString("Keyboard: resized to %1%%2").arg(percent).arg(why.isEmpty() ? QString() : QString(" (%1)").arg(why)));
+    scale = percent / 100.0f;
+    log(QString("Keyboard: resized to %1%%2").arg(percent).arg(note.isEmpty() ? QString(" (thumbstick)") : QString(" (%1)").arg(note)));
     if (resizeDone) resizeDone(percent);
   }
 
@@ -232,7 +273,10 @@ class KeyboardDock {
   vr::VROverlayHandle_t keyboard = vr::k_ulOverlayHandleInvalid;
   QColor colors[4] = {QColor(28, 31, 38), QColor(166, 117, 255), QColor(48, 185, 255), QColor(70, 76, 90)};
   bool gripShown = false, gripHover = false, sizingShown = false, sizingDrawn = false, resizing = false;
-  bool originSet = false;
+  bool originSet = false, gripGrab = false, scrolled = false;
+  int source = 0, gripMoves = 0, sizingMoves = 0;  // source: 1 the grip, 2 the surface
+  float grabX = 0, grabY = 0, liveWidth = 0;
+  qint64 scrolledAt = 0;
   int gripDrawn = -1;
   float gripWidth = 0.03f, sizeAspect = 0.36f, sizeStart = 0, originX = 0, originY = 0;
   vr::HmdMatrix34_t gripPose{};

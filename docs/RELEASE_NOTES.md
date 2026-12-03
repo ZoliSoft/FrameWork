@@ -6,9 +6,11 @@ beta.16 wasn't published (GitHub's build storage was full), so its changes below
   its bar, Move mode and stand-in are gone, along with keyboards on a Bracer's arm. Steam takes
   its keyboard back whenever you click something else or type in its own text boxes, and SteamVR
   hides the controllers while its keyboard is open, so FrameWork's placing kept losing to Steam's.
-- **Resize grip.** The keyboard has a grip at its lower-right corner, drawn like the Panel's. Hold
-  it and move the laser to grow or shrink the keyboard, then let go. It follows the keyboard
-  wherever Steam's handle puts it.
+- **Resize grip.** The keyboard has a grip at its lower-right corner, drawn like the Panel's.
+  Point at it and push the thumbstick up or down, or hold it and move the laser, to grow or shrink
+  the keyboard. It follows the keyboard wherever Steam's handle puts it.
+- **The Bracer's Keyboard button closes the keyboard** when it's open, instead of flashing it off
+  and on again.
 - **Keyboard Size.** **Controls → Keyboard → Size** sets the keyboard from 50% to 200% of Steam's
   own size, in the headset or from the PC App (with the Frame away too). The grip and the slider
   set the same thing.

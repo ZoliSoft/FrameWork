@@ -261,7 +261,8 @@ The keyboard's look - key style and colours - is in **Customization → Keyboard
 **In the headset**
 
 - Steam places the keyboard, and its own handle under the keyboard moves it, as it always has.
-- **Resize it** with the grip at its lower-right corner (two diagonal lines, like the Panel's). Point at it, hold the trigger and move the laser - out and down to grow it, in and up to shrink it - then let go. The size you let go at is saved in **Size**.
+- **Resize it** with the grip at its lower-right corner (two diagonal lines, like the Panel's). Point at it and push the thumbstick up to grow it or down to shrink it, or hold the trigger on it and move the laser - out and down to grow it, in and up to shrink it - then let go. The new size is saved in **Size**.
+- The Bracer's **Keyboard** button opens the keyboard, and closes it if it's already open.
 - **No touching while a keyboard is open.** SteamVR hides your controllers from every other app while one of its keyboards is open, so the Bracer can't feel your finger. Use the laser - the Panel, Bracers and monitors still take laser clicks while a keyboard is open.
 - The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
 

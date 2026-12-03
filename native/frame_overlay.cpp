@@ -2164,12 +2164,24 @@ int main(int argc, char **argv) {
   wrist.cue = [&](const QString &kind) {
     if (loaded) page->runJavaScript("window.FrameWorkUI&&FrameWorkUI.cue&&FrameWorkUI.cue(" + jsString(kind) + ")");
   };
-  // A Bracer's Keyboard button opens FrameWork's keyboard (Steam places it). Kept open from it, the
-  // button closes it; otherwise it (re)opens it, kept open if the arm says so. A resize ends first.
+  // A Bracer's Keyboard button opens and closes FrameWork's keyboard (Steam places it): showing, it
+  // closes it; otherwise it opens it, kept open if the arm says so. A resize ends first.
   wrist.showKeyboard=[&,arm=&menu](){
     const int opener=arm->side()=="right"?1:0;
     keyboardDock.cancel();
-    if(keyboardKept && desktopKeyboard && keyboardShown && keyboardOpener==opener){showDesktopKeyboard(false);return;}
+    if(desktopKeyboard && keyboardShown){
+      showDesktopKeyboard(false);
+      sendLine(QJsonObject{{"type","log"},{"text","FrameWork keyboard closed by the Bracer's Keyboard button"}});
+      return;
+    }
+    // The press itself closed it: SteamVR closes its keyboard at a click on anything else, the
+    // Bracer included, just before the button acts. That was a press to close it, not to open it
+    // again (it flashed off and on), and Keep Open doesn't bring it back.
+    if(!keyboardShown && sinceKeyboardDown.elapsed()<700){
+      showDesktopKeyboard(false);
+      sendLine(QJsonObject{{"type","log"},{"text","FrameWork keyboard closed by the Bracer's Keyboard button"}});
+      return;
+    }
     keyboardOpener=opener;
     showDesktopKeyboard(true);
     keyboardKept=keyboardShown && arm->settings.keyboardKeep;
