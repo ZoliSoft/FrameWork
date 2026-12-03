@@ -9,6 +9,9 @@ beta.16 wasn't published (GitHub's build storage was full), so its changes below
   anyway (beta.16's fix for that didn't hold - Steam re-placed it within a frame).
 - **Keyboard Size.** **Controls → Keyboard → Size** sets the keyboard from 50% to 200% of Steam's
   own size, in the headset or from the PC App (with the Frame away too).
+- **Resize the keyboard in VR.** A grip at the keyboard's lower-right corner, drawn like the
+  Panel's: hold it and move the laser, and the keyboard grows or shrinks live with its top-left
+  corner staying put. Let go and the size is saved.
 - **No more stray handle.** The handle under the keyboard only shows while the keyboard is where
   FrameWork put it, not under one Steam moved for its text box.
 - **Virtual monitors connect again.** beta.16 asked a new virtual monitor for exactly its frame

@@ -353,6 +353,8 @@ constexpr float kVisorBarDensity = 1600.0f;  // pixels per metre at a metre away
 constexpr int kVisorPanelRpc = 300000000;
 // The reply to a Bracer action button's request (below the Visor's own kRpcId); nothing waits for it.
 constexpr int kBracerRunRpc = 599999998;
+// The reply to the keyboard's resize grip saving its size; nothing waits for it.
+constexpr int kKeyboardSizeRpc = 599999997;
 struct VisorBarPage {
   std::unique_ptr<QWebEngineView> view;
   BridgePage *page = nullptr;
@@ -1118,6 +1120,10 @@ int main(int argc, char **argv) {
   keyboardDock.closeKeyboard=[&](){showDesktopKeyboard(false);};
   keyboardDock.openKeyboard=[&](){showDesktopKeyboard(true);keyboardKept=keyboardShown && keyboardDock.keep();};
   keyboardDock.saved=[&](){savePlacement();};
+  keyboardDock.resizeDone=[&](int percent){
+    sendLine(QJsonObject{{"type","rpc"},{"request",QJsonObject{{"id",kKeyboardSizeRpc},{"action","set_keyboard_theme"},
+      {"arg",QJsonObject{{"changes",QJsonObject{{"size",percent}}}}}}}});
+  };
   keyboardDock.keptChanged=[&](bool on){keyboardKept=on && keyboardShown && desktopKeyboard;};
   // The keyboard goes when its surface does.
   auto closeKeyboardIfGone = [&]() {
@@ -1581,7 +1587,7 @@ int main(int argc, char **argv) {
         // Its size in the room: % of Steam's own width (Controls → Keyboard).
         const double size=object.value("state").toObject().value("config").toObject().value("modules").toObject()
             .value("customization").toObject().value("keyboard").toObject().value("size").toDouble(100);
-        keyboardDock.scale=float(std::clamp(std::isfinite(size)?size:100.0,50.0,200.0)/100.0);
+        if(!keyboardDock.resizingNow())keyboardDock.scale=float(std::clamp(std::isfinite(size)?size:100.0,50.0,200.0)/100.0);
         if(keyboardOn!=keyboardSystemOn){
           keyboardSystemOn=keyboardOn;keyboardDock.cancel();
           sendLine(QJsonObject{{"type","log"},{"text",keyboardOn?"Keyboard system on: FrameWork places the keyboard":"Keyboard system off: Steam places the keyboard"}});
@@ -2750,6 +2756,13 @@ int main(int argc, char **argv) {
       keyboardDock.lastRoom=at;
     if(width>0 && std::abs(now-width)>1e-4f)overlay->SetOverlayWidthInMeters(steamKeyboard,width);
     keyboardOurs=true;
+  };
+  // The resize grip held: the keyboard at that size and place now (kept as it shows; its size is
+  // saved when the grip is let go).
+  keyboardDock.resizeTo=[&](float width,const vr::HmdMatrix34_t &pose){
+    if(steamKeyboard==vr::k_ulOverlayHandleInvalid)return;
+    overlay->SetOverlayTransformAbsolute(steamKeyboard,vr::TrackingUniverseStanding,&pose);
+    overlay->SetOverlayWidthInMeters(steamKeyboard,width);
   };
   QElapsedTimer sinceTick; sinceTick.start();
   QElapsedTimer syntheticClock;syntheticClock.start();qint64 lastSynthetic=-1000;

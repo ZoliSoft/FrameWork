@@ -18,7 +18,11 @@
 //
 // Under a keyboard FrameWork placed (and still where FrameWork put it), a slim bar sized to it:
 //   [pin] (FrameWork's own keyboard only: Keep Open) [handle] (Move)
-// In Move mode the same bar, under the stand-in, is Done.
+// In Move mode the same bar, under the stand-in, is Done. At its lower-right corner, a resize grip
+// drawn like the Panel's (two diagonal lines, lit in the accent while pointed at or held): hold
+// it and move the laser to size the keyboard, its top-left corner staying put; let go and that size
+// is saved (Controls → Keyboard → Size). The hands are hidden while the keyboard shows, so the
+// drag follows the laser on a large unseen surface laid over it while the grip is held.
 
 // A room place: relative to the head, levelled (ahead, to the right, up, in metres; tilt, turn and
 // roll in degrees, as a Bracer's places turn). Default: half a metre ahead, low, tilted up.
@@ -85,7 +89,9 @@ class KeyboardDock {
       : overlay(overlay), arms{&primary, &secondary} {
     bar = make("framework.keyboard.bar", "FrameWork Keyboard Bar", 30);
     stand = make("framework.keyboard.stand", "FrameWork Keyboard Stand-in", 30);
-    for (vr::VROverlayHandle_t surface : {bar, stand})
+    grip = make("framework.keyboard.grip", "FrameWork Keyboard Resize", 31);
+    sizing = make("framework.keyboard.sizing", "FrameWork Keyboard Resizing", 32);
+    for (vr::VROverlayHandle_t surface : {bar, stand, grip, sizing})
       if (surface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(surface, vr::VROverlayInputMethod_Mouse);
     clock.start();
   }
@@ -94,6 +100,10 @@ class KeyboardDock {
   std::function<void(bool)> keptChanged;
   // A place changed (to be saved).
   std::function<void()> saved;
+  // The resize grip: the keyboard shown `width` wide at `pose` now, and its size (% of Steam's own)
+  // let go at.
+  std::function<void(float, const vr::HmdMatrix34_t &)> resizeTo;
+  std::function<void(int)> resizeDone;
   LaserGate *gate = nullptr;
   KeyboardPlaces places;
   // Where the keyboard last was in the room while it showed, and whether the next open is
@@ -112,17 +122,21 @@ class KeyboardDock {
   static int openerOf(const WristMenu &arm) { return arm.side() == "right" ? 1 : 0; }
   void setColors(QColor face, QColor accent, QColor blue, QColor soft) {
     if (face == colors[0] && accent == colors[1] && blue == colors[2] && soft == colors[3]) return;
-    colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft; barDrawn = -1; standDrawn.clear();
+    colors[0] = face; colors[1] = accent; colors[2] = blue; colors[3] = soft; barDrawn = -1; standDrawn.clear(); gripDrawn = -1;
   }
   bool busy() const { return moving; }
+  bool resizingNow() const { return resizing; }
   void laserSurfaces(std::vector<LaserGate::Surface> &out) const {
     if (barShown) out.push_back({bar, "the keyboard's bar"});
+    if (gripShown) out.push_back({grip, "the keyboard's resize grip"});
+    if (sizingShown) out.push_back({sizing, "the keyboard's resize"});
     if (standShown && standLive) out.push_back({stand, "the keyboard's stand-in"});
   }
   bool keep() const { return arms[0]->settings.keyboardKeep || arms[1]->settings.keyboardKeep; }
   // Move mode for the keyboard `opener` opens (its stand-in where that keyboard goes); `reopen`:
   // FrameWork's keyboard opens again at Done.
   void move(int opener, bool reopen) {
+    if (resizing) endResize("Move");
     if (moving) finish(false);
     moveOpener = std::clamp(opener, 0, 2); reopenAfter = reopen && openKeyboard;
     // In the room it starts where the keyboard is, if one shows there now.
@@ -146,12 +160,14 @@ class KeyboardDock {
     keyboard = keyboardNow;
     poses.fill({});
     system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses.data(), uint32_t(poses.size()));
-    if (moving) { arrange(system); return; }
+    if (moving) { if (resizing) endResize("Move"); showGrip(false); arrange(system); return; }
     const bool visible = keyboard != vr::k_ulOverlayHandleInvalid && overlay->IsOverlayVisible(keyboard);
     Placement p = visible && placedHere ? placementOf(keyboard) : Placement{};
     float width = 0; if (p.valid) overlay->GetOverlayWidthInMeters(keyboard, &width);
     barMode = own ? Bar::PinMove : Bar::Move;
-    if (p.valid && width > 0) placeBar(p, width); else showBar(false);
+    if (p.valid && width > 0) { placeBar(p, width); placeGrip(p, width); }
+    else { showBar(false); showGrip(false); if (resizing) endResize("the keyboard closed"); }
+    pollGrip(system, p, width);
     hideStand();
     // Left over from Move: dropped, so a stale click can't pick the stand-in up next time.
     vr::VREvent_t e;
@@ -241,6 +257,116 @@ class KeyboardDock {
         } else { move(opener, own); return; }
       }
     }
+  }
+
+  // ---- the resize grip ----
+  // Its square: about 6% of the keyboard's width, centred just off its lower-right corner so the
+  // lines sit on the corner's edge and most of it is beyond the keys.
+  static float gripSize(float width) { return std::clamp(width * 0.06f, 0.025f, 0.045f); }
+  void placeGrip(const Placement &p, float width) {
+    if (grip == vr::k_ulOverlayHandleInvalid || p.device < vr::k_unMaxTrackedDeviceCount) { showGrip(false); return; }
+    const float g = gripSize(width), h = width * aspect();
+    const V3 x = column(p.at, 0), y = column(p.at, 1), z = column(p.at, 2);
+    const V3 at = column(p.at, 3) + x * (width / 2) - y * (h / 2) + (x - y) * (g * 0.1f) + z * 0.004f;
+    const vr::HmdMatrix34_t pose = fromAxes(x, y, z, at);
+    if (!gripShown || std::memcmp(&pose, &gripPose, sizeof pose) != 0 || g != gripWidth) {
+      overlay->SetOverlayTransformAbsolute(grip, vr::TrackingUniverseStanding, &pose);
+      gripPose = pose; gripWidth = g;
+      if (gripDrawn >= 0) overlay->SetOverlayWidthInMeters(grip, g);
+    }
+    const int look = gripHover || resizing ? 1 : 0;
+    if (look != gripDrawn) drawGrip(look);
+    showGrip(true);
+  }
+  void showGrip(bool want) {
+    if (grip == vr::k_ulOverlayHandleInvalid || want == gripShown) return;
+    if (want) overlay->ShowOverlay(grip); else { overlay->HideOverlay(grip); gripHover = false; }
+    gripShown = want;
+  }
+  // Two diagonal lines in the square's lower right, as the Panel's corner (panel.html #fw-resize):
+  // the inactive grey at 55%, or the accent with a glow while pointed at or held.
+  void drawGrip(int look) {
+    gripDrawn = look;
+    QImage image(128, 128, QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const auto lines = [&](QColor color, float width) {
+      painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
+      painter.drawLine(QPointF(53, 112), QPointF(112, 53));
+      painter.drawLine(QPointF(79, 112), QPointF(112, 79));
+    };
+    if (look) { QColor glow = colors[1]; glow.setAlphaF(0.35); lines(glow, 18); lines(colors[1], 8); }
+    else { QColor grey(170, 176, 188); grey.setAlphaF(0.55); lines(grey, 8); }
+    painter.end();
+    upload(grip, image, gripWidth);
+  }
+  void pollGrip(vr::IVRSystem *system, const Placement &p, float width) {
+    vr::VREvent_t e;
+    while (grip != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(grip, &e, sizeof e)) {
+      if (gate) gate->note(grip, e);
+      if (e.eventType == vr::VREvent_MouseMove) gripHover = true;
+      else if (e.eventType == vr::VREvent_FocusLeave) gripHover = false;
+      else if (e.eventType == vr::VREvent_MouseButtonDown && e.data.mouse.button == vr::VRMouseButton_Left && !resizing && p.valid && width > 0)
+        startResize(system, p, width, e.trackedDeviceIndex);
+      else if (e.eventType == vr::VREvent_MouseButtonUp && resizing && clock.elapsed() - resizeFrom > 250) endResize("");
+    }
+    while (sizing != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(sizing, &e, sizeof e)) {
+      if (gate) gate->note(sizing, e);
+      if (!resizing) continue;
+      if (e.eventType == vr::VREvent_MouseMove) dragTo(e.data.mouse.x, e.data.mouse.y);
+      else if ((e.eventType == vr::VREvent_MouseButtonUp || e.eventType == vr::VREvent_MouseButtonDown) &&
+               e.data.mouse.button == vr::VRMouseButton_Left && clock.elapsed() - resizeFrom > 250) endResize("");
+    }
+    // Held without a let-go seen (the laser left it): kept as it is after 20 s.
+    if (resizing && clock.elapsed() - resizeFrom > 20000) endResize("held 20 s");
+  }
+  static constexpr float kSizing = 1.6f;  // the unseen surface: metres across
+  void startResize(vr::IVRSystem *system, const Placement &p, float width, vr::TrackedDeviceIndex_t by) {
+    if (sizing == vr::k_ulOverlayHandleInvalid || roomWidth <= 0) return;
+    const float h = width * aspect();
+    sizeX = column(p.at, 0); sizeY = column(p.at, 1); sizeZ = column(p.at, 2);
+    sizeCorner = column(p.at, 3) - sizeX * (width / 2) + sizeY * (h / 2);
+    sizeAspect = aspect(); sizeStart = width; sizeOriginSet = false;
+    // Centred on the grip, a little in front of the keyboard and the grip.
+    sizeCentre = column(gripPose, 3) + sizeZ * 0.006f;
+    const vr::HmdMatrix34_t pose = fromAxes(sizeX, sizeY, sizeZ, sizeCentre);
+    if (!sizingDrawn) {
+      QImage image(8, 8, QImage::Format_RGBA8888_Premultiplied); image.fill(Qt::transparent);
+      upload(sizing, image, kSizing); sizingDrawn = true;
+    }
+    overlay->SetOverlayTransformAbsolute(sizing, vr::TrackingUniverseStanding, &pose);
+    overlay->SetOverlayWidthInMeters(sizing, kSizing);
+    // Its mouse places in metres (y from the bottom).
+    const vr::HmdVector2_t metres{{kSizing, kSizing}};
+    overlay->SetOverlayMouseScale(sizing, &metres);
+    overlay->ShowOverlay(sizing); sizingShown = true;
+    resizing = true; resizeFrom = clock.elapsed();
+    if (by < vr::k_unMaxTrackedDeviceCount) system->TriggerHapticPulse(by, 0, 2000);
+    drawGrip(1);
+  }
+  // The laser at (mx, my) on the unseen surface: the keyboard's lower-right corner moved as far as
+  // the laser has from where the drag began (along the corner's diagonal: its shape is kept),
+  // between half and twice Steam's own width.
+  void dragTo(float mx, float my) {
+    const V3 at = sizeCentre + sizeX * (mx - kSizing / 2) + sizeY * (my - kSizing / 2);
+    if (!sizeOriginSet) { sizeOrigin = at; sizeOriginSet = true; }
+    const V3 d = at - sizeOrigin;
+    const float a = sizeAspect;
+    float w = sizeStart + (dot(d, sizeX) - dot(d, sizeY) * a) / (1 + a * a);
+    w = std::clamp(w, roomWidth * 0.5f, roomWidth * 2.0f);
+    scale = w / roomWidth;
+    const vr::HmdMatrix34_t pose = fromAxes(sizeX, sizeY, sizeZ, sizeCorner + sizeX * (w / 2) - sizeY * (w * a / 2));
+    if (resizeTo) resizeTo(w, pose);
+    lastRoom = pose;
+  }
+  void endResize(const QString &why) {
+    resizing = false;
+    if (sizingShown) { overlay->HideOverlay(sizing); sizingShown = false; }
+    const int percent = int(std::lround(std::clamp(scale, 0.5f, 2.0f) * 100));
+    scale = percent / 100.0f; gripDrawn = -1;
+    log(QString("Keyboard: resized to %1%%2").arg(percent).arg(why.isEmpty() ? QString() : QString(" (%1)").arg(why)));
+    if (resizeDone) resizeDone(percent);
   }
 
   // ---- Move mode ----
@@ -404,6 +530,14 @@ class KeyboardDock {
   std::array<WristMenu *, 2> arms;
   std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
   vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, stand = vr::k_ulOverlayHandleInvalid, keyboard = vr::k_ulOverlayHandleInvalid;
+  vr::VROverlayHandle_t grip = vr::k_ulOverlayHandleInvalid, sizing = vr::k_ulOverlayHandleInvalid;
+  bool gripShown = false, gripHover = false, sizingShown = false, sizingDrawn = false, resizing = false;
+  int gripDrawn = -1;
+  float gripWidth = 0.03f, sizeAspect = 0.36f, sizeStart = 0;
+  bool sizeOriginSet = false;
+  vr::HmdMatrix34_t gripPose{};
+  V3 sizeX{1, 0, 0}, sizeY{0, 1, 0}, sizeZ{0, 0, 1}, sizeCorner{}, sizeCentre{}, sizeOrigin{};
+  qint64 resizeFrom = 0;
   QColor colors[4] = {QColor(28, 31, 38), QColor(166, 117, 255), QColor(48, 185, 255), QColor(70, 76, 90)};
   Bar barMode = Bar::Move;
   bool barShown = false, barPlaced = false, standShown = false, standLive = true, moving = false, dragging = false, reopenAfter = false;

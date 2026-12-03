@@ -253,7 +253,7 @@ Open **Controls → Keyboard**, in the headset or in the PC App's **Modules → 
 **Use FrameWork Keyboard** is at the top. Off, you get Steam's keyboard wherever Steam puts it, and the rest of the page hides. On, you get:
 
 - **Layout** - **40%**, **60%**, **75%**, **TKL**, **1800** or **100%**.
-- **Size** - how big the keyboard is, from 50% to 200% of Steam's own.
+- **Size** - how big the keyboard is, from 50% to 200% of Steam's own. In the headset, the grip at the keyboard's lower-right corner (two diagonal lines, like the Panel's) does the same: point at it, hold the trigger and move the laser - the keyboard grows or shrinks with its top-left corner staying put - then let go. The size you let go at is saved here.
 - **Keep Keyboard Open** - keeps it open while you use FrameWork.
 - **Move Keyboard** (headset only) - places it by hand.
 
