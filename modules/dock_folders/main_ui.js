@@ -7451,8 +7451,8 @@
           action("Move Steam's Keyboard",()=>native.wrist({keyboardMove:'steam'})));
         slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
         for(const [key,label,low,high,step,fallback,format] of [
-          ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],
-          ['keyboardTilt','Tilt',-90,90,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
+          ['keyboardX','Across',-.6,.6,.01,0,cm],['keyboardY','Up',-.6,.6,.01,-.06,cm],['keyboardZ','Out from the Arm',-.4,.5,.01,.04,cm],
+          ['keyboardTilt','Tilt',-180,180,5,0,degrees],['keyboardTurn','Turn',-90,90,5,0,degrees],['keyboardRoll','Roll',-180,180,5,0,degrees]])
           slider(label,key,low,high,step,fallback,format,'');
         actions(action('Reset Keyboard Position',()=>native.wrist({keyboardWidth:.4,keyboardX:0,keyboardY:-.06,keyboardZ:.04,
           keyboardTilt:0,keyboardTurn:0,keyboardRoll:0})));

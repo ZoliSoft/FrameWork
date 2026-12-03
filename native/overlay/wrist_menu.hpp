@@ -100,7 +100,17 @@ class WristMenu {
   // SteamVR's keyboard hides it), where it is, and a keyboard put down at `world` near it, kept as
   // its place here (within the Fit → Keyboard limits).
   bool armSeen() const { return settings.on && liveNow && placedDevice == hand; }
-  V3 armAt() const { return column(lastWrist, 3); }
+  // How far a point in the room is from this arm: from the Bracer's cuff along the forearm (its
+  // length, and as far again towards the elbow), so anywhere along the forearm counts, not only
+  // near the hand.
+  float armDistance(V3 p) const {
+    const Frame f = cuffFrame();
+    const V3 a = ::apply(lastWrist, f.origin);
+    const V3 d = unit(::apply(lastWrist, f.origin + f.down) - a);
+    const float len = settings.bracerLength * settings.bracerScale * 2.0f;
+    const float t = std::clamp(dot(p - a, d), -0.05f, len);
+    return length(p - (a + d * t));
+  }
   void placeKeyboard(const vr::HmdMatrix34_t &world) {
     const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
     settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;
@@ -759,11 +769,12 @@ class WristMenu {
     float a, b, c;
     axesToTurns(column(local, 0), y, column(local, 2), f.across, f.up, f.face, a, b, c);
     KeyboardPlace p;
-    p.tilt = std::clamp(a, -90.0f, 90.0f); p.turn = std::clamp(b, -90.0f, 90.0f); p.roll = wrapDegrees(c);
+    // Any turn (axesToTurns gives turn within ±90°, tilt and roll all the way round).
+    p.tilt = wrapDegrees(a); p.turn = std::clamp(b, -90.0f, 90.0f); p.roll = wrapDegrees(c);
     const V3 foot = column(local, 3) - y * (settings.keyboardWidth * keyboardAspect / 2) - panelBase(f);
-    p.x = std::clamp(dot(foot, f.across), -0.40f, 0.40f);
-    p.y = std::clamp(dot(foot, f.up), -0.30f, 0.40f);
-    p.z = std::clamp(dot(foot, f.face), -0.15f, 0.30f);
+    p.x = std::clamp(dot(foot, f.across), -0.60f, 0.60f);
+    p.y = std::clamp(dot(foot, f.up), -0.60f, 0.60f);
+    p.z = std::clamp(dot(foot, f.face), -0.40f, 0.50f);
     return p;
   }
   void step(float &t, bool up, float dt) const {

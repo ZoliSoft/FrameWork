@@ -77,7 +77,7 @@ class BracerSettingsTests(unittest.TestCase):
         self.assertNotIn('keyboardMount',DEFAULT_WRIST)
         self.assertFalse(DEFAULT_WRIST['keyboardKeep'])
         for invalid in ({'keyboardKeep':'yes'},{'keyboardWidth':.1},{'keyboardWidth':.9},
-                        {'keyboardX':.5},{'keyboardY':-.4},{'keyboardZ':.4},{'keyboardTilt':91},{'keyboardRoll':181}):
+                        {'keyboardX':.7},{'keyboardY':-.7},{'keyboardZ':.6},{'keyboardTilt':181},{'keyboardRoll':181}):
             self.assertIsNone(valid_wrist(invalid),invalid)
 
     def test_keyboard_room_place_is_validated(self):

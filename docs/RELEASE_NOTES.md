@@ -1,3 +1,16 @@
+# FrameWork v1.1.3-beta.14 (beta) · The keyboard stays where you put it
+
+- **Attach anywhere along the forearm.** A keyboard let go within about 25 cm of a Bracer's
+  forearm (not just near the hand) goes on that arm, and once it's attached it stays attached while
+  you fine-tune it unless you pull it 40 cm away.
+- **Exactly where you let go.** A keyboard on a Bracer can now sit at any angle and further from
+  the cuff, so it no longer gets nudged to the nearest allowed spot. Fit → Keyboard's sliders go
+  as far.
+- **Typing in Steam's text boxes keeps it mounted.** Steam takes the keyboard over for its own text
+  boxes; FrameWork now keeps it where it was instead of moving it to Steam's place in the room.
+- **Steam is only left to place its keyboard in a real tug-of-war** (frame by frame), not when it
+  takes it back once per click or key.
+
 # FrameWork v1.1.3-beta.13 (beta) · Moving the keyboard, reworked
 
 - **Move mode.** The handle under a keyboard (or **Move Keyboard** / **Move Steam's Keyboard** in

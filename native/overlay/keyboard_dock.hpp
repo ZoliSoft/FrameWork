@@ -12,8 +12,8 @@
 // keyboard privacy), so nothing can be carried by hand over a keyboard that is open. Moving is a
 // mode of its own: the keyboard closes and a stand-in takes its place, the laser picks it up (it
 // follows the hand, turning with it) and lets it go - by letting go of the trigger after a drag,
-// or a second click after a click. Let go near a Bracer (other than the carrying hand's) it goes
-// on that arm, where it is, kept relative to the arm; anywhere else, in the room. It can be moved
+// or a second click after a click. Let go near a Bracer's forearm (other than the carrying hand's)
+// it goes on that arm, exactly as it is, kept relative to the arm; anywhere else, in the room. It can be moved
 // again and again; Done under it ends the mode (FrameWork's keyboard opens again there). Started by
 // the handle under a keyboard, or from Fit → Keyboard (no keyboard need be open). If Steam's own
 // keyboard can't be closed, the stand-in says so and waits.
@@ -177,7 +177,7 @@ class KeyboardDock {
   // Leaves Move mode (a keyboard opening, the Bracer's button).
   void cancel() { if (moving) finish(false); }
   // Each frame. `keyboardNow`: Steam's keyboard overlay; `own`: FrameWork's keyboard is the one
-  // showing (it has the pin); `opener`: who opened the one showing.
+  // showing (it has the pin); `opener`: whose place the one showing takes (the handle moves that).
   void update(vr::IVRSystem *system, vr::VROverlayHandle_t keyboardNow, bool own, int opener) {
     if (!system) return;
     keyboard = keyboardNow;
@@ -275,7 +275,7 @@ class KeyboardDock {
           for (WristMenu *arm : arms) arm->keepKeyboard(on);
           if (keptChanged) keptChanged(on);
           log(on ? "Keyboard: kept open" : "Keyboard: closes as usual");
-        } else { move(own ? opener : KeyboardPlaces::kOther, own); return; }
+        } else { move(opener, own); return; }
       }
     }
   }
@@ -312,13 +312,14 @@ class KeyboardDock {
       if (!seen(device)) { log("Keyboard: tracking lost while moved; put back"); dragging = false; target = nullptr; }
       else {
         held = compose(poses[device].mDeviceToAbsoluteTracking, grabRel);
-        // Near a Bracer (its hand within 30 cm of the stand-in's middle), other than the carrying
-        // hand's: let go, it goes on that arm.
-        WristMenu *found = nullptr; float best = 0.30f;
+        // Near a Bracer's forearm (the stand-in's middle within 25 cm of it; once there, until it
+        // is 40 cm away, so it doesn't flicker at the edge), other than the carrying hand's: let
+        // go, it goes on that arm, as it is.
+        WristMenu *found = nullptr; float best = 1e9f;
         for (WristMenu *arm : arms) {
           if (!arm->armSeen() || arm->keyboardHand() == device) continue;
-          const float d = length(column(held, 3) - arm->armAt());
-          if (d < best) { best = d; found = arm; }
+          const float d = arm->armDistance(column(held, 3)), reach = arm == target ? 0.40f : 0.25f;
+          if (d < reach && d < best) { best = d; found = arm; }
         }
         if (found != target) { target = found; system->TriggerHapticPulse(device, 0, found ? 3000 : 800); }
       }

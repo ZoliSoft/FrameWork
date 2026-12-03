@@ -1094,6 +1094,9 @@ int main(int argc, char **argv) {
   // What opened FrameWork's keyboard (KeyboardPlaces: 0/1 a Bracer's button by arm, 2 the PC or
   // the Panel): it opens where that opener's keyboard goes.
   int keyboardOpener=KeyboardPlaces::kOther;
+  // Whose place the keyboard showing now takes, fixed while it shows (see carryKeyboard), and
+  // FrameWork having just asked for its keyboard (that sets it again, even with one showing).
+  int keyboardShownOpener=KeyboardPlaces::kOther;bool keyboardOpenAsked=false;
   QElapsedTimer sinceKeyboardDown;sinceKeyboardDown.start();
   auto showDesktopKeyboard=[&](bool on){
     if(!on)keyboardKept=false;
@@ -1106,6 +1109,7 @@ int main(int argc, char **argv) {
     const auto result=overlay->ShowKeyboardForOverlay(keyboardOwner,vr::k_EGamepadTextInputModeNormal,
         vr::k_EGamepadTextInputLineModeSingleLine,vr::KeyboardFlag_Minimal,"SteamVR keyboard",256,"",keyboardGeneration);
     desktopKeyboard=keyboardShown=result==vr::VROverlayError_None;
+    if(keyboardShown)keyboardOpenAsked=true;
     if(!keyboardShown)sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard failed: %1").arg(int(result))}});
   };
   // Carried by its bar's handle: closed while carried (SteamVR shows the hands again), then
@@ -2638,7 +2642,7 @@ int main(int argc, char **argv) {
   // keyboard goes (KeyboardDock::armFor; FrameWork's from a Bracer's button, any other from "steam"):
   // on that Bracer, or in the room at the room place. Put there when it opens. Steam also places
   // its keyboard itself (Mountable: where no app can read it) - at a click elsewhere, or while its
-  // own UI wants it; it is put back then, but if Steam keeps doing so while it shows, FrameWork
+  // own UI wants it; it is put back then, but if Steam keeps doing so frame by frame, FrameWork
   // leaves it to Steam for that showing (fighting over it leaves it drawn in one place while
   // reported in another: the "invisible keyboard"). Followed while it shows in the room, so
   // FrameWork's keyboard opening again (kept open, or after Move) comes back there.
@@ -2649,7 +2653,8 @@ int main(int argc, char **argv) {
   const vr::TrackedDeviceIndex_t kInRoom=vr::k_unTrackedDeviceIndexInvalid;
   vr::TrackedDeviceIndex_t keyboardPlacedOn=kInRoom;bool keyboardPlaced=false;
   float keyboardOwnWidth=0;uint32_t keyboardTexture[2]={0,0};
-  auto keyboardOpenerNow=[&](){return desktopKeyboard && keyboardShown?keyboardOpener:KeyboardPlaces::kOther;};
+  QElapsedTimer sinceKeyboardHidden;
+  auto keyboardOpenerNow=[&](){return keyboardShownOpener;};
   auto keyboardArm=[&]()->WristMenu*{return keyboardDock.armFor(keyboardOpenerNow());};
   auto carryKeyboard=[&](){
     if(!sinceKeyboardLookup.isValid() || sinceKeyboardLookup.elapsed()>5000){
@@ -2667,6 +2672,15 @@ int main(int argc, char **argv) {
     if(!visible && keyboardWasVisible && keyboardRetakes>0)
       sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard closed: Steam placed it itself %1 times while it showed%2")
                                                     .arg(keyboardRetakes).arg(keyboardYielded?" (left to Steam)":"")}});
+    if(!visible && keyboardWasVisible)sinceKeyboardHidden.start();
+    // Whose place it takes: FrameWork's keyboard, asked for, its opener's (a Bracer's button, or the
+    // PC or Panel); any other, Steam's - unless it takes over from a keyboard showing a moment ago
+    // (Steam's own UI does, for its text box: typing there keeps the keyboard where it is).
+    if(visible){
+      if(keyboardOpenAsked && desktopKeyboard && keyboardShown){keyboardShownOpener=keyboardOpener;keyboardOpenAsked=false;}
+      else if(opened && !(sinceKeyboardHidden.isValid() && sinceKeyboardHidden.elapsed()<1500))
+        keyboardShownOpener=desktopKeyboard && keyboardShown?keyboardOpener:KeyboardPlaces::kOther;
+    }
     keyboardWasVisible=visible;
     if(!visible){keyboardPlaced=false;return;}
     if(opened){keyboardRetakes=keyboardBurst=0;keyboardYielded=false;keyboardPlaced=false;}
@@ -2685,14 +2699,14 @@ int main(int argc, char **argv) {
     vr::VROverlayTransformType type=vr::VROverlayTransform_Invalid;overlay->GetOverlayTransformType(steamKeyboard,&type);
     WristMenu *arm=keyboardArm();
     const vr::TrackedDeviceIndex_t want=arm?arm->keyboardHand():kInRoom;
-    // Steam took it back: put back, but three times within 2 s (a fight), it is left to Steam.
+    // Steam took it back: put back, but six times within half a second (a fight, frame by frame;
+    // not a take-back per click or key), it is left to Steam.
     const bool ours=keyboardPlaced && keyboardPlacedOn==want &&
         (want==kInRoom?type==vr::VROverlayTransform_Absolute:type==vr::VROverlayTransform_TrackedDeviceRelative);
     if(keyboardPlaced && keyboardPlacedOn==want && !ours){
       ++keyboardRetakes;
-      keyboardBurst=sinceKeyboardRetaken.isValid() && sinceKeyboardRetaken.elapsed()<2000?keyboardBurst+1:1;
-      sinceKeyboardRetaken.start();
-      if(keyboardBurst>=3){
+      if(!sinceKeyboardRetaken.isValid() || sinceKeyboardRetaken.elapsed()>500){keyboardBurst=0;sinceKeyboardRetaken.start();}
+      if(++keyboardBurst>=6){
         keyboardYielded=true;
         sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard: Steam keeps placing it itself (type %1, dashboard %2); left to Steam while it shows")
                                                       .arg(int(type)).arg(overlay->IsDashboardVisible()?"open":"closed")}});

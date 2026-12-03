@@ -100,8 +100,8 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
                 'handleAlong':(0.0,1.0),'handleOffset':(0.0,.15),'handleRotation':(-180.0,180.0),
                 'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35),
                 # SteamVR's keyboard carried on this arm: its width and place from the FrameWork button.
-                'keyboardWidth': (0.15, 0.80), 'keyboardX': (-0.40, 0.40), 'keyboardY': (-0.30, 0.40),
-                'keyboardZ': (-0.15, 0.30), 'keyboardTilt': (-90.0, 90.0), 'keyboardTurn': (-90.0, 90.0),
+                'keyboardWidth': (0.15, 0.80), 'keyboardX': (-0.60, 0.60), 'keyboardY': (-0.60, 0.60),
+                'keyboardZ': (-0.40, 0.50), 'keyboardTilt': (-180.0, 180.0), 'keyboardTurn': (-90.0, 90.0),
                 'keyboardRoll': (-180.0, 180.0)}
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
