@@ -7443,9 +7443,12 @@
           ['roll','Roll',-180,180,5,65,degrees],['spin','Turn',-180,180,5,60,degrees]])
           slider(label,key,low,high,step,fallback,format,'',next=>fitCuff(native,wrist,key,next));
       });
-      // This Bracer's Keyboard button opens the keyboard on this arm, here (or moved in VR by the
-      // handle under it); Keep Open is that bar's pin too.
+      // Where this Bracer's Keyboard button opens the keyboard: here on this arm unless moved (in the
+      // headset, Move puts a stand-in there to carry by laser, onto either Bracer or into the room;
+      // Move Steam's Keyboard does the same for every other keyboard). Keep Open is the bar's pin too.
       group('Keyboard',()=>{
+        if(!native.remote)actions(action('Move Keyboard',()=>native.wrist({keyboardMove:'bracer'})),
+          action("Move Steam's Keyboard",()=>native.wrist({keyboardMove:'steam'})));
         slider('Keyboard Width','keyboardWidth',.15,.8,.01,.4,cm,'');
         for(const [key,label,low,high,step,fallback,format] of [
           ['keyboardX','Across',-.4,.4,.01,0,cm],['keyboardY','Up',-.3,.4,.01,-.06,cm],['keyboardZ','Out from the Arm',-.15,.3,.01,.04,cm],

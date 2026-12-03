@@ -93,15 +93,14 @@ class WristMenu {
   // retracting, touch waits (the other hand cannot be seen) and its buttons take the laser.
   bool keyboardUp = false;
   bool handsHidden() const { return hidden; }
-  // FrameWork's keyboard opened from this arm sits on it: the arm can carry it now (the hand is
-  // known and the Bracer placed on it), and where, in that hand's space (keyboardHand).
-  bool keyboardCarried() const { return settings.on && hand < vr::k_unMaxTrackedDeviceCount && placedDevice == hand; }
+  // A keyboard on this arm: the hand it is placed on, and where, in that hand's space.
   vr::TrackedDeviceIndex_t keyboardHand() const { return hand; }
   vr::HmdMatrix34_t keyboardOffset() const { return armKeyboard(panelFrame()); }
   // Moving it (keyboard_dock.hpp): whether the arm is seen this frame (not remembered while
-  // SteamVR's keyboard hides it), and its keyboard put down at `world`, kept as its place here
-  // (within the Fit → Keyboard limits).
+  // SteamVR's keyboard hides it), where it is, and a keyboard put down at `world` near it, kept as
+  // its place here (within the Fit → Keyboard limits).
   bool armSeen() const { return settings.on && liveNow && placedDevice == hand; }
+  V3 armAt() const { return column(lastWrist, 3); }
   void placeKeyboard(const vr::HmdMatrix34_t &world) {
     const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
     settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;

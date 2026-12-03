@@ -407,17 +407,44 @@ def valid_placement(value):
             saved[key] = round(float(number), 4)
         result['strip'] = saved
     if 'keyboard' in value:
-        # The keyboard's room place: relative to the head, levelled (native KeyboardRoomPlace).
+        # Where keyboards open (native KeyboardPlaces): the room place, relative to the head and
+        # levelled, and each opener's place (a Bracer's arm or the room).
         keyboard = value['keyboard']
-        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS):
+        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS) - {'openers', 'rooms'}:
             return None
         saved = {}
-        for key, number in keyboard.items():
-            low, high = KEYBOARD_ROOM_LIMITS[key]
-            if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+
+        def room_place(place):
+            if not isinstance(place, dict) or set(place) - set(KEYBOARD_ROOM_LIMITS):
                 return None
-            saved[key] = round(float(number), 4)
-        result['keyboard'] = saved
+            clean = {}
+            for key, number in place.items():
+                low, high = KEYBOARD_ROOM_LIMITS[key]
+                if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+                    return None
+                clean[key] = round(float(number), 4)
+            return clean
+        if 'rooms' in keyboard:
+            # A Bracer button's own room place, once its keyboard was moved into the room.
+            rooms = keyboard['rooms']
+            if not isinstance(rooms, dict) or set(rooms) - {'left', 'right'}:
+                return None
+            saved['rooms'] = {}
+            for name, place in rooms.items():
+                clean = room_place(place)
+                if clean is None:
+                    return None
+                saved['rooms'][name] = clean
+        if 'openers' in keyboard:
+            openers = keyboard['openers']
+            if not isinstance(openers, dict) or set(openers) - {'left', 'right', 'steam'} or \
+                    any(place not in ('left', 'right', 'room') for place in openers.values()):
+                return None
+            saved['openers'] = dict(openers)
+        steam = room_place({key: number for key, number in keyboard.items() if key not in ('openers', 'rooms')})
+        if steam is None:
+            return None
+        result['keyboard'] = {**steam, **saved}
     for name in ('wrist', 'wristSecondary'):
         if name in value:
             wrist = valid_wrist(value[name])

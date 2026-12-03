@@ -83,9 +83,12 @@ class BracerSettingsTests(unittest.TestCase):
     def test_keyboard_room_place_is_validated(self):
         # Where a keyboard not opened from a Bracer goes: relative to the head (native KeyboardRoomPlace).
         from framework.overlay import valid_placement,DEFAULT_PLACEMENT
-        room={'ahead':.6,'right':-.1,'up':-.4,'tilt':-35,'turn':10,'roll':0}
+        room={'ahead':.6,'right':-.1,'up':-.4,'tilt':-35,'turn':10,'roll':0,
+              'openers':{'left':'left','right':'left','steam':'right'},'rooms':{'left':{'ahead':.4,'up':-.3}}}
         self.assertEqual(valid_placement({**DEFAULT_PLACEMENT,'keyboard':room})['keyboard'],room)
-        for invalid in ({'ahead':.1},{'up':.7},{'tilt':91},{'roll':'0'},{'height':.1},[]):
+        for invalid in ({'ahead':.1},{'up':.7},{'tilt':91},{'roll':'0'},{'height':.1},[],
+                        {'openers':{'left':'wrist'}},{'openers':{'panel':'room'}},{'openers':[]},
+                        {'rooms':{'steam':{'ahead':.5}}},{'rooms':{'left':{'ahead':2}}}):
             self.assertIsNone(valid_placement({**DEFAULT_PLACEMENT,'keyboard':invalid}),invalid)
 
     def test_button_rotation_is_upright_at_zero_after_one_migration(self):

@@ -1,2 +1,2 @@
 """FrameWork core. No external dependencies."""
-__version__ = '1.1.3-beta.12'
+__version__ = '1.1.3-beta.13'

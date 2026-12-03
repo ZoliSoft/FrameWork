@@ -246,13 +246,15 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 **Keyboard on your arm**
 
-Where the keyboard opens depends on what opened it. A Bracer's **Keyboard** button opens it on that arm - the left Bracer's on your left arm, the right one's on your right. Anything else (Steam's own menus, a game, a text box on the Panel) opens it in the room, in front of you. Each of those three places is yours to set.
+There are three keyboards, as far as FrameWork is concerned: the left Bracer's (its **Keyboard** button), the right Bracer's, and Steam's (everything else - Steam's menus, games, a text box on the Panel). Out of the box the Bracer ones open on their own arm and Steam's opens in the room in front of you, but each one can go anywhere: on either Bracer, or in the room.
 
-- **Move it:** under the keyboard there's a slim bar: a **handle**, and on FrameWork's keyboard a **pin**. Click the handle. The keyboard closes and its outline follows your laser - it turns with your hand too, so you can angle it however you like. (SteamVR hides your controllers from other apps while its keyboard is open, so the outline stands in for it.) Click the outline to put it down. That's where it opens from then on: on the arm, it stays put relative to that arm; in the room, relative to the way you're facing when it opens. Nothing happens if you just wait; after 30 seconds it goes back.
-- Steam's own keyboard closes when you click the handle and opens at the new place the next time you open it. FrameWork's opens again straight away.
+- **Move one:** click the handle under the keyboard, or use **Move Keyboard** / **Move Steam's Keyboard** in **Fit → Keyboard** (no keyboard needs to be open). The keyboard closes and a stand-in takes its place. Point at it, hold the trigger, and drag - it follows your hand and turns with it, so you can angle it however you like. Let go near a Bracer and it goes on that arm, right where you let go; anywhere else, it stays in the room. Drag it again to fine-tune, then press **Done** under it. (A click on the stand-in, then another click, works too.)
+- On a Bracer it stays put relative to that arm. In the room, it's kept relative to the way you're facing when it opens, so it's always in front of you.
+- SteamVR hides your controllers from other apps while one of its keyboards is open, which is why moving happens with the keyboard closed. If Steam's keyboard doesn't close when you click the handle, the stand-in shows just an outline and asks you to close it - then you can drag.
 - **On a Bracer, by sliders:** **Fit → Keyboard** sets its size, place and angle on that arm, and **Reset Keyboard Position** puts it back.
 - **A smaller keyboard on your arm:** with FrameWork's keyboard on, **Customization → Keyboard → Layout on a Bracer** picks the layout it uses on your arm - say a 60% there and your 1800 in the room. **Same** keeps one layout.
 - The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
+- If Steam keeps pulling its keyboard back to its own spot (it does in some of its menus), FrameWork lets it, for that time, rather than fight over it.
 - **The pin** keeps the keyboard open while you use FrameWork: clicking the Bracer, the Panel or the bar doesn't close it, and it comes back in the same place. The keyboard's own hide key, or the Bracer's **Keyboard** button, still closes it. **Keep Keyboard Open** in **Fit → Keyboard** is the same switch.
 
 **Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.

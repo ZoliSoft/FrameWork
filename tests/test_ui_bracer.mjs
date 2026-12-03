@@ -452,6 +452,11 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   // docking any more.
   assert.ok(byLabel('Across'),'its place on this arm');
   assert.ok(!find(panel,e=>e.textContent==='Not Docked'||e.textContent==='Docked Here'||e.textContent==='Undock'),'no dock switch');
+  // Move (in the headset): this Bracer's keyboard, or Steam's.
+  find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"bracer"}');
+  find(panel,e=>e.tag==='button'&&e.textContent==="Move Steam's Keyboard").fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"steam"}');
   byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
   assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true}');
   byLabel('Out from the Arm').value='0.1';byLabel('Out from the Arm').fire('change');

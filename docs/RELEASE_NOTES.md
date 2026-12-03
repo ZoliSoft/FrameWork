@@ -1,3 +1,18 @@
+# FrameWork v1.1.3-beta.13 (beta) · Moving the keyboard, reworked
+
+- **Move mode.** The handle under a keyboard (or **Move Keyboard** / **Move Steam's Keyboard** in
+  Fit → Keyboard) closes it and shows a stand-in: drag it with the laser - it follows your hand and
+  turns with it - and let go. Near a Bracer it goes on that arm, where you let go; anywhere else,
+  in the room. Drag again to fine-tune, then **Done**.
+- **Each keyboard goes anywhere.** The left Bracer's, the right Bracer's and Steam's keyboard each
+  have their own place - either Bracer or the room - including Steam's keyboard on an arm.
+- **No more fighting Steam.** If Steam keeps pulling its keyboard back to its own spot, FrameWork
+  lets it for that time instead of fighting, which is what left the keyboard drawn in one place with
+  its handle in another.
+- **A Bracer's keyboard opens on its arm whenever that Bracer is on** and its controller is known;
+  before, the Bracer also had to be placed on the hand at that moment, or the keyboard went into the
+  room.
+
 # FrameWork v1.1.3-beta.12 (beta) · A keyboard place for each opener
 
 - **Each opener has its own place.** The left Bracer's Keyboard button opens the keyboard on your

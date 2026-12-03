@@ -37,7 +37,7 @@ class NativeLaserGateTest(unittest.TestCase):
         self.assertIn('keyboardDock.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('laserGate.update(surfaces,', SOURCE)
         # SteamVR's own laser events keep it on while it is in use (the keyboard bar's twice: its
-        # events are drained while it is hidden too; and the keyboard's carried outline).
+        # events are drained while it is hidden too; and the keyboard's stand-in, also drained while hidden).
         self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 9)
 
     def test_the_visor_takes_the_laser_only_while_interaction_is_on(self):
