@@ -1042,11 +1042,11 @@
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
-    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor,
+    // Keyboard and Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
-    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['keyboard','Keyboard'],['screens','Monitors']]);
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -1127,6 +1127,8 @@
     }else if(tab==='bracers'){
       if(wristHost)wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
+    }else if(tab==='keyboard'){
+      renderKeyboardSystem();
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
     }else if(tab==='updates'){

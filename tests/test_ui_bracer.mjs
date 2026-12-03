@@ -270,7 +270,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     for(const tab of ['general','systems','updates','about'])assert.ok(find(panel,el=>el.dataset.fwTab==='manage:'+tab));
     openTab(panel,'manage:systems');await flush();
     assert.deepEqual(descendants(panel).filter(el=>el.dataset?.fwTab?.startsWith('systems:')).map(el=>el.textContent),
-      ['Panel','Bar','Bracers','Visor','Monitors']);
+      ['Panel','Bar','Bracers','Visor','Keyboard','Monitors']);
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:system'),'System is part of General');
     assert.ok(find(panel,el=>el.className==='fw-head-title'),'the headset keeps its Settings title');
     openTab(panel,'manage:general');await flush();await flush();
@@ -448,21 +448,26 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
-  // The keyboard: this Bracer's Keyboard button opens it on this arm, at its place here; no
-  // docking any more.
-  assert.ok(byLabel('Across'),'its place on this arm');
+  // The keyboard is a system of its own now (Systems → Keyboard), not part of a Bracer's Fit.
+  assert.ok(!byLabel('Across')&&!find(panel,e=>e.tag==='button'&&e.textContent==='Reset Keyboard Position'),'no keyboard in Bracer Fit');
+  openTab(panel,'manage:systems');await flush();openTab(panel,'systems:keyboard');await flush();
+  openTab(panel,'keyboard:fit');await flush();
+  assert.ok(byLabel('Across'),'each Bracer keyboard place');
   assert.ok(!find(panel,e=>e.textContent==='Not Docked'||e.textContent==='Docked Here'||e.textContent==='Undock'),'no dock switch');
-  // Move (in the headset): this Bracer's keyboard, or Steam's.
-  find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard').fire('click');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"bracer"}');
+  // Move (in the headset): a Bracer's keyboard (that Bracer named), or Steam's.
+  find(panel,e=>e.tag==='button'&&e.textContent==='Move Left Bracer’s Keyboard').fire('click');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"bracer","bracer":"primary"}');
   find(panel,e=>e.tag==='button'&&e.textContent==="Move Steam's Keyboard").fire('click');
   assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardMove":"steam"}');
-  byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true}');
   byLabel('Out from the Arm').value='0.1';byLabel('Out from the Arm').fire('change');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardZ":0.1}');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardZ":0.1,"bracer":"primary"}');
   find(panel,e=>e.tag==='button'&&e.textContent==='Reset Keyboard Position').fire('click');
-  assert.equal(calls.at(-1).keyboardWidth,.4);
+  assert.equal(calls.at(-1).keyboardWidth,.4);assert.equal(calls.at(-1).bracer,'primary');
+  openTab(panel,'keyboard:behavior');await flush();
+  byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true,"bracer":"primary"}');
+  assert.ok(byLabel('Use FrameWork Keyboard'),'which keyboard, with its layouts');
+  openTab(panel,'manage:bracers');await flush();
   openTab(panel,'bracer-primary:behavior');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwGroup==='On the PC')&&!byLabel('Mirror in the Headset'),'On the PC is the PC App’s alone');
   // Editing by hand is the lock: closed, then opened.

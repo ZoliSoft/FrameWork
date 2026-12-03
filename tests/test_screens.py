@@ -183,6 +183,28 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     screens.configure('set',settings={'view_angle':45})
 
+    def test_lock_place_per_monitor_shared_by_links(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(screens,'state_dir',return_value=Path(tmp)):
+            path=Path(tmp)/'screens.json'
+            monitors=[{'id':'monitor-%d'%i,'source_id':'display-%d'%i,'width':2} for i in range(3)]
+            screens.atomic_json(path,{**screens.DEFAULTS,'enabled':True,'screens':monitors})
+            screens.atomic_json(Path(tmp)/'screens_links.json',{'schema_version':1,'edges':[['monitor-0','monitor-1']]})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True}}):
+                with self.assertRaisesRegex(ValueError,'Restart SteamVR'):
+                    screens.configure('set',screen='monitor-0',settings={'lock_place':'top-left'})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True,'lock_place':True}}):
+                screens.configure('set',screen='monitor-1',settings={'lock_place':'top-left'})
+                saved={item['id']:item.get('lock_place','row') for item in screens.read_config()['screens']}
+                self.assertEqual(saved,{'monitor-0':'top-left','monitor-1':'top-left','monitor-2':'row'},'linked monitors share one lock')
+                self.assertNotIn('lock_place',screens.read_config(),'per monitor only')
+                before=path.read_bytes()
+                for bad in ('middle','',3,None):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        screens.configure('set',screen='monitor-2',settings={'lock_place':bad})
+                    self.assertEqual(before,path.read_bytes())
+                with self.assertRaises(ValueError):
+                    screens.configure('set',settings={'lock_place':'top-left'})
+
     def test_portrait_virtual_sizes(self):
         self.assertIn((1080,1920),screens.VIRTUAL_MODES)
         self.assertEqual(len(set(screens.VIRTUAL_MODES)),len(screens.VIRTUAL_MODES))
@@ -357,7 +379,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(result['screens'][1]['x'], 2)
             self.assertEqual(result['screens'][1]['yaw'], -30)
             before = path.read_bytes()
-            with self.assertRaises(ValueError): screens.configure('scale', screen='monitor-1', value=0.1)
+            with self.assertRaises(ValueError): screens.configure('scale', screen='monitor-1', value=0.05)
             self.assertEqual(path.read_bytes(), before)
             with patch.object(screens,'status',return_value={'connected':True}):
                 with self.assertRaisesRegex(ValueError,'multi-monitor update'):

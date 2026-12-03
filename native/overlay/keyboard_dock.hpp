@@ -12,8 +12,10 @@
 // keyboard privacy), so nothing can be carried by hand over a keyboard that is open. Moving is a
 // mode of its own: the keyboard closes and a stand-in takes its place, the laser picks it up (it
 // follows the hand, turning with it) and lets it go - by letting go of the trigger after a drag,
-// or a second click after a click. Let go near a Bracer's forearm (other than the carrying hand's)
-// it goes on that arm, exactly as it is, kept relative to the arm; anywhere else, in the room. It can be moved
+// or a second click after a click. Near a Bracer's forearm (other than the carrying hand's) the
+// stand-in shrinks to that arm's keyboard size (about where the laser holds it) and an outline
+// shows where it lands, its turns in 15° steps relative to the arm; let go, it goes there.
+// Anywhere else it goes in the room, as it is. It can be moved
 // again and again; Done under it ends the mode (FrameWork's keyboard opens again there). Started by
 // the handle under a keyboard, or from Fit → Keyboard (no keyboard need be open). If Steam's own
 // keyboard can't be closed, the stand-in says so and waits.
@@ -113,6 +115,7 @@ class KeyboardDock {
       : overlay(overlay), arms{&primary, &secondary} {
     bar = make("framework.keyboard.bar", "FrameWork Keyboard Bar", 30);
     stand = make("framework.keyboard.stand", "FrameWork Keyboard Stand-in", 30);
+    snap = make("framework.keyboard.snap", "FrameWork Keyboard Landing", 29);
     for (vr::VROverlayHandle_t surface : {bar, stand})
       if (surface != vr::k_ulOverlayHandleInvalid) overlay->SetOverlayInputMethod(surface, vr::VROverlayInputMethod_Mouse);
     clock.start();
@@ -189,7 +192,7 @@ class KeyboardDock {
     float width = 0; if (p.valid) overlay->GetOverlayWidthInMeters(keyboard, &width);
     barMode = own ? Bar::PinMove : Bar::Move;
     if (p.valid && width > 0) placeBar(p, width); else showBar(false);
-    hideStand();
+    hideStand(); hideSnap();
     // Left over from Move: dropped, so a stale click can't pick the stand-in up next time.
     vr::VREvent_t e;
     while (stand != vr::k_ulOverlayHandleInvalid && overlay->PollNextOverlayEvent(stand, &e, sizeof e)) if (gate) gate->note(stand, e);
@@ -312,13 +315,13 @@ class KeyboardDock {
       if (!seen(device)) { log("Keyboard: tracking lost while moved; put back"); dragging = false; target = nullptr; }
       else {
         held = compose(poses[device].mDeviceToAbsoluteTracking, grabRel);
-        // Near a Bracer's forearm (the stand-in's middle within 25 cm of it; once there, until it
-        // is 40 cm away, so it doesn't flicker at the edge), other than the carrying hand's: let
-        // go, it goes on that arm, as it is.
+        // Near a Bracer's forearm (the laser's grab point within 18 cm of it; once there, until
+        // 28 cm away, so it doesn't flicker at the edge), other than the carrying hand's.
         WristMenu *found = nullptr; float best = 1e9f;
+        const V3 grip = column(held, 3) + column(held, 0) * grabX + column(held, 1) * grabY;
         for (WristMenu *arm : arms) {
           if (!arm->armSeen() || arm->keyboardHand() == device) continue;
-          const float d = arm->armDistance(column(held, 3)), reach = arm == target ? 0.40f : 0.25f;
+          const float d = arm->armDistance(grip), reach = arm == target ? 0.28f : 0.18f;
           if (d < reach && d < best) { best = d; found = arm; }
         }
         if (found != target) { target = found; system->TriggerHapticPulse(device, 0, found ? 3000 : 800); }
@@ -326,12 +329,22 @@ class KeyboardDock {
     }
     Placement shown = rest;
     if (dragging) { shown.device = vr::k_unTrackedDeviceIndexInvalid; shown.at = held; width = dragWidth; }
+    // Over an arm: the stand-in at that arm's keyboard size, about the point the laser holds (so it
+    // stays under the laser), and an outline where it lands, snapped.
+    std::array<float, 3> turns{};
+    if (dragging && target) {
+      width = target->settings.keyboardWidth;
+      const float shrink = 1.0f - width / std::max(dragWidth, 0.01f);
+      const V3 at = column(held, 3) + column(held, 0) * (grabX * shrink) + column(held, 1) * (grabY * shrink);
+      shown.at = fromAxes(column(held, 0), column(held, 1), column(held, 2), at);
+      placeSnap(target->keyboardSnap(shown.at, kSnapStep, turns), width, turns);
+    } else hideSnap();
     const QString hint = keyboardUp ? QString("Close the keyboard to move it")
                          : !dragging ? QString("Drag to move it")
                          : target ? QString("Let go: on the %1 Bracer").arg(target->side())
                                   : QString("Let go: here in the room");
     standLive = !keyboardUp;
-    placeStand(shown, width, hint, dragging && target);
+    placeStand(shown, width, hint, false);
     if (dragging) showBar(false);
     else { barMode = Bar::Done; placeBar(rest, width); }
     // The stand-in: picked up by a press on it (the laser stays on it, as it follows the hand),
@@ -349,6 +362,10 @@ class KeyboardDock {
         if (!seen(by)) continue;
         device = by; dragging = true; target = nullptr; dragWidth = width; pickedAt = clock.elapsed();
         held = world(rest); grabRel = compose(invertRigid(poses[device].mDeviceToAbsoluteTracking), held);
+        // Where on it the laser holds it, in metres from its middle (overlay mouse y is from the bottom).
+        const float wide = float(std::max(standPx[0], 1)), tall = float(std::max(standPx[1], 1));
+        grabX = (e.data.mouse.x / wide - 0.5f) * width;
+        grabY = (e.data.mouse.y / tall - 0.5f) * width * tall / wide;
         system->TriggerHapticPulse(device, 0, 2000);
       } else if (e.eventType == vr::VREvent_MouseButtonUp && left && dragging && clock.elapsed() - pickedAt > 350) {
         drop(system);
@@ -361,7 +378,7 @@ class KeyboardDock {
     dragging = false;
     QString &anchor = places.anchors[size_t(moveOpener)];
     if (target) {
-      target->placeKeyboard(held);
+      target->placeKeyboard(standAt, kSnapStep);
       anchor = target->side();
       log(QString("Keyboard: %1 put on the %2 Bracer").arg(title(), target->side()));
     } else if (seen(vr::k_unTrackedDeviceIndex_Hmd) && places.setRoom(moveOpener, held, poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking)) {
@@ -369,13 +386,13 @@ class KeyboardDock {
       if (roomWidth <= 0) roomWidth = dragWidth;
       log(QString("Keyboard: %1 put in the room").arg(title()));
     }
-    target = nullptr;
+    target = nullptr; hideSnap();
     if (saved) saved();
     system->TriggerHapticPulse(device, 0, 3000);
   }
   void finish(bool reopen) {
     moving = dragging = false; target = nullptr;
-    hideStand(); showBar(false);
+    hideStand(); hideSnap(); showBar(false);
     log("Keyboard: Move done");
     if (reopen && openKeyboard) {
       if (!armFor(moveOpener)) lastRoom = standRoom;
@@ -388,6 +405,7 @@ class KeyboardDock {
     const QString look = QString("%1|%2|%3|%4|%5").arg(width, 0, 'f', 3).arg(hint).arg(lit).arg(aspect(), 0, 'f', 3).arg(standLive);
     if (look != standDrawn) drawStand(width, hint, lit, look);
     put(stand, p);
+    standAt = world(p);
     if (!standShown) { overlay->ShowOverlay(stand); standShown = true; }
   }
   void upload(vr::VROverlayHandle_t surface, const QImage &image, float width) {
@@ -402,6 +420,7 @@ class KeyboardDock {
   void drawStand(float width, const QString &hint, bool lit, const QString &look) {
     standDrawn = look;
     const int w = 640, h = std::max(96, int(std::lround(640 * aspect())));
+    standPx = {w, h};
     QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
@@ -432,6 +451,32 @@ class KeyboardDock {
     painter.end();
     upload(stand, image, width);
   }
+  // Where the stand-in lands on an arm: a solid outline in the accent, its turns written in it.
+  void placeSnap(const vr::HmdMatrix34_t &at, float width, const std::array<float, 3> &turns) {
+    if (snap == vr::k_ulOverlayHandleInvalid) return;
+    const QString look = QString("%1|%2|%3|%4").arg(turns[0]).arg(turns[1]).arg(turns[2]).arg(aspect(), 0, 'f', 3);
+    if (look != snapDrawn) {
+      snapDrawn = look;
+      const int w = 640, h = std::max(96, int(std::lround(640 * aspect())));
+      QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
+      image.fill(Qt::transparent);
+      QPainter painter(&image);
+      painter.setRenderHint(QPainter::Antialiasing);
+      QColor fill = colors[1]; fill.setAlphaF(0.18);
+      painter.setPen(QPen(colors[1], 8)); painter.setBrush(fill);
+      painter.drawRoundedRect(QRectF(6, 6, w - 12, h - 12), 22, 22);
+      QFont font = painter.font(); font.setBold(true); font.setPixelSize(std::clamp(int(h * 0.16f), 18, 44)); painter.setFont(font);
+      painter.setPen(Qt::white);
+      painter.drawText(QRectF(0, 0, w, h), Qt::AlignCenter,
+                       QString("Tilt %1°   Turn %2°   Roll %3°").arg(turns[0], 0, 'f', 0).arg(turns[1], 0, 'f', 0).arg(turns[2], 0, 'f', 0));
+      painter.end();
+      overlay->SetOverlayRaw(snap, const_cast<uchar *>(image.constBits()), uint32_t(image.width()), uint32_t(image.height()), 4);
+    }
+    overlay->SetOverlayWidthInMeters(snap, width);
+    overlay->SetOverlayTransformAbsolute(snap, vr::TrackingUniverseStanding, &at);
+    if (!snapShown) { overlay->ShowOverlay(snap); snapShown = true; }
+  }
+  void hideSnap() { if (snapShown) { overlay->HideOverlay(snap); snapShown = false; } }
   // Pin | handle, the handle alone, or Done (a check).
   void drawBar(int look) {
     barDrawn = look;
@@ -469,14 +514,19 @@ class KeyboardDock {
   vr::IVROverlay *overlay;
   std::array<WristMenu *, 2> arms;
   std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
-  vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, stand = vr::k_ulOverlayHandleInvalid, keyboard = vr::k_ulOverlayHandleInvalid;
+  vr::VROverlayHandle_t bar = vr::k_ulOverlayHandleInvalid, stand = vr::k_ulOverlayHandleInvalid, snap = vr::k_ulOverlayHandleInvalid,
+                        keyboard = vr::k_ulOverlayHandleInvalid;
+  // Turns on an arm go in steps of this many degrees.
+  static constexpr float kSnapStep = 15.0f;
   QColor colors[4] = {QColor(28, 31, 38), QColor(166, 117, 255), QColor(48, 185, 255), QColor(70, 76, 90)};
   Bar barMode = Bar::Move;
   bool barShown = false, barPlaced = false, standShown = false, standLive = true, moving = false, dragging = false, reopenAfter = false;
   int barDrawn = -1, hovered = -1, moveOpener = KeyboardPlaces::kOther;
-  QString standDrawn;
-  float barWidth = 0.06f, dragWidth = 0.4f;
-  vr::HmdMatrix34_t barPose{}, grabRel{}, held{}, standRoom{};
+  QString standDrawn, snapDrawn;
+  bool snapShown = false;
+  std::array<int, 2> standPx{640, 160};
+  float barWidth = 0.06f, dragWidth = 0.4f, grabX = 0, grabY = 0;
+  vr::HmdMatrix34_t barPose{}, grabRel{}, held{}, standRoom{}, standAt{};
   vr::TrackedDeviceIndex_t barDevice = vr::k_unTrackedDeviceIndexInvalid, device = vr::k_unTrackedDeviceIndexInvalid;
   WristMenu *target = nullptr;
   QElapsedTimer clock; qint64 lastUse = 0, pickedAt = 0;

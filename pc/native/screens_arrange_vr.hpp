@@ -334,6 +334,8 @@ class ScreensArrange {
   uint64_t eventLocks=0,triggerLocks=0,headerPresses=0,headerMoves=0,linkClicks=0,gripFrames=0;bool rawLockHeld=false;
   bool eligible(int part)const{
     if(customHeader && !header.enabled && monitor_controls::headerPart(part))return false;
+    // Locked: the lock alone (and the monitor itself).
+    if(locked)return part==Lock || part==Surface;
     if(part==Undock)return header.carried;
     return part==Hide || part==Opacity || part==Framework || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
   }
@@ -351,13 +353,13 @@ class ScreensArrange {
     // instead of relying on the compositor's mouse/alpha hit-testing path.
     if(handle==parts[Lock] || handle==parts[Remove] || handle==parts[Link]) {
       const int part=handle==parts[Lock]?Lock:handle==parts[Remove]?Remove:Link;
-      const auto control=customHeader?monitor_controls::pose(header.pose,header.width,header.height,header.curvature,part,{},header.scale,header.above):monitor_controls::pose(screens::frame(layoutNow),layoutNow.width,layoutNow.width*aspect,layoutNow.curvature,part,outside);
+      const auto control=customHeader?monitor_controls::headerPose(header,part):monitor_controls::pose(screens::frame(layoutNow),layoutNow.width,layoutNow.width*aspect,layoutNow.curvature,part,outside,monitor_controls::roomScale);
       const screens::Point direction{end.x-from.x,end.y-from.y,end.z-from.z};
       const auto origin=screens::inverseRotate(control,{from.x-control.m[0][3],from.y-control.m[1][3],from.z-control.m[2][3]});
       const auto ray=screens::inverseRotate(control,direction);
       if(std::abs(ray.z)<0.0001f)return false;
       const float t=-origin.z/ray.z;
-      const float scale=customHeader?header.scale:1;
+      const float scale=customHeader?header.scale:monitor_controls::roomScale;
       if(t>0 && t<6 && (!blocker || t<blocker-0.015f) && std::abs(origin.x+ray.x*t)<monitor_controls::width(part)*scale/2+0.018f*scale &&
           std::abs(origin.y+ray.y*t)<monitor_controls::height(part)*scale/2+0.018f*scale)return true;
     }

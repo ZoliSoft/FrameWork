@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include "screens_space.hpp"
+#include "../../native/monitor_controls.hpp"
 #include <cmath>
 #include <map>
 #include <optional>
@@ -27,6 +28,8 @@ inline QString stateDir() {
   const QString base = qEnvironmentVariable("XDG_CONFIG_HOME");
   return QDir::fromNativeSeparators(base.isEmpty() ? fallback : base) + "/framework-pc";
 }
+// The names of monitor_controls::LockPlace, in order (saved as "lock_place").
+inline const QStringList kLockPlaces{"row","top-left","top-right","bottom-left","bottom-right"};
 struct ScreenConfig {
   QString id = "monitor-0", sourceId;
   bool visible = true, locked = false;
@@ -47,6 +50,8 @@ struct ScreenConfig {
   // Shown only to a viewer within this many degrees of straight in front of it (90: anywhere in
   // front); never from behind.
   float viewAngle=90;
+  // Where its lock goes (monitor_controls::LockPlace): "row", or a corner.
+  int lockPlace=monitor_controls::LockInRow;
 };
 // Docked somewhere else, or back in the room: where it was is remembered, and it goes back to
 // where it last was there (else, docked, it is placed afresh; undocked, it stays where it is).
@@ -79,7 +84,7 @@ inline double configNumber(const QJsonObject &o, const char *key, double fallbac
   return value;
 }
 template<class T> inline void readGeometry(const QJsonObject &o, T &c) {
-  c.width = configNumber(o, "width", c.width, 0.3, 8); c.x = configNumber(o, "x", c.x, -10, 10);
+  c.width = configNumber(o, "width", c.width, monitor_controls::minWidth, 8); c.x = configNumber(o, "x", c.x, -10, 10);
   c.y = configNumber(o, "y", c.y, 0, 5); c.z = configNumber(o, "z", c.z, -10, 10);
   c.yaw = configNumber(o, "yaw", c.yaw, -180, 180); c.opacity = configNumber(o, "opacity", c.opacity, 0.1, 1);
   c.curvature = configNumber(o,"curvature",c.curvature,0,0.35);
@@ -115,7 +120,7 @@ inline Config parseConfig(const QJsonObject &o) {
   for (const auto &item : array) {
     if (!item.isObject()) throw std::runtime_error("invalid screen settings");
     const auto v = item.toObject();
-    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps","mount","mount_at","free_at","mount_places","view_angle"};
+    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps","mount","mount_at","free_at","mount_places","view_angle","lock_place"};
     for (auto it=v.begin(); it!=v.end(); ++it) if (!allowed.contains(it.key())) throw std::runtime_error("unknown per-monitor setting");
     ScreenConfig s; s.id = v.value("id").toString(); s.sourceId = v.value("source_id").toString();
     if (!QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(s.id).hasMatch() || !ids.insert(s.id).second)
@@ -149,7 +154,7 @@ inline Config parseConfig(const QJsonObject &o) {
       for(auto it=at.begin();it!=at.end();++it)if(!keys.contains(it.key()))throw std::runtime_error("invalid monitor room place");
       for(const char *key:{"x","y","z","yaw","width"})if(!at.contains(key))throw std::runtime_error("invalid monitor room place");
       screens::Layout l;
-      l.width=configNumber(at,"width",l.width,0.3,8);l.x=configNumber(at,"x",l.x,-10,10);l.y=configNumber(at,"y",l.y,0,5);
+      l.width=configNumber(at,"width",l.width,monitor_controls::minWidth,8);l.x=configNumber(at,"x",l.x,-10,10);l.y=configNumber(at,"y",l.y,0,5);
       l.z=configNumber(at,"z",l.z,-10,10);l.yaw=configNumber(at,"yaw",l.yaw,-180,180);l.curvature=configNumber(at,"curvature",0,0,0.35);
       l.pitch=configNumber(at,"pitch",0,-90,90);l.roll=configNumber(at,"roll",0,-180,180);s.freeAt=l;
     }
@@ -163,12 +168,17 @@ inline Config parseConfig(const QJsonObject &o) {
         screens::Layout l;
         l.x=configNumber(at,"x",NAN,-3,3);l.y=configNumber(at,"y",NAN,-3,3);l.z=configNumber(at,"z",NAN,-3,3);
         l.yaw=configNumber(at,"yaw",NAN,-180,180);l.pitch=configNumber(at,"pitch",NAN,-90,90);l.roll=configNumber(at,"roll",NAN,-180,180);
-        l.width=configNumber(at,"width",NAN,0.3,8);l.curvature=0;
+        l.width=configNumber(at,"width",NAN,monitor_controls::minWidth,8);l.curvature=0;
         for(const float n:{l.x,l.y,l.z,l.yaw,l.pitch,l.roll,l.width})if(!std::isfinite(n))throw std::runtime_error("invalid monitor dock places");
         s.mountPlaces[it.key()]=l;
       }
     }
     s.viewAngle=float(configNumber(v,"view_angle",90,10,90));
+    if(v.contains("lock_place")){
+      const int place=int(kLockPlaces.indexOf(v.value("lock_place").toString()));
+      if(place<0)throw std::runtime_error("invalid monitor lock place");
+      s.lockPlace=place;
+    }
     c.screens.push_back(s);
   }
   return c;
@@ -212,6 +222,7 @@ inline void writeConfig(const Config &c) {
         for(const auto &[name,l]:s.mountPlaces)places[name]=QJsonObject{{"x",l.x},{"y",l.y},{"z",l.z},{"yaw",l.yaw},{"pitch",l.pitch},{"roll",l.roll},{"width",l.width}};
         v["mount_places"]=places;}
       if(s.viewAngle!=90)v["view_angle"]=s.viewAngle;
+      if(s.lockPlace!=monitor_controls::LockInRow)v["lock_place"]=kLockPlaces.value(s.lockPlace);
       array.append(v);
     }
     o["screens"]=array;

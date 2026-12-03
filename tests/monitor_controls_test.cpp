@@ -90,7 +90,14 @@ int main(){
   // A small docked monitor's controls shrink with it, and on a Bracer sit over it, clear of the hand.
   {
     const float w=0.35f,h=w*0.5625f,scale=monitor_controls::carriedScale(w);
-    assert(scale<0.35f && scale>=0.3f && monitor_controls::carriedScale(2.4f)==1);
+    assert(scale<0.35f && scale>=0.3f && monitor_controls::carriedScale(2.4f)==monitor_controls::roomScale && monitor_controls::roomScale<1);
+    // The lock can sit just inside a corner instead of in the row (per monitor, `lock_place`).
+    monitor_controls::Header<screens::Matrix> header;header.pose=screens::frame(screens::Layout{0,0,0,0,2,0,0,0});header.width=2;header.height=1.125f;
+    const auto row=monitor_controls::headerPose(header,2);assert(row.m[1][3]<-0.5f);
+    header.lock=monitor_controls::LockTopLeft;const auto corner=monitor_controls::headerPose(header,2);
+    assert(corner.m[0][3]<-0.9f && corner.m[0][3]>-1 && corner.m[1][3]>0.5f && corner.m[1][3]<0.5625f);
+    header.lock=monitor_controls::LockBottomRight;const auto other=monitor_controls::headerPose(header,2);
+    assert(other.m[0][3]>0.9f && other.m[1][3]<-0.5f && other.m[1][3]>-0.5625f);
     screens::Layout layout{0,0,0,0,w,0,0,0};const auto basis=screens::frame(layout);
     for(int part:{0,2,5,6}){
       const auto over=monitor_controls::pose(basis,w,h,0,part,{},scale,true);

@@ -42,7 +42,10 @@ class AppearanceActions:
     @rpc_action('customization_status', 'delete_theme', 'download_startup_movie', 'import_startup_movie', 'remove_startup_movie', 'reset_theme', 'restore_splash_image', 'save_theme', 'select_startup_movie', 'set_movie_folder', 'set_splash_folder', 'set_splash_image', 'set_keyboard_theme', 'set_system_theme', 'set_theme', 'set_theme_tint', 'splash_status',
                     which=('main',))
     async def _rpc_customization(self, action, arg, which):
-        if not self.module_enabled('customization'):
+        # Systems → Keyboard's own settings (which keyboard, its layouts) need no module.
+        keyboard_only = action == 'set_keyboard_theme' and isinstance(arg.get('changes'), dict) and \
+            set(arg['changes']) <= {'takeover', 'layout', 'bracer_layout'}
+        if not self.module_enabled('customization') and not keyboard_only:
             raise ValueError('Customization is disabled')
         if action in ('splash_status', 'set_splash_folder', 'set_splash_image', 'restore_splash_image'):
             folder = self.store.state['modules']['customization'].get('splash_folder', splash.DEFAULT_SPLASH_FOLDER)

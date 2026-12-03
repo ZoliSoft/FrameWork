@@ -529,7 +529,9 @@
       // An older live sample must not immediately flip the switch back.
       const locked=!conf.arrange||!!saved.locked;
       // Size and shape, as the handles in VR set them.
-      setting('Size',slideControl('Monitor width',0.3,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
+      // Narrowest a monitor goes: what the running helper allows (older ones, 30 cm).
+      const narrowest=connected?Number(features.min_width||0.3):0.15;
+      setting('Size',slideControl('Monitor width',narrowest,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
         value=>screenAction('set',{screen:saved.id,settings:{width:value}}),screensBusy),linked?'Linked monitors scale together.':'',{stack:true});
       setting('Curvature',slideControl('Monitor curvature',0,35,1,Math.round((saved.curvature||0)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{curvature:value/100}}),screensBusy||connected&&!features.curvature),'',{stack:true});
@@ -542,6 +544,11 @@
       if(features.view_angle||closed)setting('Viewing Angle',slideControl('Monitor viewing angle',10,90,5,Number(saved.view_angle??90),
         v=>v>=90?'Anywhere in front':'Within '+Math.round(v)+'°',view_angle=>screenAction('set',{screen:saved.id,settings:{view_angle}}),
         screensBusy),'Hidden from behind, and when you look at it from further to the side.',{stack:true});
+      // Its lock: in the button row, or just inside a corner (locked, the lock is all that shows).
+      if(features.lock_place||closed)setting('Lock Position',segmented('Monitor lock position',
+        [['row','Button Row'],['top-left','Top Left'],['top-right','Top Right'],['bottom-left','Bottom Left'],['bottom-right','Bottom Right']],
+        saved.lock_place||'row',lock_place=>screenAction('set',{screen:saved.id,settings:{lock_place}}),screensBusy,true),
+        linked?'Linked monitors share it.':'',{stack:true});
       // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
       // rather than standing in the room. In VR, while it's held, outlines on the Bracers show where
       // it can dock: let go on one. Undock beside its lock puts it back where it last stood in the room.

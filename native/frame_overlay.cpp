@@ -2700,11 +2700,19 @@ int main(int argc, char **argv) {
     WristMenu *arm=keyboardArm();
     const vr::TrackedDeviceIndex_t want=arm?arm->keyboardHand():kInRoom;
     // Steam took it back: put back, but six times within half a second (a fight, frame by frame;
-    // not a take-back per click or key), it is left to Steam.
+    // not a take-back per click or key), it is left to Steam. Steam's keyboard (not FrameWork's)
+    // taken back with no click on FrameWork just before is Steam using it for its own text box:
+    // moving it then loses Steam's text cursor (typing stops), so it is left there at once.
     const bool ours=keyboardPlaced && keyboardPlacedOn==want &&
         (want==kInRoom?type==vr::VROverlayTransform_Absolute:type==vr::VROverlayTransform_TrackedDeviceRelative);
     if(keyboardPlaced && keyboardPlacedOn==want && !ours){
       ++keyboardRetakes;
+      if(!(desktopKeyboard && keyboardShown) && laserGate.sincePress()>700){
+        keyboardYielded=true;
+        sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard: Steam placed it for its own text box (type %1, dashboard %2); left there while it shows, so typing reaches Steam")
+                                                      .arg(int(type)).arg(overlay->IsDashboardVisible()?"open":"closed")}});
+        return;
+      }
       if(!sinceKeyboardRetaken.isValid() || sinceKeyboardRetaken.elapsed()>500){keyboardBurst=0;sinceKeyboardRetaken.start();}
       if(++keyboardBurst>=6){
         keyboardYielded=true;
@@ -2770,7 +2778,7 @@ int main(int argc, char **argv) {
     const bool still = resting && !busy;
     if (eventTimer.interval() != (still ? 250 : 16)) eventTimer.setInterval(still ? 250 : 16);
     syncTimers();
-    wrist.keyboardUp = secondaryWrist.keyboardUp = keyboardShown || systemKeyboardUp;
+    wrist.keyboardUp = secondaryWrist.keyboardUp = keyboardShown || systemKeyboardUp || keyboardWasVisible;
     // The recording: reported when it starts or stops, with what it wrote; the Visor's card shows it.
     visor.setRecording(recorder.running());
     if (int(recorder.running()) != recordingReported) {
@@ -2834,7 +2842,7 @@ int main(int argc, char **argv) {
       visor.laserSurfaces(surfaces);
       if (stripShown && stripHandle != vr::k_ulOverlayHandleInvalid) surfaces.push_back({stripHandle, "the Command Bar"});
       wrist.laserSurfaces(surfaces); secondaryWrist.laserSurfaces(surfaces); keyboardDock.laserSurfaces(surfaces);
-      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || keyboardDock.busy() || panelPose.grabbing() || stripPose.grabbing() || visor.draggingNow() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
+      laserGate.update(surfaces, wrist.laserBusy() || secondaryWrist.laserBusy() || keyboardShown || systemKeyboardUp || keyboardWasVisible || keyboardDock.busy() || panelPose.grabbing() || stripPose.grabbing() || visor.draggingNow() || syntheticOwner!=vr::k_unTrackedDeviceIndexInvalid);
     }
     // Closed, nothing follows the window or the controller: check events ~10 times a second (each
     // tick while resting, already four times a second).

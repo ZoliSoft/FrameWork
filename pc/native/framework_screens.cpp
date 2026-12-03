@@ -336,6 +336,7 @@ int main(int argc,char **argv) {
     monitor_controls::Header<screens::Matrix> header;
     header.pose=screens::frame(placement.layout);header.width=placement.layout.width;header.height=placement.height;header.curvature=placement.layout.curvature;
     header.enabled=placement.owner==id;
+    header.lock=m.settings.lockPlace;
     // Docked: controls in step with the monitor's size; on a Bracer, over it, clear of the hand.
     if(m.docked()){header.carried=true;header.scale=monitor_controls::carriedScale(m.settings.width);header.above=m.settings.mount!="visor";}
     return header;
@@ -630,7 +631,7 @@ int main(int argc,char **argv) {
         {"virtual_sessions",virtualSessions},{"virtual_count",config.virtualCount},
         {"selection_pending",config.selectionRevision!=selectionRevision},
         {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.measured?(ratePolicy.degraded?10:config.secondaryFps):15},{"transport",transportBudget}}},
-        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"opacity_button",true},{"bracer_mounts",true}}},
+        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"lock_place",true},{"min_width",double(monitor_controls::minWidth)},{"opacity_button",true},{"bracer_mounts",true}}},
         {"placement",QJsonObject{{"playspace_checked",!spacePending},{"carried",placementCarries}}},
         {"input",QJsonObject{{"controller_arrangement",true},{"arrange_enabled",config.arrange},
             {"requested_mode",laser.active()?"laser":"none"},{"laser_requested",laser.active()},{"dragging",anyDragging},
@@ -919,7 +920,7 @@ int main(int argc,char **argv) {
               else {
                 for(auto &node:nodes)if(group.count(node.id) && node.id!=id)node.layout.width*=scale;
                 nodes[driven].layout=layout;
-                const bool widthsValid=std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=0.3f && n.layout.width<=8;});
+                const bool widthsValid=std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=monitor_controls::minWidth && n.layout.width<=8;});
                 if(widthsValid && screens::reflow(nodes,links,id))applyLinked(nodes,now);
               }
             }
@@ -1023,7 +1024,7 @@ int main(int argc,char **argv) {
           const auto controlHeader=headerFor(*m);monitor_controls::Header<vr::HmdMatrix34_t> chromeHeader;
           std::memcpy(chromeHeader.pose.m,controlHeader.pose.m,sizeof(chromeHeader.pose.m));
           chromeHeader.width=controlHeader.width;chromeHeader.height=controlHeader.height;chromeHeader.curvature=controlHeader.curvature;chromeHeader.enabled=controlHeader.enabled;
-          chromeHeader.scale=controlHeader.scale;chromeHeader.above=controlHeader.above;chromeHeader.carried=controlHeader.carried;
+          chromeHeader.scale=controlHeader.scale;chromeHeader.above=controlHeader.above;chromeHeader.carried=controlHeader.carried;chromeHeader.lock=controlHeader.lock;
           m->chrome.carriedBy(m->carried()?m->anchor:vr::k_unTrackedDeviceIndexInvalid,invertRigid(m->anchorPose));
           m->chrome.update(overlay,m->pose,m->settings.width,
               state.width>0 ? m->settings.width*state.height.load()/state.width.load() : m->settings.width*0.5625f,
@@ -1127,7 +1128,7 @@ int main(int argc,char **argv) {
         }else if(current>=0 && previous>=0 && group.size()>1){
           const float scale=nodes[current].layout.width/beforeNodes[previous].layout.width;
           for(auto &n:nodes)if(n.id!=changedId && group.count(n.id))n.layout.width*=scale;
-          if(std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=0.3f && n.layout.width<=8;}) && screens::reflow(nodes,links,changedId)){
+          if(std::all_of(nodes.begin(),nodes.end(),[](const auto &n){return n.layout.width>=monitor_controls::minWidth && n.layout.width<=8;}) && screens::reflow(nodes,links,changedId)){
             const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
             applyLinked(nodes,now);for(auto &m:monitors)if(m->dirty)persist(*m);
           }

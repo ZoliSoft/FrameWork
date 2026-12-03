@@ -81,7 +81,7 @@ int main() {
   for (int i=0; i<100; ++i) screens::resize(layout, 10);
   assert(layout.width == 8);
   for (int i=0; i<100; ++i) screens::resize(layout, -10);
-  assert(layout.width == 0.3f);
+  assert(layout.width == monitor_controls::minWidth && monitor_controls::minWidth < 0.2f);
   assert(!screens::resize(layout, std::numeric_limits<float>::infinity()));
   layout=screens::Layout{};hand=screens::Matrix{};
   assert(drag.begin(hand,layout,40000));

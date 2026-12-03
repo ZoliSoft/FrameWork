@@ -16,7 +16,7 @@ The screenshots come from the PC App connected to a real Frame. Personal details
 **Using FrameWork**
 
 - [Getting around the PC App](#getting-around-the-pc-app)
-- [The Panel and Apps](#the-panel-and-apps) · [Command Bar](#command-bar) · [Bracers](#bracers) · [Visor](#visor)
+- [The Panel and Apps](#the-panel-and-apps) · [Command Bar](#command-bar) · [Bracers](#bracers) · [Keyboard](#keyboard) · [Visor](#visor)
 - [Modules](#modules) · [Settings](#settings) · [Utilities](#utilities) · [Monitors](#monitors)
 
 **Keeping it running**
@@ -130,7 +130,7 @@ The first install builds a few native helpers on the Frame, using the compiler a
 1. Look for the **FrameWork Portal Button** (the octagon) in Steam's bar and select it. The **navigation rail** opens - a column of module buttons.
 2. Select **Apps** (the grid icon at the top). The Panel slides out beside the rail. Select the same button again, or the **×** in the corner, to fold it back.
 3. In Apps, choose **+** to add your first app or folder.
-4. Select the gear at the bottom of the rail to open **Settings**. Under **Systems** you'll find the Panel, Bar, Bracers, Visor and Monitors - turn on whichever you want to try.
+4. Select the gear at the bottom of the rail to open **Settings**. Under **Systems** you'll find the Panel, Bar, Bracers, Visor, Keyboard and Monitors - turn on whichever you want to try.
 5. Want buttons on your wrist? Turn on a Bracer under **Settings → Systems → Bracers**, then turn your wrist toward you. See [Bracers](#bracers).
 
 Controller trigger selects things, the thumbstick scrolls, and text fields open the keyboard (Steam's, or FrameWork's own once you turn it on in [Customization](#customization)).
@@ -218,7 +218,7 @@ You can detach the Bar and move or resize it on its own. While it's detached, **
 **Set one up**
 
 1. Under **Enable Bracers**, turn on the **Left Bracer**, the **Right Bracer**, or both. Select an arm's tile to choose which one you're editing - it's highlighted and says **Editing**.
-2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm**, **Keyboard** and **Movement Handle**. Once it's where you like it, **Set Default Location** saves it, and **Return to Default Location** brings it back later.
+2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm** and **Movement Handle** (where its keyboard opens is in [Keyboard](#keyboard)). Once it's where you like it, **Set Default Location** saves it, and **Return to Default Location** brings it back later.
 3. Set up both arms? **Easy Setup → Copy Primary to Secondary** mirrors this arm's fit onto the other. Its buttons and behavior stay as they are.
 4. Open **Buttons** to lay out the buttons (see below).
 5. In the headset, turn your wrist toward you and press the **FrameWork button** to bring the buttons out. A module button opens its module above your arm, and an action button runs straight away. Every module opens in the same spot - wherever you've put the module panel - no matter which button you pressed.
@@ -244,20 +244,23 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 - **Module Panel** - the size, text size and input for modules that open above your wrist.
 - **On the PC** (PC App only) - **Mirror in the Headset** makes clicks on the preview act in the headset too, and **Find It → Buzz** buzzes the controller the Bracer is on.
 
-**Keyboard on your arm**
+**Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
+
+## Keyboard
+
+Open **Settings → Systems → Keyboard** in the headset or **Systems → Keyboard** in the PC App. It has two tabs:
+
+- **Fit** - where each keyboard opens. **Move** buttons (headset only) for each Bracer's keyboard and Steam's, then **On a Bracer**: pick **Left** or **Right** and set that arm's keyboard size, place and angle with sliders (angles go in 15° steps). **Reset Keyboard Position** puts it back.
+- **Behavior** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset, with its **Layout** and **Layout on a Bracer** (say a 60% on your arm and your 1800 in the room; **Same** keeps one layout). **Keep Keyboard Open** keeps it open while you use FrameWork. The keyboard's look - key style and colours - is in **Customization → Keyboard**.
 
 There are three keyboards, as far as FrameWork is concerned: the left Bracer's (its **Keyboard** button), the right Bracer's, and Steam's (everything else - Steam's menus, games, a text box on the Panel). Out of the box the Bracer ones open on their own arm and Steam's opens in the room in front of you, but each one can go anywhere: on either Bracer, or in the room.
 
-- **Move one:** click the handle under the keyboard, or use **Move Keyboard** / **Move Steam's Keyboard** in **Fit → Keyboard** (no keyboard needs to be open). The keyboard closes and a stand-in takes its place. Point at it, hold the trigger, and drag - it follows your hand and turns with it, so you can angle it however you like. Let go anywhere along a Bracer's forearm (within about 25 cm of it) and it goes on that arm, exactly where and at the angle you let go - it stays attached once it's there unless you pull it 40 cm away; anywhere else, it stays in the room. Drag it again to fine-tune, then press **Done** under it. (A click on the stand-in, then another click, works too.)
-- On a Bracer it stays put relative to that arm - including while you type into Steam's own text boxes, which take the keyboard over without moving it. In the room, it's kept relative to the way you're facing when it opens, so it's always in front of you.
-- SteamVR hides your controllers from other apps while one of its keyboards is open, which is why moving happens with the keyboard closed. If Steam's keyboard doesn't close when you click the handle, the stand-in shows just an outline and asks you to close it - then you can drag.
-- **On a Bracer, by sliders:** **Fit → Keyboard** sets its size, place and angle on that arm, and **Reset Keyboard Position** puts it back.
-- **A smaller keyboard on your arm:** with FrameWork's keyboard on, **Customization → Keyboard → Layout on a Bracer** picks the layout it uses on your arm - say a 60% there and your 1800 in the room. **Same** keeps one layout.
+- **Move one:** click the handle under the keyboard, or use a **Move** button in **Fit** (no keyboard needs to be open). The keyboard closes and a stand-in takes its place. Point at it, hold the trigger, and drag - it follows your hand and turns with it. Bring the spot you're holding within about 18 cm of a Bracer's forearm and the stand-in shrinks to that arm's keyboard size, with a lit outline showing exactly where it'll land and its tilt, turn and roll in 15° steps. Let go and it goes there. Anywhere else, it stays in the room where you let go. Drag it again to fine-tune, then press **Done** under it. (A click on the stand-in, then another click, works too.)
+- On a Bracer it stays put relative to that arm. In the room, it's kept relative to the way you're facing when it opens, so it's always in front of you.
+- **Typing in Steam's own text boxes:** Steam takes its keyboard over for those and moves it to its own spot. FrameWork leaves it there for that time, because moving it back stops your typing from reaching Steam.
+- SteamVR hides your controllers from other apps while one of its keyboards is open, which is why moving happens with the keyboard closed. If Steam's keyboard doesn't close when you click the handle, the stand-in shows just an outline and asks you to close it - then you can drag. The Panel, Bracers and monitors still take laser clicks while a keyboard is open.
 - The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
-- If Steam keeps pulling its keyboard back to its own spot (it does in some of its menus), FrameWork lets it, for that time, rather than fight over it.
-- **The pin** keeps the keyboard open while you use FrameWork: clicking the Bracer, the Panel or the bar doesn't close it, and it comes back in the same place. The keyboard's own hide key, or the Bracer's **Keyboard** button, still closes it. **Keep Keyboard Open** in **Fit → Keyboard** is the same switch.
-
-**Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
+- **The pin** under FrameWork's keyboard is **Keep Keyboard Open**: clicking the Bracer, the Panel or the bar doesn't close it, and it comes back in the same place. The keyboard's own hide key, or the Bracer's **Keyboard** button, still closes it.
 
 ## Visor
 
@@ -306,7 +309,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 Customization has four tabs:
 
 - **Theme** - select a theme to preview it, then the save button to apply it. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. **Edit Theme** lets you change a theme's colours, grouped by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset. Pick a **Layout**: **40%**, **60%**, **75%**, **TKL**, **1800** or **100%** - the preview shows it. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both. The keys sit on a panel that fits around them; set **Background Opacity** to 0% to make it fully clear. Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there - in Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X. Num Lock switches the numpad between numbers and arrows.
+- **Keyboard** - the keyboard's look. Which keyboard and its layout (**40%**, **60%**, **75%**, **TKL**, **1800** or **100%**) are in **Systems → Keyboard → Behavior**; the preview here shows the one you picked. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both. The keys sit on a panel that fits around them; set **Background Opacity** to 0% to make it fully clear. Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there - in Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X. Num Lock switches the numpad between numbers and arrows.
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
 - **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then preview and select them here.
 
@@ -361,7 +364,7 @@ Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/
 **In the headset**, Settings has four tabs:
 
 - **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **OSC** (sharing tracking and face tracking with OSC apps on the PC); **SteamVR Compatibility** (**Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears - it fully applies after SteamVR restarts); **Desktop Capture** (**Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture, plus a fix when it's stuck); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
-- **Systems** - the Panel, Bar, Bracers, Visor and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
+- **Systems** - the Panel, Bar, Bracers, Visor, Keyboard and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
 - **Updates** - see [Updates](#updates).
 - **About** - the installed version, **Exit FrameWork**, the license, third-party notices and where to find the source.
 
@@ -426,7 +429,7 @@ With SteamVR closed, the list also shows your PC's own displays, virtual monitor
 
 **In VR**
 
-Use each monitor's handles and header controls to move, lock, hide, link or curve it. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
+Use each monitor's handles and header controls to move, lock, hide, link or curve it. A locked monitor shows only its lock. **Lock Position** on the Monitors page puts that lock in the button row or just inside one of the monitor's corners (linked monitors share one). Monitors go down to 15 cm wide. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
 
 **Docking a monitor**
 

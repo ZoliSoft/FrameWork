@@ -20,6 +20,7 @@ class FrameViewMixin:
                    'bar': ('Bar', 'The Command Bar: its items, sizes and docking'),
                    'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset'),
                    'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view'),
+                   'keyboard': ('Keyboard', 'The headset keyboard: where it opens, which one, and its layouts'),
                    'screens': ('Monitors', 'PC capture, monitor placement and Frame integration')}
     # The Frame's modules, each its Panel page (the Modules tab; Monitors is a system, above).
     MODULE_VIEWS = {'home': ('Apps', 'Your apps and folders on the Panel'),
@@ -27,7 +28,7 @@ class FrameViewMixin:
                     'diagnostics': ('Diagnostics', 'Temperatures, load, network and incidents'),
                     'devices': ('Devices', 'Controllers, trackers and Bluetooth'),
                     'controls': ('Controls', 'The aux button, knocks and taps'),
-                    'customization': ('Customization', 'Themes, the keyboard, the room and startup'),
+                    'customization': ('Customization', 'Themes, the keyboard’s look, the room and startup'),
                     'capture': ('Capture', 'Recording what you see, and screenshots')}
 
     def _modules_page(self):

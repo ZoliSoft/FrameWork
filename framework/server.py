@@ -349,8 +349,9 @@ class FrameWork(*MIXINS):
         self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
         # The keyboard theme has its own switch, and follows the theme's colours too.
         self.keyboard_theme.want(keyboard_config(conf, theme_colors(conf), self.module_enabled('customization')))
-        # FrameWork's own keyboard in place of Steam's (its own switch), in the keyboard theme's look.
-        self.framework_keyboard.configure(conf, theme_colors(conf), self.module_enabled('customization'))
+        # FrameWork's own keyboard in place of Steam's (its own switch, Systems → Keyboard: no module
+        # needed), in the keyboard theme's look.
+        self.framework_keyboard.configure(conf, theme_colors(conf), True)
 
     def theme_tint(self):
         """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""

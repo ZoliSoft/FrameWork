@@ -142,7 +142,7 @@ def validate_snapshot(value):
         if not number(curvature,0,0.35) or support != ('cylinder-v1' if curvature else 'flat-v1'):
             raise ValueError('Invalid monitor curvature or attachment model')
         width, height = item.get('width_m'), item.get('height_m')
-        if not number(width, 0.3, 8) or not number(height, 0.01, 20):
+        if not number(width, 0.15, 8) or not number(height, 0.01, 20):
             raise ValueError('Invalid monitor dimensions')
         pixels = item.get('pixels')
         if not isinstance(pixels, list) or len(pixels) != 2 or any(

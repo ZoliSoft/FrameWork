@@ -1,3 +1,25 @@
+# FrameWork v1.1.3-beta.15 (beta) · Keyboard as a System, tidier monitors
+
+- **Typing into Steam works again.** When Steam takes a keyboard over for its own text box, it
+  moves it to its own spot; FrameWork now leaves it there for that time, because moving it back
+  (as beta.14 did) lost Steam's text cursor.
+- **The Panel, Bracers and monitors take clicks while a keyboard is open.** The laser stayed off
+  for FrameWork while Steam's keyboard showed.
+- **Snapping onto a Bracer.** Moving a keyboard, the stand-in shrinks to that arm's keyboard size
+  around the spot you hold, and a lit outline shows exactly where it lands, with its tilt, turn and
+  roll in 15° steps relative to the arm. The reach is tighter (18 cm from the forearm, measured
+  from where you hold it), so it no longer lands on the far side of the arm.
+- **Keyboard is a System.** **Systems → Keyboard** has **Fit** (Move, and each Bracer's keyboard
+  place with 15° angle steps) and **Behavior** (Use FrameWork Keyboard, Layout, Layout on a Bracer,
+  Keep Keyboard Open). These work with the Customization module off; the keyboard's look stays in
+  Customization → Keyboard.
+- **Monitor lock position.** Each monitor's options have **Lock Position**: the button row, or
+  just inside any corner. Linked monitors share one.
+- **A locked monitor shows only its lock.** The opacity, eye, FrameWork and other header buttons
+  hide until you unlock it.
+- **Smaller monitor buttons, smaller monitors.** The buttons below a monitor are 30% smaller, and
+  monitors go down to 15 cm wide (from 30 cm).
+
 # FrameWork v1.1.3-beta.14 (beta) · The keyboard stays where you put it
 
 - **Attach anywhere along the forearm.** A keyboard let go within about 25 cm of a Bracer's

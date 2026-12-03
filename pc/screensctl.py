@@ -17,11 +17,13 @@ import hostos  # noqa: E402
 APP_KEY = 'com.framework.screens'
 DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': True, 'arrange': False,
             'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':800}
-LIMITS = {'width': (0.3, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
+LIMITS = {'width': (0.15, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
           'yaw': (-180, 180), 'pitch':(-90,90),'roll':(-180,180), 'opacity': (0.1, 1), 'curvature':(0,0.35), 'fps': (1, 144)}
 # A monitor carried with the wearer (screens_config.hpp ScreenConfig::mount): on the Visor (the
 # headset) or a Bracer's hand, and its place there (m and degrees in that device's own space).
 MOUNTS = ('', 'visor', 'left', 'right')
+# Where a monitor's lock goes (screens_config.hpp kLockPlaces): in its button row, or a corner.
+LOCK_PLACES = ('row', 'top-left', 'top-right', 'bottom-left', 'bottom-right')
 MOUNT_LIMITS = {'x': (-3, 3), 'y': (-3, 3), 'z': (-3, 3), 'yaw': (-180, 180), 'pitch': (-90, 90), 'roll': (-180, 180)}
 
 
@@ -139,7 +141,7 @@ def validate(value):
         raise ValueError('Invalid saved monitor list')
     clean, identities, sources = [], set(), set()
     for item in result['screens']:
-        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', 'mount', 'mount_at', 'free_at', 'mount_places', 'view_angle',
+        allowed = {'id', 'source_id', 'visible', 'locked', 'pinned', 'fps', 'mount', 'mount_at', 'free_at', 'mount_places', 'view_angle', 'lock_place',
                    *[k for k in LIMITS if k != 'fps']}
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError('Invalid per-monitor settings')
@@ -169,6 +171,8 @@ def validate(value):
             angle = monitor['view_angle']
             if type(angle) not in (int, float) or not math.isfinite(angle) or not VIEW_ANGLE[0] <= angle <= VIEW_ANGLE[1]:
                 raise ValueError('A monitor is seen from 10 to 90 degrees off straight ahead')
+        if 'lock_place' in monitor and monitor['lock_place'] not in LOCK_PLACES:
+            raise ValueError('Invalid monitor lock place')
         for key, (low, high) in LIMITS.items():
             if key == 'fps': continue
             n = monitor[key]
@@ -785,7 +789,7 @@ def configure(action, *, screen=None, value=None, settings=None):
             target['width'] *= value
             if target.get('id') == 'monitor-0': config['width'] = target['width']
         else:
-            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned', 'mount', 'mount_at', 'view_angle'}:
+            if not isinstance(settings, dict) or set(settings) - {*LIMITS, 'pinned', 'mount', 'mount_at', 'view_angle', 'lock_place'}:
                 raise ValueError('Invalid monitor setting')
             if {'mount', 'mount_at'} & set(settings):
                 if screen is None:
@@ -817,6 +821,14 @@ def configure(action, *, screen=None, value=None, settings=None):
                 live = status()
                 if live.get('connected') and not live.get('features', {}).get('view_angle'):
                     raise ValueError('Restart SteamVR normally to load monitor viewing angles')
+            if 'lock_place' in settings:
+                if screen is None:
+                    raise ValueError('Choose the monitor to place its lock on')
+                if settings['lock_place'] not in LOCK_PLACES:
+                    raise ValueError('Invalid monitor lock place')
+                live = status()
+                if live.get('connected') and not live.get('features', {}).get('lock_place'):
+                    raise ValueError('Restart SteamVR normally to load monitor lock places')
             if 'fps' in settings and (screen is not None or type(settings['fps']) is int and settings['fps'] > 60):
                 live = status()
                 if live.get('connected') and not live.get('features', {}).get('per_monitor_fps'):
@@ -824,12 +836,17 @@ def configure(action, *, screen=None, value=None, settings=None):
             for key, number in settings.items():
                 if key == 'fps':
                     (config if screen is None else target)[key] = number
+                elif key == 'lock_place':
+                    # Linked monitors show one lock between them: it goes to each of them.
+                    group = linked_group(target['id'])
+                    for item in config['screens']:
+                        if item['id'] in group: item[key] = number
                 elif key == 'pinned' and screen is None:
                     config[key] = number
                     for item in config['screens']: item.pop('pinned', None)
                 else:
                     target[key] = number
-                    if target.get('id') == 'monitor-0' and key not in ('pinned', 'mount', 'mount_at', 'view_angle'): config[key] = number
+                    if target.get('id') == 'monitor-0' and key not in ('pinned', 'mount', 'mount_at', 'view_angle', 'lock_place'): config[key] = number
     elif action=='virtual_add' and not status().get('connected'):
         # SteamVR is off: one more virtual monitor for the helper to create when it next starts.
         saved_virtual=sum(is_virtual(item) for item in config['screens'])
@@ -870,7 +887,7 @@ def configure(action, *, screen=None, value=None, settings=None):
                     for item in live.get('screens',[]):
                         if item.get('id') in group:group.update(n for n in (item.get('linked_left'),item.get('linked_right'),item.get('linked_above'),item.get('linked_below')) if n)
                 scale=target['width']/before[identity]['width']
-                if any(not 0.3<=before[n]['width']*scale<=8 for n in group if n in before):
+                if any(not LIMITS['width'][0]<=before[n]['width']*scale<=8 for n in group if n in before):
                     raise ValueError('The linked group has reached its size limit; unlink a monitor to resize it separately')
     save_config(clean)
     if action=='select':atomic_json(state_dir()/'screens_removed.json',[])
@@ -956,6 +973,19 @@ def saved_links():
         return []
     return [edge[:2] for edge in (links or {}).get('edges', [])
             if isinstance(edge, list) and len(edge) >= 2 and all(isinstance(n, str) for n in edge[:2])]
+
+
+def linked_group(screen):
+    """`screen` and every monitor linked to it, directly or through others (saved links)."""
+    group, edges = {screen}, saved_links()
+    grew = True
+    while grew:
+        grew = False
+        for a, b in edges:
+            if (a in group) != (b in group):
+                group |= {a, b}
+                grew = True
+    return group
 
 
 def unlink_saved(screen):

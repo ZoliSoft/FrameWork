@@ -711,21 +711,9 @@
   function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
-    const catalog = snapshot.keyboard_layouts;
-    const status = customizationStatus?.framework_keyboard;
     let preview = null;
+    // Which keyboard and its layouts are in Systems → Keyboard; here, its look.
     group('Keyboard', () => {
-      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
-        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
-      if (keyboard.takeover && catalog)
-        setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
-          layout => setKeyboard({layout}), false, true), '', {stack:true});
-      // Docked on a Bracer: its own (often smaller) layout, or the same one.
-      if (keyboard.takeover && catalog)
-        setting('Layout on a Bracer', segmented('Keyboard layout on a Bracer', [['', 'Same'], ...catalog.order.map(id => [id, catalog.names[id]])],
-          keyboard.bracer_layout || '', bracer_layout => setKeyboard({bracer_layout}), false, true), '', {stack:true});
-      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
-        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
       switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
         {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});
       preview = keyboard.takeover ? layoutPreview(keyboard) : keyboardPreview(keyboard);

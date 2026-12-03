@@ -176,14 +176,13 @@ class ScreensChrome {
     if(frameworkOn!=panelOpen){frameworkOn=panelOpen;headerDirty=true;}
     if(armed!=removeConfirmation){removeConfirmation=armed;paint(overlay,5,screens_paint::remove(armed));tinted[5]=-1;}
     if(headerHighlight!=highlight){headerHighlight=highlight;headerDirty=true;}
-    const float scale=header?header->scale:1;const bool above=header && header->above,carried=header && header->carried;
+    const float scale=header?header->scale:monitor_controls::roomScale;const bool above=header && header->above,carried=header && header->carried;
     if(carried!=drawnCarried){drawnCarried=carried;headerDirty=true;lastLock=-1;}
     if(headerDirty){paint(overlay,0,screens_paint::grip(locked,carried));headerDirty=false;}
     if(scale!=drawnScale){for(int i=0;i<7;++i)if(handles[i])overlay->SetOverlayWidthInMeters(handles[i],monitor_controls::width(i)*scale);drawnScale=scale;}
     for(int i=0;i<7;++i)if(handles[i]) {
       const bool top=monitor_controls::headerPart(i);
-      const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i,{},scale,above):
-                                  monitor_controls::pose(pose,width,height,curvature,i,outside,scale,above);
+      const auto at=top && header?monitor_controls::headerPose(*header,i):monitor_controls::pose(pose,width,height,curvature,i,outside,scale,above);
       // Carried with the wearer: placed on the device, as the monitor is.
       vr::HmdMatrix34_t placed=at;
       if(carrier!=vr::k_unTrackedDeviceIndexInvalid)
@@ -196,7 +195,8 @@ class ScreensChrome {
       if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature,scale);
         if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}
       const bool internal=(i==3 && leftLinked)||(i==4 && rightLinked)||(i==1 && rightLinked);
-      const bool visible=shown && (!top || !header || header->enabled) && (i==0 || i==2 || (!locked && !internal));
+      // Locked: the lock alone.
+      const bool visible=shown && (!top || !header || header->enabled) && (i==2 || (!locked && !internal));
       if(visible!=visibleState[i]) {
         if(visible)overlay->ShowOverlay(handles[i]);else overlay->HideOverlay(handles[i]);
         visibleState[i]=visible;

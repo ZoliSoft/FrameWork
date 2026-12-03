@@ -111,11 +111,20 @@ class WristMenu {
     const float t = std::clamp(dot(p - a, d), -0.05f, len);
     return length(p - (a + d * t));
   }
-  void placeKeyboard(const vr::HmdMatrix34_t &world) {
-    const KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
+  // `step`: its turns rounded to that many degrees (and its place to the half centimetre).
+  void placeKeyboard(const vr::HmdMatrix34_t &world, float step = 0) {
+    const KeyboardPlace p = snappedPlace(world, step);
     settings.keyboardX = p.x; settings.keyboardY = p.y; settings.keyboardZ = p.z;
     settings.keyboardTilt = p.tilt; settings.keyboardTurn = p.turn; settings.keyboardRoll = p.roll;
-    log("Bracer: keyboard moved"); if (changed) changed();
+    log(QString("Bracer: keyboard moved (tilt %1°, turn %2°, roll %3°)").arg(p.tilt, 0, 'f', 0).arg(p.turn, 0, 'f', 0).arg(p.roll, 0, 'f', 0));
+    if (changed) changed();
+  }
+  // Where a keyboard at `world` near this arm would go here, rounded as placeKeyboard does, as a
+  // pose in the room; `turns` gets its tilt, turn and roll.
+  vr::HmdMatrix34_t keyboardSnap(const vr::HmdMatrix34_t &world, float step, std::array<float, 3> &turns) const {
+    const KeyboardPlace p = snappedPlace(world, step);
+    turns = {p.tilt, p.turn, p.roll};
+    return compose(lastWrist, armKeyboardAt(panelFrame(), p));
   }
   // Where a monitor can dock on this arm, in the hand's space, for the PC's Monitors helper
   // (`bracers` in its controls): standing at the panel's place (`base`: the point is the middle of
@@ -763,6 +772,15 @@ class WristMenu {
     return fromAxes(x, y, z, foot + y * (settings.keyboardWidth * keyboardAspect / 2));
   }
   // The keyboard's place on the arm for a pose `local` to the hand, within its limits.
+  KeyboardPlace snappedPlace(const vr::HmdMatrix34_t &world, float step) const {
+    KeyboardPlace p = keyboardPlace(compose(invertRigid(lastWrist), world));
+    if (step <= 0) return p;
+    const auto round = [](float v, float by) { return std::round(v / by) * by; };
+    p.tilt = wrapDegrees(round(p.tilt, step)); p.turn = std::clamp(round(p.turn, step), -90.0f, 90.0f);
+    p.roll = wrapDegrees(round(p.roll, step));
+    p.x = round(p.x, 0.005f); p.y = round(p.y, 0.005f); p.z = round(p.z, 0.005f);
+    return p;
+  }
   KeyboardPlace keyboardPlace(const vr::HmdMatrix34_t &local) const {
     const Frame f = panelFrame();
     const V3 y = column(local, 1);
