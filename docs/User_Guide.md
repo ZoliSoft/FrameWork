@@ -301,7 +301,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Cooling** | Fan readings and fan profiles. |
 | **Diagnostics** | Temperatures, load, fan readings, performance, network and conflicts in one place. |
 | **Devices** | Your controllers, trackers and Bluetooth devices. |
-| **Controls** | What the aux button, controller knocks and headset taps do, and where the keyboard opens. |
+| **Controls** | What the aux button, controller knocks and headset taps do. |
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
 | **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
 | **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |

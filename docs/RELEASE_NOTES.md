@@ -1,4 +1,4 @@
-# FrameWork v1.1.3-beta.18 (beta) · Dashboard sizing and module polish
+# FrameWork v1.1.3-beta.19 (beta) · Dashboard sizing and module polish
 
 - Dashboard cards now resize vertically in 8-pixel steps and keep enough space for their contents. Diagnostics uses shorter labels, and Devices gives each entry its own bordered row and names controllers by hand. Existing layouts keep their sizes.
 - Apps has a Quick Access heading in the PC App. Cooling shows when Steam defaults are active, and the Bluetooth switch sits on the right of its own card.
@@ -6,6 +6,10 @@
 - The keyboard resize grip leaves the corner keys clickable and keeps the keyboard at its current scale when a resize begins.
 - The PC App skips redundant refreshes that caused mouse stutter. The Dashboard's connection dots and the Capture readiness dot in Settings → General follow your theme.
 - Files uses rounded corners and displays paths under the PC user's home folder with `~/` on Linux and Windows. Controls, Startup, Systems and Settings use the updated labels and button placement.
+
+# FrameWork v1.1.3-beta.18 (beta, superseded) · Dashboard and Modules
+
+Beta.19 includes these changes and updates the remaining Keyboard references in the PC App and User Guide.
 
 # FrameWork v1.1.3-beta.17 (beta) · Steam's keyboard handle, with a resize grip
 

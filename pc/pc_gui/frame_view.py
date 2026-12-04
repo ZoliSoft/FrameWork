@@ -26,8 +26,8 @@ class FrameViewMixin:
                     'cooling': ('Cooling', 'Fan and performance profiles'),
                     'diagnostics': ('Diagnostics', 'Temperatures, load, network and incidents'),
                     'devices': ('Devices', 'Controllers, trackers and Bluetooth'),
-                    'controls': ('Controls', 'The aux button, knocks and taps, and the keyboard'),
-                    'customization': ('Customization', 'Themes, the keyboard’s look, the room and startup'),
+                    'controls': ('Controls', 'Aux button, controller knocks and headset taps'),
+                    'customization': ('Customization', 'Themes, keyboard settings, the room and startup'),
                     'capture': ('Capture', 'Recording what you see, and screenshots')}
 
     def _modules_page(self):
