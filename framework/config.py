@@ -189,6 +189,8 @@ def validate(data):
         raise ValueError('Invalid panel side')
     if 'module_order' in dock:validate_module_order(dock['module_order'])
     if 'bracer_rail_order' in dock:validate_bracer_rail_order(dock['bracer_rail_order'])
+    if dock.get('primary_bracer', 'left') not in ('left', 'right'):
+        raise ValueError('Choose the Left or Right Bracer as primary')
     for key in ('dock_gap', 'bar_gap'):  # centimetres between the window and the panel / the bar above
         gap = dock.get(key, 3.0)
         if type(gap) not in (int, float) or not 0 <= gap <= 15:

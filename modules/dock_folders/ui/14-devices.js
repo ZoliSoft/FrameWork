@@ -83,18 +83,12 @@
         node('p', status.error || "Steam's Bluetooth service is not running.", 'fw-muted'));
       return;
     }
-    // One header row: the Bluetooth switch on the left, search on the right.
     const power = switchInput(status.enabled, 'Bluetooth');
     power.addEventListener('change', () => { power.disabled = true; deviceRequest('set_bluetooth', {enabled:power.checked}); });
-    const header = append(node('div', null, 'fw-device-header'),
-      append(node('label', null, 'fw-switch-label'), power, node('span', 'Bluetooth')), node('span', null, 'fw-spacer'));
-    if (status.enabled) {
-      const search = iconAction('search', status.scanning ? 'Stop searching' : 'Search for devices',
-        () => deviceRequest('devices_scan', {enabled:!status.scanning}), status.scanning ? 'fw-searching' : '');
-      search.setAttribute('aria-pressed', status.scanning ? 'true' : 'false');
-      header.appendChild(search);
-    }
-    content.appendChild(header);
+    const search = status.enabled ? iconAction('search', status.scanning ? 'Stop searching' : 'Search for devices',
+      () => deviceRequest('devices_scan', {enabled:!status.scanning}), status.scanning ? 'fw-searching' : '') : null;
+    search?.setAttribute('aria-pressed', String(status.scanning === true));
+    group('', () => setting('Bluetooth', [search, power]));
     vrSection();
     if (!status.enabled) return;
     if (status.scanning) {

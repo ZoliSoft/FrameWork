@@ -448,16 +448,16 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
-  // The keyboard is part of Controls now (Controls → Keyboard), not a Bracer's Fit or a System.
+  // Keyboard settings live together in Customization.
   assert.ok(!byLabel('Across')&&!find(panel,e=>e.tag==='button'&&e.textContent==='Reset Keyboard Place'),'no keyboard in Bracer Fit');
   openTab(panel,'manage:systems');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwTab==='systems:keyboard'),'no Systems → Keyboard');
   // Use FrameWork Keyboard first: off, the rest is hidden.
-  window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:keyboard');await flush();
+  window.FrameWorkUI.openPage('customization');await flush();await flush();openTab(panel,'customization:keyboard');await flush();
   assert.ok(byLabel('Use FrameWork Keyboard'),'which keyboard comes first');
   assert.ok(!byLabel('Across')&&!byLabel('Keep Keyboard Open'),'off: nothing else');
   state.config.modules.customization={enabled:false,keyboard:{takeover:true,layout:'75',bracer_layout:''}};
-  window.FrameWorkUI.receive(0,{ok:true,value:state});window.FrameWorkUI.openPage('controls');await flush();await flush();
+  window.FrameWorkUI.receive(0,{ok:true,value:state});window.FrameWorkUI.openPage('customization');await flush();await flush();
   // Steam places every keyboard (its own handle moves it): no Bracer places and no Move; a size.
   assert.ok(!byLabel('Across')&&!find(panel,e=>e.textContent==='In the Room'),'no Bracer keyboard places');
   assert.ok(!find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard'),'no Move');
@@ -495,6 +495,7 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
       const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
     }
     if(r.action==='set_bracer_rail_order')state.config.modules.dock_folders.bracer_rail_order=r.arg.order;
+    if(r.action==='set_primary_bracer')state.config.modules.dock_folders.primary_bracer=r.arg.hand;
     // FrameWork's icon, as the service reads native/framework.svg (framework/app_icon.py).
     const icon=['svg',{viewBox:'0 0 64 64'},[['path',{d:'M8 8H56V56H8Z',fill:'#30b9ff'},[]]]];
     queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:r.action==='framework_icon'?icon:state}));
@@ -613,6 +614,17 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(mirrored.bracer,'secondary');assert.equal(mirrored.side,-.06);assert.equal(mirrored.roll,40);
   assert.equal(mirrored.handleFace,6,'rail 2 on one arm is rail 6 on the other');
   assert.ok(!('rail' in mirrored)&&!('placements' in mirrored),'buttons stay as they are');
+  assert.equal(byLabel('Left Bracer is the primary bracer').getAttribute('aria-pressed'),'true');
+  const star=byLabel('Make Right Bracer the primary bracer');
+  assert.equal(star.parentNode.children[2],byLabel('Enable the Right Bracer'),'the star sits before its switch');
+  star.fire('click');await flush();await flush();
+  assert.equal(byLabel('Right Bracer is the primary bracer').getAttribute('aria-pressed'),'true');
+  assert.equal(byLabel('Edit the Left Bracer').getAttribute('aria-pressed'),'true','the star changes the mirror source');
+  state.panel_state.wristSecondary.side=-.1;
+  window.FrameWorkUI.receiveState(state,true);
+  find(panel,e=>e.tag==='button'&&e.textContent==='Copy Primary to Secondary').fire('click');await flush();await flush();
+  const reverse=calls.findLast(call=>call.action==='panel_action').arg;
+  assert.equal(reverse.bracer,'primary');assert.equal(reverse.side,-.1);assert.equal(reverse.handleFace,2);
   // Rail order: Top first, then round by the inside; with the Bracer unlocked a rail's name moves.
   openTab(panel,'bracer-primary:buttons');await flush();
   const railRows=()=>descendants(byLabel('Bracer layout')).filter(e=>e.className.split(' ').includes('fw-cuff-rail'));
@@ -635,6 +647,12 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   const sent=calls.filter(r=>r.action==='set_bracer_rail_order').length;
   railRows()[1].fire('keydown',{altKey:true,key:'ArrowUp'});await flush();
   assert.equal(calls.filter(r=>r.action==='set_bracer_rail_order').length,sent);
+  window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();
+  assert.equal(byLabel('Edit the Left Bracer').getAttribute('aria-pressed'),'true','the enabled left arm opens first');
+  state.panel_state.wrist.on=false;
+  window.FrameWorkUI.receiveState(state);
+  window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();
+  assert.equal(byLabel('Edit the Right Bracer').getAttribute('aria-pressed'),'true','the enabled right arm opens when left is off');
   window.FrameWorkUI.dispose();
 });
 

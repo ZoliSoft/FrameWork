@@ -373,13 +373,10 @@
       screensRemoveArmed=key;screensRemoveTimer=setTimeout(()=>{screensRemoveArmed=null;renderSoon();},4000);render();
     },disabled,armed);
   }
-  function primaryStar(primary,name,choose,disabled=false){
-    const star=iconAction('star',primary?name+' is the primary monitor':'Make '+name+' the primary monitor',()=>{if(!primary)choose();},
-      'fw-state fw-monitor-star'+(primary?' fw-on':''));
-    star.setAttribute('aria-pressed',String(primary));star.disabled=!!disabled;
-    return star;
-  }
   function renderScreens() {
+    const live=screensStatus?.status||{},connected=!!live.connected,closed=!connected;
+    if(screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled()))
+      statusBanner('off','SteamVR is closed','Changes here apply when SteamVR next starts.');
     if (desktopControls) {
       renderMonitorSetup();
       shareMonitors();
@@ -387,7 +384,7 @@
     } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
-    const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};
+    const conf=screensStatus.settings||{},features=live.features||{};
     const streaming=conf.enabled&&live.streaming!==false;
     const windows=live.platform==='windows';   // the helper's own system: Windows capture asks no approval
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
@@ -395,7 +392,6 @@
     // (screensctl.configure saves them), all but what needs the monitors in view. The PC's service
     // adds what the list shows then (screensctl.closed_workspace): the PC's own displays, the ones
     // left out, and the virtual monitors still to be made.
-    const connected=!!live.connected,closed=!connected;
     const away=closed?screensStatus.closed||{}:{};
     const kindOf=s=>current.get(s.id)?.kind||(String(s.source_id||'').startsWith('managed-virtual:')?'virtual':'physical');
     const monitors=(conf.screens||[]).filter(s=>closed||current.has(s.id));
@@ -407,10 +403,10 @@
       return saved?(kind==='virtual'?'Virtual Monitor ':'Monitor ')+(same.findIndex(s=>s.id===id)+1):'Unavailable monitor';
     };
     const sharingStopped=String(live.error||'').includes('permission revoked');
-    statusBanner(live.connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':live.connected?
-      monitors.length+' '+(monitors.length===1?'monitor':'monitors'):'SteamVR is closed',
+    if(connected || live.error)statusBanner(connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':
+      monitors.length+' '+(monitors.length===1?'monitor':'monitors'),
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
-        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
+        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
@@ -437,7 +433,7 @@
           closed&&physical&&s.source_id&&displays.length&&!d&&!windows?'not connected':'',(connected?current.get(s.id)?.visible:s.visible)===false?'hidden':''].filter(Boolean).join(' · ');
         monitorRow({name:label,detail,selected:s.id===screensSelected,
           select:()=>{if(screensSelected!==s.id){screensSelected=s.id;screensResolutionOpen=false;render();}},
-          controls:[canPrimary&&primaryStar(s.id===primaryId,label,()=>screenAction('primary',{screen:s.id}),screensBusy),
+          controls:[canPrimary&&primaryStar(s.id===primaryId,label,'monitor',()=>screenAction('primary',{screen:s.id}),screensBusy),
             canRemove&&removeButton(s.id,'Remove '+label,()=>screenAction('remove',{screen:s.id,value:true}),screensBusy)]});
       }
       // Virtual monitors asked for while SteamVR was closed: made when it starts.
@@ -452,15 +448,15 @@
         const note=removed?'Removed':!d.source?'Shown in VR when SteamVR starts':away.selection_pending?'Choose it in the sharing dialog when SteamVR starts':'Not shown in VR: use Choose Monitors';
         monitorRow({name:d.name,detail:[modeText(d.modes?.find(m=>m.id===d.mode)?.label)||`${d.pixels[0]} × ${d.pixels[1]}`,note].join(' · '),
           controls:[removed?action('Restore',()=>screenAction('restore',{value:d.source}),'fw-compact-action',screensBusy):
-            d.source&&primaryStar(false,d.name,()=>screenAction('primary',{value:d.source}),screensBusy)]});
+            d.source&&primaryStar(false,d.name,'monitor',()=>screenAction('primary',{value:d.source}),screensBusy)]});
       }
-      if(!monitors.length&&!waiting&&!others.length)block(node('p',closed?'No monitors yet. Add a virtual monitor, or start SteamVR on your PC to find its displays.':'No monitors are shown.','fw-muted'));
-      actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
-        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8),
-        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
-      const choosing=connected?live.selection_pending:away.selection_pending&&!windows;
-      if(choosing)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'You choose which displays to show in the PC’s sharing dialog when SteamVR next starts.','fw-muted'));
-      else if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
+      const add = iconAction('plus','Add Virtual Monitor',()=>screenAction('virtual_add'));
+      add.disabled = screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
+        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8;
+      const choose = action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy);
+      if(!monitors.length&&!waiting&&!others.length)setting('No Monitors Yet.',[add,choose]);
+      else actions(node('span',null,'fw-spacer'),add,choose);
+      if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
     },'',false);
     if(pending)statusBanner('warn',windows?'Adding the new monitor':'Approve the new monitor',
       windows?'Windows is adding a virtual monitor to your desktop.':'Confirm the sharing dialog on your PC.');

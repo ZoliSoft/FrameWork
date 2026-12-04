@@ -43,7 +43,7 @@ from .customization import (theme_catalog, theme_colors, passthrough_hue, movie_
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from .keyboard_theme import KeyboardTheme, keyboard_config
-from .framework_keyboard import FrameworkKeyboard, layout_catalog
+from .framework_keyboard import FrameworkKeyboard, KeyboardHandle, layout_catalog
 from .visor import BUTTONS as VISOR_BUTTONS, ChordDetector, pressed_buttons, visor_settings
 from .screen_docking import validate_snapshot as validate_screen_docking
 from .screen_docking import (validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target,
@@ -154,7 +154,9 @@ class FrameWork(*MIXINS):
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
         self.keyboard_theme = KeyboardTheme()
-        self.framework_keyboard = FrameworkKeyboard()
+        self.framework_keyboard = FrameworkKeyboard(on_corner=self.overlay.send)
+        self.keyboard_handle = KeyboardHandle()
+        self.keyboard_handle.base_width = ((self.overlay.load_placement() or {}).get('keyboard') or {}).get('steamWidth')
         self.update_system_theme()
         self.visor_chord = ChordDetector()
         self.visor_wake = asyncio.Event()
@@ -352,6 +354,7 @@ class FrameWork(*MIXINS):
         # FrameWork's own keyboard in place of Steam's (its own switch, Systems → Keyboard: no module
         # needed), in the keyboard theme's look.
         self.framework_keyboard.configure(conf, theme_colors(conf), True)
+        self.keyboard_handle.configure(bool(self.framework_keyboard.wanted), self.keyboard_handle.base_width)
 
     def theme_tint(self):
         """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""
@@ -576,6 +579,7 @@ class FrameWork(*MIXINS):
 
     async def controls_status(self, extra=None):
         return {'settings': self.controls_conf(), 'status': self.controls.public(),
+                'framework_keyboard': self.framework_keyboard.status(),
                 'replaced': await asyncio.to_thread(controls_settings.replaced_apps), **(extra or {})}
 
     async def controls_rpc(self, action, arg):
@@ -1318,6 +1322,7 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.framework_keyboard.watch(self.stop)))
+        tasks.append(asyncio.create_task(self.keyboard_handle.watch(self.stop)))
         tasks.append(asyncio.create_task(self.watch_visor()))
         tasks.append(asyncio.create_task(self.watch_visor_cards()))
         tasks.append(asyncio.create_task(self.screenshots.run(self.stop)))
@@ -1338,6 +1343,7 @@ class FrameWork(*MIXINS):
             await self.system_theme.restore()  # leave Steam with its own colors
             await self.keyboard_theme.restore()  # and its own keyboard
             await self.framework_keyboard.restore()
+            await self.keyboard_handle.restore()
             self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
 

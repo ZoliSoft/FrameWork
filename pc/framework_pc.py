@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.3-beta.17'
+VERSION = '1.1.3-beta.18'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()

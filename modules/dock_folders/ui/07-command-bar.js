@@ -354,22 +354,39 @@
       wrist:change=>base({...change,bracer:'secondary'})};
     return host;
   }
-  function selectBracer(which,notify=true) {
-    if(!['primary','secondary'].includes(which) || which===bracerSelection)return;
+  function setBracerSelection(which) {
+    if(!['primary','secondary'].includes(which) || which===bracerSelection)return false;
     bracerSelection=which;dropBracerStage();bracerContent=null;bracerLiveKey='';bracerModule='';bracerTarget=null;
     bracerEditButton='';bracerSlotOpen=null;bracerCommandForm=false;bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
+    return true;
+  }
+  function selectBracer(which,notify=true) {
+    if(!setBracerSelection(which))return;
     if(notify)window.frameworkSelectBracer?.(which);
     render();
   }
-  // The two Bracers by arm (the primary and secondary are always on different arms): which are
-  // on, and which one the settings below are for. Each arm's tile is pressed to edit that
-  // Bracer; its switch turns it on or off.
+  function bracersByHand(pair) {
+    const first = ['primary', pair?.wristSettings], second = ['secondary', pair?.secondaryWristSettings];
+    return first[1]?.hand === 'right' ? {left:second, right:first} : {left:first, right:second};
+  }
+  function primaryBracerHand(pair) {
+    return dock().primary_bracer || (pair?.wristSettings?.hand === 'right' ? 'right' : 'left');
+  }
+  function selectInitialBracer(pair) {
+    if (!bracerEntry || !pair?.wristSettings) return;
+    bracerEntry = false;
+    const {left, right} = bracersByHand(pair);
+    const enabled = ([, wrist]) => !!wrist && wrist.on !== false;
+    const [which] = !enabled(left) && enabled(right) ? right : left;
+    setBracerSelection(which);
+    if (desktopControls) window.frameworkSelectBracer?.(which);
+  }
+  // The arm tile opens its editor, the star sets the mirror source, and the switch enables it.
   function bracerArms() {
-    const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
-    const leftIs=primary?.hand==='right'?'secondary':'primary';
+    const pair=panelControls(false), arms=bracersByHand(pair), primary=primaryBracerHand(pair);
     const tiles=node('div',null,'fw-bracer-arms');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Enable Bracers');
     for(const [hand,name] of [['left','Left'],['right','Right']]){
-      const which=hand==='left'?leftIs:leftIs==='primary'?'secondary':'primary',wrist=which==='primary'?primary:secondary;
+      const [which,wrist]=arms[hand];
       const on=!!wrist&&wrist.on!==false,editing=which===bracerSelection;
       const tile=node('div',null,'fw-bracer-arm-tile'+(editing?' fw-selected':'')+(on?'':' fw-off'));
       const pick=action(null,()=>selectBracer(which),'fw-bracer-arm-pick',!wrist);
@@ -382,7 +399,8 @@
         pair.wrist({on:toggle.checked,...(which==='secondary'?{bracer:'secondary'}:{})});
         if(toggle.checked&&!editing)selectBracer(which);
       });
-      tiles.appendChild(append(tile,pick,toggle));
+      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),!wrist);
+      tiles.appendChild(append(tile,pick,star,toggle));
     }
     setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
   }

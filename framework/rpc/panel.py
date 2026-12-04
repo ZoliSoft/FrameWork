@@ -192,6 +192,13 @@ class PanelActions:
         order = validate_bracer_rail_order(arg.get('order'))
         self.store.mutate(lambda c: c['modules']['dock_folders'].update(bracer_rail_order=list(order)))
 
+    @rpc_action('set_primary_bracer', which=('main',), locked=True)
+    async def _rpc_set_primary_bracer(self, action, arg, which):
+        hand = arg.get('hand')
+        if hand not in ('left', 'right'):
+            raise ValueError('Choose the Left or Right Bracer as primary')
+        self.store.mutate(lambda c: c['modules']['dock_folders'].update(primary_bracer=hand))
+
     @rpc_action('set_panel_sides', which=('main',), locked=True)
     async def _rpc_set_panel_sides(self, action, arg, which):
         sides = {key: arg[key] for key in ('dock_side', 'nav_side') if key in arg}

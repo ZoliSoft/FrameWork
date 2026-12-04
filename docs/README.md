@@ -1,6 +1,6 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.17
+**Current branch** · v1.1.3-beta.18
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
@@ -10,7 +10,7 @@ I built FrameWork to make the things I use most on Steam Frame easier to get to 
 
 Press the **FrameWork Portal Button** in Steam’s bar to open the navigation rail. Pick a module to slide the Panel out, then tap its button again to fold it back. Grab the top to move the Panel, grab the corner to resize it, or dock it beside a supported window.
 
-**Apps** is where you build your own custom launcher. Use **+** to add an app or make a folder, and open the padlock beside it to drag tiles into place. Hold a tile to rename it, change its icon or remove it. Selecting an open app brings it forward, and programs from Steam’s launch menu can still be launched after you close them. Once your layout is how you want it, **Hide Original Icons** can tuck away the Steam bar icons you’ve already assigned.
+**Apps** is where you build your own custom launcher. In the PC App, **Quick Access** lists the apps you keep outside folders. Use **+** to add an app or make a folder, and open the padlock beside it to drag tiles into place. Hold a tile to rename it, change its icon or remove it. Selecting an open app brings it forward, and programs from Steam’s launch menu can still be launched after you close them. Once your layout is how you want it, **Hide Original Icons** can tuck away the Steam bar icons you’ve already assigned.
 
 The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notifications and streaming controls within reach. Pick the ones you use, then leave the Bar with the Panel or detach it and give it a spot of its own.
 
@@ -18,7 +18,7 @@ The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notificati
 
 ## Bracers and Visor
 
-**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Each Bracer's Keyboard button opens the keyboard on that arm (with a smaller layout there if you like) - drag any keyboard, Steam's included, onto either arm or anywhere in the room, at whatever angle - and you can pin it open until you put it away. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
+**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Each Bracer's **Keyboard** button opens or closes the keyboard. Use Steam's handle to move it in the room, and pin it open when you need it to stay available. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
 
 The **Visor** is for things you want in your field of view, like the clock, battery, controller levels or frame timing. Choose where each card sits and how visible it is. With eye tracking set up, use **Look** to show a card only when you look toward it - you can tune the area that triggers it, how long you need to look, and how long it stays. Hold the button chord you set in Visor settings when you want to point at and use the Visor itself.
 
@@ -28,8 +28,8 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 
 ## Customization options
 
-- **Customization** Pick a built-in theme like Classic, Ember or HEV, or edit your own. The theme can carry over to Steam’s own menus, the SteamVR keyboard and the passthrough tint, and you can set custom startup videos or a splash image - likely more to come.
-- **FrameWork Keyboard** I swapped Steam’s VR keyboard for my own. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
+- **Customization** Select a built-in theme like Classic, Ember or HEV to apply it immediately. Use **+** to add your own or the pencil to edit the selected theme. The theme can carry over to Steam’s own menus, the SteamVR keyboard and the passthrough tint, and you can set custom startup videos or a splash image - likely more to come.
+- **FrameWork Keyboard** Turn on **Use FrameWork Keyboard** under **Customization → Keyboard**. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
 - **Capture** Record what you see in the headset, with the Frame’s sound and your mic if you want it, from the Capture module, the Command Bar or a Bracer button. **Block Passthrough while Recording** keeps your room out of it, and finished recordings can copy over to your PC. Screenshots have their own tab, and each part has its own switch.
 - **Controls** Map presses of the aux button, controller knocks and headset taps to actions. Calibrate knocks in the module before using them, and add your own commands for anything that isn't built in.
 - **Devices** Lets you check device connections and manage Bluetooth devices.
@@ -42,7 +42,7 @@ Turn the modules you want on or off in **Settings → Systems → Panel** in the
 
 ## The PC App and Monitors
 
-The optional **PC App** gives you a bigger view of your setup. **Systems** puts the Panel, Bar, Bracers, Visor, Keyboard and Monitors settings next to a live **VR Preview** of what the headset shows, so you can set things up from your desk. **Modules** has every module's page from the headset, so I can set up folders, fan profiles, Controls, Customization and Capture from my desk, even with the Frame away. The **Dashboard** shows your Frame’s connection and battery, and you can add widgets that put the everyday stuff in one place - switch themes, flip Controls and Capture on or off, start a recording, change the fan profile, or move files between your PC and the Frame. The app keeps your last theme and settings when the Frame is away, and changes you make offline go through once it reconnects.
+The optional **PC App** gives you a bigger view of your setup. **Systems** puts the Panel, Bar, Bracers, Visor and Monitors settings next to a live **VR Preview** of what the headset shows, so you can set things up from your desk. **Modules** has every module's page from the headset, so I can set up folders, fan profiles, Controls, Customization and Capture from my desk, even with the Frame away. The **Dashboard** shows your Frame’s connection and battery, and you can add widgets that put the everyday stuff in one place - switch themes, flip Controls and Capture on or off, start a recording, change the fan profile, or move files between your PC and the Frame. Resize Dashboard cards from their lower corners to fit the space you need. The app keeps your last theme and settings when the Frame is away, and changes you make offline go through once it reconnects.
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later, and FrameWork checks each file with SHA-256 before replacing anything. **Pull Logs** collects the PC and Frame logs into one ZIP if something goes wrong, and **Back Up Configuration** under **Settings → PC App** saves a copy of your whole setup.
 

@@ -370,23 +370,22 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   // Fit: the body, its place, the handle and the saved position on one page.
   openTab(panel, 'bracer-primary:fit');
   for (const label of ['Overall Scale', 'Along the Arm', 'Handle Rail: choose a rail', 'Handle Along Arm']) assert.ok(byLabel(label), label);
-  // Default Location: set from where things are now; returned to after a stray move.
+  // Default Location saves the current fit with the shared save button.
   const button = text => find(panel, el => el.tag === 'button' && el.textContent === text);
   native.wristSettings = {...native.wristSettings, roll:70, panelY:0.03};
   window.handlers['fw-panel-state'](); await flush();
-  assert.ok(button('Return to Default Location').disabled, 'nothing to return to yet');
-  button('Set Default Location').fire('click');
+  assert.equal(button('Return to Default Location'), undefined);
+  byLabel('Save Default Location').fire('click');
   let change = calls.at(-1)[1];
   assert.equal(change.homes.inner.roll, 70);
   native.wristSettings = {...native.wristSettings, homes:change.homes};
   window.handlers['fw-panel-state'](); await flush();
-  assert.ok(button('Set Default Location').disabled && button('Return to Default Location').disabled);
+  assert.ok(byLabel('Save Default Location').disabled);
   assert.match(panel.textContent, /Everything is at its Default Location/);
   native.wristSettings = {...native.wristSettings, roll:10, panelY:0.2};
   window.handlers['fw-panel-state'](); await flush();
-  button('Return to Default Location').fire('click');
-  change = calls.at(-1)[1];
-  assert.equal(change.roll, 70); assert.equal(change.panelY, 0.03);
+  assert.equal(byLabel('Save Default Location').disabled, false);
+  assert.equal(byLabel('Handle Rail: choose a rail').parentNode.children[0].textContent, 'Reset Handle');
   // Reset Bracer asks first, then restores the starting place and sizes.
   const sent = calls.length;
   button('Reset Bracer').fire('click'); await flush();

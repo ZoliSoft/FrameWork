@@ -293,6 +293,14 @@
   function saveButton(label, click, disabled = false) {
     const btn = iconAction('save', label, click, 'fw-icon-save'); btn.disabled = !!disabled; return btn;
   }
+  function primaryStar(primary, name, kind, choose, disabled = false) {
+    const label = primary ? name + ' is the primary ' + kind : 'Make ' + name + ' the primary ' + kind;
+    const star = iconAction('star', label, () => { if (!primary) choose(); },
+      'fw-state fw-primary-star' + (primary ? ' fw-on' : ''));
+    star.setAttribute('aria-pressed', String(primary));
+    star.disabled = !!disabled;
+    return star;
+  }
   function eyeButton(label, click, disabled = false) {
     const btn = iconAction('eye', label, click, 'fw-icon-eye'); btn.disabled = !!disabled; return btn;
   }
@@ -353,7 +361,7 @@
     }, 'fw-card-head', false, 'tab');
     head.setAttribute('aria-expanded', String(open));
     head.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title);
-    append(head, node('span', title, 'fw-card-title'), glyph(open ? 'chevron_up' : 'chevron_down'));
+    append(head, chevron(open, 'fw-chevron-side'), node('span', title, 'fw-card-title'));
     box.appendChild(head);
     if (open) {
       const body = node('div', null, 'fw-card-body'), outer = content;
@@ -383,11 +391,12 @@
   try { Object.assign(pageTabs, JSON.parse(localStorage.getItem('framework-tabs') || '{}')); }
   catch (_) { /* storage is optional */ }
   function showTab(pageId, id) {
+    if ((pageId === 'manage' || pageId === 'systems') && pageTabs[pageId] !== id) bracerEntry = true;
     pageTabs[pageId] = id;
     try { localStorage.setItem('framework-tabs', JSON.stringify(pageTabs)); } catch (_) {}
   }
   // The tab bar across the top of a page: `tabs` is [[id, label, attention]]. Returns the tab shown.
-  function subnav(pageId, label, tabs) {
+  function subnav(pageId, label, tabs, onChange) {
     const current = tabs.some(([id]) => id === pageTabs[pageId]) ? pageTabs[pageId] : tabs[0][0];
     // Six or more tabs: smaller text, each tab as wide as its name, so the names still fit.
     const bar = node('div', null, 'fw-subnav' + (tabs.length > 5 ? ' fw-subnav-dense' : ''));
@@ -395,7 +404,7 @@
     for (const [id, text, attention] of tabs) {
       const tab = action(text, () => {
         if (id === current) return;
-        showTab(pageId, id); renderedPage = ''; error = ''; render();
+        showTab(pageId, id); renderedPage = ''; error = ''; render(); onChange?.();
       }, attention ? 'fw-attention' : '', false, 'tab');
       tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(id === current));
       tab.dataset.fwTab = pageId + ':' + id;
@@ -448,20 +457,32 @@
     const name = node('span', options.icon ? null : label, 'fw-set-label' + (options.icon ? ' fw-set-iconic' : ''));
     if (options.icon) append(name, glyph(options.icon), node('span', label, 'fw-set-name'));
     const text = append(node('span', null, 'fw-set-text'), name);
-    if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
+    if (hint) text.appendChild(typeof hint === 'string' ? node('span', hint, 'fw-set-hint') : hint);
     if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
     row.appendChild(text);
     if (list.length) row.appendChild(append(node('span', null, 'fw-set-control'), ...list));
     if (options.group) { row.setAttribute('role', 'group'); row.setAttribute('aria-label', options.group); }
     return content.appendChild(row);
   }
+  function settingDisclosure(row, label, open, toggle) {
+    const text = row.children[0];
+    const button = action(null, toggle, 'fw-fold' + (open ? ' fw-open' : ''));
+    button.appendChild(chevron(open, 'fw-chevron-side'));
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(open));
+    text.classList.add('fw-fold-text');
+    text.addEventListener('click', toggle);
+    row.insertBefore(button, text);
+  }
   // A setting that is on or off: the usual slider switch at the row's right.
   const switchChanges = new Map();
-  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = ''} = {}) {
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = '', indicator = false} = {}) {
     const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
     const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
     const status = node('span', '', 'fw-switch-progress');
+    const dot = indicator ? node('span', null, 'fw-module-dot') : null;
+    dot?.setAttribute('aria-hidden', 'true');
     status.setAttribute('role', 'status');
     const paint = change => {
       // Settling: the change went through but this drawing still has the old setting (its new
@@ -473,6 +494,7 @@
       }
       const busy = change?.pending === true || change?.settling === true;
       toggle.checked = busy ? change.enabled : !!checked;
+      dot?.classList.toggle('fw-on', toggle.checked);
       toggle.disabled = change?.pending === true || disabled;
       toggle.setAttribute('aria-checked', String(toggle.checked));
       toggle.setAttribute('aria-busy', String(busy));
@@ -530,7 +552,13 @@
         }
       }
     });
-    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row', icon});
+    const row = setting(label, [status, toggle], hint, {label:true, locked,
+      cls:dot ? 'fw-switch-row fw-module-toggle' : 'fw-switch-row', icon});
+    if (dot) {
+      const title = row.children[0].children[0];
+      title.classList.add('fw-set-iconic');
+      title.replaceChildren(dot, node('span', label));
+    }
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].

@@ -17,8 +17,9 @@
   function stopDeviceScan() {
     if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
   }
-  function leavePage() { if (page === 'devices') stopDeviceScan(); themePreview = ''; themeDraft = null;
-    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+  function leavePage() { if (page === 'devices') stopDeviceScan(); themeDraft = null;
+    bracerEntry = true;
+    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     moviePreviewId = ''; movieRemoveConfirm = ''; forgetConfirm = null; stopGameConfirm = '';
     controlsOpen = ''; controlsConfirm = ''; controlsNotice = '';
     if (page === 'cooling') { stopCoolingEdit(); coolingDraft = null; coolingPickerOpen = false; } }
@@ -85,7 +86,6 @@
       if (page === 'devices' && !devicesEnabled()) page = firstPage();
       if (page === 'controls' && !controlsEnabled()) page = firstPage();
       if (page === 'screens' && !screensEnabled()) page = firstPage();
-      if (page === 'customization' && !customizationEnabled()) page = firstPage();
       if (page === 'capture' && !captureEnabled()) page = firstPage();
     }
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
@@ -100,8 +100,10 @@
       if (page === 'capture' && !controlsStatus) refreshControls();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
+      if (keyboardShown() && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
-      if (page === 'customization' && !customizationStatus) refreshCustomization();
+      if (page === 'customization' && ((startupShown() && !customizationStatus) ||
+          (pageTabs.customization === 'room' && !appearance))) refreshCustomization();
     } else {
       // Hidden, the theme's colours are still kept current: the Bracer button and the arm's
       // buttons take theirs from this page.
@@ -143,10 +145,11 @@
   }
   function hide() {
     onPointerCancel();
+    bracerEntry = true;
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = ''; folderEditName = '';
     removeFolderId = ''; exitConfirm = false; wristResetConfirm = false; repairConfirm = false; backupConfirm = false; backupNote = '';
-    themePreview = ''; themeDraft = null; themeDeleteConfirm = '';
-    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+    themeDraft = null; themeDeleteConfirm = '';
+    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     movieRemoveConfirm = ''; renderHeld = false; renderPending = false;
     stopDeviceScan(); forgetConfirm = null;
     render(); call('menu_state', {open:false});

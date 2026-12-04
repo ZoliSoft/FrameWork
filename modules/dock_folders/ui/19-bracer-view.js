@@ -8,7 +8,7 @@
     if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
     if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
-      openPage('manage'); desktopPanelSetup = view; render(); return;
+      openPage('manage', view); return;
     }
     desktopPanelSetup = false;
     // The PC app clears its header's lock on each switch: told again, even when nothing changed.
@@ -237,6 +237,7 @@
   }
   function renderBracer() {
     if(window.FrameWorkDesktop && !snapshot){statusBanner('off','Waiting for Frame settings','The Bracer controls will appear when the Frame responds.');return;}
+    selectInitialBracer(panelControls(false));
     const host = panelControls();
     if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
     if (!host?.wristSettings || typeof host.wrist !== 'function') {

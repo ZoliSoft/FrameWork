@@ -245,7 +245,7 @@ class PcGuiTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication, QPushButton
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         app = QApplication.instance() or QApplication([])
-        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={},
+        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={}, overview_board=Mock(isVisible=lambda: True),
                                _remove_widget_button=lambda _name: QPushButton("Remove"),
                                _widget_rpc=Mock(), _choose_fan_profile=lambda *_args: None,
                                refresh_dashboard_widgets=Mock(), refresh_all=Mock(), remove_dashboard_widget=Mock())
@@ -303,7 +303,7 @@ class PcGuiTests(unittest.TestCase):
                 self.assertNotIn('#30b9ff', art.lower(), 'drawn in the theme\'s colours')
                 self.assertIn('#123456', art)
         rpc = Mock()
-        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={}, _frame_online=True,
+        fake = SimpleNamespace(fixed_cards={}, dashboard_widget_cards={}, overview_board=Mock(isVisible=lambda: True), _frame_online=True,
                                _remove_widget_button=lambda _name: QPushButton('Remove'), _frame_rpc=rpc,
                                message=Mock(), refresh_dashboard_widgets=Mock(), refresh_all=Mock(),
                                remove_dashboard_widget=Mock(), dashboard_requests=0, dashboard_seen=0,
@@ -339,11 +339,24 @@ class PcGuiTests(unittest.TestCase):
             'capture': {'recording': True, 'stopping': False, 'seconds': 65, 'last': 'old.mp4', 'error': ''},
             'cooling': {'pwm': 74, 'pwm_max': 98, 'rpm_estimate': 3000, 'hottest': {'celsius': 41.2}},
             'devices': {'available': True, 'enabled': True, 'list': [
-                {'name': 'Steam Frame Controller', 'kind': 'vr_controller', 'connected': True, 'battery': 38,
-                 'charging': False}, {'name': 'Headphones', 'kind': 'audio', 'connected': False, 'battery': None}]}}
+                {'name': 'Steam Frame Controller', 'kind': 'vr_controller', 'side': 'left', 'connected': True, 'battery': 38,
+                 'charging': False}, {'name': 'Steam Frame Controller', 'kind': 'vr_controller', 'side': 'right',
+                                      'connected': True, 'battery': 57}, {'name': 'Headphones', 'kind': 'audio', 'connected': False, 'battery': None}]}}
         fake.colors, fake.theme_name, fake._battery = {}, 'Classic', None
-        with patch.object(QApplication.clipboard(), 'text', return_value='word ' * 200):
+        with patch.object(QApplication.clipboard(), 'text', return_value='word ' * 200) as read:
+            clip = cards['clipboard']
             Window._update_dashboard_widgets(fake)
+            read.assert_not_called()
+            clip.show()
+            for _ in range(3):
+                Window._update_dashboard_widgets(fake)
+            read.assert_called_once()
+            clip.hide()
+            QApplication.clipboard().dataChanged.emit()
+            read.assert_called_once()
+            clip.show()
+            self.assertEqual(read.call_count, 2)
+            clip.hide()
         custom = cards['customization']
         self.assertEqual(custom.theme_picker.currentData(), 'ember')
         self.assertTrue(custom.switches['takeover'].isChecked() and custom.switches['system_wide'].isChecked())
@@ -361,8 +374,12 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual(cooling.performance_picker.currentData(), 'battery_saver')
         self.assertEqual(cooling.profile_picker.currentData(), 'quiet')
         devices = cards['devices']
-        texts = [devices.device_grid.itemAt(i).widget().text() for i in range(devices.device_grid.count())]
-        self.assertEqual(texts, ['Steam Frame Controller', 'Connected', '38%', 'Headphones', 'Not connected', ''])
+        entries = [devices.device_list.itemAt(i).widget() for i in range(devices.device_list.count())]
+        self.assertTrue(all(entry.objectName() == 'dashboardDevice' for entry in entries))
+        texts = [entry.layout().itemAt(i).widget().text() for entry in entries
+                 for i in range(entry.layout().count())]
+        self.assertEqual(texts, ['Left Controller', 'Connected', '38%', 'Right Controller', 'Connected', '57%',
+                                 'Headphones', 'Not connected'])
         clip = cards['clipboard']
         self.assertTrue(clip.preview.wordWrap() and clip.preview.text().endswith('…'))
         # A clicked switch holds its place: an older reading can't flip it back, a newer one decides.
@@ -410,14 +427,13 @@ class PcGuiTests(unittest.TestCase):
 
     def test_card_can_land_on_any_side_with_a_landing_box(self):
         from PySide6.QtCore import QPoint
-        saved = {'source': [0, 0, 4, 5], 'target': [4, 5, 4, 5]}
-        for side, cell, expected in (('left', (0, 5), [0, 5, 4, 5]), ('right', (8, 5), [8, 5, 4, 5]),
-                                     ('above', (4, 0), [4, 0, 4, 5]), ('below', (4, 10), [4, 10, 4, 5])):
+        saved = {'source': [0, 0, 4, 35], 'target': [4, 35, 4, 35]}
+        for side, cell in (('left', (0, 35)), ('right', (8, 35)), ('above', (4, 0)), ('below', (4, 70))):
             with self.subTest(side=side):
                 board, (source, target) = self._board(('Source', 'Target'), saved)
                 # Hold the card away from the target first so the target rises to the top.
                 unit = (board.width() + 16) / 12
-                board.drag_preview(source, board.mapToGlobal(QPoint(round(cell[0] * unit), cell[1] * 56)), QPoint(0, 0))
+                board.drag_preview(source, board.mapToGlobal(QPoint(round(cell[0] * unit), cell[1] * 8)), QPoint(0, 0))
                 self.assertTrue(board.marker.isVisible())
                 landing = board.pending[source]
                 self.assertEqual((board.marker.x(), board.marker.y(), board.marker.width(), board.marker.height()),
@@ -430,7 +446,7 @@ class PcGuiTests(unittest.TestCase):
                             'right': source.geometry().left() > target.geometry().right(),
                             'above': source.geometry().bottom() < target.geometry().top(),
                             'below': source.geometry().top() > target.geometry().bottom()}[side]
-                self.assertTrue(relation, (side, expected, board.rects[source], board.rects[target]))
+                self.assertTrue(relation, (side, board.rects[source], board.rects[target]))
                 board.close()
 
     def test_card_resizes_to_the_full_board_width_and_layout_round_trips(self):
@@ -445,6 +461,24 @@ class PcGuiTests(unittest.TestCase):
         again, (first, second) = self._board(('One', 'Two'), saved)
         self.assertEqual(again.grid(), saved)
         again.close()
+
+    def test_card_height_steps_preserve_wrapped_content(self):
+        from PySide6.QtWidgets import QApplication, QLabel
+        board, (item,) = self._board(('Diagnostics',))
+        reading = QLabel('A long reading that needs to wrap on compact cards. ' * 5)
+        reading.setWordWrap(True)
+        item.column.insertWidget(0, reading)
+        QApplication.processEvents()
+        board.resize_preview(item, 220, 1)
+        board.commit(item)
+        QApplication.processEvents()
+        self.assertEqual(item.heading.text(), 'Diagnostics')
+        self.assertGreaterEqual(reading.height(), reading.heightForWidth(reading.width()))
+        height = item.height()
+        board.resize_preview(item, item.width(), height + 8)
+        board.commit(item)
+        self.assertEqual(item.height(), height + 8)
+        board.close()
 
     def test_card_grip_sits_on_the_top_edge_and_content_stays_at_the_top(self):
         from PySide6.QtWidgets import QPushButton
@@ -470,13 +504,29 @@ class PcGuiTests(unittest.TestCase):
         self.assertEqual(fake.pc_browse, '/')  # up as far as the top, no further
         with tempfile.TemporaryDirectory() as root:
             refreshed = []
-            fake = SimpleNamespace(pc_browse='/tmp', pc_folder_edit=SimpleNamespace(text=lambda: root),
+            fake = SimpleNamespace(pc_browse='/tmp', pc_folder_edit=SimpleNamespace(text=lambda: root, setText=lambda _: None),
                                    message=SimpleNamespace(setText=self.fail),
                                    _refresh_pc_files=lambda: refreshed.append(True),
                                    save_pc_folder=lambda: self.fail('Browsing must not change the transfer default'))
             Window.go_pc_folder(fake)
             self.assertEqual(fake.pc_browse, str(Path(root).resolve()))
             self.assertEqual(refreshed, [True])
+
+    def test_pc_paths_display_relative_to_the_local_home(self):
+        from pathlib import PurePosixPath, PureWindowsPath
+        from pc_gui.common import pc_display
+        from desktop_utilities import validate_pc_folder
+        linux = PurePosixPath('/home/me')
+        windows = PureWindowsPath(r'C:\Users\User')
+        self.assertEqual(pc_display('/home/me', linux), '~')
+        self.assertEqual(pc_display('/home/me/Documents/FrameWork', linux), '~/Documents/FrameWork')
+        self.assertEqual(pc_display('/home/me-other/Documents/FrameWork', linux),
+                         '/home/me-other/Documents/FrameWork')
+        self.assertEqual(pc_display(r'c:\users\USER\Documents\FrameWork', windows), '~/Documents/FrameWork')
+        self.assertEqual(pc_display(r'~\Documents\FrameWork', windows), '~/Documents/FrameWork')
+        self.assertEqual(pc_display(r'D:\Documents\FrameWork', windows), r'D:\Documents\FrameWork')
+        path = pc_display(r'C:\Users\User\Documents\FrameWork\Transfer', windows)
+        self.assertEqual(validate_pc_folder(path), '~/Documents/FrameWork/Transfer')
 
     def test_home_opens_each_sides_framework_folder(self):
         with tempfile.TemporaryDirectory() as root:
@@ -1252,8 +1302,10 @@ class PcGuiTests(unittest.TestCase):
                                         'collapsed_cards': {'overview': {'frame_connection': True}}}))
             saved = read_settings(path)
             self.assertEqual(saved['dashboard_widgets'], ['connections', 'cooling', 'desktop_capture'])
-            self.assertEqual(saved['card_grid']['overview'], {'desktop_capture': [0, 4, 2, 3], 'cooling': [2, 0, 2, 3]})
+            self.assertEqual(saved['card_grid']['overview'], {'desktop_capture': [0, 28, 2, 21], 'cooling': [2, 0, 2, 21]})
             self.assertEqual(saved['collapsed_cards']['overview'], {'connections': True})
+            path.write_text(json.dumps({'card_grid_pitch': 8, 'card_grid': saved['card_grid']}))
+            self.assertEqual(read_settings(path)['card_grid'], saved['card_grid'])
             path.write_text(json.dumps({'dashboard_version': 2, 'dashboard_widgets': ['connections', 'frame_connection',
                                                                                        'desktop_capture', 'tweaks']}))
             self.assertEqual(read_settings(path)['dashboard_widgets'], ['connections', 'desktop_capture'])

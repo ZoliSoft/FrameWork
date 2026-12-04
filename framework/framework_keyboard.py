@@ -23,7 +23,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .cdp import STEAM_PORT, pages
+from .cdp import STEAM_PORT, STEAMVR_PORT, pages
 from .keyboard_theme import keyboard_pages, keyboard_settings, resolved_colors
 from .system_theme import SystemTheme
 
@@ -67,10 +67,12 @@ class FrameworkKeyboard(SystemTheme):
     PORTS = (STEAM_PORT,)
     NAME = 'FrameWork keyboard'
 
-    def __init__(self, source=SOURCE, list_pages=pages):
+    def __init__(self, source=SOURCE, list_pages=pages, on_corner=None):
         super().__init__(source, list_pages)
         self.results = {}   # (port, page id) -> what the script said there
         self.touched = set()
+        self.on_corner = on_corner
+        self.corner = None
         self.settings = None
         self.mode = 'text'
         self.docked = False
@@ -115,6 +117,13 @@ class FrameworkKeyboard(SystemTheme):
         for key in set(self.results) - self.touched - set(self.applied):
             del self.results[key]
 
+        corner = next((result['corner'] for result in self.results.values()
+                       if self.wanted and result.get('active') and result.get('corner')), None)
+        if self.corner != corner:
+            self.corner = corner
+            if self.on_corner:
+                await self.on_corner({'type': 'keyboard_corner', 'corner': corner})
+
     def status(self):
         wanted = self.wanted is not None
         results = list(self.results.values())
@@ -122,3 +131,23 @@ class FrameworkKeyboard(SystemTheme):
         error = '' if active or not wanted else next((result.get('error') for result in results if result.get('error')), '')
         return {'wanted': wanted, 'active': active, 'error': error or ('' if active or not wanted else 'waiting'),
                 'mode': self.mode, 'docked': self.docked}
+
+
+class KeyboardHandle(SystemTheme):
+    """Scale only the keyboard's move handle in SteamVR's dashboard scene."""
+    NAME = 'Steam keyboard handle'
+    PORTS = (STEAMVR_PORT,)
+
+    def __init__(self):
+        super().__init__(MODULE / 'keyboard_handle.js')
+        self.base_width = None
+        self.enabled = False
+
+    def configure(self, enabled, base_width):
+        self.base_width = base_width
+        self.enabled = enabled
+        self.want({'hash': str(base_width), 'baseWidth': base_width} if enabled and base_width else None)
+
+    def targets(self, tabs, port):
+        return [tab for tab in tabs if tab.get('title') == 'systemui' and tab.get('webSocketDebuggerUrl')
+                and str(tab.get('url', '')).partition('#')[0].partition('?')[0] == 'http://127.0.0.1:27062/dashboard/systemui.html']

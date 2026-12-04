@@ -96,6 +96,15 @@ class FrameViewMixin:
             self.preview_view.resize(self.preview_surface.size())
         self._place_preview_handle()
 
+    def _sync_preview_page(self):
+        if not self.preview_view:
+            return
+        shown = self._current_tab() == TAB_FRAME and not self.preview_collapsed
+        command = 'window.FrameWorkUI?.desktopVisibility?.(' + json.dumps(shown) + ')'
+        if shown:
+            command += ';window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')'
+        self.preview_view.page().runJavaScript(command)
+
     def _activate_shared_page(self):
         tab = self._current_tab()
         # Monitors' settings sit beside the PC's display arrangement (12-monitors.js), as the other
@@ -103,9 +112,9 @@ class FrameViewMixin:
         preview = tab == TAB_FRAME and not self.preview_collapsed
         if self._preview_slide is None:
             self.preview_area.setVisible(preview)
-        if self.preview_view:
-            self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
-                json.dumps(preview) + ')')
+        if preview:
+            self._create_preview_view()
+        self._sync_preview_page()
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
@@ -118,14 +127,9 @@ class FrameViewMixin:
         if tab == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
-            # Folded away, the preview is not made (no web view to keep drawing); > makes it.
-            if preview:
-                self._create_preview_view()
             self.preview_lock.hide()   # until this view's page says what its lock is
             self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
                                        self.FRAME_VIEWS[view][0] + ' · VR Preview')
-            if self.preview_view:
-                self.preview_view.page().runJavaScript(command)
         else:
             page = 'manage' if tab == TAB_SETTINGS else self._module_view_name()
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
@@ -270,8 +274,6 @@ class FrameViewMixin:
         self.preview_channel = channel
         self._watch_web_view(self.preview_view, 'preview')
         html = self._frame_html('preview')
-        self.preview_view.loadFinished.connect(lambda ok: self.preview_view.page().runJavaScript(
-            'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')') if ok else None)
         self.preview_view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
         self.preview_view.show()
 

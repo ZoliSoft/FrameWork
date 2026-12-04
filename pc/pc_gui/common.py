@@ -109,10 +109,10 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 # Labelled readings per widget: (key, caption, has a meter).
 # Each widget's readings; its switches, pickers and buttons are built with it (dashboard.py).
 DASHBOARD_READINGS = {
-    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
-                    ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
-                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
-                    ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
+    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU', True), ('gpu', 'GPU', True),
+                    ('memory', 'RAM', True), ('system_disk', 'System Disk', True),
+                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU °C', True),
+                    ('gpu_temp', 'GPU °C', True), ('fan', 'Fan', True)),
     'controls': (('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
     'capture': (('last', 'Last recording', False),),
 }
@@ -128,6 +128,8 @@ DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
 
 
 DASHBOARD_VERSION = 2
+DASHBOARD_GRID_PITCH = 8
+DASHBOARD_LEGACY_GRID_PITCH = 56
 
 
 DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'settings'),
@@ -199,6 +201,18 @@ def take_reopen():
     return fresh
 
 
+def pc_display(path, home=None):
+    """Show an absolute path under the PC user's home as ~/… on either platform."""
+    home = Path.home() if home is None else home
+    path = type(home)(path)
+    if path.parts[:1] == ('~',):
+        return path.as_posix()
+    if path.is_relative_to(home) and '..' not in path.parts:
+        relative = path.relative_to(home)
+        return '~/' + relative.as_posix() if relative.parts else '~'
+    return str(path)
+
+
 def read_settings(path=GUI_FILE):
     try:
         data = json.loads(Path(path).read_text('utf-8'))
@@ -224,6 +238,12 @@ def read_settings(path=GUI_FILE):
     grid = {section: {name: rect for name, rect in cards.items() if isinstance(name, str)}
             for section, cards in grid.items()
             if section in ('overview', 'utilities', 'settings') and isinstance(cards, dict)} if isinstance(grid, dict) else {}
+    if isinstance(data, dict) and data.get('card_grid_pitch', DASHBOARD_LEGACY_GRID_PITCH) == DASHBOARD_LEGACY_GRID_PITCH:
+        scale = DASHBOARD_LEGACY_GRID_PITCH // DASHBOARD_GRID_PITCH
+        for name, rect in grid.get('overview', {}).items():
+            if isinstance(rect, list) and len(rect) == 4 and all(type(value) is int for value in rect):
+                x, y, width, height = rect
+                grid['overview'][name] = [x, y * scale, width, height * scale]
     collapsed = data.get('collapsed_cards', {}) if isinstance(data, dict) else {}
     collapsed = {section: values for section, values in collapsed.items()
                  if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}

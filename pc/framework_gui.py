@@ -27,7 +27,7 @@ from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
 from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
                            TAB_MODULES, TAB_UPDATES, TAB_UTILITIES)
-from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
+from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_GRID_PITCH, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
                            INSTALL_BUNDLE, MAX_TRANSFER_FILE, PARTIAL_DIR, PC_BACKUP_FILES, PC_LOG_LINE,
@@ -36,8 +36,8 @@ from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOAR
                            free_name, pairing_summary, parse_frame_status, parse_frame_theme, pc_timeline,
                            read_backup, read_settings, replace_pc_files, ssh_shared_options,
                            streaming_from_this_pc, write_backup)  # noqa: F401
-from pc_gui.widgets import (ACCENT_ICONS, NavigationPages, OctagonButton, SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE, ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
-                            GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, GRID_ROW, MovableCard,
+from pc_gui.widgets import (ACCENT_ICONS, NavigationPages, OctagonButton, SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE, ACTION_PATHS, FRAME_GLYPHS, GRID_COLUMNS, GRID_GAP,
+                            GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, MovableCard,
                             OverviewBoard, PowerMark, ResizeGrip, STATE_COLORS, SegmentedBattery,
                             SeparatedTabBar, SettingsGroup, ThemedSwitch, action_icon, battery_fill_levels, card,
                             controls_widget, frame_glyph, grid_overlap, pill, render_icon, row, set_color,
@@ -346,6 +346,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'frame_content_folders': self.frame_content_folders,
                                     'card_order': self.card_order, 'card_sizes': self.card_sizes,
                                     'card_rows': self.card_rows, 'card_grid': self.card_grid,
+                                    'card_grid_pitch': DASHBOARD_GRID_PITCH,
                                     'collapsed_cards': self.collapsed_cards,
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dashboard_version': DASHBOARD_VERSION,
@@ -457,6 +458,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._place_preview_handle()
         self._place_files_panel()
         if tab == TAB_DASHBOARD and self.isVisible():
+            self._update_dashboard_widgets()
             self.refresh_dashboard_widgets()
         if self.isVisible() and (tab == TAB_UTILITIES or tab == TAB_DASHBOARD and 'files' in self.dashboard_widgets):
             self._refresh_pc_files()

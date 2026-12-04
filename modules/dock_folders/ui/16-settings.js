@@ -166,7 +166,8 @@
         ['window', 'Window', 'Command Bar across the top of the window']], width,
         next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
       // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
-      if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
+      if (native.stripDetached && native.strip) actions(node('span', null, 'fw-spacer'),
+        action('Reset Bar Position', () => native.strip(false)));
     });
   }
   // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
@@ -359,16 +360,9 @@
         });
         const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
-        const fold = () => { setExpanded('visor:' + item, !open); render(); };
-        const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
         if (on) {
-          more.appendChild(chevron(open, 'fw-chevron-side'));
-          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
-          // The name folds them too.
-          row.children[0].classList.add('fw-fold-text');
-          row.children[0].addEventListener('click', fold);
-        }
-        row.insertBefore(more, row.children[0]);
+          settingDisclosure(row, label + ' options', open, () => { setExpanded('visor:' + item, !open); render(); });
+        } else row.insertBefore(node('span', null, 'fw-fold fw-fold-none'), row.children[0]);
         if (open) {
           const sub = node('div', null, 'fw-subsettings'), outer = content;
           content.appendChild(sub); content = sub;
@@ -1045,7 +1039,6 @@
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
-    const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC App.
     const pcSettings=desktopControls&&!desktopPanelSetup;
@@ -1057,6 +1050,8 @@
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
     if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='bracers')selectInitialBracer(panelControls(false));
+    const panelHost=panelControls();
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -1114,11 +1109,8 @@
           switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
             {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
           const ignored = dock().ignored_apps || [];
-          const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
-          toggle.setAttribute('aria-label', 'Ignored Apps');
-          toggle.setAttribute('aria-expanded', String(ignoredOpen));
-          append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
-          setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
+          const row = setting(`Ignored Apps (${ignored.length})`, null, 'Apps left out of Add.');
+          settingDisclosure(row, 'Ignored Apps', ignoredOpen, () => { ignoredOpen = !ignoredOpen; render(); });
           if (ignoredOpen) {
             const body = block();
             if (!ignored.length) body.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
@@ -1135,7 +1127,7 @@
     }else if(tab==='visor'){
       renderVisorSettings();
     }else if(tab==='bracers'){
-      if(wristHost)wristSettings(panelHost);
+      if(typeof panelHost?.wrist==='function')wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();

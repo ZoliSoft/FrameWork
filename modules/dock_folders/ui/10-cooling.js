@@ -10,15 +10,17 @@
       status?.profile_curves?.[selected] || null;
     return {conf, selected, saved, active, name, curve};
   }
-  function coolingBanner(status) {
+  function coolingSummary(status) {
     const live = status.framework_controller && status.controller_mode === 'custom';
     const stock = (status.stock_control || (status.framework_controller && status.controller_mode === 'stock'));
     const healthy = (live || stock) && status.fan_alarm === 0;
+    return {healthy, message:healthy ? (live ? coolingChoice(status).name : 'Stock') + ' cooling is active' :
+      status.offline ? 'Connect the Frame to see its fan' : 'Check the fan controller'};
+  }
+  function coolingBanner(status) {
+    const {healthy, message} = coolingSummary(status);
     const banner = node('div', null, 'fw-cooling-status' + (healthy ? '' : ' fw-alert'));
-    append(banner, node('span', null, 'fw-cooling-dot'),
-      node('span', healthy ? (live ? coolingChoice(status).name : 'Stock') + ' cooling is active' :
-        status.offline ? 'Connect the Frame to see its fan' : 'Check the fan controller'));
-    return banner;
+    return append(banner, node('span', null, 'fw-cooling-dot'), node('span', message));
   }
   // The status, the curve right under it, then the readings. Refreshed in place (refreshCooling): the
   // curve's picture is kept, so an edit in progress is not redrawn under the pointer.
@@ -38,7 +40,7 @@
       const curve = coolingChoice(status).curve;
       coolingGraphElement = curve ? coolingGraph(curve) : null;
     }
-    return [coolingBanner(status), ...(coolingGraphElement ? [coolingGraphElement] : []), grid];
+    return [...(desktopControls ? [] : [coolingBanner(status)]), ...(coolingGraphElement ? [coolingGraphElement] : []), grid];
   }
   function coolingEditing() { return coolingNew || coolingEdit; }
   // Editing starts from the chosen profile: a saved one is changed (and can be renamed); a built-in

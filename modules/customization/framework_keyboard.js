@@ -17,6 +17,7 @@
   function teardown() {
     clearTimeout(state.repeatDelay); clearInterval(state.repeatTimer);
     state.observer?.disconnect(); state.observer = null;
+    state.cursorSubscription?.unregister(); state.cursorSubscription = null;
     for (const [target, type, listener] of state.listeners || []) target.removeEventListener(type, listener, true);
     state.listeners = [];
     document.getElementById(ROOT_ID)?.remove();
@@ -81,7 +82,7 @@
     return {active:false, error:'Steam keyboard not found'};
   }
   if (state.hash === config.hash && document.getElementById(ROOT_ID) && document.getElementById(STYLE_ID))
-    return {active:true, unchanged:true};
+    return {active:true, unchanged:true, corner:state.corner};
   teardown();
   state.listeners = [];
 
@@ -267,12 +268,12 @@
   style.id = STYLE_ID; style.dataset.framework = 'framework-keyboard';  // the system theme leaves it alone
   style.textContent =
     `body>:not(${R}):not(style):not(script){visibility:hidden!important}` +
-    `${R}{position:fixed;inset:0;z-index:2147483647;background:transparent;` +
+    `${R}{position:fixed;inset:0;z-index:2147483647;background:transparent;pointer-events:none;` +
       `font:600 12px/1 "Motiva Sans","Noto Sans",Arial,sans-serif;color:${label};user-select:none;overflow:hidden;touch-action:none}` +
     // The background is a panel just around the keys (Background Opacity); the rest stays clear.
     `${R} .panel{position:absolute;box-sizing:border-box;border-radius:${look.roundness + 4}px;` +
       `background:${rgba(colors.background, look.background_opacity / 100)};pointer-events:none}` +
-    `${R} .k{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex-direction:column;` +
+    `${R} .k{position:absolute;pointer-events:auto;box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex-direction:column;` +
       `border-radius:${look.roundness}px;background:${rgba(colors.key, alpha)};box-shadow:${rest};color:${label};` +
       `white-space:nowrap;overflow:hidden;cursor:default;transition:background .06s,box-shadow .06s}` +
     `${R} .k.s{background:${rgba(colors.special, alpha)}}` +
@@ -281,7 +282,7 @@
     `${R} .k.locked{box-shadow:inset 0 0 0 2px ${hi}}` +
     `${R} .k.fn{color:${hi}}` +
     `${R} .k.off{opacity:.3}` +
-    `${R} .k:hover:not(.off){background:${hover};color:${light(hover) ? '#000' : '#fff'};box-shadow:${lit(hover)};` +
+    `${R} .k:is(:hover,.aimed):not(.off){background:${hover};color:${light(hover) ? '#000' : '#fff'};box-shadow:${lit(hover)};` +
       `text-shadow:${glow ? `0 0 4px ${rgba(hover, .6)}` : 'none'}}` +
     `${R} .k.down:not(.off){background:${pressed};color:${light(pressed) ? '#000' : '#fff'};box-shadow:${lit(pressed)}}`;
   const root = document.createElement('div');
@@ -334,6 +335,10 @@
     const pad = Math.max(3, unit * 0.12);
     Object.assign(panel.style, {left:left - pad + 'px', top:top - pad + 'px', width:widest * unit + 2 * pad + 'px',
       height:tall * unit + 2 * pad + 'px'});
+    // OpenVR's page coordinates start at the lower left. Keep the target on the visible panel
+    // even when a compact layout leaves empty space on either side of the viewport.
+    state.corner = [Math.min(1, (left + widest * unit + pad) / innerWidth),
+      Math.max(0, 1 - (top + tall * unit + pad) / innerHeight)];
     for (const [element, , x, y, w, h] of keys) {
       Object.assign(element.style, {left:left + (x + gap / 2) * unit + 'px', top:top + (y + gap / 2) * unit + 'px',
         width:(w - gap) * unit + 'px', height:(h - gap) * unit + 'px'});
@@ -417,15 +422,36 @@
     });
     for (const kind of ['pointerup', 'pointerleave', 'pointercancel']) element.addEventListener(kind, stopRepeat);
   }
+  // Steam's VR cursors can move over the keyboard without producing browser :hover.
+  // Its cursor callback reports viewport coordinates for each hand independently.
+  const aimed = new Map();
+  function aim(cursor, next) {
+    const previous = aimed.get(cursor);
+    if (previous === next) return;
+    if (next) aimed.set(cursor, next); else aimed.delete(cursor);
+    if (previous && ![...aimed.values()].includes(previous)) previous.classList.remove('aimed');
+    next?.classList.add('aimed');
+  }
+  function clearAim() {
+    for (const element of aimed.values()) element.classList.remove('aimed');
+    aimed.clear();
+  }
+  const cursorApi = window.SteamClient?.OpenVR?.VROverlay;
+  if (cursorApi?.RegisterForCursorMovement) {
+    state.cursorSubscription = cursorApi.RegisterForCursorMovement((cursor, active, x, y) => {
+      const hit = active && Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
+      aim(cursor, hit?.closest('#' + ROOT_ID + ' .k'));
+    });
+  }
   // Shown again: latches start released, and Enter shows what the field calls it.
   const listen = (where, kind, listener) => { where.addEventListener(kind, listener, true); state.listeners.push([where, kind, listener]); };
   listen(document, 'visibilitychange', () => {
-    stopRepeat();
+    stopRepeat(); clearAim();
     Object.assign(latch, {shift:0, ctrl:0, alt:0, super:0, fn:0});
     paint();
   });
   listen(window, 'resize', place);
-  listen(window, 'blur', stopRepeat);
+  listen(window, 'blur', () => { stopRepeat(); clearAim(); });
 
   (document.head || document.documentElement).appendChild(style);
   document.body.appendChild(root);
@@ -438,5 +464,5 @@
   });
   for (const parent of new Set([document.body, style.parentNode])) state.observer.observe(parent, {childList:true});
   state.active = true; state.hash = config.hash; state.error = '';
-  return {active:true, layout:config.layout_id, mode:config.mode};
+  return {active:true, layout:config.layout_id, mode:config.mode, corner:state.corner};
 })

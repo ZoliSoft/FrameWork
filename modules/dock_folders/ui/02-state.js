@@ -89,6 +89,7 @@
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
+  let bracerEntry = true;
   let bracerPreviewFace = null, bracerEditButton = '';
   let visorResetConfirm = false;  // Visor → Look: Reset pressed once, waiting for its confirming press
   let railDrag = null;  // a Bracer layout rail being dragged into a new place (renderCuffEditor)
@@ -140,19 +141,18 @@
   }
   // Custom icon chooser shared by Add and Edit; addIcon is the Add page's pending choice.
   let iconPicker = {open:false, source:'system', query:'', results:null, loading:false}, addIcon = null;
-  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null;
+  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null, coolingDetailElement = null;
   let diagnosticsStatus = null, diagnosticsLoading = false, diagnosticsElement = null, diagnosticsTimeElement = null, healthExpanded = false;
   let incidentsExpanded = false, incidentShown = null, incidentDeleteArmed = false, incidentExported = '';
   let tweaksStatus = null, tweaksLoading = false, repairConfirm = false, stopGameConfirm = '';
   let controlsStatus = null, controlsLoading = false, controlsOpen = '', controlsConfirm = '', controlsNotice = '';
   let devicesStatus = null, devicesLoading = false, forgetConfirm = null, deviceWorking = null;
-  let customizationStatus = null, customizationLoading = false, themePreview = '', themeDraft = null;
+  let customizationStatus = null, customizationLoading = false, applyingTheme = '', themeDraft = null;
   let themeModalOpen = false, themeModalScroll = 0, themeColorKey = '', themeDeleteConfirm = '', themeResetConfirm = '';
   let keyboardColorKey = '';  // the keyboard colour whose picker is open
-  let movieFolderDraft = '', movieModalOpen = false, movieModalScroll = 0, movieImportChoice = '';
   // Splash screen: `splashPick` holds a choice not saved yet for each slot (null: as installed).
   let splashStatus = null, splashBusy = false, splashPick = {logo:null, background:null};
-  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false, splashImport = {busy:false, note:''};
+  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false;
   let movieChoice = 'default', movieDropdownOpen = false, moviePreviewId = '';
   let movieRemoveConfirm = '', previewVideo = null, movieBusy = '';
   // A slider drag must not be cut short by a background state push rebuilding the panel.

@@ -1,9 +1,9 @@
   async function refreshControls() {
-    if (controlsLoading || !visible || !['controls','capture'].includes(page)) return;
+    if (controlsLoading || !visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsLoading = true;
     const reply = await call('controls_status');
     controlsLoading = false;
-    if (!visible || !['controls','capture'].includes(page)) return;
+    if (!visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsStatus = reply.ok ? reply.value : {error:reply.error || 'Controls unavailable'};
     if (replyChanged('controls', controlsStatus)) renderSoon();
   }
@@ -37,11 +37,13 @@
       if (result) { controlsNotice = `${name}: ${result.result}`; render(); }
     }));
   }
+  function controlsHeadPointerHint() {
+    return controlsStatus?.status?.aux?.head_pointer
+      ? "No controllers: the aux button is SteamVR's head pointer for now." : '';
+  }
   function renderControls() {
     const status = controlsStatus;
     if (!status?.settings) {
-      // The keyboard does not need Controls' own service: its tab works without it.
-      if (controlsTabs() === 'keyboard') { renderControlsKeyboard(); return; }
       block(node('p', status?.error || 'Reading Controls…', status?.error ? 'fw-error' : 'fw-muted')); return;
     }
     const conf = status.settings, live = status.status || {}, replaced = status.replaced || {};
@@ -56,8 +58,11 @@
     else if (auxLive.conflict) statusBanner('warn', 'Frame Aux Shortcuts has the aux button',
       'Controls leaves the button alone while that app runs.');
     else if (auxLive.available === false && conf.aux.enabled) statusBanner('warn', 'The aux button is unavailable', auxLive.problem || '');
-    else statusBanner('good', 'Controls is on', auxLive.head_pointer ? "No controllers: the aux button is SteamVR's head pointer for now." :
-      live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '');
+    else {
+      const detail = live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '';
+      if (!desktopControls) statusBanner('good', 'Controls is on', detail);
+      else if (detail) block(node('p', detail, 'fw-muted'));
+    }
     if (controlsNotice) content.appendChild(node('p', controlsNotice, 'fw-muted'));
     if (others.length) group('Replace the other apps', () => {
       setting(`${others.join(' and ')} ${others.length > 1 ? 'are' : 'is'} still running`, null,
@@ -73,11 +78,10 @@
       }, armed ? 'fw-danger' : ''));
     });
     const tab = controlsTabs();
-    if (tab === 'keyboard') { renderControlsKeyboard(); return; }
     if (tab === 'aux') {
       group('Aux button', () => {
         switchSetting('Use the aux button', conf.aux.enabled, on => controlsChange(['aux', 'enabled'], on),
-          {hint:'Off: it does what SteamVR does with it.'});
+          {hint:'Off: Steam Defaults'});
         if (conf.aux.enabled) for (const [slot, label] of CONTROL_SLOTS.aux) controlsActionPicker(conf, live, 'aux', slot, label);
       });
       if (conf.aux.enabled) group('Timing', () => {
@@ -107,33 +111,7 @@
     });
   }
   function controlsTabs() {
-    return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['keyboard', 'Keyboard'], ['more', 'Preferences']]);
-  }
-  // Controls → Keyboard. Use FrameWork Keyboard first: off, Steam's keyboard as it comes and
-  // nothing else here applies. On: its layout, its size (also the grip at the keyboard's
-  // lower-right corner in the headset) and Keep Open. Steam places every keyboard and its own
-  // handle moves it. Its look stays in Customization → Keyboard.
-  function renderControlsKeyboard() {
-    const keyboard = keyboardSettings(), catalog = snapshot.keyboard_layouts, status = customizationStatus?.framework_keyboard;
-    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
-    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
-    group('Keyboard', () => {
-      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
-        {hint:"Off: Steam's keyboard, where Steam puts it.", icon:'keyboard'});
-      if (!keyboard.takeover) return;
-      if (status?.wanted && !status.active && status.error && status.error !== 'waiting')
-        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
-      if (catalog)
-        setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
-          layout => setKeyboard({layout}), false, true), '', {stack:true});
-      const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
-      setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
-        value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
-      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
-      if (native && arms.length)
-        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
-          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
-    });
+    return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks'], ['more', 'Preferences']]);
   }
   function renderControlsKnocks(conf, live) {
     const calibrating = live.calibration;
@@ -262,7 +240,7 @@
         setting('Step '+(index+1),stepControl('Brightness step '+(index+1),value+'%',()=>set(value-5),()=>set(value+5),
           {canLess:value>40,canMore:value<125}),index===0?'The first brightness level in the cycle.':'');
       });
-      actions(action('Restore 100 / 60 / 40%',()=>controlsChange(['brightness_levels'],[100,60,40])));
+      actions(node('span', null, 'fw-spacer'), action('Restore Defaults',()=>controlsChange(['brightness_levels'],[100,60,40])));
     });
     group('Commands', () => {
       for (const command of conf.commands) setting(command.name, trashButton('Remove ' + command.name, () =>
@@ -377,8 +355,10 @@
       ...(snapshot?.config?.modules?.capture?.recording||{})};
     captureTimerElement=null;captureCopyElement=null;
     leadGroup('Capture',()=>{
-      switchSetting('Recording Capture',parts.record,record=>setCaptureParts({record}),{aria:'Enable Recording Capture',icon:'record'});
-      switchSetting('Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),{aria:'Enable Screenshot Capture',icon:'camera'});
+      switchSetting(desktopControls ? 'Recording' : 'Recording Capture',parts.record,record=>setCaptureParts({record}),
+        {aria:'Enable Recording Capture',icon:desktopControls ? '' : 'record',indicator:desktopControls});
+      switchSetting(desktopControls ? 'Screenshots' : 'Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),
+        {aria:'Enable Screenshot Capture',icon:desktopControls ? '' : 'camera',indicator:desktopControls});
     });
     const tabs=[...(parts.record?[['recording','Recording']]:[]),...(parts.screenshots?[['screenshots','Screenshots']]:[])];
     if(!tabs.length)return;

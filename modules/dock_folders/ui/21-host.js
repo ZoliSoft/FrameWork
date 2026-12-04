@@ -152,7 +152,11 @@
     selectBracer:which => selectBracer(which,false),
     shareMonitors:receiveMonitors,toggleEditLock,
     setPreviewMirror:on => { bracerMirror = !!on; bracerLiveKey = ''; render(); },
-    desktopVisibility:on => { if (!window.FrameWorkDesktop || visible === !!on) return; visible = !!on; render(); },
+    desktopVisibility:on => {
+      if (!window.FrameWorkDesktop || visible === !!on) return;
+      if (!on && desktopControls) bracerEntry = true;
+      visible = !!on; render();
+    },
     wristRail,desktopKeyboard,
     // The wrist's native buttons play the panel's own tap sounds.
     cue:kind => playSound(['tab', 'close', 'tap'].includes(kind) ? kind : 'tap'),

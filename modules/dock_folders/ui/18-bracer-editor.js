@@ -543,12 +543,12 @@
       });
     }else if(section==='fit'){
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
-      const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
-      if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        // The primary Bracer's place, body and handle, mirrored onto the secondary on the other arm.
-        const from=primary.hand==='right'?'Right':'Left',to=from==='Left'?'Right':'Left';
-        setting(`${from} to ${to}`,action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(primary),bracer:'secondary'})),
-          `The ${to} Bracer, placed as the ${from} one’s mirror image. Buttons stay as they are.`,{stack:true});
+      const pair=panelControls(false), arms=bracersByHand(pair);
+      const from=primaryBracerHand(pair), to=from==='left'?'right':'left';
+      const [,source]=arms[from], [target,destination]=arms[to];
+      if(source&&destination&&typeof pair.wrist==='function')group('',()=>{
+        setting('Mirror Configuration',action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(source),bracer:target})),
+          `Mirror the ${from} Bracer’s fit onto the ${to} Bracer.`);
       });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
@@ -578,28 +578,23 @@
               button.setAttribute('role','option');button.setAttribute('aria-selected',String(chosen));
               options.appendChild(button);
             }
-          });
+          }, action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
         block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom Inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
         slider('Handle Rotation','handleRotation',-180,180,15,0,degrees,'Turns the handle, its Lock button and the guide together.');
         switchSetting('Show Editing Guide',wrist.handleGuide!==false,handleGuide=>native.wrist({handleGuide}));
-        actions(action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
       });
       group('Saved Position',()=>{
         // Each side's Default Location: where the user likes it, to come back to after a stray move.
         const homes = wrist.homes && typeof wrist.homes === 'object' ? wrist.homes : {};
         const home = homes[place];
         const atHome = !!home && placeKeys.every(key => typeof home[key] !== 'number' || Math.abs(home[key] - here()[key]) < 1e-4);
-        setting('Default Location', null, !home ? 'Remember where the Bracer is now.' :
+        const reset = wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); });
+        setting('Default Location', [reset, saveButton('Save Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), atHome)],
+          !home ? 'Remember where the Bracer is now.' :
           atHome ? 'Everything is at its Default Location.' : 'Something has moved since it was set.');
-        actions(action('Set Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), '', atHome),
-          action('Return to Default Location', () => native.wrist({...home}), 'fw-primary', !home || atHome),
-          node('span', null, 'fw-spacer'),
-          // Back to FrameWork's starting sizes and place; the arm, buttons, inputs, animation and
-          // Default Locations stay.
-          wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); }));
         if (wristResetConfirm) {
           const row = setting('Back to FrameWork’s starting sizes and position?', [
             action('Cancel', () => { wristResetConfirm = false; render(); }),

@@ -626,6 +626,9 @@ class OverlayWorker:
                 placement = self.load_placement()
                 if placement:
                     await self.send({'type': 'placement', 'placement': placement})
+                keyboard = getattr(self.app, 'framework_keyboard', None)
+                if keyboard and keyboard.corner:
+                    await self.send({'type': 'keyboard_corner', 'corner': keyboard.corner})
                 await self.send_state(self.app.state())
                 # A helper started again (SteamVR restarted) learns the window and tab already known.
                 keys = getattr(self.app, 'active_window_keys', None)
@@ -703,7 +706,11 @@ class OverlayWorker:
                     asyncio.create_task(self._rpc(message.get('request')))
                 elif kind == 'placement':
                     before = self.panel_summary(self.load_placement() or {})
-                    self.save_placement(message.get('placement'))
+                    placement = message.get('placement')
+                    if self.save_placement(placement):
+                        handle = getattr(self.app, 'keyboard_handle', None)
+                        if handle:
+                            handle.configure(handle.enabled, (placement.get('keyboard') or {}).get('steamWidth'))
                     for waiter in self.placement_waiters:
                         if not waiter.done():
                             waiter.set_result(True)

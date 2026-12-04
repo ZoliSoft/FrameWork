@@ -454,8 +454,8 @@ int main(int argc, char **argv) {
   WristMenu secondaryWrist(overlay,QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath()+"/framework.svg","secondary");
   LaserGate laserGate(overlay);
   wrist.gate = &laserGate;secondaryWrist.gate=&laserGate;
-  // SteamVR's keyboard docked on a Bracer by hand, and the bar under FrameWork's own.
-  KeyboardDock keyboardDock(overlay, wrist, secondaryWrist);
+  // The resize grip follows Steam's keyboard.
+  KeyboardDock keyboardDock(overlay);
   keyboardDock.gate = &laserGate;
   // The Visor: the Panel's button and the clock and battery cards, held in view.
   Visor visor(overlay, QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/framework.svg");
@@ -961,6 +961,9 @@ int main(int argc, char **argv) {
   // Any SteamVR keyboard up (FrameWork's or another app's): SteamVR hides the hands' places then.
   bool systemKeyboardUp = false;
   bool keyboardSystemOn = false;  // Keyboard system on (Use FrameWork Keyboard), from the service state
+  bool keyboardKept = false;
+  int64_t pressAtKeyboardOpen = -1;
+  QElapsedTimer sinceKeyboardDown;
   QString keyboardField;
   // The surface the keyboard types into: the panel (`handle`, `page`), a Bracer panel or the
   // Visor's Panel.
@@ -1021,6 +1024,7 @@ int main(int argc, char **argv) {
     }
     if (!keyboardOwnerUp() || !keyboardShown || (global && event.data.keyboard.overlayHandle != keyboardOwner) ||
         (event.data.keyboard.uUserValue && event.data.keyboard.uUserValue != keyboardGeneration)) return;
+    if (event.eventType == vr::VREvent_KeyboardDone) keyboardKept = false;
     if(desktopKeyboard && global && (event.eventType==vr::VREvent_KeyboardDone ||
         event.eventType==vr::VREvent_KeyboardClosed || event.eventType==vr::VREvent_KeyboardClosed_Global)){
       // The global queue is drained before the owner's overlay queue. Let its
@@ -1050,7 +1054,6 @@ int main(int argc, char **argv) {
   };
   // The SteamOS/SteamVR system keyboard for a field on `owner`'s page; text comes back as events.
   auto openKeyboard = [&](vr::VROverlayHandle_t owner, QWebEnginePage *target, const QJsonObject &object) {
-    desktopKeyboard=false;
     const QString field = object.value("id").toString();
     if (field.isEmpty() || field.size() > 240 || !target) return;
     const QByteArray text = object.value("text").toString().left(100).toUtf8();
@@ -1062,6 +1065,8 @@ int main(int argc, char **argv) {
                            {"owner", owner == handle ? "panel" : "wrist"}});
       return;
     }
+    keyboardKept = false;
+    desktopKeyboard = false;
     if (keyboardShown && owner == keyboardOwner && field == keyboardField) {
       std::fprintf(stderr, "FrameWork keyboard reused for current field\n");
       return;
@@ -1091,16 +1096,9 @@ int main(int argc, char **argv) {
   };
   // The arm's shortcut shows SteamVR's keyboard immediately, independently of
   // a module page or PC capture. Desktop input still uses the authorized bridge.
-  // Kept open (a Bracer's Keep Keyboard Open): FrameWork's own keyboard opens again when it closes,
-  // until the arm's keyboard button, or the PC, closes it.
-  bool keyboardKept=false;
-  // What opened FrameWork's keyboard: 0/1 a Bracer's button by arm, 2 the PC or the Panel (a
-  // Bracer's button closes the keyboard it keeps open).
-  constexpr int kKeyboardFromOther=2;
-  int keyboardOpener=kKeyboardFromOther;
-  QElapsedTimer sinceKeyboardDown;sinceKeyboardDown.start();
   auto showDesktopKeyboard=[&](bool on){
-    if(!on)keyboardKept=false;
+    keyboardKept = false;
+    pressAtKeyboardOpen = laserGate.lastPress();
     if(keyboardShown)overlay->HideKeyboard();
     if(keyboardPage)keyboardPage->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
     keyboardShown=false;desktopKeyboard=false;keyboardField.clear();
@@ -1136,7 +1134,7 @@ int main(int argc, char **argv) {
     if (!next && endGrabs()) savePlacement();
     open = next;
     if (!open) hideStrip();
-    if (!open && keyboardShown && keyboardOwner == handle) { overlay->HideKeyboard(); keyboardShown = false; keyboardField.clear(); }
+    if (!open && keyboardShown && !desktopKeyboard && keyboardOwner == handle) { overlay->HideKeyboard(); keyboardShown = false; keyboardField.clear(); }
     if (!open && shown) { overlay->HideOverlay(handle); shown = false; }
     if (!open) previousImageHash.clear();
     sendLine(QJsonObject{{"type", "menu"}, {"open", open}});
@@ -1513,7 +1511,7 @@ int main(int argc, char **argv) {
       else if(type=="visor_info")visor.setInfo(object);
       else if(type=="controller_input"){if(object.value("frame_session").toString()==monitorFrameSession)laserGate.physicalInput(object);}
       else if(type=="desktop_keyboard"){
-        keyboardDock.cancel();keyboardOpener=kKeyboardFromOther;
+        keyboardDock.cancel();
         showDesktopKeyboard(object.value("on").toBool());
       }else if(type=="capture_start"){
         HeadsetRecorder::Settings wanted;
@@ -1568,6 +1566,8 @@ int main(int argc, char **argv) {
         const bool anyRequested=requested||barRequested||barSteamOn;
         if(anyRequested!=monitorWasOn){previousImageHash.clear();previousStripHash.clear();applyPixels();pushPanelState();}
         monitorWasOn=anyRequested;
+      }else if (type == "keyboard_corner") {
+        keyboardDock.setCorner(object.value("corner").toArray());
       }else if (type == "state") {
         setTargetKeys(object.value("state").toObject().value("active_window_keys"));
         // The Keyboard system is on with Use FrameWork Keyboard: off, Steam places every keyboard.
@@ -1576,7 +1576,7 @@ int main(int argc, char **argv) {
         // Its size in the room: % of Steam's own width (Controls → Keyboard).
         const double size=object.value("state").toObject().value("config").toObject().value("modules").toObject()
             .value("customization").toObject().value("keyboard").toObject().value("size").toDouble(100);
-        if(!keyboardDock.resizingNow())keyboardDock.scale=float(std::clamp(std::isfinite(size)?size:100.0,50.0,200.0)/100.0);
+        if(!keyboardDock.adjusting())keyboardDock.scale=float(std::clamp(std::isfinite(size)?size:100.0,50.0,200.0)/100.0);
         if(keyboardOn!=keyboardSystemOn){
           keyboardSystemOn=keyboardOn;keyboardDock.cancel();
           sendLine(QJsonObject{{"type","log"},{"text",keyboardOn?"Keyboard system on: FrameWork sizes the keyboard (Steam places it)":"Keyboard system off: Steam's keyboard as it comes"}});
@@ -2167,7 +2167,6 @@ int main(int argc, char **argv) {
   // A Bracer's Keyboard button opens and closes FrameWork's keyboard (Steam places it): showing, it
   // closes it; otherwise it opens it, kept open if the arm says so. A resize ends first.
   wrist.showKeyboard=[&,arm=&menu](){
-    const int opener=arm->side()=="right"?1:0;
     keyboardDock.cancel();
     if(desktopKeyboard && keyboardShown){
       showDesktopKeyboard(false);
@@ -2177,12 +2176,11 @@ int main(int argc, char **argv) {
     // The press itself closed it: SteamVR closes its keyboard at a click on anything else, the
     // Bracer included, just before the button acts. That was a press to close it, not to open it
     // again (it flashed off and on), and Keep Open doesn't bring it back.
-    if(!keyboardShown && sinceKeyboardDown.elapsed()<700){
+    if(!keyboardShown && sinceKeyboardDown.isValid() && sinceKeyboardDown.elapsed()<180 && laserGate.sincePress()<180){
       showDesktopKeyboard(false);
       sendLine(QJsonObject{{"type","log"},{"text","FrameWork keyboard closed by the Bracer's Keyboard button"}});
       return;
     }
-    keyboardOpener=opener;
     showDesktopKeyboard(true);
     keyboardKept=keyboardShown && arm->settings.keyboardKeep;
   };
@@ -2677,6 +2675,10 @@ int main(int argc, char **argv) {
     if(steamKeyboard==vr::k_ulOverlayHandleInvalid)return;
     const bool visible=overlay->IsOverlayVisible(steamKeyboard);
     const bool opened=visible && !keyboardWasVisible;
+    static bool previouslySizing = false;
+    if (previouslySizing && !keyboardSystemOn && keyboardDock.places.steamWidth > 0)
+      overlay->SetOverlayWidthInMeters(steamKeyboard, keyboardDock.places.steamWidth);
+    previouslySizing = keyboardSystemOn;
     if(!visible && keyboardWasVisible && keyboardWidthSets>2)
       sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard closed: its size was set again %1 times while it showed").arg(keyboardWidthSets)}});
     keyboardWasVisible=visible;
@@ -2692,7 +2694,7 @@ int main(int argc, char **argv) {
     }
     float now=0;overlay->GetOverlayWidthInMeters(steamKeyboard,&now);
     float &own=keyboardDock.places.steamWidth;
-    if(opened){
+    if(opened || own<=0){
       keyboardWidthSets=0;
       // Steam's own width: what it opened at, unless that is the size FrameWork gave it.
       const bool ours=own>0 && std::abs(now-own*keyboardDock.scale)<1e-3f;
@@ -2701,7 +2703,7 @@ int main(int argc, char **argv) {
         sendLine(QJsonObject{{"type","log"},{"text",QString("SteamVR keyboard: Steam's own width %1 m").arg(double(now),0,'f',3)}});
       }
     }
-    if(keyboardDock.resizingNow() || own<=0)return;
+    if(own<=0)return;
     const float want=own*keyboardDock.scale;
     if(std::abs(now-want)>1e-4f){overlay->SetOverlayWidthInMeters(steamKeyboard,want);++keyboardWidthSets;}
   };
@@ -2759,25 +2761,7 @@ int main(int argc, char **argv) {
     carryKeyboard();
     keyboardDock.update(vr::VRSystem(),keyboardSystemOn?steamKeyboard:vr::k_ulOverlayHandleInvalid);
     if(!wrist.settings.keyboardKeep && !secondaryWrist.settings.keyboardKeep)keyboardKept=false;
-    // Kept open: SteamVR closes its keyboard when the laser clicks anything else, FrameWork's own
-    // surfaces included (the Bracer, the Panel, the keyboard's bar). Closed by such a click, it
-    // opens again (where it was); closed any other way - its own hide key, Done, a click
-    // elsewhere - it stays closed.
-    static bool keyboardWasShown=false;
-    if(keyboardWasShown && !keyboardShown && keyboardKept && !keyboardDock.busy()){
-      if(laserGate.sincePress()>700){
-        keyboardKept=false;
-        const bool takenOver=steamKeyboard!=vr::k_ulOverlayHandleInvalid && overlay->IsOverlayVisible(steamKeyboard);
-        sendLine(QJsonObject{{"type","log"},{"text",takenOver?"FrameWork keyboard taken over by Steam (a Steam text box): stays with Steam"
-                                                              :"FrameWork keyboard closed by its own key: stays closed"}});
-      }
-    }
-    keyboardWasShown=keyboardShown;
-    if(keyboardShown)sinceKeyboardDown.restart();
-    else if(keyboardKept && !systemKeyboardUp && !keyboardDock.busy() && sinceKeyboardDown.elapsed()>150){
-      sendLine(QJsonObject{{"type","log"},{"text","FrameWork keyboard kept open: opened again"}});
-      showDesktopKeyboard(true);keyboardKept=keyboardShown;
-    }
+    if (keyboardShown && desktopKeyboard) sinceKeyboardDown.restart();
     if (pollWristLaser) pollWristLaser();
     visor.update(vr::VRSystem());
     syncGaze();
@@ -2820,7 +2804,9 @@ int main(int argc, char **argv) {
           std::fprintf(stderr, "FrameWork keyboard opened globally owner=%llu self=%llu shown=%d\n",
                        static_cast<unsigned long long>(event.data.keyboard.overlayHandle),
                        static_cast<unsigned long long>(handle), keyboardShown);
+          if (event.data.keyboard.overlayHandle != keyboardOwner) keyboardKept = false;
           if (keyboardShown && event.data.keyboard.overlayHandle != keyboardOwner) {
+            desktopKeyboard = false;
             keyboardShown = false;
             keyboardField.clear();
             keyboardPage->runJavaScript("window.fwKeyboard&&fwKeyboard.done()");
@@ -2999,6 +2985,20 @@ int main(int argc, char **argv) {
       }
     }
     if (pixelsPending && relayoutDue()) applyPixelsNow();
+    // Keep Open applies to one dismissal immediately adjacent to a new FrameWork click.
+    // A Steam-owned keyboard, or an explicit close without that click, ends the session.
+    if (keyboardKept && !keyboardShown && sinceKeyboardDown.isValid() && sinceKeyboardDown.elapsed() >= 150) {
+      const auto sinceClose = sinceKeyboardDown.elapsed();
+      const bool clicked = laserGate.lastPress() > pressAtKeyboardOpen &&
+          std::abs(laserGate.sincePress() - sinceClose) < 120;
+      const bool steamVisible = steamKeyboard && overlay->IsOverlayVisible(steamKeyboard);
+      keyboardKept = false;
+      if (clicked && sinceClose < 400 && !systemKeyboardUp && !steamVisible) {
+        showDesktopKeyboard(true);
+        keyboardKept = keyboardShown;
+      }
+    }
+
   });
   eventTimer.start();
 

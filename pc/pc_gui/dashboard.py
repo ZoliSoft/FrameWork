@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout, QHB
 from cooling import fan_percent
 from customization import theme_catalog
 from . import terminal
-from .common import (DASHBOARD_BREAKS, DASHBOARD_ICONS, DASHBOARD_MODULES, DASHBOARD_READINGS, MODULE_ICON_DIR,
+from .common import (DASHBOARD_BREAKS, DASHBOARD_GRID_PITCH, DASHBOARD_ICONS, DASHBOARD_MODULES, DASHBOARD_READINGS, MODULE_ICON_DIR,
                      SSH_SHARED, TAB_DASHBOARD)
 from .widgets import card, ModuleIcon, OverviewBoard, ThemedSwitch, controls_widget, pill, row
 from .theme import polish_popup
@@ -31,6 +31,37 @@ def switch_row(col, label, switch):
     switch.setFixedWidth(72 + (switch.fontMetrics().horizontalAdvance('Disabling…') + 10 if switch._has_progress else 0))
     col.addLayout(line)
     return switch
+
+
+class ClipboardHeadline(QLabel):
+    """Read the clipboard when its visible preview needs new text. On Wayland a read may
+    wait for another application to transfer its selection on the GUI thread."""
+    def __init__(self):
+        super().__init__('—', objectName='metric')
+        self.preview = QLabel('', objectName='reading')
+        self.preview.setWordWrap(True)
+        self.preview.setTextFormat(Qt.TextFormat.PlainText)
+        self.dirty = True
+        QApplication.clipboard().dataChanged.connect(self._changed)
+
+    def _changed(self):
+        self.dirty = True
+        if self.isVisible():
+            self._refresh()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh()
+
+    def _refresh(self):
+        if not self.dirty:
+            return
+        self.dirty = False
+        text = QApplication.clipboard().text()
+        self.setText(f'{len(text):,} characters' if text else 'Clipboard empty')
+        shown = ' '.join(text.split())
+        self.preview.setText(shown[:400] + ('…' if len(shown) > 400 else ''))
+        self.preview.setVisible(bool(shown))
 
 
 class DashboardMixin:
@@ -183,7 +214,6 @@ class DashboardMixin:
             box.set_chevron_color(self.colors['accent'])
         self._card_icon(name, box)
         box.card_id = 'widget_' + name
-        box.default_units = 5
         buttons, box.switches, box.controls, box.holding = [], {}, [], {}
 
         def button(label, callback, tip=''):
@@ -276,13 +306,11 @@ class DashboardMixin:
             for label, ident in PERFORMANCE:
                 box.performance_picker.addItem(label, ident)
         # Then what it shows.
-        box.headline = QLabel('—', objectName='metric')
+        box.headline = ClipboardHeadline() if name == 'clipboard' else QLabel('—', objectName='metric')
         box.headline.setMinimumHeight(32)
         col.addWidget(box.headline)
         if name in ('diagnostics', 'devices', 'customization', 'cooling', 'files'):
             box.headline.hide()  # their rows, list or pickers say it all
-        if name == 'diagnostics':
-            box.default_units = 9
         box.readings = {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
@@ -312,21 +340,17 @@ class DashboardMixin:
         col.addLayout(grid)
         if name == 'devices':
             # Each device: its name, whether it is connected, and its battery.
-            box.device_grid = QGridLayout()
-            box.device_grid.setHorizontalSpacing(12)
-            box.device_grid.setVerticalSpacing(6)
-            box.device_grid.setColumnStretch(0, 1)
+            box.device_list = QVBoxLayout()
+            box.device_list.setSpacing(6)
             box.devices_shown = None
-            col.addLayout(box.device_grid)
+            col.addLayout(box.device_list)
         elif name == 'clipboard':
             # The PC's clipboard text, wrapped inside the card.
-            box.preview = QLabel('', objectName='reading')
-            box.preview.setWordWrap(True)
-            box.preview.setTextFormat(Qt.TextFormat.PlainText)
+            box.preview = box.headline.preview
             col.addWidget(box.preview)
         elif name == 'files':
             # Utilities' own Files: the same panel, shown here while the Dashboard is (_place_files_panel).
-            box.default_span, box.default_units = 12, 12
+            box.default_span, box.default_units = 12, (656 + 16) // DASHBOARD_GRID_PITCH
             box.card_id = 'widget_files_panel'  # (not where the old, smaller Files card was kept)
             box.files_slot = QVBoxLayout()
             box.files_slot.setContentsMargins(0, 0, 0, 0)
@@ -457,13 +481,15 @@ class DashboardMixin:
         self._save_overview_layout()
 
     def _update_dashboard_widgets(self):
+        if not self.overview_board.isVisible():
+            return
         modules = (self.frame_config or {}).get('modules', {})
         live = self.dashboard_live or {}
         online = bool(modules) and getattr(self, '_frame_online', True)
         seen = getattr(self, 'dashboard_seen', 0)
         for name, item in self.dashboard_widget_cards.items():
-            if name in self.fixed_cards:
-                continue  # Connections and Desktop Capture update with the PC status
+            if name in self.fixed_cards or name == 'clipboard':
+                continue  # These widgets have their own update signals.
             def show(key, text, percent=None, card=item, tip=''):
                 value, bar = card.readings[key]
                 value.setText(text)
@@ -506,12 +532,6 @@ class DashboardMixin:
                 headline, note = 'Frame unavailable', 'Readings appear when the Frame is reachable.'
             elif frame_module and not module_on:
                 headline, note = 'Disabled', 'This module is turned off in the Modules tab.'
-            elif name == 'clipboard':
-                text = QApplication.clipboard().text()
-                headline = f'{len(text):,} characters' if text else 'Clipboard empty'
-                shown = ' '.join(text.split())
-                item.preview.setText(shown[:400] + ('…' if len(shown) > 400 else ''))
-                item.preview.setVisible(bool(shown))
             elif name == 'files':
                 pass  # Utilities' Files panel, with its own readings
             elif name == 'compatibility':
@@ -603,7 +623,7 @@ class DashboardMixin:
                          tip=f'{free:.1f} GiB free of {size:.0f} GiB' if number(free) and size else '')
                 for key, field in (('cpu_temp', 'cpu_temp_c'), ('gpu_temp', 'gpu_temp_c')):
                     value = data.get(field)  # the meter runs to 100 °C
-                    show(key, f'{value:.1f} °C' if number(value) else '—', value if number(value) else None)
+                    show(key, f'{value:.1f}°' if number(value) else '—', value if number(value) else None)
                 fan = data.get('fan_percent')
                 show('fan', f'{fan}%' if number(fan) else '—', fan if number(fan) else None)
             elif name == 'devices':
@@ -630,30 +650,46 @@ class DashboardMixin:
 
     def _update_device_list(self, item, devices, waiting):
         """The Devices widget's list, rebuilt only when it changes."""
-        rows = [(str(d.get('name', ''))[:60], d.get('connected') is True,
-                 d.get('battery') if type(d.get('battery')) is int else None, d.get('charging') is True)
-                for d in devices or [] if isinstance(d, dict)]
+        rows = []
+        for device in devices or []:
+            if not isinstance(device, dict):
+                continue
+            label = str(device.get('name', ''))[:60]
+            side = device.get('side')
+            if device.get('kind') == 'vr_controller' and side in ('left', 'right'):
+                label = f'{side.title()} Controller'
+            battery = device.get('battery')
+            rows.append((label, device.get('connected') is True, battery if type(battery) is int else None,
+                         device.get('charging') is True))
         shown = (tuple(rows), waiting)
         if shown == item.devices_shown:
             return
         item.devices_shown = shown
-        grid = item.device_grid
-        while grid.count():
-            old = grid.takeAt(0).widget()
-            if old is not None:
-                old.deleteLater()
+        listing = item.device_list
+        while listing.count():
+            old = listing.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
         if not rows:
-            grid.addWidget(QLabel(waiting or ('No devices' if devices is not None else
-                                              'Update FrameWork on the Frame to list devices here'),
-                                  objectName='muted'), 0, 0, 1, 3)
+            message = QLabel(waiting or ('No devices' if devices is not None else
+                                         'Update FrameWork on the Frame to list devices here'), objectName='muted')
+            message.setWordWrap(True)
+            listing.addWidget(message)
             return
-        for index, (label, connected, battery, charging) in enumerate(rows):
+        for label, connected, battery, charging in rows:
+            entry = QFrame(objectName='dashboardDevice')
+            grid = QGridLayout(entry)
+            grid.setContentsMargins(9, 6, 9, 6)
+            grid.setVerticalSpacing(3)
+            grid.setColumnStretch(0, 1)
             name = QLabel(label, objectName='reading')
             name.setWordWrap(True)
-            grid.addWidget(name, index, 0)
-            grid.addWidget(QLabel('Connected' if connected else 'Not connected', objectName='muted'), index, 1)
-            grid.addWidget(QLabel((f'{battery}%' + (' ⚡' if charging else '')) if battery is not None else '',
-                                  objectName='muted'), index, 2)
+            grid.addWidget(name, 0, 0, 1, 2)
+            grid.addWidget(QLabel('Connected' if connected else 'Not connected', objectName='muted'), 1, 0)
+            if battery is not None:
+                level = QLabel(f'{battery}%' + (' ⚡' if charging else ''), objectName='muted')
+                grid.addWidget(level, 1, 1, Qt.AlignmentFlag.AlignRight)
+            listing.addWidget(entry)
 
     def refresh_dashboard_widgets(self):
         if self.dashboard_refreshing:

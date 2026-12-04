@@ -32,6 +32,7 @@ SIMPLE = {'set_icon_size': ('dock_folders', 'icon_size', 'size'),
           'set_sounds': ('dock_folders', 'sound_enabled', 'enabled'),
           'set_module_order': ('dock_folders', 'module_order', 'order'),
           'set_bracer_rail_order': ('dock_folders', 'bracer_rail_order', 'order'),
+          'set_primary_bracer': ('dock_folders', 'primary_bracer', 'hand'),
           'set_strip_hide_tray': ('control_strip', 'hide_tray', 'enabled'),
           'set_clock_size': ('control_strip', 'clock_size', 'size'),
           'set_battery_size': ('control_strip', 'battery_size', 'size')}
@@ -83,6 +84,8 @@ def queueable(action, arg):
     if action == 'set_keyboard_theme':
         changes = arg.get('changes')
         return isinstance(changes, dict) and bool(changes) and set(changes) <= KEYBOARD_KEYS
+    if action == 'set_primary_bracer':
+        return arg.get('hand') in ('left', 'right')
     if action in SIMPLE or action in MERGED:
         return True
     if action in NAMED:

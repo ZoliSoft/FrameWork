@@ -1,9 +1,38 @@
-  function diagnosticCards(status) {
+  // Polls update only the cards whose readings changed. Keep the header under the pointer
+  // and leave other cards (including the incident controls) attached to the page.
+  function updateDiagnosticCards() {
+    const status = diagnosticsStatus, target = diagnosticsElement;
+    if (status?.error && target.children.length === 1 && target.children[0].className === 'fw-error' &&
+        target.children[0].textContent === status.error) return;
+    const kept = new Map(Array.from(target.children, el => [el.dataset.fwComponent, el]));
+    function readingCard(id, title, readings, build) {
+      const shown = kept.get(id), key = JSON.stringify(readings);
+      if (shown) {
+        const body = shown.children[1];
+        if (body && key !== shown.fwReadings) {
+          const fresh = node('div');
+          build(fresh);
+          morphChildren(body, Array.from(fresh.children));
+        }
+        shown.fwReadings = key;
+        return shown;
+      }
+      const el = card(id, title, build);
+      el.fwReadings = key;
+      return el;
+    }
+    const cards = diagnosticCards(status, readingCard);
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i] !== target.children[i]) target.insertBefore(cards[i], target.children[i] || null);
+    }
+    while (target.children.length > cards.length) target.children[target.children.length - 1].remove();
+  }
+  function diagnosticCards(status, readingCard) {
     if (!status) return [node('p', 'Reading system and connection state…', 'fw-muted')];
     if (status.error) return [node('p', status.error, 'fw-error')];
     const cells = [];
     const value = (number, suffix = '') => number == null ? 'Unavailable' : `${number}${suffix}`;
-    const rowsCard = (title, id, rows) => card(id, title, box => {
+    const rowsCard = (title, id, rows) => readingCard(id, title, rows, box => {
       for (const [label, reading] of rows) box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
         node('span', label), node('span', reading)));
     });
@@ -30,7 +59,7 @@
     cells.push(rowsCard('Compatibility', 'framework.conflicts', issues.length
       ? issues.map(issue => [issue.name || 'Conflict', issue.detail || 'Review the conflicting app'])
       : [['Conflicting apps', 'None detected'], ['Fan control', conflicts.fan_safe ? 'Single owner verified' : 'Ownership unavailable']]));
-    cells.push(...connectionCard(status, net, stream, value));
+    cells.push(...connectionCard(status, net, stream, value, readingCard));
     return cells;
   }
   const SOURCE_LABELS = {stream:'Stream', wifi:'Wi-Fi', pc:'PC'};
@@ -38,14 +67,16 @@
   const wifiBand = mhz => mhz == null ? null : mhz < 3000 ? '2.4 GHz' : mhz < 5925 ? '5 GHz' : '6 GHz';
   // Everything between the PC and this Frame, a card each: the stream links with overall
   // health, the Frame's Wi-Fi underneath them, FrameWork's own Steam bridges, the event history.
-  function connectionCard(status, net, stream, value) {
+  function connectionCard(status, net, stream, value, readingCard) {
     const row = (box, label, reading) => box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
       node('span', label), node('span', reading)));
     const health = status.health || null, summary = health?.summary || {};
     const wifi = net.wifi || {}, bridge = net.framework || {};
     const links = Array.isArray(stream.links) ? stream.links : [];
     const cards = [];
-    cards.push(card('framework.connection.stream', 'PC Streaming', box => {
+    const age = stream.state === 'last_seen' && stream.observed_at != null
+      ? Math.max(0, status.sampled_at - stream.observed_at) : null;
+    cards.push(readingCard('framework.connection.stream', 'PC Streaming', [!!health, summary.state, summary.issues, stream.state, links, age], box => {
       if (health) {
         const state = summary.state || 'idle';
         box.appendChild(append(node('div', null, 'fw-health-state fw-health-' + state),
@@ -53,15 +84,15 @@
         if (summary.issues?.length) row(box, 'Issues now', summary.issues.join(', '));
       }
       row(box, 'Reading', stream.state === 'live' ? 'Live from SteamVR'
-        : stream.state === 'last_seen' && stream.observed_at != null
-          ? `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago` : 'Waiting for Steam streaming status');
+        : age !== null
+          ? `Last shown ${age}s ago` : 'Waiting for Steam streaming status');
       for (const link of links) {
         row(box, link.name, link.connected ? `Connected · ${link.quality || 'quality unavailable'}` : 'Disconnected');
         if (link.connected) row(box, `${link.name} loss · ping`,
           `${value(link.packet_loss_percent, '%')} · ${value(link.ping_ms, ' ms')}`);
       }
     }));
-    cards.push(card('framework.connection.wifi', 'Frame Wi-Fi', box => {
+    cards.push(readingCard('framework.connection.wifi', 'Frame Wi-Fi', [wifi, net.interface, net.gateway], box => {
       row(box, 'Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected');
       if (wifi.connected) {
         const band = wifiBand(wifi.frequency_mhz);
@@ -71,11 +102,11 @@
       }
       row(box, 'Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable');
     }));
-    cards.push(card('framework.connection.bridges', 'FrameWork', box => {
+    cards.push(readingCard('framework.connection.bridges', 'FrameWork', bridge, box => {
       row(box, 'Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected');
       row(box, 'FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected');
     }));
-    if (health) cards.push(card('framework.connection.health', 'Recent Events', box => {
+    if (health) cards.push(readingCard('framework.connection.health', 'Recent Events', [health.events, summary.recent_minutes, summary.recent_warnings], box => {
       row(box, `Warnings, last ${summary.recent_minutes || 10} min`, String(summary.recent_warnings || 0));
       const events = Array.isArray(health.events) ? health.events : [];
       if (!events.length) box.appendChild(node('p', 'No connection events recorded yet.', 'fw-muted'));
@@ -100,7 +131,7 @@
       if (buttons.length) box.appendChild(line(...buttons));
     }));
     const capture = status.incidents;
-    if (capture) cards.push(card('framework.connection.incidents', 'Incident Capture', box => incidentCard(box, capture)));
+    if (capture) cards.push(readingCard('framework.connection.incidents', 'Incident Capture', capture, box => incidentCard(box, capture)));
     return cards;
   }
   // Optional, bounded capture of serious connection events (off by default). Files stay on this
@@ -170,7 +201,7 @@
   }
   function renderDiagnostics() {
     diagnosticsElement = node('div', null, 'fw-diagnostic-content');
-    diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    updateDiagnosticCards();
     content.appendChild(diagnosticsElement);
   }
   // SteamVR setting controls remain visible with their last saved values when the owner is down.

@@ -50,7 +50,7 @@
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {
-    const id = customizationEnabled() ? themePreview || currentTheme() : 'classic';
+    const id = customizationEnabled() ? applyingTheme || currentTheme() : 'classic';
     const colors = themeDraft?.colors || snapshot?.themes?.find(theme => theme.id === id)?.colors || {};
     if (window.FrameWorkDesktop) {
       // A darker backdrop than the cards, as the world is behind the headset's cards.

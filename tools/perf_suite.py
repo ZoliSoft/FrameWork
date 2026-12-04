@@ -373,6 +373,7 @@ def summarise(path):
     phases = {}
     for phase, rows in samples.items():
         times = timings.get(phase, [])
+        rendered = [row for row in times if row['frames'] > 0]
         frames = sum(row['frames'] for row in times)
         phases[phase] = {
             'seconds': len(rows),
@@ -385,11 +386,11 @@ def summarise(path):
             'fan_pct': mean(row['fan_pct'] for row in rows), 'psi_cpu': mean(row['psi_cpu'] for row in rows),
             'pss_mib': rows[-1]['pss_mib'],
             'fps': frames / len(times) if times else None,
-            'dropped_per_min': sum(row['dropped'] for row in times) * 60 / len(times) if times else None,
+            'dropped_per_min': sum(row['dropped'] for row in times) * 60 / len(times) if frames else None,
             'reprojected_pct': 100 * sum(row['reprojected'] for row in times) / frames if frames else None,
-            'compositor_gpu_p50': statistics.median(row['compositor_gpu_ms'][0] for row in times) if times else None,
-            'compositor_gpu_p95': statistics.median(row['compositor_gpu_ms'][1] for row in times) if times else None,
-            'compositor_cpu_p95': statistics.median(row['compositor_cpu_ms'][1] for row in times) if times else None,
+            'compositor_gpu_p50': statistics.median(row['compositor_gpu_ms'][0] for row in rendered) if rendered else None,
+            'compositor_gpu_p95': statistics.median(row['compositor_gpu_ms'][1] for row in rendered) if rendered else None,
+            'compositor_cpu_p95': statistics.median(row['compositor_cpu_ms'][1] for row in rendered) if rendered else None,
         }
     return header, phases
 
@@ -417,6 +418,9 @@ def report(paths):
                      fmt(data['fan_pct'], 0, '%'), fmt(fw_mib, 0))
             print(''.join(str(cell).ljust(width) for cell, (_, width) in zip(cells, columns)))
         print('CPU columns are % of one core; system CPU and GPU load are % of the whole chip.')
+        no_frames = [name for name, data in phases.items() if data['fps'] == 0]
+        if no_frames:
+            print('No SteamVR frames rendered in: ' + ', '.join(no_frames) + '. Frame-timing comparisons require rendered frames.')
         for line in checks(phases):
             print(line)
 
@@ -448,10 +452,13 @@ def checks(phases):
             check(delta <= 1.0, f"{name}: reprojected frames {delta:+.1f} points vs closed (budget +1)")
     after = phases.get('closed-after')
     if closed and after:
-        before_mib, after_mib = sum(closed['pss_mib'].values()), sum(after['pss_mib'].values())
-        check(after['cpu']['fw_panel'] + after['cpu']['fw_service'] <= closed['cpu']['fw_panel'] + closed['cpu']['fw_service'] + 0.5,
-              'closed again: FrameWork CPU back to the closed level (within 0.5%)')
-        check(after_mib - before_mib <= 25, f'closed again: FrameWork memory {after_mib - before_mib:+.0f} MiB (budget +25 MiB)')
+        if (closed['fps'] == 0) != (after['fps'] == 0) and closed['fps'] is not None and after['fps'] is not None:
+            lines.append('INFO  SteamVR rendered frames in only one closed scene. Compare closed CPU and memory in the same headset state.')
+        else:
+            before_mib, after_mib = sum(closed['pss_mib'].values()), sum(after['pss_mib'].values())
+            check(after['cpu']['fw_panel'] + after['cpu']['fw_service'] <= closed['cpu']['fw_panel'] + closed['cpu']['fw_service'] + 0.5,
+                  'closed again: FrameWork CPU back to the closed level (within 0.5%)')
+            check(after_mib - before_mib <= 25, f'closed again: FrameWork memory {after_mib - before_mib:+.0f} MiB (budget +25 MiB)')
     off = phases.get('service-off')
     if off and closed:
         lines.append(f"INFO  FrameWork running, panel closed vs off: system CPU {closed['cpu_system'] - off['cpu_system']:+.1f} points, "

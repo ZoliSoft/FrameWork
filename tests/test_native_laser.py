@@ -36,10 +36,10 @@ class NativeLaserGateTest(unittest.TestCase):
         self.assertIn('visor.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('keyboardDock.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('laserGate.update(surfaces,', SOURCE)
-        # SteamVR's own laser events keep it on while it is in use (the keyboard's resize grip and
-        # the unseen surface it is dragged on among them).
-        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 8)
-        self.assertIn('out.push_back({grip, "the keyboard\'s resize grip"});', SOURCE)
+        # SteamVR's own laser events keep it on while it is in use (the keyboard uses one input
+        # surface throughout the drag).
+        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 7)
+        self.assertIn('out.push_back({pointer, "the keyboard\'s resize grip"});', SOURCE)
 
     def test_the_visor_takes_the_laser_only_while_interaction_is_on(self):
         start = SOURCE.index('void laserSurfaces(std::vector<LaserGate::Surface> &out) const {\n    if (armed')

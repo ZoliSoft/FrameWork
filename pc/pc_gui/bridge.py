@@ -35,6 +35,13 @@ class FrameBridge(QObject):
         self._state_loaded = False
         self._refresh_pending = False
 
+    @Slot()
+    def previewReady(self):
+        # The WebChannel and panel script load asynchronously. Use the tab and visibility
+        # at the point the preview can receive them, including after a renderer restart.
+        if self.view is self.window.preview_view:
+            self.window._sync_preview_page()
+
     @Slot(bool)
     def previewMirror(self, enabled):
         view = self.window.preview_view

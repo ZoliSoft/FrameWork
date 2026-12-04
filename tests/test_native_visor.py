@@ -454,7 +454,10 @@ int main(int argc, char **argv) {
   visor.update(system);
   visor.setUnlocked(true); visor.update(system); visor.update(system);
   assert(visor.unlocked && visor.armed && visible["com.framework.visor.edges"] && visible["com.framework.visor.clock"]);
-  surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 3);   // button, clock, battery
+  surfaces.clear(); visor.laserSurfaces(surfaces); assert(surfaces.size() == 4);   // button, clock, battery, Recording
+  assert(std::any_of(surfaces.begin(), surfaces.end(), [](const auto &surface) {
+    return keys.at(surface.handle) == "com.framework.visor.recording";
+  }));  // Move Modules shows Recording even while idle.
   // A press that does not move is a click: the button opens the Panel and stays in its slot.
   {
     assert(!visor.panelOpen);
@@ -775,7 +778,7 @@ int main(int argc, char **argv) {
     // Unlocked, each card takes the laser and moves, saved under its own name.
     visor.setUnlocked(true); visor.update(system); visor.update(system);
     surfaces.clear(); visor.laserSurfaces(surfaces);
-    assert(surfaces.size() == 8);   // the button, the clock, the battery and five cards
+    assert(surfaces.size() == 9);   // the button, the clock, the battery, Recording and five cards
     aim(-20, 12); trigger = true;
     visor.beginDrag(visor.diagnostics, 1); assert(visor.draggingNow());
     aim(-10, 5); visor.update(system);

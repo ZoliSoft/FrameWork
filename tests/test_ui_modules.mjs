@@ -86,6 +86,7 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   byLabel('Hold time: more').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'set_controls')[1].changes, [[['aux', 'long_press_ms'], 700]]);
   // Knocks: the imported calibration, the game in front, and a calibration in progress.
+  assert.equal(find(panel, el => el.dataset.fwTab === 'controls:knocks').textContent, 'Knocks');
   openTab(panel, 'controls:knocks');
   assert.match(panel.textContent, /Calibrated to you \(strength 21\)/);
   assert.ok(!byLabel("SteamVR's own aux action"), 'no aux-only action is offered for knocks');
@@ -196,7 +197,7 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.05}}]);
     control('Monitor tilt').value=80;control('Monitor tilt').fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pitch:80}}]);
-    button('Add Virtual Monitor').fire('click');await flush();await flush();
+    control('Add Virtual Monitor').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'virtual_add'}]);
     button('Stop Desktop Sharing').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'pause'}]);
@@ -306,7 +307,7 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   button('Restore').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'restore',value:'HDMI-A-1'}]);
   // Adding a virtual monitor, and removing one (made or still to be made): saved for the next session.
-  button('Add Virtual Monitor').fire('click');await flush();await flush();
+  control('Add Virtual Monitor').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'virtual_add'}]);
   const before=calls.length;
   control('Remove the new virtual monitor').fire('click');await flush();
@@ -321,8 +322,14 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   Object.assign(receipt.closed,{virtual_waiting:0,virtual_sizes:{},selection_pending:true,removed:[]});
   button('Choose Monitors…').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'select'}]);
-  assert.match(panel.textContent,/choose which displays to show in the PC’s sharing dialog when SteamVR next starts/);
+  assert.doesNotMatch(panel.textContent,/choose which displays to show in the PC’s sharing dialog when SteamVR next starts/);
   assert.match(text('DP-1'),/Choose it in the sharing dialog when SteamVR starts/);
+  receipt.closed.displays=[];
+  button('Choose Monitors…').fire('click');await flush();await flush();
+  const empty=find(panel,el=>el.className==='fw-set'&&el.textContent.startsWith('No Monitors Yet.'));
+  assert.ok(empty);
+  assert.equal(find(empty,el=>el.attributes.get('aria-label')==='Add Virtual Monitor'),control('Add Virtual Monitor'));
+  assert.equal(find(empty,el=>el===button('Choose Monitors…')),button('Choose Monitors…'));
   assert.equal(find(panel,el=>/new virtual monitor/.test(el.textContent||'')&&el.tag==='p'),undefined);
   window.FrameWorkUI.dispose();
 });
@@ -356,6 +363,10 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and Twea
   assert.deepEqual(conf.brightness_levels,[100,65,40]);
   find(byLabel('Number of brightness steps'),e=>e.tag==='button'&&e.textContent==='4').fire('click');await flush();await flush();
   assert.deepEqual(conf.brightness_levels,[100,65,40,40]);assert.ok(byLabel('Brightness step 4: more'));
+  const restore = find(panel, el => el.tag === 'button' && el.textContent === 'Restore Defaults');
+  assert.equal(restore.parent.children[0].className, 'fw-spacer');
+  restore.fire('click'); await flush();
+  assert.deepEqual(conf.brightness_levels,[100,60,40]);
   // An old Tweaks link (a Bracer button) opens Settings.
   window.FrameWorkUI.openPage('tweaks');await flush();await flush();
   assert.ok(find(panel,e=>e.dataset.fwTab==='manage:general'));
@@ -382,6 +393,8 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and Twea
   assert.ok(protection,'Capture Protection is in Desktop Capture');
   const rows=capture.children.flatMap(function walk(e){return [e,...(e.children||[]).flatMap(walk)];}).filter(e=>e.className?.split?.(' ').includes('fw-set'));
   assert.ok(find(rows[0],e=>e===protection),'and first in it');
+  assert.ok(find(rows[1],e=>e.className==='fw-pill fw-good'&&e.textContent==='Ready'));
+  assert.match(source, /\.fw-pill\.fw-good::before\{background:var\(--fw-accent\)\}/);
   assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
   // Where VRChat's mute action sends: with the action, in Controls → Preferences.
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');

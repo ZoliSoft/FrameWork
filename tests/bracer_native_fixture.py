@@ -94,8 +94,7 @@ int main(){
     assert(pictures[menu.bodyGrip]==1);
     menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(pictures[menu.bodyGrip]==1);
   }
-  // The handle starts on the Bottom Inner rail of each arm (the page's cuffRails names), and turns
-  // to face the wearer, upright as the world is.
+  // The handle starts on the Bottom Inner rail and stays in that rail's plane as the wrist turns.
   {
     WristSettings first,second;second.left=false;
     assert(first.handleFace==-1 && first.handleRail()==2 && second.handleRail()==6);
@@ -104,13 +103,13 @@ int main(){
     second.load(QJsonObject{{"handleFace",8}});assert(second.handleFace==-1);
     assert(first.json().value("handleKnown").toBool() && first.json().value("handleFace").toInt()==-1);
     auto &menu=left;
-    const auto fixed=menu.handleFrame();
-    menu.viewer=fixed.origin+V3{.1f,.3f,-.4f};menu.viewerUp=V3{0,1,0};menu.haveViewer=true;
-    const auto facing=menu.handleFrame();
-    assert(length(facing.origin-fixed.origin)<1e-6 && dot(facing.face,unit(menu.viewer-facing.origin))>.9999f);
-    assert(std::abs(dot(facing.across,V3{0,1,0}))<1e-5 && dot(facing.up,V3{0,1,0})>0);
-    assert(length(cross(facing.across,facing.up)-facing.face)<1e-5);
-    menu.haveViewer=false;right.settings=WristSettings{};right.settings.on=false;right.settings.left=false;
+    const auto &s=menu.settings;
+    const auto rail=menu.spotFrame({s.handleRail(),s.handleAlong*s.bracerLength,0});
+    const auto handle=menu.handleFrame();
+    assert(length(handle.origin-(rail.origin+rail.face*(s.handleOffset*s.bracerScale)))<1e-6);
+    assert(length(handle.face-rail.face)<1e-6);
+    assert(length(cross(handle.across,handle.up)-handle.face)<1e-5);
+    right.settings=WristSettings{};right.settings.on=false;right.settings.left=false;
   }
   // A tilted controller-model tip ray must land on all eight faces. Using the
   // controller's raw -Z axis would miss these targets.

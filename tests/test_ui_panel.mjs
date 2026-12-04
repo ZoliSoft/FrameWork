@@ -355,15 +355,19 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   rail.children[5].fire('click'); await flush(); await flush();
   // Customization shows one tab at a time (Theme, Room, Startup); the tab survives a re-render.
   assert.deepEqual(descendants(panel).filter(el => el.dataset?.fwTab?.startsWith('customization:')).map(el => el.textContent),
-    ['Theme', 'Keyboard', 'Room', 'Startup']);
-  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').parent,
-    find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').parent);
-  openTab(panel, 'customization:startup');
+    ['Themes', 'Keyboard', 'Room', 'Startup']);
+  const editTheme = find(panel, el => el.attributes.get('aria-label') === 'Edit selected theme');
+  assert.equal(editTheme.parent.children.at(-1), editTheme);
+  assert.equal(editTheme.parent.children.at(-2).attributes.get('aria-label'), 'Add theme');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Save theme choice'));
+  openTab(panel, 'customization:startup'); await flush(); await flush();
   assert.ok(panel.textContent.includes('Startup Video') && panel.textContent.includes('Splash Screen'));
-  assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme'), 'other tabs are not shown');
+  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Edit selected theme'), 'other tabs are not shown');
   window.FrameWorkUI.receiveState(state); await flush();
-  assert.equal(find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').parent,
-    find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Preview video').parent);
+  assert.ok(!find(panel, el => el.textContent === 'Custom Boot Videos' || el.textContent === 'Copy PNGs from PC' ||
+    el.attributes.get('aria-label') === 'Refresh images'));
+  for (const label of ['Preview video', 'Preview splash screen'])
+    assert.equal(find(panel, el => el.attributes.get('aria-label') === label).parent.children[0].className, 'fw-spacer');
   // Splash screen: a picker each for logo and background, then eye, floppy disk and trash.
   assert.ok(!find(panel, el => el.tag === 'button' && el.textContent === 'Customize Splash Images'));
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save splash screen').disabled, 'nothing to save until a picker changes');
@@ -414,28 +418,25 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click'); await flush(); await flush();
   assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm');
   assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steamframe Startup', 'playing at startup');
-  // Custom videos are configured in a modal; importing previews without setting.
-  assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'import-startup-movie'));
-  find(panel, el => el.tag === 'button' && el.textContent === 'Custom Boot Videos').fire('click');
-  assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Custom Boot Videos'));
-  assert.ok(panel.textContent.includes('up to 2 minutes'));
-  const movieFolderField = find(panel, el => el.dataset?.fwKeyboardField === 'custom-boot-video-folder');
-  movieFolderField.value = '~/Videos/Boot Clips'; movieFolderField.fire('input');
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save folder').fire('click'); await flush(); await flush();
-  assert.deepEqual(state.movieCalls.at(-1), ['set_movie_folder', {path:'~/Videos/Boot Clips'}]);
-  find(panel, el => el.tag === 'button' && el.textContent === 'Clip · 1.9 MB').fire('click');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Add and Preview').fire('click'); await flush(); await flush();
+  // A video in the configured folder can be previewed and then used from the same picker.
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Clip').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Preview video').fire('click'); await flush(); await flush();
   assert.ok(find(panel, el => el.tag === 'video'), 'adding a custom clip opens its preview');
   assert.equal(state.movieSelection.path, '/uioverrides/movies/intro.webm', 'preview does not set the new clip');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
   assert.deepEqual(state.movieCalls.at(-1), ['import_startup_movie', {path:'/home/steamos/Videos/clip.webm'}]);
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close Custom Boot Videos').fire('click');
-  assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Custom Boot Videos'));
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Clip/);
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Remove video').fire('click');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Remove video').fire('click'); await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['remove_startup_movie', {id:'custom:framework_clip_0123456789abcdef.webm'}]);
   assert.match(find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').textContent, /^Steam default/);
+  // Saving a folder entry directly imports it and selects its installed copy.
+  find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
+  find(panel, el => el.tag === 'button' && el.textContent === 'Clip').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Use this video at startup').fire('click');
+  await flush(); await flush();
+  assert.deepEqual(state.movieCalls.slice(-2).map(([action]) => action), ['import_startup_movie', 'select_startup_movie']);
   // Owned Points Shop movies: listed, previewable from Steam, downloaded on use, removable.
   find(panel, el => el.attributes.get('aria-label') === 'Startup video picker').fire('click');
   assert.ok(panel.textContent.includes('Owned on Steam'));
@@ -447,7 +448,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(state.movieCalls.at(-1), ['download_startup_movie', {id:'owned:26962494458'}]);
   assert.equal(find(panel, el => el.tag === 'video').src, '/communityitemscache/startupmovies/26962494458_abc.webm');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Close preview').fire('click');
-  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steamframe Startup', 'preview kept the prior selection');
+  assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Clip', 'preview kept the prior selection');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Use this video at startup').fire('click');
   await flush(); await flush();
   assert.deepEqual(state.movieCalls.at(-1), ['select_startup_movie', {id:'owned:26962494458'}]);
@@ -462,10 +463,10 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(find(panel, el => el.className === 'fw-set-value').textContent, 'Steam default', 'playing at startup');
   assert.ok(find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Download and preview'), 'still owned, can download again');
   openTab(panel, 'customization:theme');
-  find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme').fire('click');
+  find(panel, el => el.attributes.get('aria-label') === 'Apply Ember theme').fire('click');
   assert.equal(panel.style['--fw-theme-accent'], '#ffae70');
   assert.ok(!panel.textContent.includes('Restore Classic'));
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').fire('click'); await flush(); await flush();
+  await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'ember');
   const wide = find(panel, el => el.attributes.get('aria-label') === 'Apply System-Wide');
   assert.equal(wide.checked, false, 'System-Wide is opt-in');
@@ -516,7 +517,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.textContent === 'Use Highlight').fire('click'); await flush(); await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'Done').fire('click'); await flush();
   openTab(panel, 'customization:theme'); await flush();
-  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Edit selected theme').fire('click'); await flush();
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Edit Themes'));
   // A built-in theme opens drafted (Ember is in use): its name is fixed and it cannot be deleted.
   assert.equal(find(panel, el => el.dataset?.fwKeyboardField === 'theme-name').value, 'Ember');
@@ -539,14 +540,14 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.themes.find(item => item.id === 'ember').colors.passthrough, '#00ff00');
   // An edited built-in theme carries a mark, and Reset to Default (tapped twice) restores it.
-  const emberCard = find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme');
+  const emberCard = find(panel, el => el.attributes.get('aria-label') === 'Apply Ember theme');
   assert.ok(find(emberCard, el => el.attributes.get('aria-label') === 'Edited'), 'edited mark');
-  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Preview Classic theme'),
+  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Apply Classic theme'),
     el => el.attributes.get('aria-label') === 'Edited'));
   find(panel, el => el.tag === 'button' && el.textContent === 'Reset to Default').fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'Confirm Reset').fire('click'); await flush(); await flush();
   assert.equal(state.themes.find(item => item.id === 'ember').edited, false);
-  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Preview Ember theme'),
+  assert.ok(!find(find(panel, el => el.attributes.get('aria-label') === 'Apply Ember theme'),
     el => el.attributes.get('aria-label') === 'Edited'));
   // Room: Match Tint to Theme shows the theme's tint and leads to the theme's editor.
   openTab(panel, 'customization:room'); await flush(); await flush();
@@ -562,8 +563,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.ok(find(panel, el => el.attributes.get('aria-label') === 'Hue'), 'opens on the passthrough picker');
   find(panel, el => el.attributes.get('aria-label') === 'Close Edit Themes').fire('click'); await flush();
   openTab(panel, 'customization:theme');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'New theme').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Add theme').fire('click'); await flush();
   const themeName = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   themeName.value = 'Sunset'; themeName.fire('input');
   assert.ok(!find(panel, el => el.dataset?.fwKeyboardField === 'theme-accent'), 'no hex text field');
@@ -591,15 +591,15 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.profiles[0].name, 'Sunset');
   assert.equal(state.config.modules.customization.profiles[0].colors.accent, '#8e0b0b');
-  find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme choice').fire('click'); await flush(); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Apply Sunset theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.theme, 'user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Edit selected theme').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Sunset').at(-1).fire('click'); await flush();
   const rename = find(panel, el => el.dataset?.fwKeyboardField === 'theme-name');
   rename.value = 'Evening'; rename.fire('input');
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Save theme').fire('click'); await flush(); await flush();
   assert.equal(state.config.modules.customization.profiles[0].name, 'Evening');
-  find(panel, el => el.tag === 'button' && el.textContent === 'Edit Theme').fire('click'); await flush();
+  find(panel, el => el.attributes.get('aria-label') === 'Edit selected theme').fire('click'); await flush();
   descendants(panel).filter(el => el.tag === 'button' && el.textContent === 'Evening').at(-1).fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Delete theme').fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.attributes.get('aria-label') === 'Tap again to confirm: Delete theme').fire('click'); await flush(); await flush();
@@ -834,8 +834,16 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   openTab(panel,'panel:behavior');
   assert.ok(panel.textContent.includes('Ignored Apps'), 'Apps is under Panel → Behavior');
   assert.ok(!find(panel, el => el.attributes.get('aria-label') === 'Restore Spare'), 'ignored list starts collapsed');
-  find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').fire('click');
-  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps').getAttribute('aria-expanded'), 'true');
+  const ignoredToggle = () => find(panel, el => el.attributes.get('aria-label') === 'Ignored Apps');
+  assert.equal(ignoredToggle().getAttribute('aria-expanded'), 'false');
+  assert.equal(ignoredToggle().parentNode.children[0], ignoredToggle(), 'the chevron precedes the label');
+  assert.ok(ignoredToggle().children[0].classList.contains('fw-chevron-side'));
+  assert.equal(ignoredToggle().textContent, '');
+  ignoredToggle().fire('click');
+  assert.equal(ignoredToggle().getAttribute('aria-expanded'), 'true');
+  ignoredToggle().parentNode.children[1].fire('click');
+  assert.equal(ignoredToggle().getAttribute('aria-expanded'), 'false');
+  ignoredToggle().fire('click');
   const restore = find(panel, el => el.attributes.get('aria-label') === 'Restore Spare');
   assert.ok(restore.className.includes('fw-restore'), 'Restore has its own full-width style');
   restore.fire('click');
@@ -928,8 +936,15 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.deepEqual(cards.map(el => el.dataset.fwComponent), ['framework.status', 'framework.conflicts',
     'framework.connection.stream', 'framework.connection.wifi', 'framework.connection.bridges', 'framework.connection.health'],
     'every Diagnostics section is its own collapsible card');
+  for (const card of cards) {
+    const [mark, title] = card.children[0].children;
+    assert.ok(mark.classList.contains('fw-chevron-side'));
+    assert.ok(mark.classList.contains('fw-open'));
+    assert.equal(title.className, 'fw-card-title');
+  }
   find(panel, el => el.attributes.get('aria-label') === 'Collapse Compatibility').fire('click');
   assert.ok(!panel.textContent.includes('Other fan override'), 'a collapsed card hides its rows');
+  assert.ok(!find(panel, el => el.getAttribute('aria-label') === 'Expand Compatibility').children[0].classList.contains('fw-open'));
   diagnosticsTick(); await flush();
   assert.ok(!panel.textContent.includes('Other fan override'), 'a refresh keeps the card collapsed');
   find(panel, el => el.attributes.get('aria-label') === 'Expand Compatibility').fire('click');
@@ -947,10 +962,12 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(clears, 1);
   assert.match(panel.textContent, /No connection events recorded yet/);
   const diagnosticsContent = find(panel, el => el.className === 'fw-content');
+  const heldCard = find(panel, el => el.attributes.get('aria-label') === 'Collapse System Status');
   diagnosticsContent.scrollTop = 220;
   diagnosticsTick(); await flush();
   assert.equal(find(panel, el => el.className === 'fw-content'), diagnosticsContent);
   assert.equal(diagnosticsContent.scrollTop, 220);
+  assert.equal(find(panel, el => el.attributes.get('aria-label') === 'Collapse System Status'), heldCard);
   find(panel, el => el.attributes.get('aria-label') === 'FrameWork settings').fire('click'); openTab(panel, 'manage:bar');
   const stripToggle = find(panel, el => el.attributes.get('aria-label') === 'Enable Command Bar module');
   stripToggle.checked = false; stripToggle.fire('change');

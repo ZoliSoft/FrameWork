@@ -5,9 +5,11 @@
     appearanceLoading = true;
     const reply = await call('appearance_status');
     appearanceLoading = false;
+    const previous = appearance;
     appearance = reply.ok ? reply.value : {values:null, reason:reply.error || 'SteamVR settings are unavailable'};
     // (Customization shows these, and Monitors its passthrough switch.)
-    if (visible && (page === 'customization' || page === 'screens') && replyChanged('appearance', appearance)) renderSoon();
+    if (visible && (page === 'screens' || page === 'customization' && pageTabs.customization === 'room') &&
+        JSON.stringify(previous) !== JSON.stringify(appearance)) renderSoon();
   }
   async function setAppearance(changes) {
     const reply = await call('set_appearance', {changes});

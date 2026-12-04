@@ -16,8 +16,14 @@
     const entry = desktopControls && PC_MODULE_SWITCHES[page];
     if (!entry) return true;
     const [id, label, enabled] = entry, on = enabled();
-    leadGroup(label, () => switchSetting('Enable ' + label, on, value => request('set_module_enabled', {module_id:id, enabled:value}),
-      {aria:`Enable ${label} module`, icon:'module:' + page}));
+    if (page === 'cooling' && on) {
+      const summary = coolingStatus && !coolingStatus.error ? coolingSummary(coolingStatus).message : '';
+      coolingDetailElement = node('span', summary, 'fw-set-hint');
+    }
+    const hint = page === 'cooling' ? (on ? coolingDetailElement : 'Steam Defaults Active') :
+      page === 'controls' && on ? controlsHeadPointerHint() : '';
+    leadGroup(label, () => switchSetting(label, on, value => request('set_module_enabled', {module_id:id, enabled:value}),
+      {aria:`Enable ${label} module`, indicator:true, hint}));
     return on;
   }
 
@@ -60,7 +66,7 @@
     if (body.className !== bodyClass) body.className = bodyClass;
     if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
     if (!keptBody) panel.appendChild(body);
-    coolingLiveElement = null; coolingGraphElement = null; diagnosticsElement = null; pickerListElement = null;
+    coolingLiveElement = null; coolingDetailElement = null; coolingGraphElement = null; diagnosticsElement = null; pickerListElement = null;
     const keptRail = railElement?.parentNode === body ? railElement : null;
     // The Bracer view keeps its content box and the preview in it (see bracerStage).
     const keptContent = page === 'bracer' && bracerContent?.parentNode === body ? bracerContent : null;
@@ -110,7 +116,9 @@
       openPage('screens');
     },'fw-rail-tab'+(page==='screens'?' fw-active':''),'tab'):null;
     screensTab?.setAttribute('aria-current',page==='screens'?'page':'false');
-    const customizationTab = customizationEnabled() ? iconAction('module:customization', 'Customization', () => {
+    const customizationOn = customizationEnabled();
+    const customizationTab = customizationOn || keyboardSettings().takeover ?
+      iconAction(customizationOn ? 'module:customization' : 'keyboard', customizationOn ? 'Customization' : 'Keyboard', () => {
       if (collapseIfOpen(page === 'customization')) return;
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
@@ -164,7 +172,7 @@
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
       page === 'diagnostics' ? 'Diagnostics' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? (customizationEnabled() ? 'Customization' : 'Keyboard') : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -180,13 +188,13 @@
       // The PC app's Systems → Panel has one lock for the module order, in its VR Preview's header
       // (toggleEditLock); its Modules → Apps, with no preview, has the page's own.
       ...(appPage ? [...(window.FrameWorkDesktop && !desktopControls ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
-    if (!systemsPane()) {
+    const pane = systemsPane(), desktopApps = pane && desktopControls && page === 'home';
+    if (!pane) {
       content.appendChild(header);
       updateDiagnosticsTime();
+      const hint = page === 'controls' ? controlsHeadPointerHint() : '';
+      if (hint) content.appendChild(node('p', hint, 'fw-muted'));
       content.appendChild(node('div', null, 'fw-home-divider'));
-    } else if (desktopControls && page === 'home') {
-      // Modules → Apps: its lock and Add, without a title (the tab names the page).
-      title.remove(); header.classList.add('fw-head-tools'); content.appendChild(header);
     }
     // The PC's own displays: shown with the Frame away too.
     if (page === 'arrangement') { renderArrangement(); return; }
@@ -196,8 +204,14 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    // Switched off: its switch alone (Controls also keeps its Keyboard, which works without it).
-    if (!pcModuleSwitch()) { if (page === 'controls') renderControlsKeyboard(); }
+    // Keyboard controls also work with Customization switched off.
+    const moduleOn = pcModuleSwitch();
+    if (desktopApps) {
+      title.remove();
+      header.classList.add('fw-head-tools');
+      content.appendChild(header);
+    }
+    if (!moduleOn) { if (page === 'customization') renderKeyboardControls(); }
     else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();
@@ -213,8 +227,7 @@
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
     else renderHome();
-    if (page === 'customization' && themeModalOpen) renderThemeModal();
-    if (page === 'customization' && movieModalOpen) renderMovieModal();
+    if (page === 'customization' && customizationEnabled() && themeModalOpen) renderThemeModal();
     if (page === 'customization' && moviePreviewId) {
       const movie = customizationStatus?.movies?.find(item => item.id === moviePreviewId);
       if (movie) renderMoviePreview(movie);
@@ -243,7 +256,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(recordingClock); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(recordingClock); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     for (const change of switchChanges.values()) clearTimeout(change.timer);

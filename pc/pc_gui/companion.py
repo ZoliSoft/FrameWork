@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QFileDialog, QGridLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QVBoxLayout, QWidget)
 from pathlib import Path
 from . import common
-from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, read_backup, write_backup
+from .common import SETTINGS_FRAMEWORK, SETTINGS_PC, pairing_summary, pc_display, read_backup, write_backup
 from .widgets import NavigationPages, SettingsGroup, ThemedSwitch, row, setting_row
 
 
@@ -150,7 +150,7 @@ class CompanionMixin:
         self.content_folder_edits = {'pc': {}, 'frame': {}}
         for side, heading, folders in (('pc', 'This PC', self.pc_content_folders),
                                        ('frame', 'Frame', self.frame_content_folders)):
-            root = QLineEdit(self.pc_content_root if side == 'pc' else self.frame_content_root)
+            root = QLineEdit(pc_display(self.pc_content_root) if side == 'pc' else self.frame_content_root)
             root.setAccessibleName(heading + ' root folder')
             root.setMinimumWidth(340)
             root.returnPressed.connect(self.save_content_folders)
@@ -167,7 +167,7 @@ class CompanionMixin:
                                                      ('splash_images', 'Splash Images'),
                                                      ('screenshots', 'Screenshots'),
                                                      ('recordings', 'Recordings'))):
-                path = QLabel(folders[kind], objectName='folderPath')
+                path = QLabel(pc_display(folders[kind]) if side == 'pc' else folders[kind], objectName='folderPath')
                 path.setAccessibleName(heading + ' ' + label + ' folder')
                 path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 self.content_folder_edits[side][kind] = path
@@ -176,10 +176,10 @@ class CompanionMixin:
             grid.setContentsMargins(16, 0, 16, 12)
             group.rows.addLayout(grid)
             root.textChanged.connect(lambda value, target=side: self._update_content_folder_fields(target, value))
-        apply_folders = QPushButton('Apply Folders')
-        apply_folders.clicked.connect(self.save_content_folders)
-        actions = row(apply_folders)
+        save_folders = self._symbol_button('save', 'Save folders', self.save_content_folders, octagon=True)
+        actions = row()
         actions.addStretch()
+        actions.addWidget(save_folders)
         group.add_block(actions)
         layout.addWidget(group)
 

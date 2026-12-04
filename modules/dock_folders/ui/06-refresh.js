@@ -1,12 +1,20 @@
+  function startupShown() { return visible && page === 'customization' && customizationEnabled() && pageTabs.customization === 'startup'; }
+  function keyboardShown() {
+    return visible && page === 'customization' && (!customizationEnabled() || pageTabs.customization === 'keyboard');
+  }
   async function refreshCustomization() {
-    if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
-    refreshAppearance(); refreshSplash();
+    if (keyboardShown()) { refreshControls(); return; }
+    if (!visible || page !== 'customization' || !customizationEnabled()) return;
+    if (pageTabs.customization === 'room') refreshAppearance();
+    if (!startupShown() || customizationLoading) return;
+    refreshSplash();
     customizationLoading = true;
+    const previous = customizationStatus, choice = movieChoice;
     const reply = await call('customization_status');
     customizationLoading = false;
-    if (!visible || page !== 'customization') return;
+    if (!startupShown() || customizationStatus !== previous) return;
     customizationStatus = reply.ok ? reply.value : {error:reply.error || 'Customization unavailable'};
-    if (reply.ok) {
+    if (reply.ok && movieChoice === choice) {
       const selection = customizationStatus.selection || {};
       movieChoice = customizationStatus.movies?.find(m => selection.id !== '0' ? m.item_id === selection.id :
         m.source !== 'Owned' && m.steam_url === selection.path)?.id || 'default';
@@ -25,8 +33,10 @@
     if (!visible || page !== 'cooling') return;
     coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     if (!replyChanged('cooling', coolingStatus) && (coolingLiveElement?.isConnected || coolingStatus.error)) return;
-    if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
-    else renderSoon();
+    if (coolingLiveElement && !coolingStatus.error) {
+      if (coolingDetailElement) coolingDetailElement.textContent = coolingSummary(coolingStatus).message;
+      coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
+    } else renderSoon();
   }
   async function refreshDiagnostics() {
     if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
@@ -36,20 +46,24 @@
     if (!visible || page !== 'diagnostics') return;
     diagnosticsStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     updateDiagnosticsTime();
-    if (diagnosticsElement) diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    if (diagnosticsElement) updateDiagnosticCards();
     else render();
   }
   function updateDiagnosticsTime() {
     if (diagnosticsTimeElement) diagnosticsTimeElement.textContent = diagnosticsStatus?.sampled_at ?
       `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
   }
+  function generalSettingsShown() {
+    return visible && !moduleClosed && page === 'manage' && !desktopPanelSetup &&
+      (desktopControls || (pageTabs.manage || 'general') === 'general');
+  }
   async function refreshTweaks() {
-    if (tweaksLoading || !visible || page!=='manage') return;
+    if (tweaksLoading || !generalSettingsShown()) return;
     tweaksLoading = true;
     let reply = await call('settings_status');
     if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!visible || page!=='manage') return;
+    if (!generalSettingsShown()) return;
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
@@ -107,10 +121,10 @@
     if (page === 'devices') refreshDevices();
     if (page === 'manage') refreshTweaks();
   }
-  function openPage(target) {
+  function openPage(target, setup = false) {
     if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
     if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage','accessibility'].includes(target)) return;
-    desktopPanelSetup = false;
+    desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.

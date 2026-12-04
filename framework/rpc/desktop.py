@@ -67,7 +67,9 @@ class DesktopActions:
             for item in [*(state.get('vr') or []), *(state.get('paired') or [])][:24]:
                 if isinstance(item, dict) and isinstance(item.get('name'), str):
                     battery = item.get('battery')
+                    side = item.get('side')
                     listed.append({'name': item['name'][:60], 'kind': str(item.get('kind') or '')[:24],
+                                   'side': side if side in ('left', 'right') else None,
                                    'connected': item.get('connected') is True,
                                    'battery': battery if type(battery) is int and 0 <= battery <= 100 else None,
                                    'charging': item.get('charging') is True})
