@@ -34,7 +34,7 @@ if (-not (RunValue 'FrameWork PC companion')) { throw 'The companion is not star
 if (RunValue 'FrameWork PC') { throw 'The tray starts at sign-in although its task was not chosen' }
 & $python -I -c "import sys; sys.path.insert(0, sys.argv[1]); import hostos; i = hostos.windows_install(); assert i and i['version'] == sys.argv[2], i; print('installed', i['version'])" $app $current.version
 if ($LASTEXITCODE) { throw 'hostos does not recognise the install' }
-& $python -I -c "import sys, tarfile; a = tarfile.open(sys.argv[1]); bad = [m.name for m in a if m.isfile() and m.name.endswith('.sh') and bytes((13, 10)) in a.extractfile(m).read()]; assert not bad, bad" (Join-Path $app 'frame-install.tar.gz')
+& $python -I -c "import sys, tarfile; a = tarfile.open(sys.argv[1]); bad = [m.name for m in a if m.isfile() and (m.name.endswith(('.sh', '.py')) or a.extractfile(m).read(2) == b'#!') and bytes((13, 10)) in a.extractfile(m).read()]; assert not bad, bad" (Join-Path $app 'frame-install.tar.gz')
 if ($LASTEXITCODE) { throw 'The Frame installer bundle contains Windows line endings' }
 
 Step 'Companion service'

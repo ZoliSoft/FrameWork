@@ -247,9 +247,9 @@ class ReleaseFilesTests(unittest.TestCase):
             frame_install.download_release('v1.1.0', self.work, ['frame'], self.releases)
         with tarfile.open(self.work / 'frame-install.tar.gz') as package:
             self.assertEqual(sorted(package.getnames()), sorted(frame_install.FRAME_SOURCES))
-        # And without git: said plainly.
+        # And without git (a Windows PC has none): said plainly.
         with patch('frame_install.subprocess.run', side_effect=FileNotFoundError):
-            with self.assertRaisesRegex(RuntimeError, 'no FrameWork release here yet'):
+            with self.assertRaisesRegex(RuntimeError, 'Git is unavailable'):
                 frame_install.latest_release('stable', self.releases)
 
     def test_the_frame_updates_itself_without_git_or_a_key(self):

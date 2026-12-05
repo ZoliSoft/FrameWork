@@ -1,2 +1,7 @@
-# The Windows PC package carries scripts that run on Linux.
-*.sh text eol=lf
+# Everything the Frame runs needs LF. The Windows PC App packs its Frame bundle from a Windows
+# checkout, where git would otherwise write CRLF (bash then fails on `set -o pipefail\r`, and a
+# shebang reads `python3\r`).
+* text=auto eol=lf
+# Windows-only scripts keep the checkout's own line endings.
+*.ps1 text !eol
+*.iss text !eol
