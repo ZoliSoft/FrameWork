@@ -6,13 +6,13 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.1.4-RC.5
+**Current branch** · v1.2.0
 
-**Last stable tag** · v1.1.2
+**Last stable tag** · v1.2.0
 
-**Dev** · v1.1.3-beta.19
+**Dev** · v1.2.0
 
-This release candidate makes Monitors start with SteamVR whenever it's on, greys Monitors out in the headset until a PC App is paired, and consolidates the PC's tabs from Stable SteamVR as well as Beta. It also carries RC.4's fixes for Frame installs and reinstalls started from Windows. See the [release notes](RELEASE_NOTES.md) for the full changes.
+1.2.0 is the first release I'm sharing publicly. The PC App now runs on Windows as well as Linux - Monitors included - and a Setup Guide walks you through your first setup. You can set up every module from your desk, even with the Frame away. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
 ## Summary
 
@@ -62,9 +62,9 @@ The optional **PC App** gives you a bigger view of your setup. **Systems** puts 
 
 The first-run **Setup Guide** walks through the Panel, Command Bar, Bracers, Visor and Monitors. You can set them up from scratch, start with my CachyOS layout including the Dashboard, or skip the guide. [Setup Guide](User_Guide.md#set-up-your-interface)
 
-**Monitors** lets you bring your PC’s physical or virtual displays into VR while you stream - move them around, curve them, fade them, stand virtual ones on end, link them together, dock them on your Visor or a Bracer, or dock the Panel and Command Bar to them. It's one switch: turn on **Monitors** in the PC App's **Systems → Monitors** with SteamVR closed, start streaming, then open Monitors in the headset. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](User_Guide.md#monitors)
+**Monitors** lets you bring your PC’s physical or virtual displays into VR while you stream - move them around, curve them, fade them, stand virtual ones on end, link them together, dock them on your Visor or a Bracer, or dock the Panel and Command Bar to them. It's one switch: turn on **Monitors** in the PC App's **Systems → Monitors** with SteamVR closed, start streaming, then open Monitors in the headset. Monitors needs the PC App on the PC you stream from. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](User_Guide.md#monitors)
 
-The PC App runs on Linux and Windows. I’ve done most of my testing with a connected Frame on CachyOS, and checked the installer on Ubuntu 22.04. The Windows version has everything the Linux one has, Monitors included, but it’s had less time on real hardware so far - I'll rely on user feedback and logs to see what needs work on other setups.
+The PC App runs on Linux and Windows. I’ve done most of my testing with a connected Frame on CachyOS, checked the installer on Ubuntu 22.04, and tested the Windows version on my own Windows PC through the release candidates. Every PC setup is a little different though, so I'll rely on your feedback and logs to see what needs work on yours.
 
 ![The PC App's Dashboard, connected to a Steam Frame](images/dashboard.png)
 
@@ -91,7 +91,7 @@ sha256sum --ignore-missing -c SHA256SUMS &&
 bash FrameWork-Frame.run
 ```
 
-Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. If you're on **1.1.3-beta.19** or an earlier build, install the current release candidate directly from GitHub Releases. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md#updates) walks through the update steps.
+Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there - Beta gets betas and release candidates before they're finished. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md#updates) walks through the update steps.
 
 ## Feedback and issues
 

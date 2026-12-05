@@ -15,13 +15,17 @@ Search open and closed issues first. If there’s already a report, a comment wi
 Include the PC operating system and whether the problem happened in the PC App, on the Frame, or between the two. SteamOS and SteamVR versions and whether you were streaming are useful for headset and Monitors issues.
 
 - **Utilities → Pull Logs** collects the PC and Frame logs in a ZIP. Share a short excerpt around the failure and note when it happened. If a Windows installer fails before the PC App opens, look for `Setup Log *.txt` in `%TEMP%`.
-- Screenshots and short clips help when the problem is visual. Review all text and attachments before posting. Repository collaborators can see them. Remove passwords, GitHub tokens, pairing files, private paths, IP addresses, and personal details. Configuration backups can contain private information, so share relevant settings as text.
+- Screenshots and short clips help when the problem is visual. Review all text and attachments before posting - issues are public, so anyone can see them. Remove passwords, GitHub tokens, pairing files, private paths, IP addresses, and personal details. Configuration backups can contain private information, so share relevant settings as text.
 
 ## What to expect from me
 
 I’m the only person developing, testing, and maintaining FrameWork. I aim for a first review within **48 hours** when I’m available. The first reply might ask for details, confirm the issue, or share a workaround. Reproducing a report can take longer, especially when it needs a particular Windows, Linux, SteamOS, or SteamVR setup.
 
-During beta and release-candidate testing, I aim to ship a patch every **one to two weeks** when fixes are ready and tested. I prioritize serious regressions and blocked workflows, and use recurring requests to help decide which features to build. I’ll name the version containing a fix when it ships. If a report has gone quiet for several days or still reproduces on a newer build, follow up on the same issue with the version you tried.
+I aim to ship fixes every **one to two weeks** when they're ready and tested - to the **Beta** channel first, then to **Stable** once they've held up. I prioritize serious regressions and blocked workflows, and use recurring requests to help decide which features to build. I’ll name the version containing a fix when it ships. If a report has gone quiet for several days or still reproduces on a newer build, follow up on the same issue with the version you tried.
+
+## Security problems
+
+If you find a security problem - for example something that lets another device on the network control a Frame or a PC - please don't open a public issue. Report it privately instead. [Security policy](SECURITY.md)
 
 ## How I triage issues
 

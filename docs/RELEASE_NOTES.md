@@ -1,3 +1,34 @@
+# FrameWork v1.2.0 (stable): Windows and Linux, a Setup Guide, and your whole setup from the PC
+
+The fourth stable release, and the first one I'm sharing publicly. It carries everything from the 1.1.3 betas and 1.1.4 release candidates below - here's what changed since v1.1.2.
+
+**Getting set up**
+
+- **The PC App on Windows and Linux.** The same app on both, Monitors included. Windows gets `FrameWork-PC-Setup.exe` (installs for your account, with an optional firewall rule and virtual monitor driver), and Linux gets the AppImage. Pairing, installing and reinstalling FrameWork on the Frame all work from Windows.
+- **Setup Guide.** The first time you open the PC App, it walks you through the Panel, Command Bar, Bracers, Visor and Monitors - set each one up, start with my own layout (**Zoli Defaults**), or skip it. Your current settings are backed up before a preset is applied.
+- **SteamOS's debugger forwards.** If a SteamOS update turns Steam's network debugger forwarding back on, the PC App asks for your Frame password and turns it off for you before installing.
+
+**The PC App**
+
+- **Modules tab.** Every module's page from the headset - Apps, Cooling, Diagnostics, Devices, Controls, Customization and Capture - with its own on/off switch. Set things up with the Frame away; changes go through when it's back.
+- **Dashboard quick controls.** Widgets do the everyday stuff right there: switch themes, flip Controls and Capture on or off, start a recording, pick a fan profile, move files. Cards resize from their lower corners in 8-pixel steps.
+- **Smoother.** Pages no longer rebuild under the pointer while you record or wear the headset, and switches stay where you put them while the Frame catches up.
+
+**In the headset**
+
+- **Monitors is one switch.** Turning it on also sets Monitors to start with SteamVR, and the PC App keeps the two in step. Without a paired PC App, the switch is greyed out and says why.
+- **Monitors come with you.** Drag a monitor onto a Bracer or dock it on the Visor. Each one has opacity, a viewing angle, portrait orientation for virtual monitors, its own lock position, and goes down to 15 cm wide. Secondary monitors run at up to 120 fps.
+- **Keyboard.** Steam places its keyboard and FrameWork sizes it - a resize grip on its corner, or **Size** from 50% to 200%. Everything keyboard lives under **Customization → Keyboard**. FrameWork Keyboard's editing keys work properly in Steam's text boxes, and its background fits snugly around the keys.
+- **Capture.** Recording and screenshots have their own switches and tabs. **Block Passthrough while Recording** really blocks it - nothing can turn the room on mid-recording, and any frame that shows it is blacked out. A Visor card shows the recording time, and **Stop** stops straight away.
+- **Bracers.** Modules open in the same spot whichever button you press, **Copy Primary to Secondary** mirrors one arm's fit onto the other, and the left Bracer is primary on a fresh install.
+- **Command Bar.** Arrange its cards and buttons. Wi-Fi, airplane mode and Bluetooth work again after December's Steam update.
+- **Cooling.** The Cooling controller installs with FrameWork when you give the installer your Frame password, and the pencil edits fan profiles.
+- **PC tabs on Stable and Beta SteamVR.** The PC's tabs consolidate into the Apps panel either way, including Stable's one-tab-per-monitor **PC Desktop 1**, **PC Desktop 2**.
+
+**Updating**
+
+Any build from v1.1.2 on offers 1.2.0 under **Updates** - in the PC App or **Settings → Updates** in the headset. If you set up a GitHub token to test the private builds, you can delete it now. Recordings made with v1.1.2 need a quick repair to open - see Capture in the User Guide.
+
 # FrameWork v1.1.4-RC.5 (release candidate)
 
 - **Monitors starts with SteamVR by itself.** Turning on **Monitors** is all it takes: the PC App keeps Monitors' start with SteamVR in step with the switch, so the separate **Start Monitors with SteamVR** switch is gone. A setup where the two had come apart (Monitors on but not starting, as after turning it on in an earlier RC) is put right the next time SteamVR is closed. While the change waits for SteamVR to close, **Start with SteamVR · Waiting** says so.

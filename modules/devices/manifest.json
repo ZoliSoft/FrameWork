@@ -2,7 +2,7 @@
   "id": "devices",
   "name": "Devices",
   "icon": "bluetooth",
-  "version": "1.1.4-RC.5",
+  "version": "1.2.0",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

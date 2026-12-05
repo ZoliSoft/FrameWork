@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.1.4-RC.5**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+For **FrameWork 1.2.0**. See the [release notes](RELEASE_NOTES.md) for what's new.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -210,7 +210,9 @@ Panel settings are under **Settings → Systems → Panel** in the headset, or *
 
 - **Buttons** - which modules appear on the rail and in what order (open the lock beside **Modules** and drag them), and the icon size.
 - **Fit** - text size, the gap when docked, and **Reset Panel**.
-- **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's Desktop, Library and Settings tabs while you stream), **Hide Original Icons** and **Ignored Apps**. The PC's tabs work with Beta and Stable SteamVR alike: Stable gives each of the PC's monitors its own tab (**PC Desktop 1**, **PC Desktop 2**), and **PC Desktop 1** is the same app as **PC Desktop**, so a tile you placed carries over.
+- **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's tabs while you stream), **Hide Original Icons** and **Ignored Apps**.
+
+While you stream, the PC's own tabs show up in Apps as **PC Library**, **PC Desktop** and **PC Settings** on Beta SteamVR. Stable SteamVR gives each of the PC's monitors its own tab instead - **PC Desktop 1**, **PC Desktop 2** - and **PC Desktop 1** is the same app as **PC Desktop**, so a tile you placed carries over.
 
 ![The headset's Settings → Systems → Panel, as the PC App shows it](images/settings.png)
 
@@ -277,7 +279,14 @@ Open **Customization → Keyboard** in the headset or **Modules → Customizatio
 - **Size** - how big the keyboard is, from 50% to 200% of Steam's own.
 - **Keep Keyboard Open** keeps a Bracer keyboard available while you click FrameWork controls. Use the keyboard’s hide key or the Bracer button to dismiss it. SteamUI’s **Show/Hide Keyboard** controls Steam’s keyboard.
 
-**Keyboard Appearance** on the same tab sets the key style and colours and lets you theme Steam's keyboard.
+**Keyboard Appearance** on the same tab sets the key style, roundness, opacity and colours. **Theme Steam's Keyboard** gives Steam's own keyboard the same look, and **Background Opacity** at 0% makes the panel behind the keys fully clear.
+
+**Typing**
+
+- Shift locks if you tap it twice. Ctrl, Alt and Super stay held for the next key, and Num Lock switches the numpad between numbers and arrows.
+- On the PC Desktop, keys and shortcuts go to your PC as real keys.
+- Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there. In Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X.
+- If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back.
 
 **In the headset**
 
@@ -334,7 +343,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 Customization has four tabs:
 
 - **Themes** - select a theme to apply and save it immediately. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. Use **+** to add a theme or the **pencil** to edit the selected theme. The editor groups colours by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - choose the keyboard, its layout, size and appearance here. The preview shows the layout you picked. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both. The keys sit on a panel that fits around them; set **Background Opacity** to 0% to make it fully clear. Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there - in Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X. Num Lock switches the numpad between numbers and arrows.
+- **Keyboard** - the FrameWork Keyboard, its layout, size and look. See [Keyboard](#keyboard).
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
 - **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then open Startup to refresh the lists. Use the buttons beneath each picker to preview or save your choice.
 
@@ -493,15 +502,11 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
 
-**Updating from an older build on Windows.** Run the current `FrameWork-PC-Setup.exe` over your existing PC App first. Then open **Updates → Versions → Reinstall** in the PC App. It can install the Frame version included with the PC App when GitHub is unavailable. Choose **Clean install** if you also want to rebuild the native helpers and remove old versions from the Frame. Your saved settings and pairing carry over. Select **Beta** under **Update Channel** to get future release candidates in the app. [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases)
+**Installing over an older version.** Running a newer `FrameWork-PC-Setup.exe` or AppImage over the PC App you have keeps your settings and pairing. **Updates → Versions → Reinstall** then brings the Frame to the same version - it uses the copy of FrameWork that comes with the PC App if GitHub can't be reached. If the Frame can't update itself, you can also download `FrameWork-Frame.run` and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
 
-If an older Linux PC App misses a release candidate, install the current AppImage from GitHub Releases first. You can then use **Reinstall** from the PC App or run `FrameWork-Frame.run` on the Frame. [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases)
+**Frame password during readiness.** A SteamOS update can turn Steam's network debugger forwarding back on, which FrameWork won't install alongside. If that happens, the PC App asks for your Frame user password, turns the forwarding off over SSH and checks again. Set the password on the Frame under **Settings → Developer → Set User Password**. It's separate from the optional Cooling password and isn't kept.
 
-**Frame password during readiness.** If SteamOS is forwarding Steam’s debugger to the network, the PC App asks for your Frame user password. It uses it to turn off the SteamOS forwards over the existing SSH connection and then checks readiness again. You can set the password on the Frame under **Settings → Developer → Set User Password**. The optional Cooling password serves a separate purpose.
-
-**Private GitHub access.** The PC App can download release files with a fine-grained GitHub token scoped to `ZoliSoft/FrameWork` with **Contents: Read-only**. Save only the token in a private file named `github-token` without a file extension. On Windows it goes in `%LOCALAPPDATA%\framework-pc\`. On Linux it goes in `~/.config/framework-pc/` (or under `XDG_CONFIG_HOME`) with permissions `600`. [GitHub’s personal access token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
-
-If the Frame can't download an update itself, update from the PC App, or download the installer from the releases page and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
+If you set up a `github-token` file to test the private builds, you can delete it - releases are public now.
 
 ## Backups and where things live
 
@@ -529,7 +534,6 @@ Keep your pairing files and backups private - they hold what lets your PC talk t
 | A fan conflict is reported | Go back to **Stock**, and check what else is controlling the fans before changing Cooling. |
 | Windows: the Frame can't reach the PC | Check Windows Defender Firewall has an inbound rule for TCP 47621 on the **Private** profile, and that your network is set to **Private**. Run the setup again to add the rule. |
 | Windows: setup is blocked before it opens | Verify the checksum and follow [the Windows install steps](#install-the-pc-app-on-windows). If the message names Smart App Control, see [its separate settings](#if-smart-app-control-blocks-the-installer). |
-| Windows: RC.1 says SSH is off but Linux can connect | Update the Windows PC App to RC.2 or newer. A Windows SSH key-scan failure could cause this message before pairing or password login. |
 | Windows: connecting to the Frame fails straight away | Check `ssh -V` in PowerShell. If the client is installed, run `Test-NetConnection <Frame-IP> -Port 22` using the Frame's IP. If the IP works, enter `steamos@<Frame-IP>` in the app to avoid a hostname lookup problem. |
 | Windows: **Add Virtual Monitor** does nothing | Check **Device Manager → Display adapters** lists **Virtual Display Driver**. If not, run the setup again with **Install virtual monitor support** ticked. |
 | Windows: a virtual monitor stayed after SteamVR crashed | The next SteamVR session removes it, or turn it off in **Settings → System → Display**. |

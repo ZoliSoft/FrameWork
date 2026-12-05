@@ -24,7 +24,7 @@ body:
     attributes:
       label: FrameWork versions
       description: Copy the exact PC App and Frame versions from Updates. If the installer failed, give the release you downloaded.
-      placeholder: "PC App 1.1.4-RC.2, Frame 1.1.4-RC.2"
+      placeholder: "PC App 1.2.0, Frame 1.2.0"
     validations:
       required: true
   - type: dropdown
@@ -37,6 +37,9 @@ body:
         - Monitors or PC streaming
         - Recording or screenshots
         - Panel, Command Bar, Bracers, Visor or Keyboard
+        - Cooling, Controls, Devices or Diagnostics
+        - Customization or themes
+        - PC App (Dashboard, Utilities, file transfer)
         - Other or unsure
     validations:
       required: true
