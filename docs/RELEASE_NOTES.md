@@ -1,3 +1,22 @@
+# FrameWork v1.2.1 (stable): Lighter recording, steadier Monitors
+
+A fix-up release on top of v1.2.0: the recording work from 1.2.1-beta.1, plus three fixes.
+
+- **Recording is much lighter on the Frame, and smooth.** Frames are converted for the video encoder
+  on the GPU now, and reading the headset view is kept apart from feeding the encoder, so recording
+  takes about a tenth of the CPU it used to and the video no longer stutters. Memory stays flat on
+  long recordings, and colours come out true (BT.709). Details under 1.2.1-beta.1 below.
+- **Removing a virtual monitor no longer takes the PC stream down.** SteamVR's compositor could crash
+  when a virtual monitor's display vanished from the desktop at the wrong moment, which ended the
+  whole PC stream. Now a virtual monitor you remove goes away in the headset straight away, but its
+  display stays on the PC's desktop, out of sight, until SteamVR closes. Anything you left on it comes
+  back when SteamVR closes. Restart SteamVR once after updating to pick this up.
+- **The Bracer preview's buttons stay on the Bracer.** After dragging a button in the PC App's
+  Bracer VR Preview, it could stop turning with the model and end up looking like it sat on the
+  inside of the far side, until you switched to the other Bracer and back. Drags now always finish.
+- **Quieter update logs.** The installer no longer prints a `framey.service: inactive` line on every
+  update. If Framey is actually running, the conflict check still tells you.
+
 # FrameWork v1.2.1-beta.1 (beta) · Lighter, smoother recording
 
 - **Recording is much lighter on the Frame.** Each frame is now converted for the video encoder on
