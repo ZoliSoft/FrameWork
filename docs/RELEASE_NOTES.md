@@ -5,7 +5,7 @@
 - **Primary Bracer.** The left Bracer is primary on fresh installs. If the right Bracer is the only one enabled, it takes over as primary.
 - **Monitors on Windows.** The Monitors page can tell that SteamVR is running while it waits for the capture helper. Turning Monitors on sets the helper to start with SteamVR. If SteamVR is open, quit it normally and wait for the startup change to apply before restarting it.
 
-Update both the PC App and the Frame to use Zoli Defaults. If you're on **1.1.3-beta.19** or earlier, use the **1.1.4-beta.1** bridge on the Beta update channel or install RC.3 from GitHub Releases.
+Update both the PC App and the Frame to use Zoli Defaults. If you're on **1.1.3-beta.19** or an earlier build, install RC.3 directly from GitHub Releases. After updating, select the **Beta** update channel to get future release candidates in the app.
 
 # FrameWork v1.1.4-RC.2 (release candidate)
 

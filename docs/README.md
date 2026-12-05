@@ -91,7 +91,7 @@ sha256sum --ignore-missing -c SHA256SUMS &&
 bash FrameWork-Frame.run
 ```
 
-Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. From **1.1.3-beta.19**, install **1.1.4-beta.1** on the Beta channel first. Restart FrameWork and check again for the release candidate. You can also install the current release candidate directly from GitHub Releases. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md) walks through everything step by step, along with backups, troubleshooting and uninstalling.
+Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. If you're on **1.1.3-beta.19** or an earlier build, install the current release candidate directly from GitHub Releases. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md#updates) walks through the update steps.
 
 ## Feedback and issues
 
