@@ -6,17 +6,17 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.2.1-beta.1
+**Main/Stable** · v1.2.0
 
-**Last stable tag** · v1.2.0
-
-**Dev** · v1.2.0
+**Dev** · v1.2.1-beta.1
 
 1.2.0 is the first release I'm sharing publicly. The PC App now runs on Windows as well as Linux - Monitors included - and a Setup Guide walks you through your first setup. You can set up every module from your desk, even with the Frame away. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
 ## Summary
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
+
+Demo Video: https://youtu.be/N-hHe8dA7ME
 
 [Panel and Command Bar](#the-panel-and-command-bar) · [Bracers and Visor](#bracers-and-visor) · [Customization](#customization-options) · [PC App and Monitors](#the-pc-app-and-monitors) · [Get started](#get-started) · [Feedback and issues](#feedback-and-issues) · [User Guide](User_Guide.md)
 
