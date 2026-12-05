@@ -1224,10 +1224,13 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
                     change('virtual_add');report=wait_for(lambda r:len(r['screens'])==1 and r['screens'][0]['visible'])
                     self.assertEqual((base/'vr.log').read_text().splitlines().count('overlay-created'),created)
                     self.assertEqual((base/'vr.log').read_text().splitlines().count('init'),1)
+                    # A removed virtual monitor's portal session (its desktop output) stays while SteamVR
+                    # runs: SteamVR's compositor exits if an output vanishes under it (PortalParking).
+                    self.assertNotIn('Close ',(base/'portal.log').read_text())
+                    stop()
                     self.assertGreaterEqual((base/'portal.log').read_text().count('Close '),3)
-                    self.assertNotIn('Close /org/freedesktop/portal/desktop/session/test/screens1\n',(base/'portal.log').read_text())
                     self.assertIn('destroy 10',(base/'pw.log').read_text())
-                    stop();return
+                    return
                 if additional=='cancel':
                     change('virtual_add')
                     report=wait_for(lambda r:any(s['error'] for s in r.get('virtual_sessions',[])))

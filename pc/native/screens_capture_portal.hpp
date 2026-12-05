@@ -20,8 +20,41 @@
 #else
 #include <spa/param/param.h>
 #endif
+#include <functional>
+#include <mutex>
 #include <thread>
 #include <unistd.h>
+
+// A virtual monitor's desktop output lives exactly as long as its portal session. SteamVR's
+// compositor (SDL3 on X11) exits with BadRROutput when an output disappears while a RandR change
+// for it still waits in its event queue, which takes the whole PC stream down. So while SteamVR
+// runs, a virtual monitor that is removed (or whose capture ends) keeps its session and output,
+// unseen; the helper closes them all when it exits with SteamVR (finish()).
+class PortalParking {
+ public:
+  static PortalParking &get(){static PortalParking parking;return parking;}
+  bool holding(){std::lock_guard<std::mutex> guard(mutex);return !finished;}
+  // `release` ends what was parked; it runs at finish(), or now when SteamVR is already closing.
+  void park(std::function<void()> release){
+    {std::lock_guard<std::mutex> guard(mutex);if(!finished){held.push_back(std::move(release));return;}}
+    release();
+  }
+  void finish(){
+    std::vector<std::function<void()>> items;
+    {std::lock_guard<std::mutex> guard(mutex);finished=true;items.swap(held);}
+    for(auto &release:items)release();
+  }
+  static void closeSession(GDBusConnection *bus,const std::string &session){
+    GError *error=nullptr;
+    auto *value=g_dbus_connection_call_sync(bus,"org.freedesktop.portal.Desktop",session.c_str(),
+        "org.freedesktop.portal.Session","Close",nullptr,nullptr,G_DBUS_CALL_FLAGS_NONE,500,nullptr,&error);
+    if(value)g_variant_unref(value);
+    if(error)g_error_free(error);
+  }
+ private:
+  std::mutex mutex;bool finished=false;
+  std::vector<std::function<void()>> held;
+};
 
 // Portal operations live on their own GLib context, away from the OpenVR event loop.
 class Capture {
@@ -37,6 +70,7 @@ class Capture {
   Session &s;
   int fps, revision;
   QString virtualSlot;
+  bool holdsVirtual = !virtualSlot.isEmpty();  // the session owns a virtual output (PortalParking)
   GMainContext *context = nullptr;
   GDBusConnection *bus = nullptr;
   std::string session;
@@ -235,6 +269,7 @@ class Capture {
       if(g_variant_lookup(props,"logical_size","(ii)",&x,&y))source.logicalSize={{x,y}};
       g_variant_lookup(props,"pipewire-serial","t",&source.serial);
       g_variant_unref(props); g_variant_unref(entry);
+      if(source.type==4)holdsVirtual=true;
       sources.push_back(std::move(source));
     }
     g_variant_unref(streams); g_variant_unref(result);
@@ -331,7 +366,10 @@ class Capture {
         auto &node=*item;
         if(node.s.retired){
           node.s.closeInput();
-          if(node.stream){pw_thread_loop_lock(loop);spa_hook_remove(&node.listener);pw_stream_destroy(node.stream);node.stream=nullptr;pw_thread_loop_unlock(loop);}
+          // A removed virtual monitor's stream only pauses: its output must outlive SteamVR's
+          // compositor (PortalParking).
+          if(node.stream && node.s.kind=="virtual"){if(node.active){pw_thread_loop_lock(loop);pw_stream_set_active(node.stream,false);pw_thread_loop_unlock(loop);node.active=false;}}
+          else if(node.stream){pw_thread_loop_lock(loop);spa_hook_remove(&node.listener);pw_stream_destroy(node.stream);node.stream=nullptr;pw_thread_loop_unlock(loop);}
           continue;
         }
         const bool wanted=node.s.wanted;
@@ -490,21 +528,45 @@ class Capture {
   }
   void close() noexcept {
     for(auto &node:nodes)node->s.closeInput();
+    if (bus && closedSubscription) { g_dbus_connection_signal_unsubscribe(bus, closedSubscription); closedSubscription = 0; }
+    if (holdsVirtual && bus && !session.empty() && PortalParking::get().holding()) park();
     if (loopStarted) { pw_thread_loop_stop(loop); loopStarted = false; }
     for (auto &node:nodes) if (node->stream) { spa_hook_remove(&node->listener); pw_stream_destroy(node->stream); node->stream=nullptr; }
     if (core) { spa_hook_remove(&coreListener); pw_core_disconnect(core); core = nullptr; }
     if (pwContext) { pw_context_destroy(pwContext); pwContext = nullptr; }
     if (loop) { pw_thread_loop_destroy(loop); loop = nullptr; }
-    if (bus && closedSubscription) { g_dbus_connection_signal_unsubscribe(bus, closedSubscription); closedSubscription = 0; }
-    if (bus && !session.empty()) {
-      GError *error = nullptr;
-      auto *value = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", session.c_str(),
-          "org.freedesktop.portal.Session", "Close", nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 500, nullptr, &error);
-      if (value) g_variant_unref(value);
-      if (error) g_error_free(error);
-      session.clear();
-    }
+    if (bus && !session.empty()) { PortalParking::closeSession(bus, session); session.clear(); }
     if (bus) { g_object_unref(bus); bus = nullptr; }
     if (context) { g_main_context_pop_thread_default(context); g_main_context_unref(context); context = nullptr; }
+  }
+  // While SteamVR runs, a capture that owns a virtual output hands its portal session (with the
+  // connection the portal ties it to) and its paused PipeWire streams to PortalParking, so neither
+  // the session nor its consumer goes away and the output stays. Ended at finish(), in close()'s order.
+  void park() noexcept {
+    struct Parked {
+      GDBusConnection *bus=nullptr;std::string session;pw_thread_loop *loop=nullptr;pw_context *pwContext=nullptr;
+      pw_core *core=nullptr;bool loopStarted=false;std::vector<std::unique_ptr<Node>> nodes;
+    };
+    auto parked=std::make_shared<Parked>();
+    if (loop && loopStarted) {
+      pw_thread_loop_lock(loop);
+      if (core) spa_hook_remove(&coreListener);  // its callback points at this Capture
+      for (auto &node:nodes) if (node->stream && node->active) { pw_stream_set_active(node->stream, false); node->active = false; }
+      pw_thread_loop_unlock(loop);
+    } else if (core) spa_hook_remove(&coreListener);
+    parked->bus=bus;bus=nullptr;parked->session=session;session.clear();
+    parked->loop=loop;loop=nullptr;parked->pwContext=pwContext;pwContext=nullptr;parked->core=core;core=nullptr;
+    parked->loopStarted=loopStarted;loopStarted=false;parked->nodes=std::move(nodes);nodes.clear();
+    PortalParking::get().park([parked] {
+      auto &p=*parked;
+      if (p.loopStarted) pw_thread_loop_stop(p.loop);
+      for (auto &node:p.nodes) if (node->stream) { spa_hook_remove(&node->listener); pw_stream_destroy(node->stream); node->stream=nullptr; }
+      if (p.core) pw_core_disconnect(p.core);
+      if (p.pwContext) pw_context_destroy(p.pwContext);
+      if (p.loop) pw_thread_loop_destroy(p.loop);
+      PortalParking::closeSession(p.bus, p.session);
+      g_object_unref(p.bus);
+      p.nodes.clear();
+    });
   }
 };

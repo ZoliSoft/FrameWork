@@ -467,6 +467,9 @@ int main(int argc,char **argv) {
     if(monitor.state->sourceId.startsWith("managed-virtual:")){
       bool ok=false;const int slot=monitor.state->sourceId.mid(16).toInt(&ok);
       if(ok && slot>0 && slot<=int(extraCaptures.size())){auto &extra=extraCaptures[size_t(slot-1)];extra->retired=true;extra->group.quit=true;}
+#ifndef _WIN32
+      std::fprintf(stderr,"Monitor %s removed; its virtual display stays until SteamVR closes\n",qPrintable(monitor.settings.id));
+#endif
     }
   };
   auto adopt=[&] {
@@ -1140,6 +1143,11 @@ int main(int argc,char **argv) {
   });
   settings.start(500);poll.start(20);app.exec();
   networkBudget.restore(vr::VRSettings());
+#ifndef _WIN32
+  // SteamVR is closing: the virtual displays kept since their monitors were removed go now, and
+  // every capture below closes its own session (screens_capture_portal.hpp PortalParking).
+  PortalParking::get().finish();
+#endif
   session.quit=true;for(auto &extra:extraCaptures)extra->group.quit=true;
   for(auto &state:allStreams())state->cv.notify_all();
   if(captureThread.joinable())captureThread.join();
