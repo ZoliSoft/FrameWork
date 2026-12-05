@@ -483,6 +483,8 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 
 **Updating from 1.1.3-beta.19 or an earlier build.** Select **Beta** under **Update Channel**, then choose **Check for Updates** and install **1.1.4-beta.1**. This bridge understands RC tags and includes the Windows pairing fix. After the update and restart, check again to install the newest release candidate. If GitHub access prevents an in-app download, you can install the release candidate directly from [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases).
 
+**Private GitHub access.** The PC App can download release files with a fine-grained GitHub token scoped to `ZoliSoft/FrameWork` with **Contents: Read-only**. Save only the token in a private file named `github-token` without a file extension. On Windows it goes in `%LOCALAPPDATA%\framework-pc\`. On Linux it goes in `~/.config/framework-pc/` (or under `XDG_CONFIG_HOME`) with permissions `600`. [GitHub’s personal access token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+
 If the Frame can't download an update itself, update from the PC App, or download the installer from the releases page and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
 
 ## Backups and where things live
