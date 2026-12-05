@@ -151,7 +151,8 @@ async def preflight():
         if await evaluate(tab, expression) is not True:
             raise RuntimeError(f'Steam {name} page lacks the expected DOM landmark; run snapshot')
         print(f'Steam {name} page: reachable; expected DOM landmark present')
-    for service in ('framework.service', 'framey.service'):
+    # Framey is reported by the conflict scan below only when it is actually running.
+    for service in ('framework.service',):
         try:
             result = subprocess.run(['systemctl', '--user', 'is-active', service],
                                     text=True, capture_output=True, timeout=3, check=False)
@@ -214,7 +215,8 @@ async def diagnose():
         if await evaluate(tab, expression) is not True:
             raise RuntimeError(f'Steam {name} injection is not ready; inspect framework.service logs')
         print(f'Steam {name} injection: ready')
-    for service in ('framework.service', 'framey.service'):
+    # Framey is reported by the conflict scan below only when it is actually running.
+    for service in ('framework.service',):
         try:
             p = subprocess.run(['systemctl', '--user', 'is-active', service],
                                text=True, capture_output=True, timeout=3, check=False)
