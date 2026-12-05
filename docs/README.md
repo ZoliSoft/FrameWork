@@ -6,13 +6,13 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.1.4-RC.3
+**Current branch** · v1.1.4-RC.4
 
 **Last stable tag** · v1.1.2
 
 **Dev** · v1.1.3-beta.19
 
-This release candidate adds the Setup Guide and Zoli Defaults, makes the left Bracer primary on fresh installs, and improves Windows Monitors setup and SteamVR detection. See the [release notes](RELEASE_NOTES.md) for the full changes.
+This release candidate fixes Frame installs and reinstalls started from Windows. The PC App also prompts for the Frame user password when it needs to turn off SteamOS’s network debugger forwards. See the [release notes](RELEASE_NOTES.md) for the full changes.
 
 ## Summary
 

@@ -1,3 +1,9 @@
+# FrameWork v1.1.4-RC.4 (release candidate)
+
+- **Windows install and reinstall.** The PC installer bundles Linux shell scripts with LF line endings. The PC App also repairs CRLF line endings when it unpacks an older bundle on the Frame, fixing the Bash `pipefail` error.
+- **Frame readiness.** The PC App prompts for your Frame user password when SteamOS’s network debugger forwarding services are active. It closes those forwards and checks for exposed listeners again before it proceeds.
+- **Bundled installation.** The install log identifies the Frame build that came with your PC App when it uses that bundle. To upgrade an older Frame from Windows, install the RC.4 PC App first, then use **Updates → Versions → Reinstall**.
+
 # FrameWork v1.1.4-RC.3 (release candidate)
 
 - **Setup Guide.** The PC App walks through the Panel, Command Bar, Bracers, Visor and Monitors on first launch. Customize each system, skip the guide, or reopen it from **Settings → PC App → Frame Connection**.

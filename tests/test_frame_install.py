@@ -109,8 +109,9 @@ class FrameInstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'source'
             source.mkdir()
-            (source / 'install.sh').write_text('IFS= read -r p || true; printf "%s|%s|" "${FRAMEWORK_SUDO_STDIN:-}" "$p"\n'
-                                               'if [[ -t 0 ]]; then echo tty; fi\n')
+            (source / 'install.sh').write_bytes(b'#!/bin/bash\r\nset -Eeuo pipefail\r\n'
+                                                b'IFS= read -r p || true; printf "%s|%s|" "${FRAMEWORK_SUDO_STDIN:-}" "$p"\r\n'
+                                                b'if [[ -t 0 ]]; then echo tty; fi\r\n')
             packed = Path(folder) / 'bundle.tar.gz'
             subprocess.run(['tar', '-czf', str(packed), '-C', str(source), 'install.sh'], check=True)
             for password, expected in (("it's $HOME `x` \\", "1|it's $HOME `x` \\|"), ('', '||')):
@@ -121,6 +122,18 @@ class FrameInstallTests(unittest.TestCase):
                     self.assertEqual(result.stdout, expected)
         with self.assertRaises(ValueError):
             installation_script(archive, password='one\ntwo')
+
+    def test_readiness_uses_password_stdin_only_after_authorization(self):
+        archive = install_archive_name('c' * 32)
+        self.assertNotIn('close-debugger-forwards', preflight_script(archive))
+        password = "literal $HOME ' password"
+        script = preflight_script(archive, password=password)
+        self.assertIn('close-debugger-forwards <<\'FRAMEWORK_PASSWORD_', script)
+        self.assertIn('\n' + password + '\n', script)
+        self.assertLess(script.index('close-debugger-forwards'), script.index('frameworkctl.py" preflight'))
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        with self.assertRaises(ValueError):
+            preflight_script(archive, password='two\nlines')
 
     def test_latest_release_is_selected_from_github_refs(self):
         refs = (b'abc\trefs/tags/v1.0.14\n'

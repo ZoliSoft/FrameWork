@@ -1,5 +1,6 @@
 """Deployment gates and rollback behavior without touching a real user service."""
 import asyncio
+import io
 import json
 import os
 import re
@@ -27,10 +28,41 @@ class PreflightTests(unittest.TestCase):
                 ['ss', '-ltnH'], 0, stdout=output)):
             self.assertEqual(frameworkctl.debugger_exposures(), ['0.0.0.0:8088'])
         # SteamOS's own forwards (Steam's Developer Mode): the message says how to turn them off.
-        message = frameworkctl.exposure_message(['0.0.0.0:8081', '0.0.0.0:8088'])
+        message = frameworkctl.exposure_message(['0.0.0.0:8081', '0.0.0.0:8088'],
+                                                list(frameworkctl.PORT_FORWARDS.values()))
         self.assertIn('sudo systemctl disable --now steam-web-debug-portforward.service '
                       'steamvr-web-debug-portforward.service', message)
         self.assertNotIn('systemctl', frameworkctl.exposure_message(['0.0.0.0:8080']))
+
+    def test_known_steamos_forward_requires_password_and_is_audited_again(self):
+        unit = 'steam-web-debug-portforward.service'
+        active = subprocess.CompletedProcess([], 0, stdout=f'ActiveState=active\nFragmentPath=/usr/lib/systemd/system/{unit}\n')
+        with patch.object(frameworkctl, 'audit_debugger', return_value=['0.0.0.0:8081']), \
+                patch.object(frameworkctl.subprocess, 'run', return_value=active) as run:
+            with self.assertRaises(frameworkctl.DebuggerForwardsActive):
+                asyncio.run(frameworkctl.preflight())
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ['systemctl'])
+        with patch.object(frameworkctl, 'audit_debugger', side_effect=[['0.0.0.0:8081'], []]) as audit, \
+                patch.object(frameworkctl.sys, 'stdin', io.StringIO('password with $ and \'\n')), \
+                patch.object(frameworkctl.subprocess, 'run', side_effect=[active, subprocess.CompletedProcess([], 0)]) as run:
+            frameworkctl.close_debugger_forwards()
+            command = run.call_args.args[0]
+            self.assertEqual(command, ['sudo', '-S', '-k', '-p', '', '--', '/usr/bin/systemctl', 'disable', '--now', unit])
+            self.assertEqual(run.call_args.kwargs['input'], 'password with $ and \'\n')
+            self.assertEqual(audit.call_count, 2)
+
+    def test_other_listener_and_overridden_forward_never_run_sudo(self):
+        with patch.object(frameworkctl, 'audit_debugger', return_value=['0.0.0.0:8080']), \
+                patch.object(frameworkctl.subprocess, 'run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'exposed beyond loopback'):
+                frameworkctl.close_debugger_forwards()
+            run.assert_not_called()
+        override = subprocess.CompletedProcess([], 0, stdout='ActiveState=active\nFragmentPath=/etc/systemd/system/custom.service\n')
+        with patch.object(frameworkctl, 'audit_debugger', return_value=['0.0.0.0:8088']), \
+                patch.object(frameworkctl.subprocess, 'run', return_value=override) as run:
+            with self.assertRaisesRegex(RuntimeError, 'exposed beyond loopback'):
+                frameworkctl.close_debugger_forwards()
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ['systemctl'])
 
     def test_duplicate_target_is_rejected(self):
         main = self.page('valve.steam.gamepadui.main', 'main')

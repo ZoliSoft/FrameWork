@@ -7,12 +7,13 @@ import tempfile
 import time
 import uuid
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-                               QProgressBar, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 import hostos
-from frame_install import (PC_APPIMAGE, PC_WINDOWS_SETUP, REINSTALL_CHECK, SOURCE_VERSION, install_archive_name,
-                           installation_script, newer_release, preflight_script, version_tuple)
+from frame_install import (DEBUG_FORWARDS_PASSWORD_NEEDED, PC_APPIMAGE, PC_WINDOWS_SETUP, REINSTALL_CHECK,
+                           SOURCE_VERSION, install_archive_name, installation_script, newer_release, preflight_script,
+                           version_tuple)
 from . import common
 from .common import HERE, INSTALL_BUNDLE, SSH_SHARED, request_reopen
 
@@ -181,8 +182,8 @@ class FrameInstallDialog(QDialog):
     def _run(self, program, args, callback, data=None, timeout=120000, env_vars=None, live=False, failed=None,
              quiet=False):
         """Runs one step. `live`: its output is shown as it arrives, and install.sh's stage lines
-        replace the step's text. `quiet`: its output is for this dialog, not its log. `failed`: what
-        follows when it did not work, instead of stopping there."""
+        replace the step's text. `quiet`: keep release lookup details out of the log when there is a
+        bundled installer. `failed`: handles an exit code and returns True to replace default error handling."""
         if self.one_step:
             self.check_button.hide()
         self.check_button.setEnabled(False)
@@ -240,12 +241,13 @@ class FrameInstallDialog(QDialog):
             self._last_process_output = bytes(process.readAllStandardOutput())
             out = self._last_process_output.decode('utf-8', 'replace')
             err = bytes(process.readAllStandardError()).decode('utf-8', 'replace')
-            message = (err if quiet else out + '\n' + err).strip()
-            if message:
-                self.log.appendPlainText(message[-6000:])
+            message = out + '\n' + err
+            if quiet:
+                message = '' if INSTALL_BUNDLE.is_file() else err
+            if message.strip():
+                self.log.appendPlainText(message.strip()[-6000:])
         process.deleteLater()
-        if code and failed:
-            failed()
+        if code and failed and failed(code):
             return
         if code:
             self.ready = False
@@ -275,10 +277,10 @@ class FrameInstallDialog(QDialog):
             return
         callback()
 
-    def _ssh(self, script, callback, timeout=120000, live=False):
+    def _ssh(self, script, callback, timeout=120000, live=False, failed=None):
         self._run('ssh', [*SSH_SHARED, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                           '-o', 'ConnectTimeout=5', self.window.frame_host, 'bash', '-s'],
-                  callback, data=script, timeout=timeout, live=live)
+                  callback, data=script, timeout=timeout, live=live, failed=failed)
 
     def check(self):
         if self.frame_installed:
@@ -316,7 +318,11 @@ class FrameInstallDialog(QDialog):
         self._step(self.progress.value(), 'Finding the latest GitHub release…')
         self._run(sys.executable, [str(HERE / 'frame_install.py'), '--latest',
                                    getattr(self.window, 'update_channel', 'stable')],
-                  self._latest_found, timeout=90000, failed=self._latest_found, quiet=True)
+                  self._latest_found, timeout=90000, failed=self._latest_failed, quiet=True)
+
+    def _latest_failed(self, _code):
+        self._latest_found()
+        return True
 
     def _latest_found(self):
         tag = None
@@ -331,6 +337,7 @@ class FrameInstallDialog(QDialog):
         elif carried:
             self.carried, self.bundle = True, INSTALL_BUNDLE
             self.release_tag = 'v' + SOURCE_VERSION
+            self.log.appendPlainText(f'Using FrameWork {SOURCE_VERSION} included with this PC App.')
             self._copy_bundle()
         else:
             self._done('No FrameWork release could be found. Check the internet connection and try again.')
@@ -359,7 +366,28 @@ class FrameInstallDialog(QDialog):
 
     def _remote_preflight(self):
         self._step(4, 'Checking Steam access and the Frame’s build tools…')
-        self._ssh(preflight_script(self.archive), self._ready)
+        self._ssh(preflight_script(self.archive), self._ready, failed=self._preflight_failed)
+
+    def _preflight_failed(self, code):
+        if code != DEBUG_FORWARDS_PASSWORD_NEEDED:
+            return False
+        password, accepted = QInputDialog.getText(
+            self, 'Frame password', 'Enter your Frame user password to turn off SteamOS’s network debugger forwards.',
+            QLineEdit.EchoMode.Password)
+        if accepted and password:
+            try:
+                script = preflight_script(self.archive, password=password)
+            except ValueError as exc:
+                self._done(str(exc))
+            else:
+                self._step(4, 'Closing the SteamOS debugger forwards and checking readiness…')
+                self._ssh(script, self._ready)
+                return True
+        else:
+            self._done('Readiness paused. Check again when you are ready to enter the Frame password.')
+        self.check_button.show()
+        self.check_button.setEnabled(True)
+        return True
 
     def _ready(self):
         self.ready = True

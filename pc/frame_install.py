@@ -27,7 +27,8 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, T
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.4-RC.3'
+SOURCE_VERSION = '1.1.4-RC.4'
+DEBUG_FORWARDS_PASSWORD_NEEDED = 42  # frameworkctl.py preflight found active SteamOS forwards
 
 # ~/.config/framework-pc/github-token (Windows: %LOCALAPPDATA%\framework-pc\github-token): kept with the
 # app's settings, so an update (which replaces the app's own folder) leaves it.
@@ -71,7 +72,7 @@ def git(*arguments, timeout, check=True):
         result = subprocess.run(['git', *arguments], capture_output=True, timeout=timeout, check=False,
                                 env=dict(os.environ, GIT_TERMINAL_PROMPT='0'), **hostos.NO_WINDOW)
     except FileNotFoundError:
-        raise RuntimeError('GitHub offers no FrameWork release here yet') from None
+        raise RuntimeError('Git is unavailable for checking private FrameWork releases.') from None
     if check and result.returncode:
         raise RuntimeError(result.stderr.decode('utf-8', 'replace').strip()[-180:] or 'GitHub is unavailable')
     return result.stdout if not result.returncode else None
@@ -159,10 +160,18 @@ def install_archive_name(token):
     return '/home/steamos/Downloads/framework-oneclick-' + token + '.tar.gz'
 
 
-def preflight_script(archive):
-    """Run the package's own read-only checks before enabling Install."""
+def password_stdin(command, password):
+    if any(character in password for character in '\r\n\0'):
+        raise ValueError('The Frame password cannot contain line breaks')
+    end = 'FRAMEWORK_PASSWORD_' + secrets.token_hex(8)
+    return f"{command} <<'{end}'\n{password}\n{end}"
+
+
+def preflight_script(archive, password=''):
+    """Check readiness, optionally closing SteamOS network forwards first with the Frame password."""
     if not re.fullmatch(r'/home/steamos/Downloads/framework-oneclick-[0-9a-f]{32}\.tar\.gz', archive):
         raise ValueError('Invalid archive path')
+    repair = password_stdin('python3 "$stage/frameworkctl.py" close-debugger-forwards', password) + '\n' if password else ''
     return f'''set -euo pipefail
 test "$(id -un)" = steamos || {{ echo 'Use the steamos account on the Frame.'; exit 2; }}
 test -S "/run/user/$(id -u)/bus" || {{ echo 'Log into the Frame desktop first; the user session is unavailable.'; exit 2; }}
@@ -171,7 +180,7 @@ command -v g++ >/dev/null && command -v pkg-config >/dev/null && pkg-config --ex
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 tar -xzf {archive} -C "$stage"
-python3 "$stage/frameworkctl.py" preflight
+{repair}python3 "$stage/frameworkctl.py" preflight
 echo 'Ready to install FrameWork.'
 '''
 
@@ -207,18 +216,17 @@ def installation_script(archive, clean=False, password=''):
     command line, and install.sh reads it as its first line of stdin."""
     if not re.fullmatch(r'/home/steamos/Downloads/framework-oneclick-[0-9a-f]{32}\.tar\.gz', archive):
         raise ValueError('Invalid archive path')
-    if any(character in password for character in '\r\n\0'):
-        raise ValueError('The Frame password cannot contain line breaks')
     command = f'{"FRAMEWORK_CLEAN_INSTALL=1 " if clean else ""}bash "$stage/install.sh"'
     if password:
-        end = 'FRAMEWORK_PASSWORD_' + secrets.token_hex(8)
-        command = f"FRAMEWORK_SUDO_STDIN=1 {command} <<'{end}'\n{password}\n{end}"
+        command = password_stdin('FRAMEWORK_SUDO_STDIN=1 ' + command, password)
     else:
         command += ' </dev/null'
     return f'''set -euo pipefail
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"; rm -f -- "{archive}"' EXIT
 tar -xzf {archive} -C "$stage"
+# Older Windows bundles can still have CRLF even when the installer was updated.
+find "$stage" -type f -name '*.sh' -exec sed -i 's/\\r$//' {{}} +
 {command}
 '''
 

@@ -1,0 +1,2 @@
+# The Windows PC package carries scripts that run on Linux.
+*.sh text eol=lf

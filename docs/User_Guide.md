@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.1.4-RC.3**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+For **FrameWork 1.1.4-RC.4**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -492,7 +492,11 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
 
-**Updating from 1.1.3-beta.19 or an earlier build.** Older updaters may miss release candidate tags. Download the current release candidate from GitHub Releases and run the installer over your existing PC App. Install the matching build on the Frame with `FrameWork-Frame.run` in Desktop Mode. Your saved settings and pairing carry over. After updating, select **Beta** under **Update Channel** to get future release candidates in the app. [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases)
+**Updating from an older build on Windows.** Run the current `FrameWork-PC-Setup.exe` over your existing PC App first. Then open **Updates → Versions → Reinstall** in the PC App. It can install the Frame version included with the PC App when GitHub is unavailable. Choose **Clean install** if you also want to rebuild the native helpers and remove old versions from the Frame. Your saved settings and pairing carry over. Select **Beta** under **Update Channel** to get future release candidates in the app. [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases)
+
+If an older Linux PC App misses a release candidate, install the current AppImage from GitHub Releases first. You can then use **Reinstall** from the PC App or run `FrameWork-Frame.run` on the Frame. [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases)
+
+**Frame password during readiness.** If SteamOS is forwarding Steam’s debugger to the network, the PC App asks for your Frame user password. It uses it to turn off the SteamOS forwards over the existing SSH connection and then checks readiness again. You can set the password on the Frame under **Settings → Developer → Set User Password**. The optional Cooling password serves a separate purpose.
 
 **Private GitHub access.** The PC App can download release files with a fine-grained GitHub token scoped to `ZoliSoft/FrameWork` with **Contents: Read-only**. Save only the token in a private file named `github-token` without a file extension. On Windows it goes in `%LOCALAPPDATA%\framework-pc\`. On Linux it goes in `~/.config/framework-pc/` (or under `XDG_CONFIG_HOME`) with permissions `600`. [GitHub’s personal access token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 
@@ -519,7 +523,7 @@ Keep your pairing files and backups private - they hold what lets your PC talk t
 | The Panel doesn't appear | Make sure SteamVR and its dashboard are running. Run `frameworkctl.py doctor` (below), then check you can open the rail from Steam's bar. |
 | The PC App says the Frame is unavailable | Wake the Frame and check it's on the same network. Check the address under **Settings → PC App → Frame Connection**, or run **Connect…** again. |
 | The installer fails its checks | Read the reason it gives. Run it from the Frame's logged-in Desktop Mode session as `steamos`, without sudo. |
-| The installer says Steam's debugger is exposed beyond loopback | A SteamOS update can turn Steam's debugger forwarding back on, which would let anything on your network drive Steam. Leave Developer Mode on, run `sudo systemctl disable --now steam-web-debug-portforward.service steamvr-web-debug-portforward.service` on the Frame, then try again. |
+| The installer says Steam's debugger is exposed beyond loopback | A SteamOS update can turn the forwards back on. Enter your Frame user password when the PC App prompts. If you use the standalone Frame installer, it shows the command for the detected SteamOS forwarding services. Check any other listeners named in the log before retrying. |
 | Monitors can't capture or doesn't take input | Check **Monitors** is on (and no **PC Capture Service** row is asking you to start it). On Linux, check the desktop's screen sharing permissions. Make sure you're streaming from this PC. |
 | A fan conflict is reported | Go back to **Stock**, and check what else is controlling the fans before changing Cooling. |
 | Windows: the Frame can't reach the PC | Check Windows Defender Firewall has an inbound rule for TCP 47621 on the **Private** profile, and that your network is set to **Private**. Run the setup again to add the rule. |

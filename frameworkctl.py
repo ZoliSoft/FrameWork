@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local, read-only FrameWork troubleshooting CLI. No elevated permissions."""
+"""Local FrameWork troubleshooting, control, and install readiness commands."""
 import argparse
 import asyncio
 import json
@@ -44,11 +44,57 @@ def debugger_exposures():
 PORT_FORWARDS = {'8081': 'steam-web-debug-portforward.service', '8088': 'steamvr-web-debug-portforward.service'}
 
 
-def exposure_message(exposed):
+class DebuggerForwardsActive(RuntimeError):
+    """The PC installer can close the active SteamOS forwarding services with sudo."""
+
+
+def audit_debugger():
+    try:
+        return debugger_exposures()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError('Could not audit debugger listeners with ss -ltnH') from error
+
+
+def active_forward_units(exposed):
+    matched = {PORT_FORWARDS.get(address.rsplit(':', 1)[-1]) for address in exposed}
+    if None in matched:
+        return []
+    units = sorted(matched)
+    for unit in units:
+        result = subprocess.run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'FragmentPath', unit],
+                                text=True, capture_output=True, timeout=3, check=False)
+        properties = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+        fragment = Path(properties.get('FragmentPath', ''))
+        if (result.returncode or properties.get('ActiveState') != 'active' or
+                fragment.resolve() != Path('/usr/lib/systemd/system', unit).resolve()):
+            return []
+    return units
+
+
+def close_debugger_forwards():
+    exposed = audit_debugger()
+    if not exposed:
+        return
+    units = active_forward_units(exposed)
+    if not units:
+        raise RuntimeError(exposure_message(exposed))
+    password = sys.stdin.readline().removesuffix('\n')
+    if not password:
+        raise RuntimeError('Enter the Frame password to close the SteamOS debugger forwards.')
+    result = subprocess.run(['sudo', '-S', '-k', '-p', '', '--', '/usr/bin/systemctl', 'disable', '--now', *units],
+                            input=password + '\n', text=True, capture_output=True, timeout=25, check=False)
+    if result.returncode:
+        raise RuntimeError('Could not close the SteamOS debugger forwards. Check the Frame password and sudo access.')
+    exposed = audit_debugger()
+    if exposed:
+        raise RuntimeError(exposure_message(exposed))
+    print('SteamOS debugger forwarding is disabled.')
+
+
+def exposure_message(exposed, units=()):
     """Why the install stops for `exposed` listeners, and, for SteamOS's forwards, how to end them."""
     message = ('Debugger listener exposed beyond loopback: ' + ', '.join(exposed) + '. Anyone on the network '
                'could control Steam through it, so FrameWork will not install.')
-    units = sorted({unit for local in exposed for port, unit in PORT_FORWARDS.items() if local.endswith(':' + port)})
     if units:
         message += (' These are SteamOS\'s debugger port forwards, which Steam\'s Developer Mode turns on (again after '
                     'a SteamOS update). Turn them off on the Frame (SSH and Developer Mode stay on): '
@@ -88,11 +134,11 @@ async def evaluate(tab, expression):
 async def preflight():
     print('FrameWork read-only preflight')
     print('Machine:', platform.machine(), '| Python:', platform.python_version())
-    try:
-        exposed = debugger_exposures()
-    except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError('Could not audit debugger listeners with ss -ltnH') from error
+    exposed = audit_debugger()
     if exposed:
+        units = active_forward_units(exposed)
+        if units:
+            raise DebuggerForwardsActive(exposure_message(exposed, units))
         raise RuntimeError(exposure_message(exposed))
     print('Debugger listeners: no non-loopback exposure detected')
     found = target_pages(await pages(8080))
@@ -321,7 +367,7 @@ async def snapshot(out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='FrameWork diagnostics and local desktop control')
-    parser.add_argument('command', choices=['preflight', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility',
+    parser.add_argument('command', choices=['preflight', 'close-debugger-forwards', 'doctor', 'snapshot', 'fan-probe', 'rpc', 'utility',
                                             'aux-restore'],
                         nargs='?', default='doctor')
     parser.add_argument('--stream', action='store_true', help='rpc: many requests over one connection')
@@ -340,6 +386,8 @@ if __name__ == '__main__':
             desktop_utility(args.kind)
         elif args.command == 'fan-probe':
             fan_probe()
+        elif args.command == 'close-debugger-forwards':
+            close_debugger_forwards()
         elif args.command == 'aux-restore':
             # Gives the aux button back to SteamVR (Controls maps it away while it runs).
             helper = Path(__file__).resolve().parent / 'native' / 'framework_input'
@@ -349,5 +397,7 @@ if __name__ == '__main__':
         else:
             asyncio.run(snapshot(args.output) if args.command == 'snapshot' else
                         preflight() if args.command == 'preflight' else diagnose())
+    except DebuggerForwardsActive as exc:
+        parser.exit(42, f'ERROR: {exc}\n')  # The PC installer prompts for the Frame password.
     except Exception as exc:
         parser.exit(1, f'ERROR: {exc}\n')

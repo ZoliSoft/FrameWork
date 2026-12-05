@@ -669,6 +669,7 @@ class PcGuiTests(unittest.TestCase):
                 dialog._last_process_output = b'{"tag": "v1.0.16"}'
                 dialog._latest_found()
                 self.assertEqual((dialog.bundle, dialog.release_tag), (carried, 'v' + SOURCE_VERSION))
+                self.assertIn('included with this PC App', dialog.log.toPlainText())
                 self.assertEqual(calls.pop()[0], 'scp')
                 dialog.carried, dialog.archive_uploaded = False, False
             # A newer one, or none brought along: downloaded.
@@ -896,7 +897,7 @@ class PcGuiTests(unittest.TestCase):
         readiness check, and installs, as a clean install when chosen."""
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QWidget
-        from frame_install import REINSTALL_CHECK
+        from frame_install import DEBUG_FORWARDS_PASSWORD_NEEDED, REINSTALL_CHECK
         app = QApplication.instance() or QApplication([])
         parent = QWidget()
         parent.frame_host = 'steamos@frame'
@@ -913,6 +914,22 @@ class PcGuiTests(unittest.TestCase):
         dialog._check_installed()
         self.assertEqual(calls[-1][3]['data'], REINSTALL_CHECK)
         self.assertEqual(calls[-1][2], dialog._prepare_bundle)
+        dialog._remote_preflight()
+        self.assertNotIn('close-debugger-forwards', calls[-1][3]['data'])
+        on_failure = calls[-1][3]['failed']
+        self.assertFalse(on_failure(1), 'other failures cannot authorize changes')
+        with patch('pc_gui.install_dialog.QInputDialog.getText', return_value=('', False)) as prompt:
+            count = len(calls)
+            self.assertTrue(on_failure(DEBUG_FORWARDS_PASSWORD_NEEDED))
+            self.assertEqual(len(calls), count)
+            self.assertIn('Readiness paused', dialog.state.text())
+            prompt.assert_called_once()
+        with patch('pc_gui.install_dialog.QInputDialog.getText', return_value=('test $ password', True)):
+            self.assertTrue(on_failure(DEBUG_FORWARDS_PASSWORD_NEEDED))
+        self.assertEqual(calls[-1][2], dialog._ready)
+        self.assertIn('close-debugger-forwards', calls[-1][3]['data'])
+        self.assertIn('\ntest $ password\n', calls[-1][3]['data'])
+        self.assertNotIn('test $ password', ' '.join(calls[-1][1]) + dialog.log.toPlainText())
         dialog._ready()
         self.assertTrue(dialog.install_button.isEnabled(), 'it waits for Reinstall on Frame')
         dialog.clean_install.setChecked(True)
