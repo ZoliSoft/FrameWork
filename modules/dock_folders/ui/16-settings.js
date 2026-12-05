@@ -1075,8 +1075,10 @@
           customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
         group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
           const [id, label, enabled] = modules[rail];
+          const needsPc = id === 'screens' && !enabled && !pcPaired();
           return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail,
+             disabled:needsPc, hint:needsPc ? PC_APP_NEEDED : ''}];
         }), layoutUnlocked, order => request('set_module_order', {order})),
         arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
         group('Icons', () => {

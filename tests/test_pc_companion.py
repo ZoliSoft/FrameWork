@@ -465,6 +465,20 @@ class EncryptedTransportTests(unittest.TestCase):
         client.call('POST', '/prevention', {'enabled': False})
         self.assertEqual(self.seen, ['/status', '/prevention'])
 
+    def test_paired_follows_the_pairing_file(self):
+        # Asked with every published state (Monitors is greyed out without a PC), read again only on change.
+        import framework.pc_companion as companion
+        client = self._client()
+        self.assertTrue(client.paired())
+        with patch.object(companion, 'load_pairing', side_effect=AssertionError('read again')):
+            self.assertTrue(client.paired(), 'unchanged: not read again')
+        self.pairing.unlink()
+        self.assertFalse(client.paired())
+        self._client(fingerprint='not-hex')
+        self.assertFalse(client.paired())
+        self._client()
+        self.assertTrue(client.paired())
+
     def test_malformed_fingerprint_is_not_a_pairing(self):
         client = self._client(fingerprint='not-hex')
         self.assertFalse(client.paired())

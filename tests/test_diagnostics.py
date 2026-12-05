@@ -266,6 +266,19 @@ class PcTabTests(unittest.TestCase):
         self.assertTrue(pc_tab_selected(21, older))
         self.assertFalse(pc_tab_selected(1071600003, older))
 
+    def test_stable_steamvr_names_each_pc_monitor(self):
+        # As the Frame read them on 2026-12-04 while streaming from a Windows PC on Stable SteamVR.
+        tabs = [{'name': 'Steam', 'overlay': '', 'tabId': 1587500003, 'frameId': 1587500001},
+                {'name': 'Steam', 'overlay': '', 'tabId': 2934483651, 'frameId': 2934483649},
+                {'name': 'Desktop 1', 'overlay': '', 'tabId': 2934483652, 'frameId': 2934483650},
+                {'name': 'Desktop 2', 'overlay': '', 'tabId': 2934483653, 'frameId': 2934483651}]
+        self.assertEqual([pc_tab_selected(tab['tabId'], tabs) for tab in tabs], [False, True, True, True])
+        view = active_view({'keys': [], 'selected': 2934483652, 'tabs': tabs, 'visible': True})
+        self.assertEqual((view['headset_tab'], view['stream_session']),
+                         (1587500003, '2934483651,2934483652,2934483653'))
+        self.assertFalse(pc_tab_selected(5, [{'name': 'Desktop 1x', 'overlay': '', 'tabId': 5, 'frameId': 7},
+                                             {'name': 'Steam', 'overlay': '', 'tabId': 6, 'frameId': 8}]))
+
     def test_a_lone_desktop_tab_is_not_the_pcs(self):
         alone = [self.TABS[0], {'name': 'Desktop', 'overlay': '', 'tabId': 50, 'frameId': 90}]
         self.assertFalse(pc_tab_selected(50, alone))

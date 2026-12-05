@@ -1043,7 +1043,10 @@
   }, 1000);
   let screensRemoveArmed=null,screensRemoveTimer=null;
   let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false;
-  const screensPoll=setInterval(()=>{if(visible && page==='screens')refreshScreens();},2000);
+  // The PC app also reads its own Monitors setup again every five seconds (a startup change waiting
+  // for SteamVR to close clears by itself); either redraws only when its answer changed.
+  const screensPoll=setInterval(()=>{if(!visible || page!=='screens')return;refreshScreens();
+    if(desktopControls&&!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();},2000);
   // Every 1.2 s, and every 0.4 s during a calibration so each knock's verdict shows as it lands.
   let controlsTicks = 0;
   const controlsPoll = setInterval(() => {
@@ -1706,6 +1709,9 @@
   function recordingEnabled() { return captureParts().record; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
   function pcStuck() { return !!snapshot?.pc_desktop?.stuck; }
+  // Whether this Frame is paired with a PC's FrameWork PC App (an older service doesn't say: paired).
+  function pcPaired() { return snapshot?.pc_desktop?.paired !== false; }
+  const PC_APP_NEEDED = 'Requires the FrameWork PC App on your streaming PC. Install it there and pair it with this Frame.';
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
@@ -3775,8 +3781,9 @@
   // failed), one row says which and puts it right.
   function monitorsSwitch(on, service, busy, apply, retry) {
     const known = typeof service?.enabled === 'boolean', running = on || service?.enabled === true;
-    switchSetting('Monitors', running, apply, {aria:'Enable Monitors module',
-      hint:'Your PC’s monitors in the headset: docking, controller input and tracking.'});
+    const needsPc = !running && !pcPaired();
+    switchSetting('Monitors', running, apply, {aria:'Enable Monitors module', disabled:needsPc,
+      hint:needsPc ? PC_APP_NEEDED : 'Your PC’s monitors in the headset: docking, controller input and tracking.'});
     if (!running) return false;
     if (known && service.enabled !== on) setting('PC Capture Service',
       action(on ? 'Start' : 'Stop', () => apply(on), '', busy), on ? 'Off, so Monitors cannot show this PC.' : 'Still on.');
@@ -3795,9 +3802,11 @@
       const service=pcMonitors?.service&&!pcMonitors.service.error?pcMonitors.service:
         {error:pcMonitors?.service?.error||pcMonitors?.error||(pcMonitors?'':'Reading this PC’s capture service…')};
       if(!monitorsSwitch(screensEnabled(),service,pcMonitorsBusy,setMonitorsOn,refreshPcMonitors))return;
+      // Monitors on means it starts with SteamVR (the PC keeps the two together); a line says so only
+      // while that waits for SteamVR to close, or could not be set.
       const start=pcMonitors?.autostart;
-      if(start)switchSetting('Start Monitors with SteamVR',!!start.enabled,on=>changePcMonitors({autostart:on}),
-        {disabled:pcMonitorsBusy||!start.available,hint:start.note||''});
+      if(start&&(start.pending||start.error||start.available===false))setting('Start with SteamVR',
+        node('span',start.error?'Not set':start.pending?'Waiting':'Unavailable','fw-set-value'),start.note||'');
       if(typeof pcMonitors?.default_fps==='number')setting('Default Frame Rate',segmented('Default monitor frame rate',
         [15,30,45,60,72,90,120,144].map(fps=>[fps,String(fps),fps+' FPS']),pcMonitors.default_fps,
         default_fps=>changePcMonitors({default_fps}),pcMonitorsBusy,true),
@@ -4045,7 +4054,7 @@
       if (live.steamvr_running) {
         const startup = pcMonitors?.autostart;
         const hint = startup?.note && (startup.pending || startup.error) ? startup.note :
-          startup?.enabled === false ? 'Quit SteamVR normally and enable Start Monitors with SteamVR in Setup.' :
+          startup?.enabled === false ? 'Quit SteamVR normally, then start it again: Monitors starts with it.' :
           'Restart SteamVR normally so it can launch the FrameWork Monitors helper.';
         statusBanner('warn', 'SteamVR is running on the PC · waiting for Monitors', hint);
       } else {
@@ -6643,8 +6652,10 @@
           customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
         group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
           const [id, label, enabled] = modules[rail];
+          const needsPc = id === 'screens' && !enabled && !pcPaired();
           return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail,
+             disabled:needsPc, hint:needsPc ? PC_APP_NEEDED : ''}];
         }), layoutUnlocked, order => request('set_module_order', {order})),
         arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
         group('Icons', () => {

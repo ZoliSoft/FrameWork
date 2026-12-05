@@ -50,6 +50,33 @@ class ConfigTests(unittest.TestCase):
                 self.assertFalse(screens.monitor_startup(app)['enabled'])
                 self.assertFalse(screens.autostart_enabled(app, config))
 
+    def test_startup_follows_the_monitors_switch(self):
+        # Monitors on with no start with SteamVR (switched on before the two went together, as on
+        # 2026-12-04's Windows test): the companion puts SteamVR's startup right once it is closed.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app, config, state = root / 'app', root / 'Steam/config', root / 'state'
+            binary = app / 'native/framework_screens.exe'
+            with patch.object(screens.hostos, 'WINDOWS', True), \
+                    patch.object(screens, 'steam_config', return_value=config), \
+                    patch.object(screens, 'state_dir', return_value=state), \
+                    patch.object(screens, 'steamvr_running', return_value=True) as running:
+                screens.atomic_json(state / 'screens.json', {**screens.DEFAULTS, 'enabled': True})
+                self.assertIsNone(screens.follow_service(app), 'no helper: nothing to start')
+                binary.parent.mkdir(parents=True)
+                binary.touch()
+                self.assertTrue(screens.follow_service(app)['pending'], 'SteamVR is open: queued')
+                self.assertFalse((config / 'appconfig.json').exists())
+                running.return_value = False
+                self.assertTrue(screens.follow_service(app)['enabled'])
+                self.assertTrue(screens.autostart_enabled(app, config))
+                running.reset_mock()
+                self.assertTrue(screens.follow_service(app)['enabled'])
+                running.assert_not_called()  # in step: no process scan every few seconds
+                screens.atomic_json(state / 'screens.json', {**screens.DEFAULTS, 'enabled': False})
+                self.assertFalse(screens.follow_service(app)['enabled'])
+                self.assertFalse(screens.autostart_enabled(app, config))
+
     def test_master_disable_preserves_layout_and_reports_restart_boundary(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screens, 'state_dir', return_value=Path(tmp)):
             original = {**screens.DEFAULTS, 'enabled': True, 'virtual_count': 2,

@@ -202,7 +202,8 @@ class FrameWork(*MIXINS):
                 'candidates': self.candidates, 'programs': self.programs.public(),
                 'aliases': dict(self.aliases), 'running': self.running(),
                 'custom_icons': self.custom_icons(),
-                'pc_desktop': {'stuck': self.pc_stuck and self.tweaks_enabled()},
+                # `paired`: a PC App is paired with this Frame (Monitors needs it, so it is greyed out without).
+                'pc_desktop': {'stuck': self.pc_stuck and self.tweaks_enabled(), 'paired': self.pc.paired()},
                 'modules': self.registry.list(self.store.state['modules']),
                 'activation_attempts': sorted(self.activation_attempts),
                 'verified_keys': sorted(self.verified_keys),

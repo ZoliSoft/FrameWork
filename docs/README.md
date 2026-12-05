@@ -6,13 +6,13 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.1.4-RC.4
+**Current branch** · v1.1.4-RC.5
 
 **Last stable tag** · v1.1.2
 
 **Dev** · v1.1.3-beta.19
 
-This release candidate fixes Frame installs and reinstalls started from Windows. The PC App also prompts for the Frame user password when it needs to turn off SteamOS’s network debugger forwards. See the [release notes](RELEASE_NOTES.md) for the full changes.
+This release candidate makes Monitors start with SteamVR whenever it's on, greys Monitors out in the headset until a PC App is paired, and consolidates the PC's tabs from Stable SteamVR as well as Beta. It also carries RC.4's fixes for Frame installs and reinstalls started from Windows. See the [release notes](RELEASE_NOTES.md) for the full changes.
 
 ## Summary
 

@@ -19,9 +19,11 @@ EXPRESSION = r'''(() => {
     visible:frame.isVisible===true};
 })()'''
 # Computer Streaming adds the connected PC's tabs to the bar: Desktop, Library and Settings
-# (Steam builds before November 2026: Desktop and Steam), numbered as one run of consecutive
-# tab and frame IDs apart from the Frame's own tabs (as bar.js tells them apart).
+# (Steam builds before November 2026: Desktop and Steam; Stable SteamVR in December 2026: Steam
+# and one Desktop per monitor, Desktop 1, Desktop 2…), numbered as one run of consecutive tab and
+# frame IDs apart from the Frame's own tabs (as bar.js tells them apart).
 STREAM_TABS = ('Desktop', 'Library', 'Settings', 'Steam')
+STREAM_NAME = re.compile(r'(%s)(?: [1-9][0-9]?)?\Z' % '|'.join(STREAM_TABS))
 KEY = re.compile(r'[A-Za-z0-9._-]{1,200}\Z')
 
 
@@ -41,8 +43,9 @@ def pc_tab_selected(selected, tabs):
     Settings): the panel's docking does not attach properly to any of them."""
     if not isinstance(tabs, list):
         return False
-    plain = [tab for tab in tabs if isinstance(tab, dict) and tab.get('name') in STREAM_TABS and
-             not tab.get('overlay') and _whole(tab.get('tabId')) and _whole(tab.get('frameId'))]
+    plain = [tab for tab in tabs if isinstance(tab, dict) and isinstance(tab.get('name'), str) and
+             STREAM_NAME.match(tab['name']) and not tab.get('overlay') and _whole(tab.get('tabId')) and
+             _whole(tab.get('frameId'))]
     tab = next((tab for tab in plain if tab['tabId'] == selected), None)
     if not tab:
         return False

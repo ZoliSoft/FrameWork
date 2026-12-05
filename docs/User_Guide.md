@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.1.4-RC.4**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+For **FrameWork 1.1.4-RC.5**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -210,7 +210,7 @@ Panel settings are under **Settings → Systems → Panel** in the headset, or *
 
 - **Buttons** - which modules appear on the rail and in what order (open the lock beside **Modules** and drag them), and the icon size.
 - **Fit** - text size, the gap when docked, and **Reset Panel**.
-- **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's Desktop, Library and Settings tabs while you stream), **Hide Original Icons** and **Ignored Apps**.
+- **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's Desktop, Library and Settings tabs while you stream), **Hide Original Icons** and **Ignored Apps**. The PC's tabs work with Beta and Stable SteamVR alike: Stable gives each of the PC's monitors its own tab (**PC Desktop 1**, **PC Desktop 2**), and **PC Desktop 1** is the same app as **PC Desktop**, so a tile you placed carries over.
 
 ![The headset's Settings → Systems → Panel, as the PC App shows it](images/settings.png)
 
@@ -427,17 +427,18 @@ Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/
 
 **Monitors** brings your PC's displays into VR while you stream from that PC - real monitors, or virtual ones that only exist in the headset. You can move them, curve them, link them together, dock the Panel and Command Bar to them, and use them with your controllers.
 
+Monitors needs the **FrameWork PC App** on the PC you stream from, paired with your Frame - the PC App is what captures the displays. Until a PC is paired, the **Monitors** switch in the headset is greyed out and says so.
+
 **Turn it on**
 
 1. Close SteamVR on the PC.
-2. In the PC App, open **Systems → Monitors** and turn on **Monitors**. That switch enables the Frame's Monitors module, the PC's capture service and startup with SteamVR. If the module is already on and you see **PC Capture Service**, choose **Start** in that row.
-3. Check that **Start Monitors with SteamVR** is on. **Default Frame Rate** sets the frame rate for monitors set to Auto.
-4. Start SteamVR and streaming, then open the **Monitors** module in the headset.
-5. On Linux, approve the desktop's screen sharing and input requests for the displays you want.
+2. In the PC App, open **Systems → Monitors** and turn on **Monitors**. That one switch enables the Frame's Monitors module, the PC's capture service and Monitors' start with SteamVR (SteamVR is what launches it, so they always go together). If the module is already on and you see **PC Capture Service**, choose **Start** in that row. **Default Frame Rate** sets the frame rate for monitors set to Auto.
+3. Start SteamVR and streaming, then open the **Monitors** module in the headset.
+4. On Linux, approve the desktop's screen sharing and input requests for the displays you want.
 
 Turning **Monitors** off stops the capture service and its start with SteamVR too. If the two ever get out of step (after a failed change, for example), a **PC Capture Service** row shows up with **Start** or **Stop** to put it right.
 
-You can change startup while SteamVR is running. FrameWork applies the change after SteamVR closes. If the page shows **SteamVR is running on the PC · waiting for Monitors**, quit SteamVR normally and start it again after the startup setting has applied. If Monitors is still waiting on Windows, check whether Windows Security blocked `framework_screens.exe`.
+You can turn Monitors on while SteamVR is running: a **Start with SteamVR · Waiting** row shows until you quit SteamVR, and the PC App sets the startup within a few seconds of it closing. If the page shows **SteamVR is running on the PC · waiting for Monitors**, quit SteamVR normally, then start it again. If Monitors is still waiting on Windows, check whether Windows Security blocked `framework_screens.exe`.
 
 **Display Arrangement**
 

@@ -83,6 +83,20 @@ test('the PC\'s Desktop, Library and Settings tabs (November 2026 Steam) are all
   assert.equal(describeOn(local, null), null, 'the Frame\'s own Steam tab is not the PC\'s');
 });
 
+test('Stable SteamVR\'s Steam and numbered Desktop tabs (one per monitor) are the PC\'s', () => {
+  // As the Frame read them on 2026-12-04, streaming from a Windows PC on Stable SteamVR.
+  const local = tabNode('Steam', 1587500003, 1587500001), steam = tabNode('Steam', 2934483651, 2934483649);
+  const one = tabNode('Desktop 1', 2934483652, 2934483650), two = tabNode('Desktop 2', 2934483653, 2934483651);
+  const describeOn = onBar([local, steam, one, two]);
+  assert.deepEqual(describeOn(steam, null), {key:'stream:library',label:'PC Library',icon:''});
+  assert.deepEqual(describeOn(one, null), {key:'stream:desktop',label:'PC Desktop 1',icon:''},
+    'Desktop 1 keeps the Desktop key, so tiles saved on a Beta stream still work');
+  assert.deepEqual(describeOn(two, null), {key:'stream:desktop-2',label:'PC Desktop 2',icon:''});
+  assert.equal(describeOn(local, null), null, 'the Frame\'s own Steam tab is not the PC\'s');
+  const odd = tabNode('Desktop 1x', 700), next = tabNode('Steam', 701);
+  assert.equal(onBar([odd, next])(odd, null), null);
+});
+
 test('a lone tab, a gap in the IDs, or an overlay tab is not taken for the PC', () => {
   const lone = tabNode('Desktop', 900);
   assert.equal(onBar([lone])(lone, null), null);

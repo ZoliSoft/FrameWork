@@ -209,7 +209,10 @@
   }, 1000);
   let screensRemoveArmed=null,screensRemoveTimer=null;
   let screensStatus=null, screensLoading=false, screensBusy=false, screensSelected=null, screensResolutionOpen=false,screensPickerOpen=false;
-  const screensPoll=setInterval(()=>{if(visible && page==='screens')refreshScreens();},2000);
+  // The PC app also reads its own Monitors setup again every five seconds (a startup change waiting
+  // for SteamVR to close clears by itself); either redraws only when its answer changed.
+  const screensPoll=setInterval(()=>{if(!visible || page!=='screens')return;refreshScreens();
+    if(desktopControls&&!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();},2000);
   // Every 1.2 s, and every 0.4 s during a calibration so each knock's verdict shows as it lands.
   let controlsTicks = 0;
   const controlsPoll = setInterval(() => {

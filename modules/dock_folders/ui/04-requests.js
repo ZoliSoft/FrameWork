@@ -43,6 +43,9 @@
   function recordingEnabled() { return captureParts().record; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
   function pcStuck() { return !!snapshot?.pc_desktop?.stuck; }
+  // Whether this Frame is paired with a PC's FrameWork PC App (an older service doesn't say: paired).
+  function pcPaired() { return snapshot?.pc_desktop?.paired !== false; }
+  const PC_APP_NEEDED = 'Requires the FrameWork PC App on your streaming PC. Install it there and pair it with this Frame.';
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :

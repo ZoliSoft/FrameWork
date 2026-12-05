@@ -1,3 +1,10 @@
+# FrameWork v1.1.4-RC.5 (release candidate)
+
+- **Monitors starts with SteamVR by itself.** Turning on **Monitors** is all it takes: the PC App keeps Monitors' start with SteamVR in step with the switch, so the separate **Start Monitors with SteamVR** switch is gone. A setup where the two had come apart (Monitors on but not starting, as after turning it on in an earlier RC) is put right the next time SteamVR is closed. While the change waits for SteamVR to close, **Start with SteamVR · Waiting** says so.
+- **Monitors needs the PC App.** Without a paired FrameWork PC App, the **Monitors** switch in the headset (and its tile under **Settings → Panel → Modules**) is greyed out and says the PC App is required.
+- **PC tabs on Stable SteamVR.** Streaming from a PC on Stable SteamVR, Steam's bar shows **Steam** and one **Desktop** tab per monitor (**Desktop 1**, **Desktop 2**). FrameWork now recognises them as the PC's, so they consolidate into the Apps panel (**PC Library**, **PC Desktop 1**, **PC Desktop 2**) and **Hide Over PC Tabs** works there too, as it does on Beta. **PC Desktop 1** keeps the key of **PC Desktop**, so a tile placed on Beta carries over.
+- **Windows line endings.** The Windows PC App's bundled Frame installer is built with Linux line endings throughout (RC.4 fixed the shell scripts only).
+
 # FrameWork v1.1.4-RC.4 (release candidate)
 
 - **Windows install and reinstall.** The PC installer bundles Linux shell scripts with LF line endings. The PC App also repairs CRLF line endings when it unpacks an older bundle on the Frame, fixing the Bash `pipefail` error.

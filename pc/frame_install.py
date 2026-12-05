@@ -27,7 +27,7 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, T
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.4-RC.4'
+SOURCE_VERSION = '1.1.4-RC.5'
 DEBUG_FORWARDS_PASSWORD_NEEDED = 42  # frameworkctl.py preflight found active SteamOS forwards
 
 # ~/.config/framework-pc/github-token (Windows: %LOCALAPPDATA%\framework-pc\github-token): kept with the

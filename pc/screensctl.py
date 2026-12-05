@@ -372,6 +372,19 @@ def monitor_startup(install_dir, enabled=None):
                     'note': str(exc)[:250]}
 
 
+def follow_service(install_dir):
+    """Monitors' start with SteamVR follows its switch: SteamVR is the only one that launches the
+    helper, so Monitors on means it starts with SteamVR (an older setup, or a switch turned on
+    before this, can leave the two apart). Queued while SteamVR runs; written once it is closed."""
+    if not helper_binary(install_dir).is_file():
+        return None
+    try:
+        wanted = read_config()['enabled']
+    except (OSError, ValueError):
+        return None
+    return monitor_startup(install_dir, wanted)
+
+
 REPLY_LIMIT = 262144
 
 

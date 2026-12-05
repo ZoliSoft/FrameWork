@@ -130,7 +130,13 @@
     // from the Frame's own tabs, so a tab is the PC's only when it is part of such a run
     // with another of these names. Keys stay stable across streaming reconnects (the
     // numeric IDs change); 'stream:desktop' keeps Desktop tiles saved before the update.
-    const streamName = name => STREAM_TABS.includes(name);
+    // Stable SteamVR (December 2026) gives each of the PC's monitors its own tab beside Steam:
+    // Desktop 1, Desktop 2… Desktop 1 keeps the plain Desktop key, so its saved tiles carry over.
+    const streamParts = name => {
+      const m = /^(.+?)(?: ([1-9][0-9]?))?$/.exec(String(name || ''));
+      return m && STREAM_TABS.includes(m[1]) ? {base:m[1], number:m[2] ? Number(m[2]) : 0} : null;
+    };
+    const streamName = name => !!streamParts(name);
     const plain = info => streamName(info.name) && !info.overlay &&
       Number.isSafeInteger(info.tabId) && Number.isSafeInteger(info.frameId);
     if (!img && plain(tab) && appStrip) {
@@ -147,8 +153,11 @@
           }
         }
       }
-      if (run.some(member => member.name !== tab.name))
-        return {key:'stream:' + (tab.name==='Steam'?'library':tab.name.toLowerCase()), label:'PC ' + (tab.name==='Steam'?'Library':tab.name), icon:''};
+      if (run.some(member => member.name !== tab.name)) {
+        const {base, number} = streamParts(tab.name), shown = base === 'Steam' ? 'Library' : base;
+        return {key:'stream:' + shown.toLowerCase() + (number > 1 ? '-' + number : ''),
+          label:'PC ' + shown + (number ? ' ' + number : ''), icon:''};
+      }
     }
     const lookup = (el) => el && (el.getAttribute('aria-label') || el.getAttribute('title') ||
       el.getAttribute('data-tooltip-text') || el.getAttribute('data-tooltip') || '');

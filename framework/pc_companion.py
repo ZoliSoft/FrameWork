@@ -9,6 +9,7 @@ before v1.0.22 have no fingerprint and use plain HTTP until the PC pairs the Fra
 import hashlib
 import http.client
 import json
+import os
 import re
 import socket
 import ssl
@@ -147,7 +148,17 @@ class Companion:
             connection.close()
 
     def paired(self):
-        return load_pairing(self.pairing_path) is not None
+        # Asked with every published state (Monitors is greyed out without a PC): read again only
+        # when the pairing file changes.
+        try:
+            stamp = os.stat(self.pairing_path)
+            stamp = (stamp.st_mtime_ns, stamp.st_size)
+        except OSError:
+            stamp = None
+        cached = getattr(self, '_paired_cache', None)
+        if cached is None or cached[0] != stamp:
+            cached = self._paired_cache = (stamp, stamp is not None and load_pairing(self.pairing_path) is not None)
+        return cached[1]
 
     def _candidates(self, pairing):
         ordered = [self.host] if self.host else []

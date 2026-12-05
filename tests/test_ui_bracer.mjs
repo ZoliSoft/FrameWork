@@ -159,7 +159,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
   const calls = [], shared = [];
   const locks = [];
   // This PC's Monitors setup, as the companion keeps it: an older setup left the capture service on.
-  const pcSetup = {service:true,autostart:false,default_fps:30};
+  const pcSetup = {service:true,autostart:false,pending:false,default_fps:30};
   const window = {FrameWorkDesktop:true,FrameWorkDesktopRole:role,frameworkShareMonitors:m=>shared.push(JSON.parse(m)),frameworkEditLock:m=>locks.push(JSON.parse(m)),frameworkCall(raw) {
     const req=JSON.parse(raw);calls.push(req);
     let value=state;
@@ -176,7 +176,8 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     if(req.action==='set_module_enabled')state.config.modules[req.arg.module_id].enabled=req.arg.enabled;
     if(req.action==='pc_monitors_status'||req.action==='pc_monitors_set')value={
       service:{enabled:pcSetup.service,running:null,note:'Enabled for the next SteamVR session.'},
-      autostart:{available:true,enabled:pcSetup.autostart,note:'Close SteamVR before changing this.'},
+      autostart:{available:true,enabled:pcSetup.autostart,pending:pcSetup.pending,
+        note:pcSetup.pending?'Quit SteamVR normally to apply this startup change, then start it again.':''},
       default_fps:pcSetup.default_fps};
     // This PC's displays: a wide monitor, and a virtual one to its right.
     const displays=[{id:'1',name:'DP-3',kind:'physical',x:0,y:0,width:3440,height:1440,pixels:[3440,1440],primary:true},
@@ -186,7 +187,9 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
       displays:displays.map(d=>({...d,...req.arg.displays.find(p=>p.id===d.id)}))};
     queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
   }};
-  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  // Its timers are run by hand, on a clock the test can move on.
+  const intervals=[];let later=0;const Clock=class extends Date{static now(){return Date.now()+later;}};
+  vm.runInNewContext(source,{window,document,setInterval:fn=>{intervals.push(fn);return 1;},clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date:Clock,Math,Promise,JSON});
   await flush();window.FrameWorkUI.toggleMenu();await flush();
   const panel=body.children.find(child=>child.id==='framework-main');
   window.FrameWorkUI.setView('bracer');await flush();await flush();
@@ -246,19 +249,22 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     assert.equal(state.config.modules.screens.enabled,true);assert.equal(pcSetup.service,true);
     window.FrameWorkUI.receiveState(state);await flush();await flush();
     assert.doesNotMatch(panel.textContent,/PC Capture Service/,'one switch');
-    const autostart=label('Start Monitors with SteamVR');
-    assert.ok(autostart?.checked,'turning on the master switch also enables startup');
+    // Its start with SteamVR follows the switch (the PC keeps them together): no switch of its own,
+    // and a line only while the change waits for SteamVR to close.
+    assert.equal(pcSetup.autostart,true,'turning on the master switch also enables startup');
+    assert.ok(!label('Start Monitors with SteamVR'),'no separate startup switch');
+    assert.doesNotMatch(panel.textContent,/Start with SteamVR/);
     assert.ok(label('Default monitor frame rate'));
-    autostart.checked=false;autostart.fire('change');await flush();await flush();
-    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{autostart:false});
-    const startup=label('Start Monitors with SteamVR');
-    startup.checked=true;startup.fire('change');await flush();await flush();
+    // Waiting for SteamVR to close: the page's poll reads this PC's setup again after five seconds.
+    pcSetup.pending=true;later+=6000;intervals.forEach(fn=>fn());for(let i=0;i<6;i++)await flush();
+    assert.match(panel.textContent,/Start with SteamVRQuit SteamVR normally.*Waiting/);
+    pcSetup.pending=false;
     // The companion changes capture and its SteamVR startup together.
     const before=calls.length;
     switchMonitors=label('Enable Monitors module');switchMonitors.checked=false;switchMonitors.fire('change');
     for(let i=0;i<8;i++)await flush();
     assert.deepEqual(calls.slice(before).filter(req=>req.action==='pc_monitors_set').map(req=>req.arg),[{service:false}]);
-    assert.deepEqual(pcSetup,{service:false,autostart:false,default_fps:30},'nothing left running');
+    assert.deepEqual(pcSetup,{service:false,autostart:false,pending:false,default_fps:30},'nothing left running');
     assert.equal(state.config.modules.screens.enabled,false);
     assert.doesNotMatch(panel.textContent,/Invalid monitor setup change/,'no change was refused');
     assert.ok(!calls.some(req=>req.action.startsWith('screens_service_')),'the PC app asks its own companion');
@@ -295,6 +301,14 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     openTab(panel,'manage:panel');await flush();
     const monitorsModule=find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module');
     assert.ok(monitorsModule&&!monitorsModule.checked,'Monitors is switched on under Panel → Modules');
+    assert.ok(!monitorsModule.disabled,'an older service that does not say whether a PC is paired: allowed');
+    // No PC App paired with this Frame: Monitors can't work, so its switch is greyed out and says why.
+    state.pc_desktop={stuck:false,paired:false};window.FrameWorkUI.receiveState(state);await flush();await flush();
+    assert.ok(find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module').disabled);
+    assert.match(panel.textContent,/Requires the FrameWork PC App on your streaming PC/);
+    state.pc_desktop={stuck:false,paired:true};window.FrameWorkUI.receiveState(state);await flush();await flush();
+    assert.ok(!find(panel,el=>el.attributes.get('aria-label')==='Enable Monitors module').disabled);
+    assert.doesNotMatch(panel.textContent,/Requires the FrameWork PC App/);
     // The Monitors module holds its setup: the Frame's side and the PC's capture service.
     state.config.modules.screens.enabled=true;window.FrameWorkUI.receiveState(state);await flush();
     window.FrameWorkUI.openPage('screens');await flush();await flush();await flush();

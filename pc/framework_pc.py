@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.4-RC.4'
+VERSION = '1.1.4-RC.5'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -1078,10 +1078,9 @@ class Service:
             if not hostos.WINDOWS:  # Steam's PipeWire capture and the screen-share portal
                 self.check_share_grants()
                 self.follower.poll()
-            if (time.monotonic() - self.monitor_startup_at >= 5 and
-                    (screensctl.state_dir() / 'screens_startup.json').is_file()):
+            if time.monotonic() - self.monitor_startup_at >= 5:
                 self.monitor_startup_at = time.monotonic()
-                screensctl.monitor_startup(Path(__file__).resolve().parent)
+                screensctl.follow_service(Path(__file__).resolve().parent)
             try:
                 self.update_monitor_budget()
             except (OSError, ValueError):
