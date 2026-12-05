@@ -7195,6 +7195,9 @@
     if(!bracerStage){bracerStage=append(node('section',null,'fw-group fw-bracer-box'),
       node('div',null,'fw-cuff-view'),node('div',null,'fw-bracer-stage fw-cuff-stage'));bracerStage.dataset.fwGroup='Preview';}
     const stage=bracerStage.children[1];stage._cuffWrist=wrist;stage._native=native;
+    // A button drag whose pointer was lost (it never heard the release) ends here: left in place,
+    // that button stopped following the camera and sat on the far rails as the model turned.
+    if(stage._moving&&stage._moving.button.hasPointerCapture?.(stage._moving.id)!==true)stage._moving.button._endDrag?.();
     stage.setAttribute('aria-label','Rotate Bracer preview');stage.setAttribute('role','group');stage.tabIndex=0;
     stage.style.touchAction='none';stage.style.cursor=stage._orbitDrag?'grabbing':'grab';
     const orbit=bracerCameras[bracerSelection],{dot,mul,add,sub,unit,cross,turn}=cuffMath;
@@ -7215,16 +7218,19 @@
       });
       stage.addEventListener('pointermove',event=>{
         const drag=stage._orbitDrag;if(!drag||drag.id!==event.pointerId)return;
+        if(event.buttons===0){finish(event);return;}   // its release went elsewhere
         const camera=bracerCameras[bracerSelection],dx=event.clientX-drag.x,dy=event.clientY-drag.y;
         if(event.shiftKey)camera.roll=wrap(drag.roll+dx*.6);
         else{camera.yaw=wrap(drag.yaw+dx*.6);camera.pitch=wrap(drag.pitch+dy*.6);}
         redraw();
       });
-      const finish=event=>{
+      function finish(event){
         const drag=stage._orbitDrag;if(!drag||(event.pointerId!=null&&drag.id!==event.pointerId))return;
         stage._orbitDrag=null;stage.releasePointerCapture?.(drag.id);stage.style.cursor='grab';releaseRender();
-      };
+      }
       for(const name of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(name,finish);
+      // A release the stage never hears (its capture lost) still ends the turn.
+      for(const name of ['pointerup','pointercancel'])window.addEventListener?.(name,finish);
       stage.addEventListener('contextmenu',event=>event.preventDefault());
       stage.addEventListener('keydown',event=>{
         const camera=bracerCameras[bracerSelection];
@@ -7391,13 +7397,17 @@
     };
     button.addEventListener('pointerdown',event=>{
       if(event.button!==0||!stage._native||!stage._project)return;
+      if(drag)finish({pointerId:null},true);
       event.stopPropagation();drag={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false,targets:[],choice:null};
       button.setPointerCapture?.(event.pointerId);
+      // The release, even where the button never hears it (its capture lost), ends the drag.
+      window.addEventListener?.('pointerup',released);window.addEventListener?.('pointercancel',released);
     });
     button.addEventListener('pointermove',event=>{
       if(!drag||event.pointerId!==drag.id)return;
+      if(event.buttons===0){finish(event,true);return;}   // its release went elsewhere
       if(!drag.moved){if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<6)return;
-        drag.moved=true;holdRender();stage._moving={button};drag.targets=slotsInView();
+        drag.moved=true;holdRender();stage._moving={button,id:drag.id};drag.targets=slotsInView();
         drag.left=parseFloat(button.style.left)||0;drag.top=parseFloat(button.style.top)||0;button.classList.add('fw-moving');}
       const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
       button.style.left=(drag.left+dx)+'px';button.style.top=(drag.top+dy)+'px';
@@ -7409,16 +7419,19 @@
         `${cuffLabel(key)} → ${RAIL_NAMES[cuffRails(stage._cuffWrist)[best.face].order]} rail, slot ${best.slot+1} from the wrist: `+
         (best.plan.error||(best.plan.swap?'release to swap with '+cuffLabel(best.plan.swap):'release to place'));
     });
+    const released=event=>finish(event,event.type==='pointercancel');
     const finish=(event,cancel)=>{
       if(!drag||(event.pointerId!=null&&event.pointerId!==drag.id))return;
       const done=drag;drag=null;button.releasePointerCapture?.(done.id);
+      window.removeEventListener?.('pointerup',released);window.removeEventListener?.('pointercancel',released);
       if(!done.moved)return;
-      button._movedAt=Date.now();stage._moving=null;button.classList.remove('fw-moving');
+      button._movedAt=Date.now();if(stage._moving?.button===button)stage._moving=null;button.classList.remove('fw-moving');
       if(stage._notice)stage._notice.textContent='';
       for(const spot of done.targets)spot.dot.remove();
       if(!cancel&&done.choice&&!done.choice.plan.error)cuffMove(stage._native,stage._cuffWrist,key,done.choice.face,done.choice.slot);
       stage._paintCamera?.();releaseRender();
     };
+    button._endDrag=()=>finish({pointerId:null},true);
     button.addEventListener('pointerup',event=>finish(event,false));
     button.addEventListener('pointercancel',event=>finish(event,true));
     button.addEventListener('lostpointercapture',event=>finish(event,true));

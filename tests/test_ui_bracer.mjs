@@ -753,3 +753,43 @@ test('Bracer layout: icons point as they do on each arm, whatever rotation that 
   assert.equal(turns().length,3);
   assert.equal(JSON.stringify([...new Set(turns())]),'[""]');
 });
+
+test('PC Bracer preview: a button drag whose release is lost still ends, so the button keeps following the camera', async () => {
+  // A drag the button never hears the end of (its pointer capture lost) left the button out of the
+  // camera's repaints: as the model turned it stayed put, seemingly on the far rails' inside, until
+  // the other Bracer was picked and back. The release anywhere, or the next render, now ends it.
+  const fit={bracerRadius:.07,bracerLength:.3,bracerScale:.75,bracerFlare:.04,size:.045,railSize:.045,on:true,locked:true,frameworkButton:true};
+  const wrist={...fit,hand:'left',roll:116.6,tilt:-21.8,railTurn:29.2,along:.158,lift:.046,side:.044,spin:9.5,railStep:.035,buttonRotation:0,
+    rail:['home','manage'],placements:{framework:{face:5,along:.025,across:0},home:{face:5,along:.075,across:0},manage:{face:6,along:.275,across:0}}};
+  const listeners=new Map(),fireWindow=(name,event)=>[...(listeners.get(name)||[])].forEach(h=>h({type:name,...event}));
+  const on=(name,handler)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(handler);};
+  const off=(name,handler)=>listeners.get(name)?.delete(handler);
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>{const e=new Element(tag);e.clientWidth=600;return e;},
+    createElementNS:(_,tag)=>new Element(tag),addEventListener:on,removeEventListener:off};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false}}},themes:[],candidates:[],
+    panel_state:{available:true,wrist,wristSecondary:{...wrist,hand:'right'},
+      bracer:{on:true,tracked:true,open:true,module:''},bracerSecondary:{on:true,tracked:true,open:true,module:''}}};
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'preview',addEventListener:on,removeEventListener:off,frameworkCall(raw){
+    const r=JSON.parse(raw);queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:state}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.setView('bracer');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  const stage=()=>find(panel,e=>e.attributes.get('aria-label')==='Rotate Bracer preview');
+  const button=()=>find(stage(),e=>e.tag==='button'&&/^FrameWork button/.test(e.attributes.get('aria-label')||''));
+  const at=()=>[button().style.left,button().style.top,button().style.transform].join(' ');
+  const fresh=async()=>{window.FrameWorkUI.selectBracer('secondary');await flush();await flush();
+    window.FrameWorkUI.selectBracer('primary');await flush();await flush();return at();};
+  for(const lose of ['window','render']){
+    const start=at();
+    button().fire('pointerdown',{pointerId:1,button:0});button().fire('pointermove',{pointerId:1,clientX:30,clientY:10});
+    assert.notEqual(at(),start,'the button follows the pointer while dragged');
+    // Its release never reaches it: only the window hears it, or nothing does and the page redraws.
+    if(lose==='window')fireWindow('pointerup',{pointerId:1,clientX:30,clientY:10});
+    else{fireWindow('pointerup',{pointerId:7});window.FrameWorkUI.receiveState({...state,pushed:1});await flush();await flush();}
+    for(let i=0;i<5;i++)stage().fire('keydown',{key:'ArrowLeft'});
+    assert.equal(at(),await fresh(),`after a release lost (${lose}), the button turns with the model`);
+  }
+  window.FrameWorkUI.dispose();
+});
