@@ -1,3 +1,18 @@
+# FrameWork v1.2.1-beta.1 (beta) · Lighter, smoother recording
+
+- **Recording is much lighter on the Frame.** Each frame is now converted for the video encoder on
+  the GPU instead of the CPU. That conversion alone used most of a CPU core at 30 fps and more than
+  one at 60 fps; now the whole encoder side takes about a tenth of that. Same resolution, bitrate and
+  encoder, so the video looks the same.
+- **No more stutter in recordings.** Reading the headset view and feeding the encoder now happen
+  separately, so a busy moment in the encoder no longer makes the video skip or repeat frames.
+- **Recording leaves memory for streaming.** Long recordings kept growing in memory and filled the
+  page cache with the video file, which left the Frame short of the memory its video decoder needs
+  while streaming from the PC. Everything a recording holds now has a fixed size, and the file leaves
+  memory as soon as it's on disk.
+- **Truer colours.** Recordings are now converted and tagged as BT.709, the standard players expect
+  for HD video, so colours no longer come out slightly shifted.
+
 # FrameWork v1.2.0 (stable): Windows and Linux, a Setup Guide, and your whole setup from the PC
 
 The fourth stable release, and the first one I'm sharing publicly. It carries everything from the 1.1.3 betas and 1.1.4 release candidates below - here's what changed since v1.1.2.

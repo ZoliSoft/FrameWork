@@ -6,7 +6,7 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.2.0
+**Current branch** · v1.2.1-beta.1
 
 **Last stable tag** · v1.2.0
 
