@@ -505,6 +505,8 @@ class OverlayWorker:
         self.placement_waiters = []
         self.bracer_features = False
         self.bracer_slots = False
+        # The frame formats the native panel's recorder can write (capture.hpp); RGBA only before NV12.
+        self.capture_formats = ('rgba',)
         self.bracer_secondary = None
         self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
         # Where monitors can dock on each arm (hand space), passed to the PC's Monitors helper.
@@ -697,6 +699,8 @@ class OverlayWorker:
                 if kind == 'ready' and self.ready and not self.ready.done():
                     self.bracer_features = message.get('bracerCuff') is True
                     self.bracer_slots = message.get('bracerSlots') is True
+                    formats = message.get('captureFormats')
+                    self.capture_formats = tuple(str(f) for f in formats) if isinstance(formats, list) else ('rgba',)
                     self.ready.set_result(True)
                 elif kind == 'menu':
                     self.open = bool(message.get('open'))

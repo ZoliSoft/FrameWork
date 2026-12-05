@@ -1,9 +1,12 @@
 """Capture → Recording: records what the wearer sees, with its sound, on the Frame.
 
-The native panel reads SteamVR's composited view of the headset (native/overlay/capture.hpp) and
-writes raw RGBA frames into a FIFO; ffmpeg turns them into H.265 (or H.264) on the Frame's hardware
-encoder, with the Frame's sound (and the microphone, when chosen), into a fragmented MP4 that stays
-playable even if the recording is cut off. The file goes in the Recordings folder in FrameWork's
+The native panel reads SteamVR's composited view of the headset (native/overlay/capture.hpp),
+converts it to NV12 on the GPU and writes the frames into a FIFO; ffmpeg passes them straight to the
+Frame's hardware encoder (H.265 or H.264), with the Frame's sound (and the microphone, when chosen),
+into a fragmented MP4 that stays playable even if the recording is cut off. Nothing converts frames on
+the CPU, and every buffer on the way is bounded, so a long recording takes no more memory than a short
+one; the file's pages are let go of as they reach the disk (`drop_written`), so the page cache does
+not crowd out the memory SteamVR's video decoder needs while streaming. The file goes in the Recordings folder in FrameWork's
 root folder (or the chosen one), and to the paired PC when Copy to PC is on
 (framework/recording_copy.py).
 
@@ -42,7 +45,24 @@ ROOM_SECONDS = 0.1   # Block Passthrough: how often it looks for the room
 RETRY_OFF = 2        # and how often it asks SteamVR again to turn passthrough off
 ROOM_SETTLE = 0.6    # the room fades out: the view goes in once it has been gone this long
 HOLD_SECONDS = 0.4   # frames wait this long before the encoder, so a blank covers them too
+TRIM_SECONDS = 1.0   # how often the recording's written pages leave the page cache
 END_GRACE = 2.0      # ffmpeg ends by itself (-shortest) once the panel closes the FIFO; then it is asked
+
+
+def drop_written(path):
+    """Starts writing the recording's new pages to disk and drops the ones already written from the
+    page cache: a recording writes gigabytes, and left cached they push free memory down until
+    SteamVR's video decoder cannot get the buffers it needs (streams from the PC then fail)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def recording_settings(capture):
@@ -116,27 +136,42 @@ def change_recording(capture, changes):
     return out
 
 
-def encoder_command(settings, fifo, target, ffmpeg='ffmpeg'):
-    """ffmpeg's arguments: raw frames from `fifo` (and the sound) into `target`."""
+# BT.709, limited range: what the native panel's NV12 holds (capture_nv12.comp), and what players
+# assume for HD video anyway.
+COLOUR = ['-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+
+
+def encoder_command(settings, fifo, target, ffmpeg='ffmpeg', source='nv12'):
+    """ffmpeg's arguments: raw frames from `fifo` (and the sound) into `target`.
+
+    `source`: the frames' format, 'nv12' (the encoder's own; nothing converts it) or 'rgba' (a native
+    panel from before NV12, converted by ffmpeg on the CPU)."""
     fps = settings['fps']
     rate = QUALITIES[settings['quality']] * (1.5 if fps == 60 else 1)
+    # Up to 8 frames wait inside ffmpeg (24 MB): should it fall behind, the native panel holds the
+    # rest in its fixed ring, so memory never grows with the length of the recording.
     command = [ffmpeg, '-hide_banner', '-loglevel', 'warning', '-nostdin',
-               '-f', 'rawvideo', '-pix_fmt', 'rgba', '-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', str(fps),
-               '-thread_queue_size', '64', '-i', str(fifo)]
+               '-f', 'rawvideo', '-pix_fmt', source, '-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', str(fps),
+               *(COLOUR if source == 'nv12' else []), '-thread_queue_size', '8', '-i', str(fifo)]
     sounds = []
     if settings['audio']:
         sounds.append('@DEFAULT_MONITOR@')  # what the Frame plays (the game's sound when streaming)
     if settings['microphone']:
         sounds.append('@DEFAULT_SOURCE@')
-    for source in sounds:
-        command += ['-f', 'pulse', '-thread_queue_size', '1024', '-i', source]
+    for sound in sounds:
+        command += ['-f', 'pulse', '-thread_queue_size', '1024', '-i', sound]
     command += ['-map', '0:v']
     if len(sounds) == 2:
         command += ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]',
                     '-map', '[a]']
     elif sounds:
         command += ['-map', '1:a']
-    command += ['-vf', 'format=nv12', '-c:v', CODECS[settings['codec']], '-b:v', f'{rate:g}M', '-g', str(fps * 2)]
+    if source != 'nv12':
+        command += ['-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=nv12']
+    # The encoder's buffers are DMA memory, shared with the video decoder that streams from the PC:
+    # 6 frames in and 8 packets out keep up at 60 fps (16 in by default, 48 MB).
+    command += [*COLOUR, '-c:v', CODECS[settings['codec']], '-num_output_buffers', '6', '-num_capture_buffers', '8',
+                '-b:v', f'{rate:g}M', '-g', str(fps * 2)]
     if settings['codec'] == 'hevc':
         command += ['-tag:v', 'hvc1']
     if sounds:
@@ -146,7 +181,7 @@ def encoder_command(settings, fifo, target, ffmpeg='ffmpeg'):
     # Fragmented: a recording cut off (power, a crash) still plays up to where it stopped. Not
     # empty_moov: the Frame's encoder gives its parameter sets (hvcC/avcC) only with the first frame,
     # and a header written before then leaves the file unreadable.
-    command += ['-movflags', '+frag_keyframe+default_base_moof', '-y', str(target)]
+    command += ['-movflags', '+frag_keyframe+default_base_moof+write_colr', '-y', str(target)]
     return command
 
 
@@ -220,14 +255,15 @@ class Recorder:
                 pass
             os.mkfifo(self.fifo, 0o600)
             self.error = self.native_error = ''
+            source = 'nv12' if 'nv12' in getattr(self.app.overlay, 'capture_formats', ()) else 'rgba'
             self.process = await asyncio.create_subprocess_exec(
-                *encoder_command(settings, self.fifo, self.target, ffmpeg), stdin=asyncio.subprocess.DEVNULL,
+                *encoder_command(settings, self.fifo, self.target, ffmpeg, source), stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
             self.started, self.since = time.monotonic(), time.time()
             try:
                 await self._cover(settings)
                 await self.app.overlay.send({'type': 'capture_start', 'fifo': str(self.fifo), 'fps': settings['fps'],
-                                             'width': WIDTH, 'height': HEIGHT, 'blank': self.blanked,
+                                             'width': WIDTH, 'height': HEIGHT, 'blank': self.blanked, 'format': source,
                                              'delay': round(settings['fps'] * HOLD_SECONDS) if self.room_guard else 0})
             except Exception:
                 await self._finish('FrameWork could not start recording')
@@ -319,7 +355,7 @@ class Recorder:
         """Keeps the room out (Block Passthrough, switched on or off as it runs) and stops when the
         disk fills or the encoder ends by itself."""
         process = self.process
-        checked = time.monotonic()
+        checked = trimmed = time.monotonic()
         while self.process is process:
             try:
                 await asyncio.wait_for(asyncio.shield(process.wait()),
@@ -340,6 +376,9 @@ class Recorder:
                     await self._blank(False)
                 elif block:
                     await self._keep_room_out()
+                if time.monotonic() - trimmed >= TRIM_SECONDS:
+                    trimmed = time.monotonic()
+                    await asyncio.to_thread(drop_written, self.target)
                 if time.monotonic() - checked < CHECK_SECONDS:
                     continue
                 checked = time.monotonic()
@@ -409,6 +448,8 @@ class Recorder:
         except (FileNotFoundError, AttributeError):
             pass
         await self._uncover()
+        if target:
+            await asyncio.to_thread(drop_written, target)
         size = target.stat().st_size if target and target.exists() else 0
         if size > 0:
             self.last = target.name

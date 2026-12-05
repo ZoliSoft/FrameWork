@@ -3,6 +3,8 @@ resumable copy of a recording, and a whole recording with a stand-in encoder and
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,7 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from framework.config import MODULE_PAGES, Store, complete_module_order, default, validate, validate_module_order
-from framework.recorder import Recorder, change_recording, encoder_command, recording_settings, validate_capture
+from framework.recorder import (Recorder, change_recording, drop_written, encoder_command, recording_settings,
+                                validate_capture)
 from framework.recording_copy import RecordingCopier, pending
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +50,7 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('@DEFAULT_MONITOR@', command, "the Frame's sound")
         self.assertNotIn('@DEFAULT_SOURCE@', command)
         self.assertEqual(command[command.index('-b:v') + 1], '30M')
-        self.assertIn('+frag_keyframe+default_base_moof', command, 'playable if cut off')
+        self.assertIn('+frag_keyframe+default_base_moof+write_colr', command, 'playable if cut off')
         self.assertNotIn('empty_moov', ' '.join(command), "the header waits for the encoder's parameter sets")
         self.assertIn('-shortest', command, 'the sound ends with the video')
         both = encoder_command({**settings, 'microphone': True, 'codec': 'h264', 'fps': 60, 'quality': 'low'}, 'f', 't')
@@ -57,6 +60,41 @@ class SettingsTest(unittest.TestCase):
         silent = encoder_command({**settings, 'audio': False}, 'f', 't')
         self.assertNotIn('-c:a', silent)
         self.assertNotIn('pulse', silent)
+
+    def test_encoder_takes_nv12_as_it_comes(self):
+        """The native panel converts on the GPU: ffmpeg converts nothing, and its buffers are bounded."""
+        settings = recording_settings({})
+        command = encoder_command(settings, '/run/fifo', '/v/out.mp4')
+        self.assertEqual(command[command.index('-pix_fmt') + 1], 'nv12')
+        self.assertNotIn('-vf', command, 'no CPU conversion')
+        self.assertEqual(command[command.index('-thread_queue_size') + 1], '8', 'at most 8 raw frames wait in ffmpeg')
+        self.assertEqual(command[command.index('-num_output_buffers') + 1], '6')
+        self.assertEqual(command[command.index('-colorspace') + 1], 'bt709', 'tagged as the shader converts')
+        self.assertIn('+frag_keyframe+default_base_moof+write_colr', command)
+        old = encoder_command(settings, '/run/fifo', '/v/out.mp4', source='rgba')
+        self.assertEqual(old[old.index('-pix_fmt') + 1], 'rgba', 'an older native panel still records')
+        self.assertIn('scale=out_color_matrix=bt709:out_range=tv,format=nv12', old)
+
+    @unittest.skipUnless(shutil.which('glslangValidator'), 'glslangValidator not installed')
+    def test_shader_header_matches_its_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            built = Path(folder) / 'spv.hpp'
+            subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.1', '--vn', 'kCaptureNv12Spirv', '-o',
+                            str(built), str(ROOT / 'native/overlay/capture_nv12.comp')], check=True, capture_output=True)
+
+            def words(text):
+                return text[text.index('{'):]
+            self.assertEqual(words(built.read_text()), words((ROOT / 'native/overlay/capture_nv12.spv.hpp').read_text()),
+                             'run tools/build_capture_shader.sh after changing capture_nv12.comp')
+
+    def test_written_pages_are_dropped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'r.mp4'
+            path.write_bytes(b'x' * 4096)
+            with mock.patch('os.posix_fadvise') as advise:
+                drop_written(path)
+            self.assertEqual(advise.call_args[0][1:], (0, 0, os.POSIX_FADV_DONTNEED))
+            drop_written(Path(folder) / 'missing.mp4')  # gone already: nothing happens
 
 
 class LayoutTest(unittest.TestCase):
@@ -192,6 +230,7 @@ class RecorderTest(unittest.TestCase):
 
             class Overlay:
                 writer = None
+                capture_formats = ('rgba', 'nv12')
 
                 async def send(self, message):
                     sent.append(message)
@@ -245,6 +284,7 @@ class RecorderTest(unittest.TestCase):
             kinds = [message['type'] for message in sent]
             self.assertEqual(kinds, ['capture_start', 'capture_stop'], 'nothing of FrameWork is hidden while recording')
             self.assertEqual(sent[0]['width'], 1920)
+            self.assertEqual(sent[0]['format'], 'nv12', 'the panel converts on the GPU')
             self.assertTrue(sent[0]['blank'], 'black while the room fades out')
             self.assertEqual(sent[0]['delay'], 12, 'frames wait 0.4 s, so a blank covers them too')
             self.assertEqual(FakeGuard.released, 1, "SteamVR's own switch given back")

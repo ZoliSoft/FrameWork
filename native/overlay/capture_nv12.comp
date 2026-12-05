@@ -1,0 +1,42 @@
+#version 450
+// Capture (capture.hpp): one recording frame from RGBA to NV12, the only input the Frame's hardware
+// encoder takes, so neither ffmpeg nor any CPU converts it. SteamVR's view holds sRGB-encoded bytes,
+// which are what video stores too: BT.709, limited range (Y 16..235, Cb/Cr 16..240), chroma the
+// average of each 2 × 2 block. Each invocation does a block of 4 × 2 pixels, so every write is one
+// whole 32-bit word (4 Y bytes per row, then Cb Cr Cb Cr) and no 8-bit storage is needed.
+// Rebuild capture_nv12.spv.hpp after a change: tools/build_capture_shader.sh
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Source { uint pixels[]; };  // width × height RGBA
+layout(std430, set = 0, binding = 1) writeonly buffer Target { uint bytes[]; };  // Y plane, then CbCr
+layout(push_constant) uniform Frame { uint width; uint height; uint bgra; } frame;
+
+const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 colour(uint pixel) {
+  const vec3 c = vec3(pixel & 0xffu, (pixel >> 8) & 0xffu, (pixel >> 16) & 0xffu) / 255.0;
+  return frame.bgra != 0u ? c.bgr : c;
+}
+uint level(float value) { return uint(clamp(value + 0.5, 0.0, 255.0)); }
+
+void main() {
+  const uint bx = gl_GlobalInvocationID.x, by = gl_GlobalInvocationID.y;
+  if (bx * 4u >= frame.width || by * 2u >= frame.height) return;
+  const uint top = by * 2u * frame.width + bx * 4u, bottom = top + frame.width;
+  uint lumaTop = 0u, lumaBottom = 0u;
+  vec3 pairs[2] = vec3[2](vec3(0.0), vec3(0.0));
+  for (uint i = 0u; i < 4u; ++i) {
+    const vec3 a = colour(pixels[top + i]), b = colour(pixels[bottom + i]);
+    lumaTop |= level(16.0 + 219.0 * dot(kLuma, a)) << (8u * i);
+    lumaBottom |= level(16.0 + 219.0 * dot(kLuma, b)) << (8u * i);
+    pairs[i >> 1] += a + b;
+  }
+  bytes[top >> 2] = lumaTop;
+  bytes[bottom >> 2] = lumaBottom;
+  uint chroma = 0u;
+  for (uint j = 0u; j < 2u; ++j) {
+    const vec3 c = pairs[j] * 0.25;
+    const float y = dot(kLuma, c);
+    chroma |= (level(128.0 + 224.0 * (c.b - y) / 1.8556) | (level(128.0 + 224.0 * (c.r - y) / 1.5748) << 8)) << (16u * j);
+  }
+  bytes[(frame.width * frame.height + by * frame.width + bx * 4u) >> 2] = chroma;
+}

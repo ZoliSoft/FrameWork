@@ -41,6 +41,8 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <condition_variable>
+#include <deque>
 #include <fcntl.h>
 #include <mutex>
 #include <pthread.h>
@@ -1449,7 +1451,8 @@ int main(int argc, char **argv) {
   };
   QObject::connect(&view, &QWebEngineView::loadFinished, [&](bool ok) {
     if (!ok) { std::fprintf(stderr, "Panel HTML failed to load\n"); app.quit(); return; }
-    loaded = true; sendLine(QJsonObject{{"type", "ready"},{"bracerCuff",true},{"bracerSlots",true}});
+    loaded = true; sendLine(QJsonObject{{"type", "ready"},{"bracerCuff",true},{"bracerSlots",true},
+                                  {"captureFormats",QJsonArray{"rgba","nv12"}}});
     applyPixelsNow(); pushPanelState();
   });
   view.load(QUrl::fromLocalFile(QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteFilePath()));
@@ -1518,6 +1521,7 @@ int main(int argc, char **argv) {
         wanted.fps=object.value("fps").toInt(30);wanted.width=object.value("width").toInt(1920);
         wanted.height=object.value("height").toInt(1056);wanted.fifo=object.value("fifo").toString().toStdString();
         wanted.blank=object.value("blank").toBool(false);wanted.delay=object.value("delay").toInt(0);
+        wanted.nv12=object.value("format").toString()=="nv12";
         const bool started=recorder.start(uploader.vulkanInstance(),uploader.vulkanPhysical(),wanted);
         recordingReported=-1;
         if(!started)sendLine(QJsonObject{{"type","capture_state"},{"running",false},{"frames",0},
