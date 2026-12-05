@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reporting guide and review expectations
+    url: https://github.com/ZoliSoft/FrameWork/blob/main/.github/CONTRIBUTING.md
+    about: See what to include, how priorities work, and when to expect a reply or patch.
+  - name: FrameWork User Guide
+    url: https://github.com/ZoliSoft/FrameWork/blob/main/docs/User_Guide.md#troubleshooting
+    about: Find install, pairing, updating, and troubleshooting steps.

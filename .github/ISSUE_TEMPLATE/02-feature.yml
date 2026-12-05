@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a new capability or an improvement to a workflow.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Search existing requests](https://github.com/ZoliSoft/FrameWork/issues?q=is%3Aissue+label%3Aenhancement) and add your use case to a matching issue. [Reporting guide and review expectations](https://github.com/ZoliSoft/FrameWork/blob/main/.github/CONTRIBUTING.md)
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task, where you do it, and why it matters to you.
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: What gets in the way today?
+      description: Describe what you already tried, how often this matters, and any workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would make it easier?
+      description: Describe the outcome you need. A design suggestion or screenshot is optional.

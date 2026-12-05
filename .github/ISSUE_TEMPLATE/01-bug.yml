@@ -1,0 +1,72 @@
+name: Bug report
+description: Report something that broke, regressed, or behaves unexpectedly.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Search existing issues](https://github.com/ZoliSoft/FrameWork/issues?q=is%3Aissue) before opening a new report. If there's a match, add your version, platform, or new steps to that issue. [Reporting guide and review expectations](https://github.com/ZoliSoft/FrameWork/blob/main/.github/CONTRIBUTING.md)
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where did it happen?
+      description: Select every device or platform involved.
+      multiple: true
+      options:
+        - Steam Frame
+        - Windows PC
+        - Linux PC
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: FrameWork versions
+      description: Copy the exact PC App and Frame versions from Updates. If the installer failed, give the release you downloaded.
+      placeholder: "PC App 1.1.4-RC.2, Frame 1.1.4-RC.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected feature
+      options:
+        - Install or updates
+        - Connection, SSH or pairing
+        - Monitors or PC streaming
+        - Recording or screenshots
+        - Panel, Command Bar, Bracers, Visor or Keyboard
+        - Other or unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the fewest steps you know, say how often it happens, and include the last working version if you know it.
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. The issue happens ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the exact error, what it prevents you from doing, and any workaround you found.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: System details and diagnostics
+      description: Include relevant OS or SteamOS and SteamVR versions, and whether SteamVR was open or you were streaming. Paste a short log excerpt or attach a screenshot if useful. Remove credentials, private paths, and personal details first.
+      placeholder: "For logs, open Utilities → Pull Logs in the PC App. Review the ZIP before sharing anything from it."

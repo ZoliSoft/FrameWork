@@ -1,0 +1,27 @@
+name: Confusing UI or documentation
+description: Flag a setting, message, or instruction that was hard to find or understand.
+labels: ["confusion", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports about confusing screens or instructions are welcome. [Search existing issues](https://github.com/ZoliSoft/FrameWork/issues?q=is%3Aissue) and [read the reporting guide](https://github.com/ZoliSoft/FrameWork/blob/main/.github/CONTRIBUTING.md).
+  - type: input
+    id: location
+    attributes:
+      label: Where did you get stuck?
+      description: Give the screen and setting name, or link to the affected guide or README section.
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: What were you trying to do, and what did you try?
+      description: Include where you looked first, what you expected to find there, and what eventually helped, if anything.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and platform
+      description: For in-app feedback, include the FrameWork version and whether you were on the headset, Windows, or Linux.

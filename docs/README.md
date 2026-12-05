@@ -18,7 +18,7 @@ This release candidate fixes first-time Frame pairing on Windows. It includes th
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
-[Panel and Command Bar](#the-panel-and-command-bar) · [Bracers and Visor](#bracers-and-visor) · [Customization](#customization-options) · [PC App and Monitors](#the-pc-app-and-monitors) · [Get started](#get-started) · [User Guide](User_Guide.md)
+[Panel and Command Bar](#the-panel-and-command-bar) · [Bracers and Visor](#bracers-and-visor) · [Customization](#customization-options) · [PC App and Monitors](#the-pc-app-and-monitors) · [Get started](#get-started) · [Feedback and issues](#feedback-and-issues) · [User Guide](User_Guide.md)
 
 ## The Panel and Command Bar
 
@@ -90,5 +90,9 @@ bash FrameWork-Frame.run
 ```
 
 Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. From **1.1.3-beta.19**, install **1.1.4-beta.1** on the Beta channel first. Restart FrameWork and check again for the release candidate. You can also install the current release candidate directly from GitHub Releases. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md) walks through everything step by step, along with backups, troubleshooting and uninstalling.
+
+## Feedback and issues
+
+I develop and maintain FrameWork on my own. Use GitHub Issues to report bugs, suggest features, or tell me what was hard to find or understand. The reporting guide explains what to include and when I aim to review issues and ship patches. [Open an issue](https://github.com/ZoliSoft/FrameWork/issues/new/choose) · [Reporting guide](../.github/CONTRIBUTING.md)
 
 FrameWork is an independent project and is unaffiliated with Valve. Copyright © 2026 ZoliSoft. FrameWork is free software under the [GNU General Public License, version 3 or later](../LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

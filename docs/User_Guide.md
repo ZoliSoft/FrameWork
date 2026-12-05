@@ -530,7 +530,7 @@ To stop FrameWork for a while, run `systemctl --user stop framework.service`. St
 
 On a Linux PC, `systemctl --user status framework-pc.service framework-pc-gui.service` checks the PC App's background service and window. On any PC, **Utilities → Pull Logs** collects the PC and Frame logs into one ZIP. The Windows setup writes its own log to `%TEMP%\Setup Log *.txt`.
 
-If you're reporting a problem, the ZIP from **Pull Logs** is the most useful thing to include.
+For a GitHub issue, include the exact FrameWork versions and the relevant excerpt from **Pull Logs**. Review any attachments for private information first. [Open an issue](https://github.com/ZoliSoft/FrameWork/issues/new/choose) · [Reporting guide](../.github/CONTRIBUTING.md)
 
 ## Uninstall
 
