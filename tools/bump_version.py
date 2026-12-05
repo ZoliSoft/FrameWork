@@ -24,15 +24,30 @@ PLACES = [
     ('release.json', rf'"tag": "v({VERSION})"'),
     ('release.json', rf'"frame_version": "({VERSION})"'),
     ('release.json', rf'"pc_version": "({VERSION})"'),
-    ('docs/README.md', rf'^\*\*(?:This|Current) branch\*\* · v({VERSION})$'),
     *[(path.relative_to(ROOT).as_posix(), rf'"version": ?"({VERSION})"') for path in MODULES],
 ]
 
 
+# The README's Current State names both branches: Main/Stable (the last stable release) and Dev.
+# A beta or RC bump moves the Dev line; a stable bump (cut on dev, then main moves to it) moves both.
+STABLE_LINE = ('docs/README.md', rf'^\*\*Main/Stable\*\* · v({VERSION})$')
+DEV_LINE = ('docs/README.md', rf'^\*\*Dev\*\* · v({VERSION})$')
+
+
+def stable(version):
+    return '-' not in version
+
+
+def current():
+    path, pattern = PLACES[0]
+    return re.search(pattern, (ROOT / path).read_text('utf-8'), re.MULTILINE).group(1)
+
+
 def versions():
-    """{(file, pattern): version} for every place."""
+    """{(file, pattern): version} for every place that names this release: the README's Main/Stable
+    line on a stable release, its Dev line on a beta or RC (the other line names the other branch)."""
     found = {}
-    for path, pattern in PLACES:
+    for path, pattern in [*PLACES, STABLE_LINE if stable(current()) else DEV_LINE]:
         matches = re.findall(pattern, (ROOT / path).read_text('utf-8'), re.MULTILINE)
         if len(matches) != 1:
             raise ValueError(f'{path}: expected one version for {pattern!r}, found {len(matches)}')
@@ -46,13 +61,13 @@ def bump(new):
     if not re.fullmatch(VERSION, new):
         raise ValueError('Give the version as X.Y.Z, X.Y.Z-beta.N or X.Y.Z-RC.N')
     versions()  # every place is where it should be before anything changes
-    for path, pattern in PLACES:
+    for path, pattern in [*PLACES, DEV_LINE, *([STABLE_LINE] if stable(new) else [])]:
         file = ROOT / path
         text = file.read_text('utf-8')
         match = re.search(pattern, text, re.MULTILINE)
         file.write_text(text[:match.start(1)] + new + text[match.end(1):], encoding='utf-8')
     json.loads((ROOT / 'release.json').read_text('utf-8'))
-    return sorted({path for path, _ in PLACES})
+    return sorted({path for path, _ in [*PLACES, DEV_LINE]})
 
 
 if __name__ == '__main__':

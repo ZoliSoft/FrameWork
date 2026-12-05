@@ -6,11 +6,9 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.2.0
+**Main/Stable** · v1.2.0
 
-**Last stable tag** · v1.2.0
-
-**Dev** · v1.2.0
+**Dev** · v1.2.1-beta.1
 
 1.2.0 is the first release I'm sharing publicly. The PC App now runs on Windows as well as Linux - Monitors included - and a Setup Guide walks you through your first setup. You can set up every module from your desk, even with the Frame away. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
