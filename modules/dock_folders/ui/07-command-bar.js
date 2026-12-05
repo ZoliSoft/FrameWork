@@ -370,7 +370,10 @@
     return first[1]?.hand === 'right' ? {left:second, right:first} : {left:first, right:second};
   }
   function primaryBracerHand(pair) {
-    return dock().primary_bracer || (pair?.wristSettings?.hand === 'right' ? 'right' : 'left');
+    const preferred = dock().primary_bracer || 'left', other = preferred === 'left' ? 'right' : 'left';
+    const arms = bracersByHand(pair);
+    const enabled = hand => !!arms[hand][1] && arms[hand][1].on !== false;
+    return !enabled(preferred) && enabled(other) ? other : preferred;
   }
   function selectInitialBracer(pair) {
     if (!bracerEntry || !pair?.wristSettings) return;
@@ -399,7 +402,9 @@
         pair.wrist({on:toggle.checked,...(which==='secondary'?{bracer:'secondary'}:{})});
         if(toggle.checked&&!editing)selectBracer(which);
       });
-      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),!wrist);
+      const otherWrist=arms[hand==='left'?'right':'left'][1];
+      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),
+        !wrist||(!on&&!!otherWrist&&otherWrist.on!==false));
       tiles.appendChild(append(tile,pick,star,toggle));
     }
     setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);

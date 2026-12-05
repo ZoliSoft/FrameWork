@@ -6,13 +6,13 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.1.4-RC.2
+**Current branch** · v1.1.4-RC.3
 
 **Last stable tag** · v1.1.2
 
 **Dev** · v1.1.3-beta.19
 
-This release candidate fixes first-time Frame pairing on Windows. It includes the Dashboard, Keyboard, Monitors, Capture and PC App improvements from RC.1. See the [release notes](RELEASE_NOTES.md) for the full changes.
+This release candidate adds the Setup Guide and Zoli Defaults, makes the left Bracer primary on fresh installs, and improves Windows Monitors setup and SteamVR detection. See the [release notes](RELEASE_NOTES.md) for the full changes.
 
 ## Summary
 
@@ -59,6 +59,8 @@ Turn the modules you want on or off in **Settings → Systems → Panel** in the
 The optional **PC App** gives you a bigger view of your setup. **Systems** puts the Panel, Bar, Bracers, Visor and Monitors settings next to a live **VR Preview** of what the headset shows, so you can set things up from your desk. **Modules** has every module's page from the headset, so I can set up folders, fan profiles, Controls, Customization and Capture from my desk, even with the Frame away. The **Dashboard** shows your Frame’s connection and battery, and you can add widgets that put the everyday stuff in one place - switch themes, flip Controls and Capture on or off, start a recording, change the fan profile, or move files between your PC and the Frame. Resize Dashboard cards from their lower corners to fit the space you need. The app keeps your last theme and settings when the Frame is away, and changes you make offline go through once it reconnects.
 
 **Utilities** lets you send clipboard text and files either way. You can cancel a transfer and resume it later, and FrameWork checks each file with SHA-256 before replacing anything. **Pull Logs** collects the PC and Frame logs into one ZIP if something goes wrong, and **Back Up Configuration** under **Settings → PC App** saves a copy of your whole setup.
+
+The first-run **Setup Guide** walks through the Panel, Command Bar, Bracers, Visor and Monitors. You can set them up from scratch, start with my CachyOS layout including the Dashboard, or skip the guide. [Setup Guide](User_Guide.md#set-up-your-interface)
 
 **Monitors** lets you bring your PC’s physical or virtual displays into VR while you stream - move them around, curve them, fade them, stand virtual ones on end, link them together, dock them on your Visor or a Bracer, or dock the Panel and Command Bar to them. It's one switch: turn on **Monitors** in the PC App's **Systems → Monitors** with SteamVR closed, start streaming, then open Monitors in the headset. **Bring In Front of Me** is handy if a display ends up somewhere you can’t reach. [Monitors requirements](User_Guide.md#monitors)
 

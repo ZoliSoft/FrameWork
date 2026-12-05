@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 import hostos  # noqa: E402
 import selfsigned  # noqa: E402
 
-VERSION = '1.1.4-RC.2'
+VERSION = '1.1.4-RC.3'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -848,6 +848,7 @@ class Service:
         self.vr_cache = (-VR_CACHE, None)
         self.vr_pending = {}  # name: (value, monotonic time written)
         self.monitor_budget_saved = None
+        self.monitor_startup_at = 0.
         self.monitor_capacity = None
         self.monitor_capacity_at = 0.
         self.monitor_links = []
@@ -858,6 +859,8 @@ class Service:
         """Monitors' settings and live state; with the helper not running, also what its list shows
         then (screensctl.closed_workspace): this PC's displays and the virtual monitors to be made."""
         settings, live = screensctl.read_config(), screensctl.resolution_status(screensctl.status())
+        live = {**live, 'platform': 'windows' if hostos.WINDOWS else 'linux',
+                'steamvr_running': bool(live.get('connected') or self.vr_up())}
         report = {'settings': settings, 'status': live, 'links': screensctl.saved_links()}
         if budget:
             report['budget'] = self.monitor_budget()
@@ -974,12 +977,21 @@ class Service:
                 self.save_monitor_budget()
                 return self.monitor_budget()
         if path == '/screens/service':
+            install_dir = Path(__file__).resolve().parent
             if method == 'GET':
-                return screensctl.service_status()
+                service, startup = screensctl.service_status(), screensctl.monitor_startup(install_dir)
+                return {**service, 'autostart': startup}
             if method == 'POST':
                 if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
                     raise ValueError('Invalid monitor service toggle')
-                return screensctl.set_service_enabled(body['enabled'])
+                with screensctl.STARTUP_LOCK:
+                    service = screensctl.set_service_enabled(body['enabled'])
+                    startup = screensctl.monitor_startup(install_dir, body['enabled'])
+                return {**service, 'autostart': startup}
+        if path == '/screens/startup' and method == 'POST':
+            if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
+                raise ValueError('Invalid monitor startup toggle')
+            return screensctl.monitor_startup(Path(__file__).resolve().parent, body['enabled'])
         if method == 'GET' and path == '/screens':
             # Dedicated on-demand endpoint: status comes only from the helper's
             # private socket, with no OpenVR connection or process launch here.
@@ -1066,6 +1078,10 @@ class Service:
             if not hostos.WINDOWS:  # Steam's PipeWire capture and the screen-share portal
                 self.check_share_grants()
                 self.follower.poll()
+            if (time.monotonic() - self.monitor_startup_at >= 5 and
+                    (screensctl.state_dir() / 'screens_startup.json').is_file()):
+                self.monitor_startup_at = time.monotonic()
+                screensctl.monitor_startup(Path(__file__).resolve().parent)
             try:
                 self.update_monitor_budget()
             except (OSError, ValueError):

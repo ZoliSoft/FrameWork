@@ -120,6 +120,9 @@ class CompanionMixin:
         self.pairing_label = QLabel(pairing_summary(), objectName='rowHint')
         self.pairing_label.setWordWrap(True)
         group.add(setting_row('Pairing', self.pairing_label, renew))
+        setup = QPushButton('Open Setup Guide')
+        setup.clicked.connect(self.setup_guide.open)
+        group.add(setting_row('Setup Guide', 'Walk through the Panel, Command Bar, Bracers, Visor and Monitors.', setup))
         layout.addWidget(group)
 
         group = SettingsGroup('This App')
@@ -212,7 +215,8 @@ class CompanionMixin:
         """`pc_monitors_status`, or `pc_monitors_set` with one of service, autostart or default_fps."""
         def status(note=''):
             def done(service, error):
-                reply({'service': {'error': error} if error else service, 'autostart': self._monitor_autostart(note),
+                startup = (service or {}).get('autostart') or self._monitor_autostart(note)
+                reply({'service': {'error': error} if error else service, 'autostart': startup,
                        'default_fps': screensctl.read_config()['fps']}, None)
             self.companion('GET', '/screens/service', None, done)
 
@@ -222,14 +226,9 @@ class CompanionMixin:
             if not isinstance(arg, dict) or len(arg) != 1:
                 raise ValueError('Invalid monitor setup change')
             (name, value), = arg.items()
-            if name == 'autostart' and type(value) is bool:
-                try:
-                    screensctl.set_autostart(value, common.HERE, screensctl.steam_config())
-                except (OSError, ValueError) as exc:
-                    return status(str(exc)[:250])
-                return status()
-            if name == 'service' and type(value) is bool:
-                path, body = '/screens/service', {'enabled': value}
+            if name in ('service', 'autostart') and type(value) is bool:
+                path = '/screens/service' if name == 'service' else '/screens/startup'
+                body = {'enabled': value}
             elif name == 'default_fps' and value in self.MONITOR_RATES and type(value) is int:
                 path, body = '/screens/control', {'action': 'set', 'settings': {'fps': value}}
             else:

@@ -747,6 +747,12 @@ class OverviewBoard(QWidget):
     def grid(self):
         return {item.card_id: list(self.rects[item]) for item in self.cards}
 
+    def set_grid(self, positions):
+        self.rects = settle_grid({item: self.valid_rect(positions.get(item.card_id)) or self.rects[item]
+                                  for item in self.cards})
+        self._sort_cards()
+        self.reflow()
+
     def _sort_cards(self):
         self.cards.sort(key=lambda item: (self.rects[item][1], self.rects[item][0]))
 

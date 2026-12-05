@@ -55,6 +55,7 @@ from pc_gui.companion import CompanionMixin
 from pc_gui.updates import UpdatesMixin
 from pc_gui.theme import ThemeMixin
 from pc_gui.service import ServiceMixin
+from pc_gui.setup_guide import SetupGuide
 
 
 # The VR Preview's fold handle (Window.preview_handle): a slim tab on the preview's edge.
@@ -114,7 +115,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_version = offline_frame(self).known_version(self.frame_host)
         self.pc_version = SOURCE_VERSION
         self.connect_dialog = None
-        self.first_run = not GUI_FILE.exists()  # nothing was ever set up here: the guided connection opens
+        self.setup_step = settings['setup_step']
         self.update_process = None
         self.install_dialog = None
         self._startup_install_checked = False
@@ -234,6 +235,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             self.update_rows[target] = (notice, notice_text)
         self.update_banner.hide()
         outer.addWidget(self.update_banner)
+        self.setup_guide = SetupGuide(self)
+        outer.addWidget(self.setup_guide)
 
         # The pages; their tabs are on the navigation rail above (_navigation_rail).
         self.tabs = NavigationPages()
@@ -356,7 +359,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'window_geometry': self.window_geometry,
                                     'tab_order': self.tab_order,
                                     'preview_collapsed': self.preview_collapsed,
-                                    'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
+                                    'setup_step': self.setup_step, 'dismissed_update': self.dismissed_update}) + '\n', encoding='utf-8')
         os.chmod(temp, 0o600)
         os.replace(temp, GUI_FILE)
 
@@ -496,6 +499,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.activateWindow()
         if not self._startup_install_checked:
             self._startup_install_checked = True
+            self.setup_guide.resume()
             QTimer.singleShot(1000, self._check_frame_installation)
         QTimer.singleShot(2000, self.check_for_updates)
         QTimer.singleShot(1800, self.check_conflicts)

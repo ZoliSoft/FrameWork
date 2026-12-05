@@ -22,6 +22,34 @@ import screensctl as screens
 
 
 class ConfigTests(unittest.TestCase):
+    def test_windows_autostart_is_saved_after_steamvr_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app, config, state = root / 'app', root / 'Steam/config', root / 'state'
+            binary = app / 'native/framework_screens.exe'
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            with patch.object(screens.hostos, 'WINDOWS', True), \
+                    patch.object(screens, 'steam_config', return_value=config), \
+                    patch.object(screens, 'state_dir', return_value=state), \
+                    patch.object(screens, 'steamvr_running', return_value=True) as running:
+                queued = screens.monitor_startup(app, True)
+                self.assertTrue(queued['pending'])
+                self.assertTrue(queued['enabled'])
+                self.assertFalse((config / 'appconfig.json').exists())
+                running.return_value = False
+                self.assertTrue(screens.monitor_startup(app)['enabled'])
+                self.assertTrue(screens.autostart_enabled(app, config))
+                self.assertFalse((state / 'screens_startup.json').exists())
+                manifest = screens.read_object(app / 'framework_screens.vrmanifest')
+                self.assertEqual(manifest['applications'][0]['binary_path_windows'], str(binary))
+                running.return_value = True
+                self.assertTrue(screens.monitor_startup(app, False)['pending'])
+                self.assertTrue(screens.autostart_enabled(app, config))
+                running.return_value = False
+                self.assertFalse(screens.monitor_startup(app)['enabled'])
+                self.assertFalse(screens.autostart_enabled(app, config))
+
     def test_master_disable_preserves_layout_and_reports_restart_boundary(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(screens, 'state_dir', return_value=Path(tmp)):
             original = {**screens.DEFAULTS, 'enabled': True, 'virtual_count': 2,

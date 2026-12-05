@@ -166,9 +166,6 @@ class UpdatesMixin:
     def _no_frame_installation(self, _exc):
         self.message.setText('Frame unavailable or FrameWork is stopped. Connect the Frame and retry, or connect to '
                              'one in Settings → PC App.')
-        if self.first_run:
-            self.first_run = False
-            self.show_connect()
 
     def _frame_known(self):
         """FrameWork has been seen on this Frame (now, or on an earlier connection)."""

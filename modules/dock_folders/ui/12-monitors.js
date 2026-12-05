@@ -66,7 +66,7 @@
     if(!visible || page!=='screens')return;
     screensStatus=reply.ok?reply.value:{error:reply.error||'Monitors unavailable'};
     const live=screensStatus.status||{};
-    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
+    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.steamvr_running,live.platform,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
       (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.mount,s.carried,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
@@ -117,11 +117,8 @@
   }
   async function setMonitorsOn(enabled){
     if(screensEnabled()!==enabled)await request('set_module_enabled',{module_id:'screens',enabled});
-    const service=pcMonitors?.service,start=pcMonitors?.autostart;
-    const change={...(typeof service?.enabled==='boolean'&&service.enabled!==enabled?{service:enabled}:{}),
-      ...(!enabled&&start?.enabled&&start.available?{autostart:false}:{})};
-    // pc_monitors_set takes one change at a time.
-    for(const [key,value] of Object.entries(change))await changePcMonitors({[key]:value});
+    if (typeof pcMonitors?.service?.enabled === 'boolean')
+      await changePcMonitors({service:enabled});
   }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
@@ -375,8 +372,17 @@
   }
   function renderScreens() {
     const live=screensStatus?.status||{},connected=!!live.connected,closed=!connected;
-    if(screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled()))
-      statusBanner('off','SteamVR is closed','Changes here apply when SteamVR next starts.');
+    if (screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled())) {
+      if (live.steamvr_running) {
+        const startup = pcMonitors?.autostart;
+        const hint = startup?.note && (startup.pending || startup.error) ? startup.note :
+          startup?.enabled === false ? 'Quit SteamVR normally and enable Start Monitors with SteamVR in Setup.' :
+          'Restart SteamVR normally so it can launch the FrameWork Monitors helper.';
+        statusBanner('warn', 'SteamVR is running on the PC · waiting for Monitors', hint);
+      } else {
+        statusBanner('off', 'SteamVR is closed', 'Changes here apply when SteamVR next starts.');
+      }
+    }
     if (desktopControls) {
       renderMonitorSetup();
       shareMonitors();

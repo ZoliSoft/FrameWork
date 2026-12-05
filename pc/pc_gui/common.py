@@ -213,11 +213,19 @@ def pc_display(path, home=None):
     return str(path)
 
 
+SETUP_STEPS = ('panel', 'bar', 'bracer', 'visor', 'screens')
+
+
 def read_settings(path=GUI_FILE):
+    path = Path(path)
     try:
-        data = json.loads(Path(path).read_text('utf-8'))
+        data = json.loads(path.read_text('utf-8'))
     except (OSError, ValueError):
         data = {}
+    setup_step = data.get('setup_step') if isinstance(data, dict) else None
+    setup_step = setup_step if setup_step in ('welcome', *SETUP_STEPS) else None
+    if not path.exists():
+        setup_step = 'welcome'
     host = data.get('frame_host', DEFAULT_HOST) if isinstance(data, dict) else DEFAULT_HOST
     default_root = str(hostos.documents() / 'FrameWork')
     pc_root = data.get('pc_content_root', default_root) if isinstance(data, dict) else default_root
@@ -281,7 +289,7 @@ def read_settings(path=GUI_FILE):
             # Qt's saved window geometry (base64), restored when the window opens.
             'window_geometry': geometry if isinstance(geometry := (data.get('window_geometry') if isinstance(data, dict) else None), str)
                                and len(geometry) <= 4096 else '',
-            'dismissed_update': dismissed,
+            'dismissed_update': dismissed, 'setup_step': setup_step,
             # Systems' VR Preview folded away into the settings pane (frame_view.py).
             'preview_collapsed': isinstance(data, dict) and data.get('preview_collapsed') is True,
             'tab_order': tab_order(data.get('tab_order') if isinstance(data, dict) else None)}

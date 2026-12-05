@@ -262,6 +262,12 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   const last=()=>calls.findLast(c=>c[0]==='screens_action');
   assert.match(panel.textContent,/SteamVR is closed/);
   assert.match(panel.textContent,/Changes here apply when SteamVR next starts/);
+  receipt.status={connected:false,steamvr_running:true,platform:'windows'};
+  window.FrameWorkUI.openPage('screens');await flush();await flush();
+  assert.match(panel.textContent,/SteamVR is running on the PC · waiting for Monitors/);
+  assert.doesNotMatch(panel.textContent,/SteamVR is closed/);
+  receipt.status={connected:false,steamvr_running:false};
+  window.FrameWorkUI.openPage('screens');await flush();await flush();
   // One list: each monitor with its size, refresh and frame rate, a star and a trash can; the
   // first chosen, its settings under the list.
   const rows=()=>descendants(panel).filter(el=>String(el.className).split(' ').includes('fw-monitor-row'));

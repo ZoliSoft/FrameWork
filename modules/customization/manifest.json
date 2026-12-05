@@ -3,7 +3,7 @@
   "id": "customization",
   "name": "Customization",
   "icon": "palette",
-  "version": "1.1.4-RC.2",
+  "version": "1.1.4-RC.3",
   "built_in": true,
   "permissions": ["framework.customization.theme", "framework.customization.local_movies"],
   "contexts": {}

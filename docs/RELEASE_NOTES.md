@@ -1,3 +1,12 @@
+# FrameWork v1.1.4-RC.3 (release candidate)
+
+- **Setup Guide.** The PC App walks through the Panel, Command Bar, Bracers, Visor and Monitors on first launch. Customize each system, skip the guide, or reopen it from **Settings → PC App → Frame Connection**.
+- **Start with Zoli Defaults.** Apply my portable Frame setup and CachyOS Dashboard layout, including which cards are shown or collapsed and where they sit. FrameWork backs up the existing settings before applying the preset on each device.
+- **Primary Bracer.** The left Bracer is primary on fresh installs. If the right Bracer is the only one enabled, it takes over as primary.
+- **Monitors on Windows.** The Monitors page can tell that SteamVR is running while it waits for the capture helper. Turning Monitors on sets the helper to start with SteamVR. If SteamVR is open, quit it normally and wait for the startup change to apply before restarting it.
+
+Update both the PC App and the Frame to use Zoli Defaults. If you're on **1.1.3-beta.19** or earlier, use the **1.1.4-beta.1** bridge on the Beta update channel or install RC.3 from GitHub Releases.
+
 # FrameWork v1.1.4-RC.2 (release candidate)
 
 - **Windows pairing.** FrameWork now uses the Windows SSH client to read the Frame’s identity before either pairing method. It avoids a Windows `ssh-keyscan` failure that RC.1 reported as SSH being off on the Frame. The app still asks you to confirm the identity before saving it.

@@ -2427,7 +2427,10 @@
     return first[1]?.hand === 'right' ? {left:second, right:first} : {left:first, right:second};
   }
   function primaryBracerHand(pair) {
-    return dock().primary_bracer || (pair?.wristSettings?.hand === 'right' ? 'right' : 'left');
+    const preferred = dock().primary_bracer || 'left', other = preferred === 'left' ? 'right' : 'left';
+    const arms = bracersByHand(pair);
+    const enabled = hand => !!arms[hand][1] && arms[hand][1].on !== false;
+    return !enabled(preferred) && enabled(other) ? other : preferred;
   }
   function selectInitialBracer(pair) {
     if (!bracerEntry || !pair?.wristSettings) return;
@@ -2456,7 +2459,9 @@
         pair.wrist({on:toggle.checked,...(which==='secondary'?{bracer:'secondary'}:{})});
         if(toggle.checked&&!editing)selectBracer(which);
       });
-      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),!wrist);
+      const otherWrist=arms[hand==='left'?'right':'left'][1];
+      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),
+        !wrist||(!on&&!!otherWrist&&otherWrist.on!==false));
       tiles.appendChild(append(tile,pick,star,toggle));
     }
     setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
@@ -3730,7 +3735,7 @@
     if(!visible || page!=='screens')return;
     screensStatus=reply.ok?reply.value:{error:reply.error||'Monitors unavailable'};
     const live=screensStatus.status||{};
-    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
+    if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.steamvr_running,live.platform,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
       (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.mount,s.carried,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
@@ -3781,11 +3786,8 @@
   }
   async function setMonitorsOn(enabled){
     if(screensEnabled()!==enabled)await request('set_module_enabled',{module_id:'screens',enabled});
-    const service=pcMonitors?.service,start=pcMonitors?.autostart;
-    const change={...(typeof service?.enabled==='boolean'&&service.enabled!==enabled?{service:enabled}:{}),
-      ...(!enabled&&start?.enabled&&start.available?{autostart:false}:{})};
-    // pc_monitors_set takes one change at a time.
-    for(const [key,value] of Object.entries(change))await changePcMonitors({[key]:value});
+    if (typeof pcMonitors?.service?.enabled === 'boolean')
+      await changePcMonitors({service:enabled});
   }
   function renderMonitorSetup(){
     if(!pcMonitorsBusy&&Date.now()-pcMonitorsAt>5000)refreshPcMonitors();
@@ -4039,8 +4041,17 @@
   }
   function renderScreens() {
     const live=screensStatus?.status||{},connected=!!live.connected,closed=!connected;
-    if(screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled()))
-      statusBanner('off','SteamVR is closed','Changes here apply when SteamVR next starts.');
+    if (screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled())) {
+      if (live.steamvr_running) {
+        const startup = pcMonitors?.autostart;
+        const hint = startup?.note && (startup.pending || startup.error) ? startup.note :
+          startup?.enabled === false ? 'Quit SteamVR normally and enable Start Monitors with SteamVR in Setup.' :
+          'Restart SteamVR normally so it can launch the FrameWork Monitors helper.';
+        statusBanner('warn', 'SteamVR is running on the PC · waiting for Monitors', hint);
+      } else {
+        statusBanner('off', 'SteamVR is closed', 'Changes here apply when SteamVR next starts.');
+      }
+    }
     if (desktopControls) {
       renderMonitorSetup();
       shareMonitors();

@@ -35,7 +35,7 @@ def steam_pids(proc=None):
 
 
 def steamvr_up(proc=None):
-    return any(name.lower() == 'vrserver.exe' for _pid, name in winproc.processes())
+    return any(name.casefold() in ('vrserver.exe', 'vrcompositor.exe') for _pid, name in winproc.processes())
 
 
 def steam_up(proc=None, home=None):

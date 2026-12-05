@@ -10,11 +10,13 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostos  # noqa: E402
 
 APP_KEY = 'com.framework.screens'
+STARTUP_LOCK = threading.RLock()
 DEFAULTS = {'schema_version': 1, 'enabled': False, 'visible': True, 'pinned': True, 'arrange': False,
             'width': 2.0, 'x': 0.0, 'y': 1.4, 'z': -1.5, 'yaw': 0.0, 'pitch':0.0,'roll':0.0, 'opacity': 1.0, 'curvature':0.0, 'fps': 30, 'screens': [], 'selection_revision': 0,'virtual_count':0, 'primary_screen':'', 'secondary_fps':30, 'pixel_budget_mpps':1600}
 LIMITS = {'width': (0.15, 8), 'x': (-10, 10), 'y': (0, 5), 'z': (-10, 10),
@@ -211,7 +213,7 @@ def atomic_json(path, value):
 
 
 def steamvr_running(proc=Path('/proc')):
-    """Read procfs only: offline registration must not race a running VR session."""
+    """Check processes before writing settings that SteamVR can also write."""
     if hostos.WINDOWS:
         import winproc
         return any(name.lower() in ('vrserver.exe', 'vrcompositor.exe', 'vrmonitor.exe', 'framework_screens.exe')
@@ -339,6 +341,35 @@ def set_autostart(enabled, install_dir, config_dir):
         config = read_object(auto_path)
         config['autolaunch'] = False
         atomic_json(auto_path, config)
+
+
+def monitor_startup(install_dir, enabled=None):
+    """Read or change the helper's autostart, deferring writes while SteamVR owns its files."""
+    with STARTUP_LOCK:
+        if not helper_binary(install_dir).is_file():
+            return {'available': False, 'enabled': False, 'note': 'Install the Monitors helper first.'}
+        pending_path = state_dir() / 'screens_startup.json'
+        active = False
+        try:
+            config_dir = steam_config()
+            active = autostart_enabled(install_dir, config_dir)
+            pending = read_object(pending_path).get('enabled')
+            if type(enabled) is bool and pending is not enabled and (pending is not None or enabled != active):
+                atomic_json(pending_path, {'enabled': enabled})
+                pending = enabled
+            if type(pending) is bool:
+                if pending != active:
+                    if steamvr_running():
+                        return {'available': True, 'enabled': pending, 'pending': True,
+                                'note': 'Quit SteamVR normally to apply this startup change, then start it again.'}
+                    set_autostart(pending, install_dir, config_dir)
+                    active = pending
+                pending_path.unlink(missing_ok=True)
+            return {'available': True, 'enabled': active,
+                    'note': 'Starts Monitors when SteamVR opens.' if active else 'Enable to launch Monitors with SteamVR.'}
+        except (OSError, ValueError) as exc:
+            return {'available': True, 'enabled': active, 'error': str(exc)[:250],
+                    'note': str(exc)[:250]}
 
 
 REPLY_LIMIT = 262144

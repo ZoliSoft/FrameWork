@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.1.4-RC.2**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+For **FrameWork 1.1.4-RC.3**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -12,6 +12,7 @@ The screenshots come from the PC App connected to a real Frame. Personal details
 - [Getting started](#getting-started)
 - [Install the PC App on Linux](#install-the-pc-app-on-linux) · [on Windows](#install-the-pc-app-on-windows)
 - [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame)
+- [Set up your interface](#set-up-your-interface)
 - [Install on the Frame without a PC](#install-on-the-frame-without-a-pc)
 - [Your first few minutes in the headset](#your-first-few-minutes-in-the-headset)
 
@@ -44,7 +45,7 @@ If you have a PC, I'd recommend this route - the PC App installs FrameWork on th
 
 1. Turn on **Developer Mode** on the Frame (**Settings → System → Developer Mode**).
 2. Install the PC App on [Linux](#install-the-pc-app-on-linux) or [Windows](#install-the-pc-app-on-windows).
-3. Open it. The first time, **Connect to a Frame** opens by itself and walks you through [pairing with the Frame](#connect-the-pc-app-to-your-frame).
+3. Open it. Choose **Connect Frame** in the **Setup Guide** to [pair with your Frame](#connect-the-pc-app-to-your-frame).
 4. If FrameWork isn't on the Frame yet, choose **Install FrameWork** when it offers. It checks the Frame is ready, then installs.
 5. Put on the headset and [take a quick look around](#your-first-few-minutes-in-the-headset).
 
@@ -65,7 +66,7 @@ The AppImage brings its own Python, Qt and Monitors helper, and installs everyth
 
    If your system doesn't have FUSE, run `APPIMAGE_EXTRACT_AND_RUN=1 ./FrameWork-PC.AppImage` instead.
 
-3. Open **FrameWork PC** from your app menu. The first time, it opens **Connect to a Frame** - carry on with [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame).
+3. Open **FrameWork PC** from your app menu. Choose **Connect Frame** in the **Setup Guide** to [pair with your Frame](#connect-the-pc-app-to-your-frame).
 
 Running it again later, or a newer AppImage, keeps your settings and pairing. **Start on Login** and **Start Minimized** are on after a fresh install, so the app starts in the tray when you sign in - you can change both under **Settings → PC App → This App**.
 
@@ -95,7 +96,7 @@ Running it again later, or a newer AppImage, keeps your settings and pairing. **
    - **Start FrameWork PC in the tray when I sign in.** You can change this later under **Settings → PC App → This App → Start on Login**.
    - **Let the Frame reach FrameWork PC on private networks.** Adds an inbound firewall rule for TCP 47621 on private networks. Without it the app still works, but the Frame can't send screenshots, clipboard text or files to the PC. If Windows asks whether to let **Python** through the firewall, allow it on **Private networks** only.
    - **Install virtual monitor support** (off unless you tick it). Installs [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 24.12.24, so Monitors can make virtual displays that only exist in VR. The driver is signed by SignPath Foundation, and the setup only trusts that certificate while the driver installs. Without it, Monitors shows your PC's real displays.
-6. Leave **Start FrameWork PC** ticked on the last page. **Connect to a Frame** opens - carry on with [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame).
+6. Leave **Start FrameWork PC** ticked on the last page. Choose **Connect Frame** in the **Setup Guide** to [pair with your Frame](#connect-the-pc-app-to-your-frame).
 
 FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC`. Your settings, pairing and logs are in `%LOCALAPPDATA%\framework-pc`, and your files in `Documents\FrameWork`.
 
@@ -105,7 +106,7 @@ The Windows installer is unsigned. Windows 11 **Smart App Control** can block it
 
 ## Connect the PC App to your Frame
 
-**Connect to a Frame** opens on its own the first time. You can open it again any time from **Settings → PC App → Frame Connection → Connect…**.
+Choose **Connect Frame** in the **Setup Guide** or open **Settings → PC App → Frame Connection → Connect…** any time.
 
 1. Put on the headset (or have it nearby and awake) and keep it on the same network as the PC.
 2. The PC App searches for your Frame. Pick it from the list, or type its address - `steamos@` followed by its network name, like `steamos@frame`.
@@ -120,6 +121,14 @@ The Windows installer is unsigned. Windows 11 **Smart App Control** can block it
 **Rather use a password?** Choose **Use a Password** in the dialog. Set one in the headset first under **Settings → Developer → Set User Password**. The PC App uses it once to set up its own key and doesn't keep it.
 
 The pairing is encrypted: the Frame only accepts requests from this PC's certificate. **Pair Again** under **Settings → PC App → Frame Connection** replaces the token and certificate if you ever need a fresh start.
+
+## Set up your interface
+
+The **Setup Guide** opens the first time you use the PC App. Pair your Frame so you can edit its layout, then choose **Customize My Setup**. The guide opens **Panel**, **Command Bar**, **Bracers**, **Visor** and **Monitors** in order. Use each page's regular controls and preview to make changes. **Next** moves to the next page, and **Finish** takes you to the Dashboard.
+
+**Start with Zoli Defaults** applies the portable layout I use on CachyOS and the Frame. It includes my Dashboard cards, their positions and sizes, and which cards are collapsed. It enables both Bracers with the left as primary and sets up the Panel, Command Bar, Visor and Monitors. The preset uses a 120 FPS default for monitors set to Auto, which you can lower on the Monitors page. It leaves your apps, folders, eye calibration and individual display assignments in place. The guide saves copies of your current settings in the **Backups** folders on the PC and Frame before applying the preset on each device.
+
+**Skip Setup** closes the guide at any step. You can reopen it from **Settings → PC App → Frame Connection → Open Setup Guide**. If you close the PC App during the guide, it resumes at the same step next time.
 
 ## Install on the Frame without a PC
 
@@ -421,12 +430,14 @@ Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/
 **Turn it on**
 
 1. Close SteamVR on the PC.
-2. In the PC App, open **Systems → Monitors** and turn on **Monitors**. That one switch turns on the Frame's Monitors module and this PC's capture service together. (In the headset, the same switch is under **Settings → Systems → Monitors**.)
-3. **Start Monitors with SteamVR** starts it with SteamVR from then on. **Default Frame Rate** sets the frame rate for monitors set to Auto.
+2. In the PC App, open **Systems → Monitors** and turn on **Monitors**. That switch enables the Frame's Monitors module, the PC's capture service and startup with SteamVR. If the module is already on and you see **PC Capture Service**, choose **Start** in that row.
+3. Check that **Start Monitors with SteamVR** is on. **Default Frame Rate** sets the frame rate for monitors set to Auto.
 4. Start SteamVR and streaming, then open the **Monitors** module in the headset.
 5. On Linux, approve the desktop's screen sharing and input requests for the displays you want.
 
 Turning **Monitors** off stops the capture service and its start with SteamVR too. If the two ever get out of step (after a failed change, for example), a **PC Capture Service** row shows up with **Start** or **Stop** to put it right.
+
+You can change startup while SteamVR is running. FrameWork applies the change after SteamVR closes. If the page shows **SteamVR is running on the PC · waiting for Monitors**, quit SteamVR normally and start it again after the startup setting has applied. If Monitors is still waiting on Windows, check whether Windows Security blocked `framework_screens.exe`.
 
 **Display Arrangement**
 
@@ -513,7 +524,7 @@ Keep your pairing files and backups private - they hold what lets your PC talk t
 | A fan conflict is reported | Go back to **Stock**, and check what else is controlling the fans before changing Cooling. |
 | Windows: the Frame can't reach the PC | Check Windows Defender Firewall has an inbound rule for TCP 47621 on the **Private** profile, and that your network is set to **Private**. Run the setup again to add the rule. |
 | Windows: setup is blocked before it opens | Verify the checksum and follow [the Windows install steps](#install-the-pc-app-on-windows). If the message names Smart App Control, see [its separate settings](#if-smart-app-control-blocks-the-installer). |
-| Windows: RC.1 says SSH is off but Linux can connect | Update the Windows PC App to RC.2. A Windows SSH key-scan failure could cause this message before pairing or password login. |
+| Windows: RC.1 says SSH is off but Linux can connect | Update the Windows PC App to RC.2 or newer. A Windows SSH key-scan failure could cause this message before pairing or password login. |
 | Windows: connecting to the Frame fails straight away | Check `ssh -V` in PowerShell. If the client is installed, run `Test-NetConnection <Frame-IP> -Port 22` using the Frame's IP. If the IP works, enter `steamos@<Frame-IP>` in the app to avoid a hostname lookup problem. |
 | Windows: **Add Virtual Monitor** does nothing | Check **Device Manager → Display adapters** lists **Virtual Display Driver**. If not, run the setup again with **Install virtual monitor support** ticked. |
 | Windows: a virtual monitor stayed after SteamVR crashed | The next SteamVR session removes it, or turn it off in **Settings → System → Display**. |

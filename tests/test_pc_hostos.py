@@ -149,6 +149,14 @@ class SteamOnWindows(Folder):
         self.assertTrue(self.steam.steamvr_up())
         self.assertEqual(sorted(self.steam.steam_related()[0]), [10, 11, 12])
 
+    def test_steamvr_runtime_is_distinct_from_its_monitor_window_and_capture_helper(self):
+        runtime = self.pc.images.pop(12).parent
+        self.pc.images[13] = runtime / 'vrmonitor.exe'
+        self.pc.images[14] = self.home / 'framework_screens.exe'
+        self.assertFalse(self.steam.steamvr_up())
+        self.pc.images[15] = runtime / 'VRCompositor.EXE'
+        self.assertTrue(self.steam.steamvr_up())
+
     def test_up_means_signed_in(self):
         key = r'Software\Valve\Steam\ActiveProcess'
         self.assertFalse(self.steam.steam_up())

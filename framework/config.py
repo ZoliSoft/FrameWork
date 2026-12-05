@@ -84,7 +84,7 @@ def default():
         'controls': controls.default(), 'cooling': {'enabled': True, 'profile': 'stock',
         'custom_curve': copy.deepcopy(DEFAULT_CUSTOM)}, 'dock_folders': {
         'enabled': True, 'hide_grouped_icons': False, 'sound_enabled': True, 'icon_size': 'medium',
-        'module_order':list(MODULE_PAGES),
+        'module_order':list(MODULE_PAGES), 'primary_bracer': 'left',
         'ignored_apps': [],
         'root_members': [],
         'folders': [{'id': 'utilities', 'name': 'Utilities', 'members': []}]

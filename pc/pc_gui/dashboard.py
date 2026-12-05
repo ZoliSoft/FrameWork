@@ -78,6 +78,27 @@ class DashboardMixin:
         self.collapsed_cards.setdefault(section, {})[card.card_id] = card.collapsed
         self._save_settings()
 
+    def apply_dashboard_layout(self, layout):
+        self.dashboard_widgets = [name for name, _rect, _collapsed in layout]
+        board = self.overview_board
+        for name in list(self.dashboard_widget_cards):
+            if name not in self.dashboard_widgets:
+                self._detach_dashboard_widget(name)
+        positions = {}
+        for name, rect, collapsed in layout:
+            item = self.dashboard_widget_cards.get(name)
+            if item is None:
+                item = self._new_dashboard_widget(name)
+                board.add_card(item, reflow=False)
+            if item.collapsed != collapsed:
+                item.set_collapsed(collapsed, save=False)
+            positions[item.card_id] = rect
+        board.set_grid(positions)
+        self._place_files_panel()
+        self._update_dashboard_widgets()
+        self.refresh_dashboard_widgets()
+        self._save_overview_layout()
+
     def _overview(self):
         page, layout = self._scroll_page()
         box, col = card('Connections')
@@ -154,9 +175,8 @@ class DashboardMixin:
             self._card_icon(name, item)
             item.set_header_action(self._remove_widget_button(name))
             item.hide()
-        cards = [self._dashboard_card(name) for name in self.dashboard_widgets]
+        cards = [self._new_dashboard_widget(name) for name in self.dashboard_widgets]
         for item in cards:
-            item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
             item.set_collapsed(bool(self.collapsed_cards.get('overview', {}).get(item.card_id)), save=False)
         self.overview_board = OverviewBoard(cards, self._save_overview_layout,
                                             self.card_grid.get('overview'), default_span=4)
@@ -460,9 +480,7 @@ class DashboardMixin:
         if name not in DASHBOARD_MODULES or name in self.dashboard_widgets:
             return
         self.dashboard_widgets.append(name)
-        item = self._dashboard_card(name)
-        item.collapse_changed = lambda target=item: self._save_collapsed('overview', target)
-        self.overview_board.add_card(item)
+        self.overview_board.add_card(self._new_dashboard_widget(name))
         self._place_files_panel()
         self._update_dashboard_widgets()
         self.refresh_dashboard_widgets()
@@ -472,13 +490,21 @@ class DashboardMixin:
         if name not in self.dashboard_widgets:
             return
         self.dashboard_widgets.remove(name)
+        self._detach_dashboard_widget(name)
+        self._save_overview_layout()
+
+    def _new_dashboard_widget(self, name):
+        item = self._dashboard_card(name)
+        item.collapse_changed = lambda: self._save_collapsed('overview', item)
+        return item
+
+    def _detach_dashboard_widget(self, name):
         item = self.dashboard_widget_cards.pop(name)
         self._place_files_panel()  # (Utilities' Files goes home before its card goes)
         self.overview_board.remove_card(item)
         item.hide()
         if name not in self.fixed_cards:
             item.deleteLater()
-        self._save_overview_layout()
 
     def _update_dashboard_widgets(self):
         if not self.overview_board.isVisible():

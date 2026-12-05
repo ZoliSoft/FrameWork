@@ -83,12 +83,14 @@ class PcGuiTests(unittest.TestCase):
     def test_monitor_setup_is_answered_on_this_pc(self):
         """Systems → Monitors' setup group (12-monitors.js), through FrameBridge to this PC."""
         import screensctl
-        from unittest.mock import patch
         posted, replies = [], []
+        startup = {'enabled': True, 'available': True}
 
         def companion(method, path, body, done):
             posted.append((method, path, body))
-            done({'enabled': True, 'running': None, 'note': 'Enabled for the next SteamVR session.'}, None)
+            if path == '/screens/startup':
+                startup.update(enabled=body['enabled'], pending=True, note='Quit SteamVR to apply the change.')
+            done({'enabled': True, 'running': None, 'autostart': dict(startup)}, None)
 
         fake = SimpleNamespace(companion=companion, MONITOR_RATES=Window.MONITOR_RATES)
         fake._monitor_autostart = lambda note='': Window._monitor_autostart(fake, note)
@@ -106,9 +108,10 @@ class PcGuiTests(unittest.TestCase):
             self.assertEqual(posted[-2], ('POST', '/screens/control', {'action': 'set', 'settings': {'fps': 60}}))
             Window.monitor_setup(fake, 'pc_monitors_set', {'service': False}, reply)
             self.assertEqual(posted[-2], ('POST', '/screens/service', {'enabled': False}))
-            with patch.object(screensctl, 'set_autostart', side_effect=ValueError('Stop SteamVR before changing Monitors autostart.')):
-                Window.monitor_setup(fake, 'pc_monitors_set', {'autostart': False}, reply)
-            self.assertIn('Stop SteamVR', replies[-1][0]['autostart']['note'], 'the reason is shown on the switch')
+            Window.monitor_setup(fake, 'pc_monitors_set', {'autostart': False}, reply)
+            self.assertEqual(posted[-2], ('POST', '/screens/startup', {'enabled': False}))
+            self.assertTrue(replies[-1][0]['autostart']['pending'])
+            self.assertIn('Quit SteamVR', replies[-1][0]['autostart']['note'])
             count = len(posted)
             for change in ({'default_fps': 61}, {'default_fps': True}, {'service': 1}, {'service': True, 'autostart': True}, None):
                 Window.monitor_setup(fake, 'pc_monitors_set', change, reply)
@@ -232,7 +235,7 @@ class PcGuiTests(unittest.TestCase):
     def test_offline_startup_check_does_not_open_installer(self):
         from unittest.mock import Mock
         fake = SimpleNamespace(isVisible=lambda: True, message=Mock(), show_installation=Mock(),
-                               first_run=False, show_connect=Mock())
+                               show_connect=Mock())
         fake._no_frame_installation = Window._no_frame_installation.__get__(fake)
         fake._ssh = lambda _command, _callback, **options: options['on_error'](ConnectionError('offline'))
         Window._check_frame_installation(fake)
@@ -1387,6 +1390,72 @@ class PcGuiTests(unittest.TestCase):
 
 
 class SystemsLayoutTests(unittest.TestCase):
+    def test_setup_guide_saves_progress_and_applies_zolis_dashboard(self):
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        code = r'''
+import os, sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtWidgets import QApplication
+from framework_gui import Window
+from pc_gui.common import SETUP_STEPS, TAB_DASHBOARD, TAB_FRAME, read_backup, read_settings
+from pc_gui.setup_guide import ZOLI_DASHBOARD
+
+app = QApplication([])
+assert read_settings()['setup_step'] == 'welcome'
+with patch.object(Window, 'open_window', Mock()), patch.object(Window, 'refresh_theme', Mock()), \
+        patch.object(Window, '_create_frame_view', lambda win: setattr(win, 'frame_view', Mock())), \
+        patch.object(Window, '_create_preview_view', Mock()):
+    win = Window(start_polling=False)
+    win.resize(1300, 860)
+    win.show()
+    guide = win.setup_guide
+    guide.resume()
+    assert guide.isVisible()
+    for step in SETUP_STEPS:
+        guide.forward.click()
+        assert read_settings()['setup_step'] == win._frame_view_name() == step
+        assert win._current_tab() == TAB_FRAME
+    assert guide.forward.text() == 'Finish'
+    guide.back.click()
+    assert read_settings()['setup_step'] == 'visor'
+    guide.skip.click()
+    assert read_settings()['setup_step'] is None and guide.isHidden()
+    assert win._current_tab() == TAB_DASHBOARD
+
+    win.add_dashboard_widget('capture')
+    before = read_settings()
+    win.refresh_frame = Mock()
+    win._frame_rpc = Mock(side_effect=lambda action, arg, done, failed: done({}))
+    win.companion = Mock(side_effect=lambda method, path, data, done: done({}, None))
+    guide.open()
+    guide.defaults.click()
+    assert win._frame_rpc.call_args.args[:2] == ('setup_preset', {'preset': 'zoli'})
+    assert [call.args[:2] for call in win.companion.call_args_list] == [('POST', '/screens/control'), ('POST', '/screens/service')]
+    assert win.setup_step == 'panel'
+    saved = read_settings()
+    assert saved['dashboard_widgets'] == [name for name, _, _ in ZOLI_DASHBOARD]
+    assert saved['card_grid'].get('utilities') == before['card_grid'].get('utilities')
+    for name, rect, collapsed in ZOLI_DASHBOARD:
+        card = win.dashboard_widget_cards[name]
+        assert saved['card_grid']['overview'][card.card_id] == list(rect)
+        assert saved['collapsed_cards']['overview'][card.card_id] == card.collapsed == collapsed
+    assert 'capture' not in win.dashboard_widget_cards
+    _, pc_backup = read_backup(next((Path(win.pc_content_root) / 'Backups').glob('*.zip')))
+    assert pc_backup['gui.json']['dashboard_widgets'] == before['dashboard_widgets']
+    guide.finish()
+    assert win.dashboard_widget_cards['files'].files_slot.indexOf(win.files_panel) >= 0
+os._exit(0)
+'''
+        with tempfile.TemporaryDirectory() as base:
+            env = {**os.environ, 'HOME': base, 'XDG_CONFIG_HOME': str(Path(base) / 'config'),
+                   'XDG_DATA_HOME': str(Path(base) / 'data'), 'QT_QPA_PLATFORM': 'offscreen'}
+            done = subprocess.run([sys.executable, '-c', code, str(root / 'pc')], env=env, cwd=base,
+                                  text=True, capture_output=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_preview_folds_away_and_back_and_tabs_are_outlined_and_centred(self):
         """Systems' VR Preview: < folds it into the settings pane, > brings it back, and the choice is
         kept in gui.json; the tab bars draw no base line and centre their tabs."""

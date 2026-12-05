@@ -169,7 +169,10 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     // As companion.py's monitor_setup: one change at a time.
     if(req.action==='pc_monitors_set'&&Object.keys(req.arg||{}).length!==1){
       queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:false,error:'Invalid monitor setup change'}));return;}
-    if(req.action==='pc_monitors_set')Object.assign(pcSetup,req.arg);
+    if(req.action==='pc_monitors_set'){
+      Object.assign(pcSetup,req.arg);
+      if(typeof req.arg.service==='boolean')pcSetup.autostart=req.arg.service;
+    }
     if(req.action==='set_module_enabled')state.config.modules[req.arg.module_id].enabled=req.arg.enabled;
     if(req.action==='pc_monitors_status'||req.action==='pc_monitors_set')value={
       service:{enabled:pcSetup.service,running:null,note:'Enabled for the next SteamVR session.'},
@@ -244,16 +247,17 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
     window.FrameWorkUI.receiveState(state);await flush();await flush();
     assert.doesNotMatch(panel.textContent,/PC Capture Service/,'one switch');
     const autostart=label('Start Monitors with SteamVR');
-    assert.ok(autostart&&!autostart.checked);
+    assert.ok(autostart?.checked,'turning on the master switch also enables startup');
     assert.ok(label('Default monitor frame rate'));
-    autostart.checked=true;autostart.fire('change');await flush();await flush();
-    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{autostart:true});
-    // Off stops all of it: the module, the capture service and its start with SteamVR, one change
-    // at a time (the companion takes one).
+    autostart.checked=false;autostart.fire('change');await flush();await flush();
+    assert.deepEqual(calls.findLast(req=>req.action==='pc_monitors_set').arg,{autostart:false});
+    const startup=label('Start Monitors with SteamVR');
+    startup.checked=true;startup.fire('change');await flush();await flush();
+    // The companion changes capture and its SteamVR startup together.
     const before=calls.length;
     switchMonitors=label('Enable Monitors module');switchMonitors.checked=false;switchMonitors.fire('change');
     for(let i=0;i<8;i++)await flush();
-    assert.deepEqual(calls.slice(before).filter(req=>req.action==='pc_monitors_set').map(req=>req.arg),[{service:false},{autostart:false}]);
+    assert.deepEqual(calls.slice(before).filter(req=>req.action==='pc_monitors_set').map(req=>req.arg),[{service:false}]);
     assert.deepEqual(pcSetup,{service:false,autostart:false,default_fps:30},'nothing left running');
     assert.equal(state.config.modules.screens.enabled,false);
     assert.doesNotMatch(panel.textContent,/Invalid monitor setup change/,'no change was refused');
@@ -649,6 +653,10 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(calls.filter(r=>r.action==='set_bracer_rail_order').length,sent);
   window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();
   assert.equal(byLabel('Edit the Left Bracer').getAttribute('aria-pressed'),'true','the enabled left arm opens first');
+  state.panel_state.wristSecondary.on=false;
+  window.FrameWorkUI.receiveState(state,true);await flush();
+  assert.equal(byLabel('Left Bracer is the primary bracer').getAttribute('aria-pressed'),'true','the enabled left arm is primary while right is off');
+  state.panel_state.wristSecondary.on=true;
   state.panel_state.wrist.on=false;
   window.FrameWorkUI.receiveState(state);
   window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();

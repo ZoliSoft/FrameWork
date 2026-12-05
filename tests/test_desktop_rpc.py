@@ -9,8 +9,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
+from framework.config import Store
 from framework.desktop_rpc import call, serve, stream
+from framework.server import FrameWork
 
 
 class FakeApp:
@@ -25,6 +28,39 @@ class FakeApp:
 
 
 class DesktopRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_setup_preset_applies_portable_frame_settings_and_keeps_user_data(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'layout.json'
+            store = Store(path)
+            original = store.snapshot()
+            modules = original['modules']
+            self.assertEqual(modules['dock_folders']['primary_bracer'], 'left')
+            modules['dock_folders'].update(primary_bracer='right', root_members=[{'key': 'my-app', 'label': 'My App'}])
+            modules['customization']['logs_folder'] = '~/Documents/My Frame/Logs'
+            calibration = {'yaw': [1.23, .02, 5.7], 'pitch': [-.01, 1.26, .3]}
+            modules['visor'] = {'enabled': False, 'look': {'calibration': calibration}}
+            store.write(original)
+            app = FrameWork(store)
+            folder = Path(root) / 'Backups'
+            with patch.object(app, 'publish', new_callable=AsyncMock), \
+                    patch.object(app.overlay, 'send', new_callable=AsyncMock) as send, \
+                    patch('framework.rpc.desktop.transfer_folder', return_value=folder) as transfer:
+                state = await app.rpc('main', {'action': 'setup_preset', 'arg': {'preset': 'zoli'}})
+            applied = state['config']['modules']
+            self.assertEqual(applied['dock_folders']['primary_bracer'], 'left')
+            self.assertEqual(applied['dock_folders']['root_members'], modules['dock_folders']['root_members'])
+            self.assertEqual(applied['customization'], modules['customization'])
+            self.assertTrue(applied['visor']['enabled'])
+            self.assertEqual(applied['visor']['look']['calibration'], calibration)
+            self.assertTrue(applied['screens']['enabled'])
+            placement = app.overlay.load_placement()
+            self.assertEqual([placement[key]['hand'] for key in ('wrist', 'wristSecondary')], ['left', 'right'])
+            self.assertTrue(placement['wrist']['on'] and placement['wristSecondary']['on'])
+            self.assertEqual(send.await_args.args[0]['type'], 'placement')
+            transfer.assert_called_once_with('~/Documents/My Frame/Backups', True)
+            saved = json.loads(next(folder.glob('*.json')).read_text())
+            self.assertEqual(saved['files']['layout.json'], original)
+
     async def test_validated_request_and_headset_only_action(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'control.sock'

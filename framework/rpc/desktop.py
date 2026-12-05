@@ -1,14 +1,15 @@
 """The PC app: its status, dashboard, file transfer, content folders and backups."""
 import asyncio
+import copy
 import itertools
-from .. import __version__ as VERSION, backup, splash
+from .. import __version__ as VERSION, backup, setup_preset, splash
 from ..config import validate as validate_config
 from ..customization import save_movie_folder
 from ..desktop_utilities import CONTENT_SUBFOLDERS, content_folders, create_directory, delete_entries, list_files as list_transfer_files, list_path, transfer_folder, validate_pc_folder, writable_path
 from ..diagnostics import collect as diagnostic_collect, _battery as frame_battery
 from ..cooling import fan_percent
 from ..fan_probe import hottest
-from ..overlay import valid_placement
+from ..overlay import DEFAULT_PLACEMENT, check_bracer_layout, valid_placement
 from pathlib import Path
 from .common import LOG, rpc_action
 
@@ -194,6 +195,50 @@ class DesktopActions:
                 pc_transfer_folder=pc_transfer))
         await self.publish()
         return self.state()
+
+    @rpc_action('setup_preset', which=('main',), locked=True)
+    async def _rpc_setup_preset(self, action, arg, which):
+        if arg != {'preset': 'zoli'}:
+            raise ValueError('Choose a known Setup Guide preset')
+        directory = self.store.path.parent
+        logs = self.store.state['modules']['customization'].get('logs_folder', '~/Documents/FrameWork/Logs')
+        root = logs[:-len('/Logs')] if logs.endswith('/Logs') else '~/Documents/FrameWork'
+        bundle = await asyncio.to_thread(backup.collect, directory, VERSION)
+        if bundle['files']:
+            folder = await asyncio.to_thread(transfer_folder, root + '/Backups', True)
+            await asyncio.to_thread(backup.save, folder, bundle)
+
+        config = self.store.snapshot()
+        modules = config['modules']
+        modules['dock_folders'].update(copy.deepcopy(setup_preset.PANEL_OPTIONS))
+        modules['control_strip'].update(copy.deepcopy(setup_preset.BAR_OPTIONS))
+        # Gaze calibration belongs to the wearer; the preset supplies timing and layout.
+        calibration = modules.get('visor', {}).get('look', {}).get('calibration')
+        modules['visor'] = copy.deepcopy(setup_preset.VISOR_OPTIONS)
+        if calibration is not None:
+            modules['visor'].setdefault('look', {})['calibration'] = calibration
+        modules['screens']['enabled'] = setup_preset.MONITORS_ENABLED
+        validate_config(config)
+
+        previous = self.overlay.load_placement()
+        placement = valid_placement({**(previous or DEFAULT_PLACEMENT), **setup_preset.PLACEMENT})
+        if placement is None:
+            raise ValueError('The setup preset has an invalid panel placement')
+        for arm in ('wrist', 'wristSecondary'):
+            check_bracer_layout(placement[arm])
+
+        if not self.overlay.save_placement(placement):
+            raise ValueError('Could not save the Frame panel placement')
+        try:
+            self.store.write(config)
+        except (OSError, ValueError):
+            if previous is None:
+                self.overlay.placement_path().unlink(missing_ok=True)
+            else:
+                self.overlay.save_placement(previous)
+            raise
+        self.update_visor()
+        await self.overlay.send({'type': 'placement', 'placement': placement})
 
     @rpc_action('backup_export', 'backup_restore', 'backup_save', 'backup_status', which=('main',))
     async def _rpc_backup(self, action, arg, which):

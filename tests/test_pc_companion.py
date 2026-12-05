@@ -121,21 +121,30 @@ class ApiTests(unittest.TestCase):
 
     def test_monitor_service_switch_accepts_only_a_boolean(self):
         with patch.object(pc.screensctl, 'service_status', return_value={'enabled': False}) as status, \
-                patch.object(pc.screensctl, 'set_service_enabled', return_value={'enabled': False}) as change:
+                patch.object(pc.screensctl, 'set_service_enabled', return_value={'enabled': False}) as change, \
+                patch.object(pc.screensctl, 'monitor_startup', return_value={'enabled': False}) as startup:
             self.assertFalse(self.service.handle('GET', '/screens/service', {})['enabled'])
             status.assert_called_once_with()
-            self.service.handle('POST', '/screens/service', {'enabled': False})
+            startup.reset_mock()
+            result = self.service.handle('POST', '/screens/service', {'enabled': False})
             change.assert_called_once_with(False)
+            startup.assert_called_once_with(Path(pc.__file__).resolve().parent, False)
+            self.assertFalse(result['autostart']['enabled'])
+            self.service.handle('POST', '/screens/startup', {'enabled': True})
+            startup.assert_called_with(Path(pc.__file__).resolve().parent, True)
             for body in ({}, {'enabled': 0}, {'enabled': 'off'}, {'enabled': False, 'launch': True}):
-                with self.subTest(body=body), self.assertRaises(ValueError):
-                    self.service.handle('POST', '/screens/service', body)
+                for path in ('/screens/service', '/screens/startup'):
+                    with self.subTest(body=body, path=path), self.assertRaises(ValueError):
+                        self.service.handle('POST', path, body)
 
     def test_screens_controls_are_validated_and_never_open_an_openvr_client(self):
         receipt={'connected':True,'features':{'curvature':True}}
         settings={'schema_version':1,'screens':[]}
         with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value=receipt), \
                 patch.object(pc.screensctl,'configure',return_value=settings) as configure:
-            self.assertEqual(self.service.handle('GET','/screens/controls',{}),{'settings':settings,'status':receipt,'budget':self.service.monitor_budget(),'links':[],'closed':None})
+            self.assertEqual(self.service.handle('GET','/screens/controls',{}),
+                             {'settings':settings,'status':{**receipt,'platform':'linux','steamvr_running':True},
+                              'budget':self.service.monitor_budget(),'links':[],'closed':None})
             body={'action':'set','screen':'monitor-1','settings':{'curvature':0.15}}
             self.assertEqual(self.service.handle('POST','/screens/control',body)['settings'],settings)
             configure.assert_called_once_with('set',screen='monitor-1',value=None,settings={'curvature':0.15})
@@ -145,10 +154,22 @@ class ApiTests(unittest.TestCase):
                 with self.subTest(action=action),self.assertRaises(ValueError):
                     self.service.handle('POST','/screens/control',{'action':action})
         # SteamVR closed: the list's data comes with the settings (screensctl.closed_workspace).
+        self.vr['down'] = True
         with patch.object(pc.screensctl,'read_config',return_value=settings),patch.object(pc.screensctl,'status',return_value={'connected':False}), \
                 patch.object(pc.screensctl,'closed_workspace',return_value={'displays':[]}) as away:
-            self.assertEqual(self.service.handle('GET','/screens/controls',{})['closed'],{'displays':[]})
+            report = self.service.handle('GET','/screens/controls',{})
+            self.assertEqual(report['closed'],{'displays':[]})
+            self.assertFalse(report['status']['steamvr_running'])
             away.assert_called_once_with(settings)
+
+    def test_windows_steamvr_can_be_running_before_the_monitor_helper_connects(self):
+        with patch.object(pc.hostos, 'WINDOWS', True), \
+                patch.object(pc.screensctl, 'status', return_value={'connected': False}), \
+                patch.object(pc.screensctl, 'closed_workspace', return_value={'displays': []}), \
+                patch.object(pc.screensctl, 'state_dir', return_value=self.tmp):
+            live = self.service.handle('GET', '/screens/controls', {})['status']
+        self.assertEqual(live, {'connected': False, 'steamvr_running': True, 'platform': 'windows'})
+        self.assertEqual(self.vr['calls'], [])
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
