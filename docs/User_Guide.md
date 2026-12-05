@@ -481,7 +481,7 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
 
-Updates in 1.1.4-RC.1 and later can find newer release candidates on the Beta channel. If your version predates release-candidate support, download the installer from GitHub Releases.
+**Updating from 1.1.3-beta.19 or an earlier build.** Select **Beta** under **Update Channel**, then choose **Check for Updates** and install **1.1.4-beta.1**. This bridge understands RC tags and includes the Windows pairing fix. After the update and restart, check again to install the newest release candidate. If GitHub access prevents an in-app download, you can install the release candidate directly from [GitHub Releases](https://github.com/ZoliSoft/FrameWork/releases).
 
 If the Frame can't download an update itself, update from the PC App, or download the installer from the releases page and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
 
