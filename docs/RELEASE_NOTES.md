@@ -1,3 +1,8 @@
+# FrameWork v1.1.4-RC.2 (release candidate)
+
+- **Windows pairing.** FrameWork now uses the Windows SSH client to read the Frame’s identity before either pairing method. It avoids a Windows `ssh-keyscan` failure that RC.1 reported as SSH being off on the Frame. The app still asks you to confirm the identity before saving it.
+- **Windows installation guide.** The README and User Guide explain checksum verification, unblocking a downloaded installer, and what to do when Windows Smart App Control blocks an unsigned installer.
+
 # FrameWork v1.1.4-RC.1 (release candidate)
 
 This release candidate brings the changes from Dev to main, including the following changes since v1.1.2.

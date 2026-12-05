@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.1.4-RC.1**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+For **FrameWork 1.1.4-RC.2**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -73,10 +73,10 @@ Running it again later, or a newer AppImage, keeps your settings and pairing. **
 
 `FrameWork-PC-Setup.exe` installs FrameWork PC for your account, with its own Python and Qt. It only asks for administrator approval for two optional extras: the firewall rule and virtual monitor support. Everything in the PC App works on Windows, Monitors included.
 
-**Before you run it:** make sure the **OpenSSH Client** is installed - the PC App uses it to reach the Frame. Windows 11 has it already. On Windows 10, add it under **Settings → Apps → Optional features → Add a feature**, then check `ssh -V` works in a new PowerShell window.
+**Before you run it:** check `ssh -V` in PowerShell. If Windows can't find it, open **Optional features** in Windows Settings and install **OpenSSH Client**. The PC App makes an outbound SSH connection to the Frame.
 
 1. Download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the same release into one folder.
-2. In PowerShell, from that folder, check the download. It should print `OK`:
+2. Open PowerShell in that folder and verify the download. Continue only if it prints `OK`.
 
    ```powershell
    $line = Select-String -Path SHA256SUMS -Pattern ' FrameWork-PC-Setup.exe$'
@@ -84,14 +84,24 @@ Running it again later, or a newer AppImage, keeps your settings and pairing. **
    if ((Get-FileHash FrameWork-PC-Setup.exe -Algorithm SHA256).Hash -eq $expected) { 'OK' } else { 'MISMATCH: do not run it' }
    ```
 
-3. Run the setup. It isn't code-signed yet, so SmartScreen may say it "protected your PC" - choose **More info → Run anyway**, but only for a file whose checksum matched.
-4. Pick your options:
+3. If Windows marked the verified installer as downloaded, right-click `FrameWork-PC-Setup.exe` and choose **Properties → General → Unblock → Apply**. You can also remove the download mark for just this file in PowerShell. [Microsoft’s Unblock-File reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file)
+
+   ```powershell
+   Unblock-File -LiteralPath .\FrameWork-PC-Setup.exe
+   ```
+
+4. Run the installer. If **Microsoft Defender SmartScreen** shows an unrecognized-app warning and offers **More info → Run anyway**, use that option only after checking the source and checksum. [Microsoft’s App & browser control guide](https://support.microsoft.com/en-gb/windows/security/windows-security/app-browser-control-in-the-windows-security-app)
+5. Pick your options:
    - **Start FrameWork PC in the tray when I sign in.** You can change this later under **Settings → PC App → This App → Start on Login**.
    - **Let the Frame reach FrameWork PC on private networks.** Adds an inbound firewall rule for TCP 47621 on private networks. Without it the app still works, but the Frame can't send screenshots, clipboard text or files to the PC. If Windows asks whether to let **Python** through the firewall, allow it on **Private networks** only.
    - **Install virtual monitor support** (off unless you tick it). Installs [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 24.12.24, so Monitors can make virtual displays that only exist in VR. The driver is signed by SignPath Foundation, and the setup only trusts that certificate while the driver installs. Without it, Monitors shows your PC's real displays.
-5. Leave **Start FrameWork PC** ticked on the last page. **Connect to a Frame** opens - carry on with [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame).
+6. Leave **Start FrameWork PC** ticked on the last page. **Connect to a Frame** opens - carry on with [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame).
 
 FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC`. Your settings, pairing and logs are in `%LOCALAPPDATA%\framework-pc`, and your files in `Documents\FrameWork`.
+
+### If Smart App Control blocks the installer
+
+The Windows installer is unsigned. Windows 11 **Smart App Control** can block it even after you verify the checksum and unblock the download. Smart App Control has no per-app exception. You can check its status under **Windows Security → App & browser control → Smart App Control settings**. Turning it off affects the whole PC. Microsoft says recent Windows updates can make it possible to turn it back on without reinstalling Windows. If the PC is managed by your organization, ask your administrator about its installation policy. [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-gb/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 
 ## Connect the PC App to your Frame
 
@@ -471,7 +481,7 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
 
-To try 1.1.4-RC.1 from an earlier build, download its installer from GitHub Releases. Earlier updaters cannot discover the new RC suffix.
+Updates in 1.1.4-RC.1 and later can find newer release candidates on the Beta channel. If your version predates release-candidate support, download the installer from GitHub Releases.
 
 If the Frame can't download an update itself, update from the PC App, or download the installer from the releases page and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
 
@@ -500,7 +510,9 @@ Keep your pairing files and backups private - they hold what lets your PC talk t
 | Monitors can't capture or doesn't take input | Check **Monitors** is on (and no **PC Capture Service** row is asking you to start it). On Linux, check the desktop's screen sharing permissions. Make sure you're streaming from this PC. |
 | A fan conflict is reported | Go back to **Stock**, and check what else is controlling the fans before changing Cooling. |
 | Windows: the Frame can't reach the PC | Check Windows Defender Firewall has an inbound rule for TCP 47621 on the **Private** profile, and that your network is set to **Private**. Run the setup again to add the rule. |
-| Windows: connecting to the Frame fails straight away | Check `ssh -V` in PowerShell, and add **OpenSSH Client** if it's missing. |
+| Windows: setup is blocked before it opens | Verify the checksum and follow [the Windows install steps](#install-the-pc-app-on-windows). If the message names Smart App Control, see [its separate settings](#if-smart-app-control-blocks-the-installer). |
+| Windows: RC.1 says SSH is off but Linux can connect | Update the Windows PC App to RC.2. A Windows SSH key-scan failure could cause this message before pairing or password login. |
+| Windows: connecting to the Frame fails straight away | Check `ssh -V` in PowerShell. If the client is installed, run `Test-NetConnection <Frame-IP> -Port 22` using the Frame's IP. If the IP works, enter `steamos@<Frame-IP>` in the app to avoid a hostname lookup problem. |
 | Windows: **Add Virtual Monitor** does nothing | Check **Device Manager → Display adapters** lists **Virtual Display Driver**. If not, run the setup again with **Install virtual monitor support** ticked. |
 | Windows: a virtual monitor stayed after SteamVR crashed | The next SteamVR session removes it, or turn it off in **Settings → System → Display**. |
 

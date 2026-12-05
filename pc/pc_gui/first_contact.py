@@ -224,13 +224,38 @@ def target(host):
             'known_hosts': files or [Path.home() / '.ssh/known_hosts']}
 
 
-def host_key(where):
-    """The Frame's own key (its base64 half)."""
-    scan = _run(['ssh-keyscan', '-T', '5', '-t', 'ed25519', '-p', str(where['port']), where['hostname']], timeout=20)
-    match = re.search(r'^\S+ ssh-ed25519 ([A-Za-z0-9+/=]+)\s*$', scan.stdout.decode('ascii', 'replace'), re.MULTILINE)
-    if not match:
-        raise ContactError('SSH is not on yet on the Frame. Pair with it, or turn on Developer Mode there.', 'away')
-    return match.group(1)
+def _windows_host_key(host):
+    # Some versions of Win32 ssh-keyscan offer an unsupported key exchange. Use ssh itself,
+    # with a disposable trust file and no credentials. Only Trust This Frame saves the key.
+    with tempfile.TemporaryDirectory(prefix='framework-host-key-') as folder:
+        key_file = Path(folder) / 'known_hosts'
+        result = _run(['ssh', '-nT', '-o', 'ConnectTimeout=5', '-o', 'ControlPath=none',
+                       '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none',
+                       '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=known_hosts',
+                       '-o', 'GlobalKnownHostsFile=none', '-o', 'HostKeyAlgorithms=ssh-ed25519',
+                       '-o', 'VerifyHostKeyDNS=no', '-o', 'CheckHostIP=no', '-o', 'UpdateHostKeys=no',
+                       '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no',
+                       '-o', 'RemoteCommand=none', host, 'exit'],
+                      cwd=folder, timeout=15)
+        # SSH saves the host key before authentication, so a login failure is expected.
+        return key_file.read_bytes() if key_file.is_file() else b'', result.stderr
+
+
+def host_key(host, where):
+    """Read the Frame's Ed25519 key for the identity confirmation."""
+    if hostos.WINDOWS:
+        keys, errors = _windows_host_key(host)
+    else:
+        scan = _run(['ssh-keyscan', '-T', '5', '-t', 'ed25519', '-p', str(where['port']), where['hostname']], timeout=20)
+        keys, errors = scan.stdout, scan.stderr
+    for line in keys.decode('ascii', 'replace').splitlines():
+        match = re.fullmatch(r'[^#\s]\S*[ \t]+ssh-ed25519[ \t]+([A-Za-z0-9+/=]+)[ \t]*', line)
+        if match:
+            return match.group(1)
+    details = [line.strip() for line in errors.decode('utf-8', 'replace').splitlines()
+               if line.strip() and not line.startswith('#')]
+    detail = details[-1][:160] if details else f'No Ed25519 host key received from {where["hostname"]}:{where["port"]}.'
+    raise ContactError('Could not read the Frame’s SSH identity. ' + detail, 'away')
 
 
 def fingerprint(key):

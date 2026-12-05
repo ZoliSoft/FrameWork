@@ -6,13 +6,13 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Current branch** · v1.1.4-RC.1
+**Current branch** · v1.1.4-RC.2
 
 **Last stable tag** · v1.1.2
 
 **Dev** · v1.1.3-beta.19
 
-This release candidate brings the current Dev build to main. It includes finer Dashboard card sizing, the consolidated Keyboard settings, faster PC App refreshes, and the latest Monitors and Capture improvements. See the [release notes](RELEASE_NOTES.md) for the full changes.
+This release candidate fixes first-time Frame pairing on Windows. It includes the Dashboard, Keyboard, Monitors, Capture and PC App improvements from RC.1. See the [release notes](RELEASE_NOTES.md) for the full changes.
 
 ## Summary
 
@@ -80,7 +80,7 @@ chmod +x FrameWork-PC.AppImage &&
 ./FrameWork-PC.AppImage
 ```
 
-**On Windows.** Download `FrameWork-PC-Setup.exe`, verify it and run it. It installs FrameWork PC for your account with its own Python and Qt, and can add a firewall rule for the Frame and virtual monitor support for Monitors. [Windows install steps](User_Guide.md#install-the-pc-app-on-windows)
+**On Windows.** Download `FrameWork-PC-Setup.exe` and `SHA256SUMS` from the same GitHub release. Verify the checksum, then right-click the installer and choose **Properties → General → Unblock → Apply** if **Unblock** appears. The installer is unsigned. Windows 11 **Smart App Control** can still block it and has no per-app exception. [Windows install and verification steps](User_Guide.md#install-the-pc-app-on-windows) · [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-gb/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 
 **On Steam Frame by itself.** Turn on Developer Mode, open Desktop Mode and keep SteamVR running. Download `FrameWork-Frame.run`, then run these in Konsole from the download folder as `steamos`, without sudo:
 
@@ -89,6 +89,6 @@ sha256sum --ignore-missing -c SHA256SUMS &&
 bash FrameWork-Frame.run
 ```
 
-Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. To try this release candidate from an earlier build, use the installer from GitHub Releases. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md) walks through everything step by step, along with backups, troubleshooting and uninstalling.
+Use **Updates** in the PC App or **Settings → Updates** in the headset to stay current, and pick **Stable** or **Beta** there. Beta includes release candidates. Use the installer from GitHub Releases if your current version predates support for release-candidate tags. Your setup is kept separate from the installed app, so it stays when you update or reinstall. The [User Guide](User_Guide.md) walks through everything step by step, along with backups, troubleshooting and uninstalling.
 
 FrameWork is an independent project and is unaffiliated with Valve. Copyright © 2026 ZoliSoft. FrameWork is free software under the [GNU General Public License, version 3 or later](../LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

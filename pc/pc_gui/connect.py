@@ -209,7 +209,7 @@ class ConnectDialog(QDialog):
 
         def read():
             where = first_contact.target(host)
-            key = first_contact.host_key(where)
+            key = first_contact.host_key(host, where)
             return {'host': host, 'where': where, 'key': key, 'state': first_contact.known(where, key)}
         self._working('Reading the Frame’s identity…')
         self.steps.run(read, self._key_read)
