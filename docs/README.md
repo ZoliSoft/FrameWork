@@ -18,6 +18,8 @@ If you appreciate my efforts, please consider supporting through tips!
 
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
+Demo Video: https://youtu.be/N-hHe8dA7ME
+
 [Panel and Command Bar](#the-panel-and-command-bar) · [Bracers and Visor](#bracers-and-visor) · [Customization](#customization-options) · [PC App and Monitors](#the-pc-app-and-monitors) · [Get started](#get-started) · [Feedback and issues](#feedback-and-issues) · [User Guide](User_Guide.md)
 
 ## The Panel and Command Bar
