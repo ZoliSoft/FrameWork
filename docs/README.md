@@ -1,7 +1,15 @@
 # FrameWork
 
-**Current branch** · v1.1.3-beta.19
+If you appreciate my efforts, please consider supporting through tips!
 
+[![Support ZoliSoft on Ko-Fi](https://ko-fi.com/zolisoft)](https://ko-fi.com/zolisoft)
+
+## Current State
+**Stable branch** · v1.1.2
+
+**Beta Branch** · v1.1.3-beta.19
+
+## Summary
 I built FrameWork to make the things I use most on Steam Frame easier to get to - I wanted somewhere to keep the apps I actually use, a way to reach quick controls without hunting through menus, and room for my PC screens when I’m in VR. Most of the systems I found online were single applications that solved one problem, but I didn’t want to run multiple apps to get things how I wanted, and I found the built-in Steam options limiting. You can set up as much of it as you like and put each piece where it feels right for you.
 
 [Panel and Command Bar](#the-panel-and-command-bar) · [Bracers and Visor](#bracers-and-visor) · [Customization](#customization-options) · [PC App and Monitors](#the-pc-app-and-monitors) · [Get started](#get-started) · [User Guide](User_Guide.md)
