@@ -27,7 +27,7 @@ test('PC Frame Controls tolerate delayed settings and recover after a failed ini
   assert.ok(find(panel,e=>e.attributes.get('aria-label')==='Bracer layout'),'late state restores Bracer controls');
   window.FrameWorkUI.setView('panel');await flush();
   // The Panel's settings, in the Bracers' three tabs: Buttons, Fit and Behavior.
-  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Icons and Order'),'Panel settings recover too');
+  assert.ok(find(panel,e=>e.dataset?.fwGroup==='Icons'),'Panel settings recover too');
   openTab(panel,'panel:fit');await flush();
   assert.ok(find(panel,e=>e.dataset?.fwGroup==='Docking'),'Docking is under Fit');
   openTab(panel,'panel:behavior');await flush();
@@ -75,6 +75,10 @@ test('offline preview renders the configured Command Bar without any live readin
     const req = JSON.parse(raw);
     if (req.action === 'set_theme') {
       changes.push(req.arg.theme);
+      if (req.arg.theme === 'classic') {
+        queueMicrotask(()=>window.FrameWorkUI.receive(req.id, {ok:false,error:'Could not save theme'}));
+        return;
+      }
       state.config.modules.customization.theme = req.arg.theme;
     }
     queueMicrotask(()=>window.FrameWorkUI.receive(req.id, ['get_state','set_theme'].includes(req.action)?{ok:true,value:state}:{ok:false}));
@@ -90,20 +94,15 @@ test('offline preview renders the configured Command Bar without any live readin
   window.FrameWorkUI.receiveState(state); await flush();
   assert.ok(!has('Wi-Fi') && has('Room View'));
   window.FrameWorkUI.openPage('customization'); await flush();
-  // A theme card previews the theme; only Save theme choice applies it, as on the headset.
-  const theme = () => find(document.body,e=>e.attributes.get('aria-label')==='Preview HEV theme');
-  const save = () => find(document.body,e=>e.attributes.get('aria-label')==='Save theme choice');
-  assert.ok(save().disabled);
+  const theme = () => find(document.body,e=>e.attributes.get('aria-label')==='Apply HEV theme');
   theme().fire('click'); await flush();
-  assert.deepEqual(changes, []);
-  assert.equal(theme().attributes.get('aria-pressed'), 'true');
-  window.FrameWorkUI.receiveState(state); await flush();
-  assert.equal(theme().attributes.get('aria-pressed'), 'true', 'a state refresh keeps the preview');
-  assert.ok(!save().disabled);
-  save().fire('click'); await flush();
   assert.deepEqual(changes, ['hev']);
+  window.FrameWorkUI.receiveState(state); await flush();
   assert.equal(theme().attributes.get('aria-pressed'), 'true');
-  assert.ok(save().disabled);
+  assert.ok(!find(document.body,e=>e.attributes.get('aria-label')==='Save theme choice'));
+  find(document.body,e=>e.attributes.get('aria-label')==='Apply Classic theme').fire('click'); await flush();
+  assert.match(document.body.textContent, /Could not save theme/);
+  assert.equal(theme().attributes.get('aria-pressed'), 'true', 'failed save restores the active theme');
   window.FrameWorkUI.dispose();
 });
 
@@ -149,8 +148,9 @@ test('PC Frame Controls show the headset panel settings and only re-render on ch
   openTab(panel, 'bar:fit'); await flush();
   assert.equal(byLabel('Command Bar across the top of the window').attributes.get('aria-pressed'), 'true');
   assert.ok(byLabel('Command Bar Gap: larger') && !byLabel('Panel Gap: larger'));
-  assert.ok(find(panel, el => el.tag === 'button' && el.textContent === 'Return Command Bar'));
-  byLabel('Return the Command Bar to the panel').fire('click'); await flush(); await flush();
+  const resetBar=find(panel, el => el.tag === 'button' && el.textContent === 'Reset Bar Position');
+  assert.equal(resetBar.parentNode.children[0].className,'fw-spacer');
+  resetBar.fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'panel_action'), ['panel_action', {action:'strip', on:false}]);
   assert.ok(byLabel('Detach the Command Bar in the headset'), 'the bar button follows the headset');
   openTab(panel, 'manage-system:about');
@@ -394,13 +394,13 @@ test('PC Frame Controls → Visor: its settings beside a map of the view', async
   // Pointer at a plane point (1 px a unit).
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
   const px = (x, y) => ({clientX:x * 100 - vx, clientY:-y * 100 - vy, pointerId:7});
-  // Dragging the zone's right side 10 degrees out from the clock sets that side alone.
+  // Dragging the zone's right side 10 degrees out from the clock sets every side alike (zones are even).
   const right = descendants(map).find(e => e.dataset?.fwZoneHandle === 'clock:right');
   const edgeX = extent(s.clock, 0, Math.max), midY = (extent(s.clock, 1, Math.min) + extent(s.clock, 1, Math.max)) / 2;
   right.fire('pointerdown', px(T(D(edgeX) + 6), midY));
   map.fire('pointermove', px(T(D(edgeX) + 10), midY));
   map.fire('pointerup', {pointerId:7}); await flush();
-  assert.deepEqual(lastSet(), {clock:{zone:{right:10}}});
+  assert.deepEqual(lastSet(), {clock:{zone:{left:10, up:10, right:10, down:10}}});
   // Dragging the clock 10 degrees right and 5 down places it freely there.
   map = find(view, e => /^fw-visor-map/.test(e.attributes?.get('class') || ''));
   map.getBoundingClientRect = () => ({left:0, top:0, right:vw, bottom:vh});
@@ -546,6 +546,17 @@ test('idle polls never rebuild a page that does not show what changed', async ()
   for (let i = 0; i < 3; i++) await controls.poll();
   assert.equal(controls.calls.filter(a => a === 'strip_status').length, 0, 'no bar, no bar status');
   assert.equal(content(controls.panel), before, 'the page stays as drawn');
+  assert.ok(!controls.calls.includes('settings_status'), 'Systems does not poll General settings');
+  controls.window.FrameWorkUI.openPage('customization'); await flush();
+  const themePage = content(controls.panel);
+  for (let i = 0; i < 3; i++) await controls.poll();
+  assert.equal(content(controls.panel), themePage);
+  assert.ok(!controls.calls.includes('splash_status'), 'the Theme tab does not scan startup folders');
+  openTab(controls.panel, 'customization:startup'); await flush();
+  openTab(controls.panel, 'customization:theme'); await flush();
+  openTab(controls.panel, 'customization:startup'); await flush();
+  for (const action of ['splash_status', 'customization_status'])
+    assert.equal(controls.calls.filter(name => name === action).length, 2, action + ' fetched on each visit');
   // The Bracer's preview: no bar there either.
   const bracer = open('preview');
   bracer.window.FrameWorkUI.setView('bracer'); await flush(); await flush();
@@ -563,4 +574,129 @@ test('idle polls never rebuild a page that does not show what changed', async ()
   await visor.poll();
   assert.notEqual(content(visor.panel), drawn, 'the battery changed: redrawn');
   for (const view of [controls, bracer, visor]) view.window.FrameWorkUI.dispose();
+});
+
+test('PC app Modules tab: each module with its own switch, kept open while it is off', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),visibilityState:'visible',
+    createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},
+    controls:{enabled:true},cooling:{enabled:false,profile:'stock'},capture:{enabled:true,screenshots:false}}},
+    themes:[{id:'classic',colors:{accent:'#ffae70'}}],candidates:[]};
+  const calls=[],polls=new Map();
+  let coolingReading={stock_control:true,rpm_estimate:3300,hottest:null,pwm:35,fan_alarm:0};
+  const window={FrameWorkDesktop:true,FrameWorkDesktopRole:'controls',frameworkCall(raw){
+    const req=JSON.parse(raw);calls.push(req);
+    if(req.action==='set_module_enabled')state.config.modules[req.arg.module_id].enabled=req.arg.enabled;
+    if(req.action==='set_capture_parts')Object.assign(state.config.modules.capture,req.arg.parts);
+    const value=req.action==='cooling_status'?coolingReading:
+      req.action==='controls_status'?{settings:{aux:{enabled:false},screenshots:{folder:'',to_steam:true,to_pc:false}},
+        status:{available:true,running:true,aux:{head_pointer:true}}}:state;
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,{ok:true,value}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:(fn,ms)=>{polls.set(ms,fn);return ms;},clearInterval(){},
+    setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  window.FrameWorkUI.toggleMenu();window.FrameWorkUI.receiveState(state);await flush();
+  const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
+  const moduleTitle=(aria,name,on)=>{
+    const toggle=byLabel(aria), text=toggle.parentNode.parentNode.children[0], [title]=text.children;
+    assert.equal(title.textContent,name);
+    assert.equal(toggle.checked,on);
+    assert.ok(title.children[0].classList.contains('fw-module-dot'));
+    assert.equal(title.children[0].classList.contains('fw-on'),on);
+    return text;
+  };
+  for(const [page,name] of [['home','Apps'],['diagnostics','Diagnostics'],['devices','Devices'],
+    ['customization','Customization'],['controls','Controls']]){
+    window.FrameWorkUI.openPage(page);await flush();await flush();
+    const title=moduleTitle('Enable '+name+' module',name,true);
+    if(page==='home'){
+      const card=title.parentNode.parentNode.parentNode, tools=byLabel('Add app or folder').parentNode;
+      assert.equal(tools,byLabel('Unlock layout').parentNode);
+      assert.deepEqual(card.parentNode.children.slice(0,2),[card,tools]);
+      assert.equal(card.parentNode.children[2].textContent,'Quick Access');
+    }
+    if(page==='controls') assert.equal(title.children[1].textContent,
+      "No controllers: the aux button is SteamVR's head pointer for now.");
+  }
+  assert.equal(panel.style['--fw-theme-accent'],'#ffae70');
+  assert.ok(!find(panel,e=>e.classList.contains('fw-status-good')),'the themed switch dot indicates Controls is enabled');
+  window.FrameWorkUI.openPage('cooling');await flush();await flush();
+  // Off: its page stays, with its switch alone (the headset's rail would have no Cooling to open).
+  assert.equal(moduleTitle('Enable Cooling module','Cooling',false).children[1].textContent,'Steam Defaults Active');
+  assert.ok(!byLabel('Choose Cooling profile'));
+  assert.ok(!find(panel,e=>e.className==='fw-head-title'),'the Modules tab names the page');
+  byLabel('Enable Cooling module').checked=true;byLabel('Enable Cooling module').fire('change');await flush();await flush();
+  assert.deepEqual(calls.findLast(c=>c.action==='set_module_enabled').arg,{module_id:'cooling',enabled:true});
+  assert.ok(byLabel('Choose Cooling profile'),'on: the rest of Cooling');
+  const cooling=moduleTitle('Enable Cooling module','Cooling',true);
+  assert.equal(cooling.children[1].textContent,'Stock cooling is active');
+  assert.ok(!find(panel,e=>e.classList.contains('fw-cooling-status')));
+  coolingReading={...coolingReading,fan_alarm:1};
+  polls.get(3000)();await flush();
+  assert.equal(moduleTitle('Enable Cooling module','Cooling',true),cooling,'readings update without rebuilding the switch');
+  assert.equal(cooling.children[1].textContent,'Check the fan controller');
+  // Capture: its two parts' switches; with one on, its tab is open without a click.
+  window.FrameWorkUI.openPage('capture');await flush();await flush();
+  moduleTitle('Enable Recording Capture','Recording',true);
+  moduleTitle('Enable Screenshot Capture','Screenshots',false);
+  assert.ok(!byLabel('Enable Capture module'));
+  const tabs=descendants(panel).filter(e=>e.dataset?.fwTab?.startsWith('capture:'));
+  assert.deepEqual(tabs.map(e=>[e.textContent,e.getAttribute('aria-selected')]),[['Recording','true']],'one part on: its tab, open');
+  assert.ok(byLabel('Recording folder'));
+  byLabel('Enable Screenshot Capture').checked=true;byLabel('Enable Screenshot Capture').fire('change');
+  await flush();await flush();
+  moduleTitle('Enable Recording Capture','Recording',true);
+  moduleTitle('Enable Screenshot Capture','Screenshots',true);
+  window.FrameWorkUI.dispose();
+});
+
+test('a page is not rebuilt for what changes while FrameWork is simply in use', async () => {
+  // Recording seconds, copy progress, where the eyes are and the Bracers' tracking change every
+  // second or so while recording or wearing the headset. They rebuilt the open page each time,
+  // swapping what the pointer was over (the stutter reported after v1.1.3-beta.5).
+  const head = new Element('head'), body = new Element('body');
+  const document = {head, body, documentElement:new Element('html'), createElement:tag => new Element(tag), visibilityState:'visible',
+    createElementNS:(_, tag) => new Element(tag), addEventListener() {}, removeEventListener() {}};
+  const base = () => ({config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},control_strip:{enabled:false},
+      capture:{enabled:true,recording:{to_pc:true}}}},
+    themes:[], candidates:[], visor:{enabled:true, gaze:'tracking', items:{clock:{on:true,place:'top-right',show:'look',opacity:90}}},
+    capture:{recording:true, since:1000, seconds:5, copy:{sending:'a.mp4', progress:.1, error:''}},
+    panel_state:{available:true, bracer:{on:true,tracked:true,open:false,module:''}}});
+  const window = {FrameWorkDesktop:true, FrameWorkDesktopRole:'controls', frameworkCall(raw) {
+    const req = JSON.parse(raw);
+    const value = req.action === 'controls_status' ? {settings:{screenshots:{folder:'',to_steam:true,to_pc:false}},status:{}} : base();
+    queueMicrotask(() => window.FrameWorkUI.receive(req.id, {ok:true, value}));
+  }};
+  vm.runInNewContext(source, {window, document, setInterval:() => 1, clearInterval() {}, setTimeout:() => 1, clearTimeout() {}, Date, Math, Promise, JSON});
+  window.FrameWorkUI.toggleMenu(); window.FrameWorkUI.receiveState(base()); await flush();
+  const panel = body.children.find(e => e.id === 'framework-main');
+  const content = () => find(panel, e => e.className?.split?.(' ').includes('fw-content'));
+  window.FrameWorkUI.openPage('capture'); await flush(); await flush();
+  const drawn = content();
+  assert.match(panel.textContent, /Copying a\.mp4 to the PC… 10%/);
+  for (let i = 0; i < 4; i++) {
+    const next = base();
+    next.capture.seconds = 6 + i; next.capture.copy.progress = .2 + i * .2;
+    next.visor.gaze = i % 2 ? 'tracking' : 'waiting'; next.panel_state.bracer.tracked = i % 2 === 1;
+    window.FrameWorkUI.receiveState(next); await flush();
+  }
+  assert.equal(content(), drawn, 'the Capture page stays as drawn');
+  assert.match(panel.textContent, /Copying a\.mp4 to the PC… 80%/, 'its copy progress kept up to date in place');
+  // A real change still redraws: the recording stops.
+  const stopped = base(); stopped.capture.recording = false;
+  window.FrameWorkUI.receiveState(stopped); await flush();
+  assert.notEqual(content(), drawn);
+  // The Visor's Look line follows the eyes in place.
+  window.FrameWorkUI.setView('visor'); await flush(); await flush();
+  openTab(panel, 'visor:behavior'); await flush();
+  const look = content(), line = () => find(panel, e => e.tag === 'p' && e.dataset?.fwLooks === 'true');
+  assert.ok(line(), 'the Look line');
+  const waiting = base(); waiting.capture.recording = false; waiting.visor.gaze = 'waiting';
+  window.FrameWorkUI.receiveState({...waiting, visor:{...waiting.visor, gaze:'tracking'}}); await flush();
+  const tracking = line().textContent;
+  window.FrameWorkUI.receiveState(waiting); await flush();
+  assert.equal(content(), look, 'the Visor page stays as drawn');
+  assert.notEqual(line().textContent, tracking, 'its Look line follows the eyes');
+  window.FrameWorkUI.dispose();
 });

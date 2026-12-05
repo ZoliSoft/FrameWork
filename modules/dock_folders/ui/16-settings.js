@@ -6,6 +6,82 @@
     finally { content = outer; }
     return content.appendChild(grid);
   }
+  // A switchGrid whose rows can be put in order: unlocked, a row drags to a new place (or Alt+arrow
+  // keys move it on), and `save` is given the ids in their new order. items: [id, label, checked, apply, options].
+  function arrangeGrid(items, unlocked, save) {
+    const grid = switchGrid(items.map(([, label, checked, apply, options]) => [label, checked, apply, options]));
+    if (!unlocked) return grid;
+    const rows = [...grid.children], ids = items.map(item => item[0]);
+    grid.classList.add('fw-arranging');
+    const clear = () => rows.forEach(row => row.classList.remove('fw-arrange-before', 'fw-arrange-after', 'fw-arrange-dragging'));
+    const move = (id, to) => {
+      const next = ids.filter(other => other !== id);
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+      if (next.join() !== ids.join()) save(next);
+    };
+    rows.forEach((row, index) => {
+      const id = ids[index];
+      row.dataset.fwArrange = id; row.tabIndex = 0; row.title = 'Drag to reorder (or Alt+arrow keys)';
+      row.addEventListener('keydown', event => {
+        const step = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key];
+        if (!event.altKey || !step) return;
+        event.preventDefault(); move(id, index + step);
+      });
+      row.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target?.closest?.('input')) return;
+        arrangeDrag = {id, row, pointer:event.pointerId, x:event.clientX, y:event.clientY, moved:false, to:null};
+        row.setPointerCapture?.(event.pointerId);
+      });
+      row.addEventListener('pointermove', event => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || event.pointerId !== drag.pointer) return;
+        if (!drag.moved) {
+          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+          drag.moved = true; holdRender();
+        }
+        clear(); row.classList.add('fw-arrange-dragging');
+        // Before the row under the pointer, or after it past its middle.
+        const target = rows.find(other => {
+          const r = other.getBoundingClientRect?.();
+          return r && event.clientX >= r.left && event.clientX < r.right && event.clientY >= r.top && event.clientY < r.bottom;
+        });
+        drag.to = null;
+        if (!target || target === row) return;
+        const r = target.getBoundingClientRect(), after = event.clientX >= r.left + r.width / 2;
+        target.classList.add(after ? 'fw-arrange-after' : 'fw-arrange-before');
+        const at = rows.indexOf(target) + (after ? 1 : 0);
+        drag.to = at > index ? at - 1 : at;
+      });
+      const end = (event, cancel) => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || (event.pointerId != null && event.pointerId !== drag.pointer)) return;
+        arrangeDrag = null; row.releasePointerCapture?.(drag.pointer); clear();
+        if (!drag.moved) return;
+        arrangeClickBlock = Date.now() + 400;   // the drag's release is not a tap on the switch
+        releaseRender();
+        if (!cancel && drag.to != null) move(id, drag.to);
+      };
+      row.addEventListener('pointerup', event => end(event, false));
+      row.addEventListener('pointercancel', event => end(event, true));
+      row.addEventListener('click', event => {
+        if (Date.now() < arrangeClickBlock) { event.preventDefault(); event.stopPropagation?.(); }
+      }, true);
+    });
+    return grid;
+  }
+  // An order saved from a list that shows only some of `full` (Record without Capture): the hidden
+  // ones keep their places.
+  function withHidden(shown, full) {
+    const out = [...shown];
+    full.forEach((id, n) => { if (!out.includes(id)) out.splice(Math.min(n, out.length), 0, id); });
+    return out;
+  }
+  function arrangeLock(unlocked, label, toggle) {
+    const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
+      'fw-state' + (unlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!unlocked));
+    return lock;
+  }
   // The paired PC's monitor capture service, asked through the Frame (Monitors' setup in the headset).
   let monitorService = null, monitorServiceBusy = false;
   async function refreshMonitorService() {
@@ -56,15 +132,28 @@
       if (panelHost) renderBarDocking(panelHost);
       return;
     }
+    // Cards ride on the bar's top edge; buttons sit along it. Each list in the bar's order, and with
+    // the lock open, put in a new one.
+    const lock = arrangeLock(barItemsUnlocked, 'Command Bar order', () => { barItemsUnlocked = !barItemsUnlocked; render(); });
     group('Command Bar Items', () => {
-      switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
-        ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-        ['streaming', 'PC Streaming'], ...(captureEnabled() ? [['record', 'Record']] : []), ['notifications', 'Notifications'],
-        ['battery', 'Battery']]
-        .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
-    });
+      const items = ids => ids.map(id => {
+        const [label, icon] = STRIP_ITEM_NAMES[id];
+        return [id, label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
+          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}, icon}];
+      });
+      block(node('div', 'Cards', 'fw-subhead'));
+      arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
+      block(node('div', 'Buttons', 'fw-subhead'));
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || recordingEnabled());
+      arrangeGrid(items(buttons), barItemsUnlocked,
+        order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
+    }, lock);
   }
+  // The Command Bar's items: their names and icons (as the bar draws them).
+  const STRIP_ITEM_NAMES = {clock:['Clock', 'clock'], battery:['Battery', 'battery_card'], wifi:['Wi-Fi', 'wifi'],
+    bluetooth:['Bluetooth', 'bluetooth'], airplane:['Airplane Mode', 'airplane'], audio:['Audio', 'speaker'],
+    room_view:['Room View', 'room_view'], playspace:['Playspace', 'playspace'], streaming:['PC Streaming', 'stream_pc'],
+    record:['Record', 'record'], notifications:['Notifications', 'bell']};
   function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
@@ -77,7 +166,8 @@
         ['window', 'Window', 'Command Bar across the top of the window']], width,
         next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
       // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
-      if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
+      if (native.stripDetached && native.strip) actions(node('span', null, 'fw-spacer'),
+        action('Reset Bar Position', () => native.strip(false)));
     });
   }
   // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
@@ -98,7 +188,8 @@
     ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
     ['controllers','Controllers','Each controller’s battery.'],
     ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
-    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.'],
+    ['recording','Recording','A red dot and the time while Capture records.']];
   const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
   // A module's row while it is on: where it is and when it shows.
   function visorSummary(current, slots) {
@@ -108,6 +199,7 @@
       .filter(Boolean).join(' · ');
   }
   // The eye tracking's state for Look modules (the native panel's report).
+  let visorGazeElement = null;   // the Look line, kept current in place (liveLines)
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
     waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
@@ -183,7 +275,10 @@
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     if (section === 'behavior') group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
-      block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      // Kept up to date in place as the eyes move (liveLines): the gaze is not a reason to redraw.
+      visorGazeElement = node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted');
+      visorGazeElement.dataset.fwLooks = String(looks);
+      block(visorGazeElement);
       // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
       const progress = visor.calibration, fitted = !!look.calibration, running = progress?.state === 'running';
       const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',
@@ -265,16 +360,9 @@
         });
         const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
-        const fold = () => { setExpanded('visor:' + item, !open); render(); };
-        const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
         if (on) {
-          more.appendChild(chevron(open, 'fw-chevron-side'));
-          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
-          // The name folds them too.
-          row.children[0].classList.add('fw-fold-text');
-          row.children[0].addEventListener('click', fold);
-        }
-        row.insertBefore(more, row.children[0]);
+          settingDisclosure(row, label + ' options', open, () => { setExpanded('visor:' + item, !open); render(); });
+        } else row.insertBefore(node('span', null, 'fw-fold fw-fold-none'), row.children[0]);
         if (open) {
           const sub = node('div', null, 'fw-subsettings'), outer = content;
           content.appendChild(sub); content = sub;
@@ -295,12 +383,11 @@
       ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
       'Look: when you look toward it, and while interacting.');
     if (current.show === 'look') {
-      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-      const same = sides.every(v => v === sides[0]);
-      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+      // The same reach on every side (an older, uneven zone reads as its widest side).
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, reach,
         value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
-        (desktopControls ? ' Drag its sides on the map.' : ''));
+        'How far round it a look counts, on every side.' + (desktopControls ? ' Drag its edge on the map.' : ''));
     }
     if (item === 'panel') {
       // Where the open Panel stands: beside its button, or where it was moved on its own.
@@ -330,13 +417,28 @@
   // module places it freely; dragging a zone's side sets how far it reaches.
   // (As native/overlay/visor.hpp sizes them: metres at a metre.)
   const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05],
-    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06]};
-  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications'];
+    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06],
+    recording:[0.12, 0.048]};
+  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications', 'recording'];
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
   const VISOR_UNIT = 100;                        // map units for a metre on the plane
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
   const VISOR_ZONE_LIMIT = 30;
   let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  // The PC's monitors docked on the Visor, shown (and placed) on the map: read every few seconds
+  // while it shows.
+  let visorScreens = null, visorScreensAt = 0, visorScreensLoading = false;
+  const visorMonitors = status => (status?.settings?.screens || []).filter(s => s.mount === 'visor' && s.mount_at && -s.mount_at.z > 0.05);
+  async function refreshVisorScreens() {
+    if (visorScreensLoading || typeof screensEnabled !== 'function' || !screensEnabled()) return;
+    visorScreensLoading = true;
+    const reply = await call('screens_status');
+    visorScreensLoading = false; visorScreensAt = Date.now();
+    if (!reply.ok) return;
+    const before = JSON.stringify(visorMonitors(visorScreens));
+    visorScreens = reply.value;
+    if (JSON.stringify(visorMonitors(visorScreens)) !== before && visible && page === 'visor' && !visorDrag) render();
+  }
   // A free module's place as shown: to a tenth of a degree.
   const visorDegrees = value => Math.round((Number(value) || 0) * 10) / 10 || 0;
   const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
@@ -513,9 +615,10 @@
         text(right, ph / 2, percent >= 0 ? percent + '%' : none, ph * 0.36, {'text-anchor':'end', fill:'var(--fw-accent)'});
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
-      const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
-        ['room_view','room_view'], ['playspace','playspace'], ['record','record'], ['notifications','bell']]
-        .filter(([key]) => stripItem(key) && (key !== 'record' || captureEnabled())).map(([, kind]) => kind);
+      const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
+        playspace:'playspace', record:'record', notifications:'bell'};
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || recordingEnabled()))
+        .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
       const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
@@ -559,6 +662,10 @@
             'stroke-width':1.5, 'stroke-dasharray':'6 4'}));
         text(28, top + 11, n ? 'GPU' : 'CPU', 16, dim);
       });
+    } else if (item === 'recording') {
+      card();
+      g.appendChild(svgNode('circle', {cx:46, cy:48, r:18, fill:'#ff4d4d'}));
+      text(78, ph / 2, captureState().recording ? recordingTime() : '0:00', 40);
     } else if (item === 'notifications') {
       card();
       text(24, 34, 'Latest notification', 28);
@@ -640,7 +747,9 @@
       }
     };
     for (const box of boxes.filter(b => items[b.item]?.show === 'look')) {
-      const current = items[box.item], zone = visorZone(box, current.zone, tans);
+      const current = items[box.item];
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      const zone = visorZone(box, {left:reach, right:reach, up:reach, down:reach}, tans);
       const rect = svgNode('rect', {fill:'var(--fw-accent)', 'fill-opacity':0.14, stroke:'var(--fw-text)',
         'stroke-opacity':0.75, 'stroke-width':0.9, 'stroke-dasharray':'2.5 2'});
       rect.dataset.fwVisorZone = box.item;
@@ -651,7 +760,7 @@
         handle.dataset.fwZoneHandle = box.item + ':' + side;
         handle.style.cursor = zoneSides[side][1] === 'x' ? 'ew-resize' : 'ns-resize';
         handle.addEventListener('pointerdown', event => start(event, {kind:'zone', item:box.item, side, box, rect, handles,
-          zone:{left:6, right:6, up:6, down:6, ...(current.zone || {})}}));
+          zone:{left:reach, right:reach, up:reach, down:reach}}));
         handles[side] = handle;
       }
       drawZone(rect, zone, handles);
@@ -691,11 +800,47 @@
           {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
+    // The PC's monitors docked on the Visor, where they sit in view (as far out as they are); dragged,
+    // one keeps its distance and turns to face the eye where it is let go.
+    if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
+    const liveScreens = visorScreens?.status?.screens || [];
+    // Clipped to the map's frame: a big monitor up close is wider than the view, and its edges
+    // would otherwise hang off the map. Its name stays inside the part that shows.
+    const clipId = 'fw-visor-monitor-clip', monitorLayer = svgNode('g', {'clip-path':`url(#${clipId})`});
+    const clip = svgNode('clipPath', {id:clipId});
+    clip.appendChild(svgNode('rect', {x:left, y:top, width, height, rx:10}));
+    append(svg, append(svgNode('defs'), clip), monitorLayer);
+    const labelAt = (cx, cy, w, h) => [Math.max(left + 12, Math.min(left + width - 12, Math.max(cx - w / 2 + 12, Math.min(cx + w / 2 - 12, cx)))),
+      Math.max(top + 6, Math.min(top + height - 6, cy))];
+    for (const monitor of visorMonitors(visorScreens)) {
+      const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
+      const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
+      const w = Number(monitor.width || 1) / d * U, h = w * aspect, cx = at.x / d * U, cy = -at.y / d * U;
+      const name = 'Monitor ' + (Number(String(monitor.id).split('-')[1]) + 1);
+      const rect = svgNode('rect', {x:cx - w / 2, y:cy - h / 2, width:w, height:h, rx:1.5, fill:'var(--fw-blue, #30b9ff)', 'fill-opacity':0.12,
+        stroke:'var(--fw-blue, #30b9ff)', 'stroke-width':0.7});
+      rect.dataset.fwVisorMonitor = monitor.id;
+      rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
+      rect.style.cursor = 'grab';
+      const [lx, ly] = labelAt(cx, cy, w, h);
+      const label = text(lx, ly, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d], labelAt}));
+      append(monitorLayer, rect, label);
+    }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
-    // is let go; a zone's side follows it, 0 to 30 degrees out from its module.
+    // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
+    // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
+      if (drag.kind === 'monitor') {
+        const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
+        drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
+        drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
+        const [lx, ly] = drag.labelAt(drag.to[0] * U, -drag.to[1] * U, drag.w, drag.h);
+        drag.label.setAttribute('x', lx); drag.label.setAttribute('y', ly);
+        return;
+      }
       if (drag.kind === 'module') {
         const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
         drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
@@ -709,7 +854,9 @@
       const reach = {left:angle(x0) - angle(at[0]), right:angle(at[0]) - angle(x1),
         down:angle(y0) - angle(at[1]), up:angle(at[1]) - angle(y1)}[drag.side];
       drag.value = Math.round(Math.min(VISOR_ZONE_LIMIT, Math.max(0, reach)));
-      drawZone(drag.rect, visorZone(box, {...drag.zone, [drag.side]:drag.value}, tans), drag.handles);
+      // A zone grows the same on every side: dragging one side moves them all.
+      const even = {left:drag.value, right:drag.value, up:drag.value, down:drag.value};
+      drawZone(drag.rect, visorZone(box, even, tans), drag.handles);
     };
     svg.addEventListener('pointermove', event => {
       const drag = visorDrag;
@@ -728,10 +875,20 @@
       svg.releasePointerCapture?.(drag.id);
       if (drag.moved && !cancel) {
         const round = v => Math.round(v * 10) / 10 || 0;
-        if (drag.kind === 'module' && drag.to)
+        if (drag.kind === 'monitor' && drag.to) {
+          // Out along the line to the new place, as far as before, facing back along it.
+          const {monitor, d} = drag, x = drag.to[0] * d, y = drag.to[1] * d, r = Math.hypot(x, y, d);
+          const deg = v => Math.round(v * 180 / Math.PI * 10) / 10 || 0, m = v => Math.round(v * 1000) / 1000 || 0;
+          const mount_at = {x:m(x), y:m(y), z:m(-d), yaw:deg(Math.atan2(-x, d)), pitch:deg(Math.asin(y / r)), roll:Number(monitor.mount_at.roll || 0)};
+          monitor.mount_at = mount_at;
+          call('screens_action', {action:'set', screen:monitor.id, settings:{mount_at}}).then(reply => {
+            if (!reply.ok) setError(reply.error || 'Could not place the monitor');
+            visorScreensAt = 0; render();
+          });
+        } else if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
-          setVisor({items:{[drag.item]:{zone:{[drag.side]:drag.value}}}});
+          setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});
       }
       if (drag.moved) { if (cancel) renderPending = true; releaseRender(); }
     };
@@ -825,7 +982,7 @@
       }
       setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
         channel => frameUpdateAction('frame_update_channel', {channel}), busy),
-        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
+        'Stable gets finished releases. Beta also gets betas and release candidates.');
     });
     // As the PC app's Updates tab has them: what to do first, the versions after.
     group('Versions', () => {
@@ -882,18 +1039,19 @@
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
-    const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC App.
     const pcSettings=desktopControls&&!desktopPanelSetup;
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
-    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor,
+    // Keyboard and Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
     if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='bracers')selectInitialBracer(panelControls(false));
+    const panelHost=panelControls();
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -901,6 +1059,7 @@
         },{aria:'Interface sounds',hint:'Play feedback for FrameWork buttons and menus.'});
       });
       renderVrSettings();
+      renderPcSettings();
     }else if(tab==='panel'){
       // As the Bracers' are, three tabs. Buttons: the modules its rail offers, their icons and
       // order. Fit: its text size and how it docks. Behavior: how it shares the view with Steam.
@@ -909,19 +1068,20 @@
         // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
         // only there while it is on).
         // Each with its rail icon, so the switch and the button it adds look alike.
-        group('Modules', () => switchGrid([
-          ['dock_folders', 'Apps', appsEnabled(), 'home'], ['cooling', 'Cooling', coolingEnabled()],
-          ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-          ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-          ['customization', 'Customization', customizationEnabled()], ['capture', 'Capture', captureEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-        ].map(([id, label, enabled, rail = id]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}])));
-        group('Icons and Order', () => {
+        // In the rail's order; the lock at the title's right puts them in a new one (as the rail's own does).
+        const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
+          diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
+          controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
+        group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
+          const [id, label, enabled] = modules[rail];
+          return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+        }), layoutUnlocked, order => request('set_module_order', {order})),
+        arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
+        group('Icons', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
-          if (!window.FrameWorkDesktop && !appsEnabled())
-            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -949,11 +1109,8 @@
           switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
             {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
           const ignored = dock().ignored_apps || [];
-          const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
-          toggle.setAttribute('aria-label', 'Ignored Apps');
-          toggle.setAttribute('aria-expanded', String(ignoredOpen));
-          append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
-          setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
+          const row = setting(`Ignored Apps (${ignored.length})`, null, 'Apps left out of Add.');
+          settingDisclosure(row, 'Ignored Apps', ignoredOpen, () => { ignoredOpen = !ignoredOpen; render(); });
           if (ignoredOpen) {
             const body = block();
             if (!ignored.length) body.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
@@ -970,7 +1127,7 @@
     }else if(tab==='visor'){
       renderVisorSettings();
     }else if(tab==='bracers'){
-      if(wristHost)wristSettings(panelHost);
+      if(typeof panelHost?.wrist==='function')wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();

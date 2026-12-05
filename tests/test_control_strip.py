@@ -95,7 +95,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
             await self.app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': module, 'enabled': False}})
         status = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
         self.assertEqual(set(status), {'battery', 'radios', 'tray', 'stream_links', 'stream', 'wifi_signal', 'audio',
-                                       'microphone', 'notifications', 'clock', 'items'},
+                                       'microphone', 'notifications', 'clock', 'items', 'pc_stuck'},
                          'controls for turned-off modules are not shown')
 
     async def test_items_can_be_switched_off_one_by_one(self):
@@ -111,6 +111,19 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         for bad in ({'item': 'launcher', 'enabled': False}, {'item': 'audio', 'enabled': 'no'}):
             with self.assertRaisesRegex(ValueError, 'Invalid Command Bar item'):
                 await self.app.rpc('main', {'action': 'set_strip_item', 'arg': bad})
+
+    async def test_cards_and_buttons_keep_their_order(self):
+        from framework.config import validate
+        state = await self.app.rpc('main', {'action': 'set_strip_order', 'arg': {'kind': 'cards', 'order': ['battery', 'clock']}})
+        state = await self.app.rpc('main', {'action': 'set_strip_order',
+                                            'arg': {'kind': 'buttons', 'order': ['notifications', 'wifi', 'record']}})
+        strip = state['config']['modules']['control_strip']
+        self.assertEqual((strip['card_order'], strip['button_order']), (['battery', 'clock'], ['notifications', 'wifi', 'record']))
+        validate(self.app.store.state)
+        for bad in ({'kind': 'cards', 'order': ['clock', 'clock']}, {'kind': 'cards', 'order': ['wifi']},
+                    {'kind': 'buttons', 'order': 'wifi'}, {'kind': 'tabs', 'order': []}):
+            with self.assertRaises(ValueError, msg=bad):
+                await self.app.rpc('main', {'action': 'set_strip_order', 'arg': bad})
 
     async def test_stop_streaming_needs_confirmation_and_presses_steams_button(self):
         from unittest.mock import patch
@@ -254,17 +267,9 @@ class RadioScriptTests(unittest.TestCase):
 const calls = [];
 const network = {m_bWifiEnabled: true, SetWifiEnabled() {}};
 const system = {AirplaneModeEnabled: {Value: false}, SetAirplaneMode() {}};
-const modules = {
-  1: {src: 'SetWifiEnabled(Re){SteamClient.System.Network.SetWifiEnabled(Re)}', exports: {OQ: {Get: () => network}}},
-  2: {src: 'get AirplaneModeEnabled(){return 1}', exports: {mG: {Get: () => system}}},
-  3: {src: 'nothing', exports: {}}};
-const req = id => modules[id].exports;
-req.m = Object.fromEntries(Object.entries(modules).map(([id, m]) => [id, {toString: () => m.src}]));
-const window = {webpackChunksteamui: {push([, , init]) { init(req); }}};
+const window = {__fwSteam: {network, system}};
 const SteamClient = {System: {SetAirplaneMode: v => calls.push(['airplane', v]),
   Network: {SetWifiEnabled: v => calls.push(['wifi', v])}}};
-Function.prototype.toString = new Proxy(Function.prototype.toString, {apply(target, self, args) {
-  return self && typeof self === 'object' ? self.toString() : Reflect.apply(target, self, args); }});
 const out = [eval(%s), eval(%s), eval(%s)];
 console.log(JSON.stringify({out, calls}));
 """ % (json.dumps(radios.STATE), json.dumps(radios.SET % ('false', '"wifi"')), json.dumps(radios.SET % ('true', '"airplane"')))

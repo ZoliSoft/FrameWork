@@ -247,3 +247,40 @@ class PerformanceRpcTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.store.state['modules']['cooling']['performance'], 'battery_saver')
             await app.rpc('main', {'action': 'set_module_enabled', 'arg': {'module_id': 'cooling', 'enabled': False}})
             self.assertEqual(app.store.state['modules']['cooling']['performance'], 'stock')
+
+
+class ControllerInstallTests(unittest.TestCase):
+    """The Cooling controller installs with FrameWork and goes with it (user request, v1.1.3-beta.4)."""
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def test_the_installed_controller_is_current_only_with_this_releases_code(self):
+        from framework.cooling import CONTROLLER_FILES, controller_current
+        with tempfile.TemporaryDirectory() as folder:
+            installed = Path(folder)
+            self.assertFalse(controller_current(self.ROOT, installed))
+            for source, copy in CONTROLLER_FILES:
+                (installed / copy).write_bytes((self.ROOT / source).read_bytes())
+            self.assertTrue(controller_current(self.ROOT, installed))
+            (installed / 'cooling.py').write_text('# an older release\n')
+            self.assertFalse(controller_current(self.ROOT, installed))
+
+    def test_install_checks_the_same_files_and_never_lets_cooling_undo_the_install(self):
+        from framework.cooling import CONTROLLER_FILES
+        script = (self.ROOT / 'install.sh').read_text()
+        for source, copy in CONTROLLER_FILES:
+            self.assertIn(f'{source}:{copy}', script)
+        committed = script.index('COMMITTED=true\n# FrameWork itself is installed')
+        self.assertGreater(script.index('cooling_install()'), committed)
+        self.assertIn("sudo -S -p ''", script)
+        self.assertIn("SUDO_PASSWORD=''\nif [[ \"$CLEAN_INSTALL\"", script, 'forgotten once used')
+        root = (self.ROOT / 'tools/install-cooling-root.sh').read_text()
+        self.assertNotIn('save a setting first', root, 'a fresh install has no saved settings yet')
+        self.assertIn('--uninstall', root)
+
+    def test_uninstall_puts_stock_fan_control_back_before_removing_anything(self):
+        script = (self.ROOT / 'uninstall.sh').read_text()
+        restore = script.index('systemctl restart deckard-fan-control.service')
+        self.assertLess(restore, script.index('systemctl --user disable --now framework.service'))
+        self.assertLess(restore, script.index('rm -rf -- "$ROOT"'))
+        self.assertLess(script.index("rm -f -- '$COOLING_DROPIN'"), restore)
+        self.assertGreater(script.index("rm -rf -- '$COOLING_CODE'"), restore)

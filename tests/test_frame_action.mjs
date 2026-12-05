@@ -27,23 +27,18 @@ test('prefers the tab icon overlay match', () => {
   assert.equal(focused, 'icon');
 });
 
-test('selects the tab through Steam\'s SteamVR bridge like the taskbar does', async () => {
+test('selects the tab through Steam\'s SteamVR bridge like the taskbar does, once it has been found', async () => {
   const clicked = [];
   let focused = false;
   const bridge = {SteamVR: {DashboardTabClicked: arg => { clicked.push(arg); return Promise.resolve(); }}};
   const window = {
     vrFrameStore: {frames: [{tab: {tab_id: 17}, steamUIVROverlayKeysInPages: {0: 'gamescope.b'},
       FocusMainPanel() { focused = true; }}]},
-    webpackChunksteamui: {push([, , init]) {
-      const req = id => ({2: {x: 1, p: bridge}})[id];
-      req.m = {1() { return 'other'; }, 2() { return 'm_SteamVR_ClientMethods'; }};
-      init(req);
-    }},
+    __fwSteam: {vr: bridge.SteamVR},
   };
   const run = () => new Function('window', 'return ' + script.replace('%s', '"gamescope.b"').replace('%s', 'false'))(window);
   assert.equal(run(), 'ok');
   assert.deepEqual(clicked, [{tab_id: 17}]);
-  assert.equal(window.__fwSteamVR, bridge.SteamVR, 'bridge cached for later calls');
   assert.equal(run(), 'ok');
   assert.equal(clicked.length, 2);
   await Promise.resolve();
@@ -53,7 +48,7 @@ test('selects the tab through Steam\'s SteamVR bridge like the taskbar does', as
 test('falls back to FocusMainPanel when the tab click is rejected', async () => {
   let focused = false;
   const window = {
-    __fwSteamVR: {DashboardTabClicked: () => Promise.reject(new Error('no'))},
+    __fwSteam: {vr: {DashboardTabClicked: () => Promise.reject(new Error('no'))}},
     vrFrameStore: {frames: [{tab: {tab_id: 3}, steamUIVROverlayKeysInPages: {0: 'g'}, FocusMainPanel() { focused = true; }}]},
   };
   new Function('window', 'return ' + script.replace('%s', '"g"').replace('%s', 'false'))(window);

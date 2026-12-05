@@ -154,7 +154,10 @@ static void arrange() {
   tap(-0.37f,8600);assert(confirmation.takeHideRequest() && !confirmation.takeRemoveRequest() && !confirmation.removeArmed(8620));
   tap(-0.25f,8900);assert(confirmation.removeArmed(8920));
   tap(-0.25f,13000);assert(!confirmation.takeRemoveRequest() && confirmation.removeArmed(13020));
-  confirmation.cancel();assert(!confirmation.removeArmed(13020));hit=true;
+  confirmation.cancel();assert(!confirmation.removeArmed(13020));
+  // The opacity button, beside the eye: a one-shot press, never a move.
+  tap(-monitor_controls::opacityOffset,13400);assert(confirmation.takeOpacityRequest() && !confirmation.takeHideRequest() && !confirmation.dragging());
+  hit=true;
   // SteamVR's overlay scroll stream also pushes/pulls when a streamed
   // controller does not expose a legacy joystick axis.
   layout=screens::Layout{};hands[2]={{{1,0,0,0.3f},{0,1,0,1.4f},{0,0,1,0}}};

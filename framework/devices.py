@@ -5,13 +5,16 @@ they reach Steam over the headset's link, and Steam Input lists them, so they co
 Steam Input's controller list instead): its BluetoothManager service lists, pairs, connects and
 forgets devices and answers pairing prompts, and its store counts discovery requests so a
 scan started here never stops one Steam's own page started. FrameWork finds those objects in
-Steam's loaded UI modules by what they do, not by build-specific module ids, and talks to
+Steam's UI by what they do, not by build-specific names (see steam_modules), and talks to
 them through the SharedJSContext page like the program launcher does.
 """
 import asyncio
 import json
 import re
 import time
+from functools import partial
+
+from . import steam_modules
 
 ACTIONS = ('pair', 'cancel_pair', 'connect', 'disconnect', 'forget')
 METHODS = {'pair': 'Pair', 'cancel_pair': 'CancelPair', 'connect': 'Connect',
@@ -38,39 +41,13 @@ TRACKED_CACHE = 5          # seconds; the Devices page polls every 2 s
 MAC = re.compile(r'^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$')
 MAX_DEVICES = 40
 MAX_CONTROLLERS = 8
+STEAM = ('bluetooth', 'btStore', 'input', 'setSetting')
 SCAN_SECONDS = 60
 
-LOCATE = r"""
-  const bt = window.__fwDevices || (() => {
-    let req = null;
-    try { window.webpackChunksteamui.push([[Symbol('framework')], {}, r => { req = r; }]); } catch (e) {}
-    if (!req || !req.m) return null;
-    const found = {};
-    for (const id of Object.keys(req.m)) {
-      let src;
-      try { src = Function.prototype.toString.call(req.m[id]); } catch (e) { continue; }
-      const service = src.includes('BluetoothManager.GetState#1') && src.includes('RegisterForNotifyStateChanged');
-      const store = src.includes('RequestDiscovery(){');
-      const settings = src.includes('SteamClient.Settings.SetSetting(') && src.includes('clientSettings');
-      const input = src.includes('SteamInputManager.GetControllerList#1');
-      if (!service && !store && !settings && !input) continue;
-      let exports;
-      try { exports = req(id); } catch (e) { continue; }
-      for (const value of Object.values(exports || {})) {
-        try {
-          if (service && value && typeof value.GetState === 'function' && typeof value.Pair === 'function')
-            found.service = value;
-          if (store && value && typeof value.RequestDiscovery === 'function') found.store = value;
-          if (input && value && typeof value.GetControllerList === 'function' &&
-              typeof value.RegisterForNotifyControllerListChanged === 'function') found.input = value;
-          if (settings && typeof value === 'function' &&
-              Function.prototype.toString.call(value).includes('SteamClient.Settings.SetSetting('))
-            found.setSetting = value;
-        } catch (e) {}
-      }
-    }
-    return found.service || found.input ? (window.__fwDevices = found) : null;
-  })();
+# Steam's Bluetooth service, its discovery store, Steam Input's controller list and Steam's
+# client-settings writer, found once per Steam session (see steam_modules).
+LOCATE = steam_modules.guard(*STEAM) + """
+  const bt = {service: fwSteam.bluetooth, store: fwSteam.btStore, input: fwSteam.input, setSetting: fwSteam.setSetting};
 """
 
 STATE = """(async () => {
@@ -254,7 +231,8 @@ def clean_state(raw, tracked=()):
 
 class Devices:
     def __init__(self, evaluate, sources=(), clock=time.monotonic):
-        self._evaluate = evaluate  # async (expression) -> value, in Steam's SharedJSContext
+        # async (expression) -> value, in Steam's SharedJSContext; Steam's stores located first.
+        self._evaluate = partial(steam_modules.run, evaluate, names=STEAM)
         # [(name, blocking () -> clean tracked list)]: SteamVR on the Frame, then on the PC.
         self.sources = list(sources)
         self.clock = clock

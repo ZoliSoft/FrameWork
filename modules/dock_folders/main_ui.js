@@ -72,6 +72,21 @@
   /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
   #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
   #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
+  /* The cards' order (Settings → Bar → Buttons): the first on the left corner, the next on the right. */
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-left{left:22px;right:auto;transform-origin:0 100%}
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-right{right:22px;left:auto;transform-origin:100% 100%}
+  /* An arrangeable list unlocked (Modules, Command Bar Items): rows drag into a new order. */
+  #framework-main .fw-set-grid.fw-arranging .fw-set{cursor:grab;touch-action:none;border-radius:8px;
+    outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-3px}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-before{box-shadow:inset 3px 0 0 var(--fw-accent)}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-after{box-shadow:inset -3px 0 0 var(--fw-accent)}
+  #framework-main .fw-group-lock{margin-left:auto;align-self:center}
+  #framework-main .fw-group-lock .fw-symbol-button{width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
+  /* The octagon is the button: drawn to its edges, never past them into the group below. */
+  #framework-main .fw-group-lock .fw-symbol-button .fw-symbol{width:100%;height:100%}
+  #framework-main .fw-subhead{margin:10px 4px 4px;font-size:11.5px;font-weight:700;color:var(--fw-muted,#9fb1c6);
+    letter-spacing:.04em;text-transform:uppercase}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
@@ -176,7 +191,7 @@
   #framework-main .fw-cuff-command input{flex:1 1 12em;min-width:0}
   #framework-main .fw-cuff-notice:empty{display:none}
   #framework-main .fw-bracer-arms-row{border-bottom:0}
-  #framework-main .fw-bracer-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:10px;width:100%;margin-top:8px}
+  #framework-main .fw-bracer-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:10px;width:100%;margin-top:8px}
   #framework-main .fw-bracer-arm-tile{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border:1px solid var(--fw-border);
     border-radius:12px;background:var(--fw-surface)}
   #framework-main .fw-bracer-arm-tile.fw-selected{border:2px solid var(--fw-accent);padding:3px 11px 3px 3px;background:color-mix(in srgb,var(--fw-accent) 12%,var(--fw-surface))}
@@ -250,6 +265,7 @@
   #framework-main .fw-grid.fw-home-grid{margin:0 0 12px}
   #framework-main .fw-home-grid + .fw-home-divider{margin:0 0 10px}
   #framework-main .fw-head-title{flex:1;min-width:0}
+  #framework-main .fw-head.fw-head-tools{justify-content:flex-end}
   #framework-main .fw-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
   #framework-main button{background:var(--fw-control);color:var(--fw-text);border:1px solid var(--fw-border);
     padding:9px 13px;min-height:42px;border-radius:8px;font:inherit;cursor:pointer}
@@ -264,6 +280,7 @@
     height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
   #framework-main .fw-state .fw-symbol path:last-child,#framework-main .fw-state .fw-symbol circle{stroke:var(--fw-inactive)}
   #framework-main .fw-state.fw-on .fw-symbol path:last-child,#framework-main .fw-state.fw-on .fw-symbol circle{stroke:var(--fw-accent);filter:drop-shadow(0 0 4px var(--fw-accent))}
+  #framework-main .fw-primary-star.fw-on .fw-symbol path:last-child{fill:var(--fw-accent)}
   #framework-main .fw-symbol{width:var(--fw-action-icon);height:var(--fw-action-icon);display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
@@ -294,8 +311,7 @@
   #framework-main .fw-stepper-value{min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
   #framework-main .fw-charging{color:#8ee6a8}
   #framework-main .fw-haptic .fw-symbol{filter:hue-rotate(-40deg) saturate(1.3)}
-  #framework-main .fw-device-header{display:flex;align-items:center;gap:12px;margin-bottom:4px}
-  #framework-main .fw-device-header .fw-spacer,#framework-main .fw-row .fw-spacer{flex:1}
+  #framework-main .fw-row .fw-spacer{flex:1}
   #framework-main .fw-splash-preview{display:block;max-width:200px;max-height:200px;object-fit:contain;
     background:var(--fw-surface-raised);border:1px solid var(--fw-border);border-radius:8px;margin:8px auto}
   #framework-main .fw-switch-label{display:flex;align-items:center;gap:12px;font-weight:650;cursor:pointer}
@@ -349,7 +365,9 @@
     font-size:11px;overflow-wrap:anywhere;min-width:0}
   #framework-main button.fw-icon-option:disabled{opacity:.45}
   #framework-main .fw-folder-row{display:flex;align-items:center;gap:6px;margin:8px 0}
-  #framework-main button.fw-folder{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;font-weight:650}
+  #framework-main button.fw-folder,#framework-main .fw-quick-access-heading{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;font-weight:650}
+  #framework-main .fw-quick-access-heading{margin:0;padding:9px 13px;min-height:42px;box-sizing:border-box;
+    font-size:inherit;background:var(--fw-control);border:1px solid var(--fw-border);border-radius:8px}
   #framework-main .fw-folder-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-folder-count{flex:none;margin-left:auto;color:var(--fw-accent);font-variant-numeric:tabular-nums}
   #framework-main .fw-folder-row.fw-unlocked button.fw-folder{cursor:grab;touch-action:none;user-select:none}
@@ -566,7 +584,9 @@
   #framework-main .fw-cooling-value{display:block;color:var(--fw-text);font-size:25px;font-weight:700;line-height:1.2}
   #framework-main .fw-cooling-label{display:block;color:var(--fw-inactive);font-size:13px;margin-top:4px}
   #framework-main .fw-cooling-profile{margin:16px 0 8px}
-  #framework-main button.fw-cooling-profile-toggle{width:100%;text-align:left}
+  #framework-main .fw-cooling-profile-row{display:flex;align-items:center;gap:8px}
+  #framework-main button.fw-cooling-profile-toggle{flex:1;min-width:0;width:100%;text-align:left}
+  #framework-main .fw-cooling-live .fw-curve-preview{margin:9px 0}
   #framework-main .fw-curve-row{display:flex;align-items:center;gap:8px;margin:6px 0}
   #framework-main .fw-curve-temp{flex:1;min-width:0}
   #framework-main .fw-curve-pwm{min-width:42px;text-align:center;font-weight:700}
@@ -580,7 +600,7 @@
     border:0;border-radius:0;background:transparent;text-align:left;font-weight:700;font-size:18px}
   #framework-main button.fw-card-head:hover{background:var(--fw-control-hover)}
   #framework-main .fw-card-title{flex:1;min-width:0}
-  #framework-main .fw-card-head .fw-symbol{width:22px;height:22px;flex:0 0 22px}
+  #framework-main .fw-card-head .fw-chevron{color:var(--fw-accent)}
   #framework-main .fw-card-body{padding:8px 12px 10px;border-top:1px solid var(--fw-border)}
   #framework-main .fw-card-body .fw-label{margin:6px 0 5px}
   #framework-main .fw-card-body .fw-movie-picker{margin:6px 0}
@@ -711,6 +731,11 @@
   #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-label.fw-set-iconic{display:flex;align-items:center;gap:8px;min-width:0}
+  #framework-main .fw-module-dot{box-sizing:border-box;width:10px;height:10px;flex:none;border-radius:50%;
+    border:1px solid var(--fw-inactive)}
+  #framework-main .fw-module-dot.fw-on{border-color:var(--fw-accent);background:var(--fw-accent);box-shadow:0 0 8px var(--fw-accent)}
+  #framework-main .fw-module-toggle .fw-set-hint{margin-left:18px}
+  #framework-main .fw-module-toggle .fw-set-hint:empty{display:none}
   #framework-main .fw-set-iconic .fw-symbol{flex:none;width:22px;height:22px}
   #framework-main .fw-set-iconic .fw-set-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
@@ -751,7 +776,7 @@
   #framework-main .fw-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
     border:1px solid var(--fw-border);background:var(--fw-surface);font-size:13px;white-space:nowrap}
   #framework-main .fw-pill::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--fw-inactive)}
-  #framework-main .fw-pill.fw-good::before{background:#4fd18b}
+  #framework-main .fw-pill.fw-good::before{background:var(--fw-accent)}
   #framework-main .fw-pill.fw-warn::before{background:#ffb35c}
   #framework-main .fw-pill.fw-bad::before{background:#ff7d7a}
   #framework-main button.fw-swatch-button{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:4px 10px 4px 5px;font-size:14px}
@@ -771,6 +796,8 @@
   #framework-main .fw-arm-row .fw-compact{width:38px;min-width:38px;min-height:36px;padding:0}
   #framework-main .fw-size-choices{display:flex;gap:2px}
   #framework-main .fw-dropdown-row .fw-set-control{flex:0 1 62%;min-width:0}
+  #framework-main .fw-dropdown-row .fw-set-control>button:not(.fw-dropdown){flex:none}
+  #framework-main .fw-dropdown-row .fw-dropdown{min-width:0}
   #framework-main button.fw-dropdown{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 12px;font-size:15px;
     text-align:left}
   #framework-main button.fw-dropdown[aria-expanded="true"],#framework-main button.fw-picker-toggle[aria-expanded="true"]{
@@ -886,6 +913,8 @@
   }
   let addDestination = PANEL, addChoice = '', addName = '';
   let addMode = 'app', newFolderName = '', folderEditId = '', folderEditName = '', locationOpen = false;
+  // Command Bar Items' lock (its cards' and buttons' order); a row being dragged in an arrangeable list.
+  let barItemsUnlocked = false, arrangeDrag = null, arrangeClickBlock = 0;
   let layoutUnlocked = false, selected = null, edit = null, editName = '', appPickerOpen = false;
   let panelModuleDrag=null,panelModuleClickAfter=0;
   let exitConfirm = false, wristResetConfirm = false, removeFolderId = '', ignoredOpen = false, handleRailOpen = false;
@@ -894,6 +923,7 @@
   // panel's page is kept for coming back. `bracerPoll`: its live state is asked for meanwhile.
   let panelPage = 'home', bracerPoll = 0, bracerBusy = '';
   let bracerSelection = window.FrameWorkBracer === 'secondary' ? 'secondary' : 'primary';
+  let bracerEntry = true;
   let bracerPreviewFace = null, bracerEditButton = '';
   let visorResetConfirm = false;  // Visor → Look: Reset pressed once, waiting for its confirming press
   let railDrag = null;  // a Bracer layout rail being dragged into a new place (renderCuffEditor)
@@ -945,19 +975,18 @@
   }
   // Custom icon chooser shared by Add and Edit; addIcon is the Add page's pending choice.
   let iconPicker = {open:false, source:'system', query:'', results:null, loading:false}, addIcon = null;
-  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null;
+  let coolingStatus = null, coolingLoading = false, coolingLiveElement = null, coolingDetailElement = null;
   let diagnosticsStatus = null, diagnosticsLoading = false, diagnosticsElement = null, diagnosticsTimeElement = null, healthExpanded = false;
   let incidentsExpanded = false, incidentShown = null, incidentDeleteArmed = false, incidentExported = '';
   let tweaksStatus = null, tweaksLoading = false, repairConfirm = false, stopGameConfirm = '';
   let controlsStatus = null, controlsLoading = false, controlsOpen = '', controlsConfirm = '', controlsNotice = '';
   let devicesStatus = null, devicesLoading = false, forgetConfirm = null, deviceWorking = null;
-  let customizationStatus = null, customizationLoading = false, themePreview = '', themeDraft = null;
+  let customizationStatus = null, customizationLoading = false, applyingTheme = '', themeDraft = null;
   let themeModalOpen = false, themeModalScroll = 0, themeColorKey = '', themeDeleteConfirm = '', themeResetConfirm = '';
   let keyboardColorKey = '';  // the keyboard colour whose picker is open
-  let movieFolderDraft = '', movieModalOpen = false, movieModalScroll = 0, movieImportChoice = '';
   // Splash screen: `splashPick` holds a choice not saved yet for each slot (null: as installed).
   let splashStatus = null, splashBusy = false, splashPick = {logo:null, background:null};
-  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false, splashImport = {busy:false, note:''};
+  let splashOpen = '', splashPreview = false, splashRemoveConfirm = false;
   let movieChoice = 'default', movieDropdownOpen = false, moviePreviewId = '';
   let movieRemoveConfirm = '', previewVideo = null, movieBusy = '';
   // A slider drag must not be cut short by a background state push rebuilding the panel.
@@ -974,7 +1003,8 @@
   let stripArmed = '', stripArmTimer = 0;
   let coolingDraft = null, coolingDirty = false, coolingPickerOpen = false;
   // The curve being edited: `coolingDraftKey` names whose it is (a saved profile's id, 'new', or 'custom').
-  let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingDeleteConfirm = false;
+  let coolingDraftKey = '', coolingName = '', coolingNew = false, coolingEdit = false, coolingDeleteConfirm = false;
+  let coolingGraphElement = null;  // the fan curve's picture under Cooling's status
   let content = null, dragHint = null, pickerListElement = null, renderedPage = '';
   let audioContext = null, audioIdleTimer = 0, frameOffline = false;
   // Background replies (polls and state pushes) re-render at most once per frame, and not at
@@ -1005,7 +1035,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && (page === 'tweaks' || page === 'manage')) refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && page === 'manage') refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The recording's running time on the Capture page (the state only changes when it starts or stops).
   const recordingClock = setInterval(() => {
@@ -1169,6 +1199,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      clock:'M32 14a18 18 0 1 1 0 36a18 18 0 1 1 0-36 M32 22v10l7 5',
+      battery_card:'M17 24h27v16H17z M44 29h4v6h-4 M21 28h11v8H21z',
       // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
       dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
@@ -1314,6 +1346,14 @@
   function saveButton(label, click, disabled = false) {
     const btn = iconAction('save', label, click, 'fw-icon-save'); btn.disabled = !!disabled; return btn;
   }
+  function primaryStar(primary, name, kind, choose, disabled = false) {
+    const label = primary ? name + ' is the primary ' + kind : 'Make ' + name + ' the primary ' + kind;
+    const star = iconAction('star', label, () => { if (!primary) choose(); },
+      'fw-state fw-primary-star' + (primary ? ' fw-on' : ''));
+    star.setAttribute('aria-pressed', String(primary));
+    star.disabled = !!disabled;
+    return star;
+  }
   function eyeButton(label, click, disabled = false) {
     const btn = iconAction('eye', label, click, 'fw-icon-eye'); btn.disabled = !!disabled; return btn;
   }
@@ -1374,7 +1414,7 @@
     }, 'fw-card-head', false, 'tab');
     head.setAttribute('aria-expanded', String(open));
     head.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title);
-    append(head, node('span', title, 'fw-card-title'), glyph(open ? 'chevron_up' : 'chevron_down'));
+    append(head, chevron(open, 'fw-chevron-side'), node('span', title, 'fw-card-title'));
     box.appendChild(head);
     if (open) {
       const body = node('div', null, 'fw-card-body'), outer = content;
@@ -1404,11 +1444,12 @@
   try { Object.assign(pageTabs, JSON.parse(localStorage.getItem('framework-tabs') || '{}')); }
   catch (_) { /* storage is optional */ }
   function showTab(pageId, id) {
+    if ((pageId === 'manage' || pageId === 'systems') && pageTabs[pageId] !== id) bracerEntry = true;
     pageTabs[pageId] = id;
     try { localStorage.setItem('framework-tabs', JSON.stringify(pageTabs)); } catch (_) {}
   }
   // The tab bar across the top of a page: `tabs` is [[id, label, attention]]. Returns the tab shown.
-  function subnav(pageId, label, tabs) {
+  function subnav(pageId, label, tabs, onChange) {
     const current = tabs.some(([id]) => id === pageTabs[pageId]) ? pageTabs[pageId] : tabs[0][0];
     // Six or more tabs: smaller text, each tab as wide as its name, so the names still fit.
     const bar = node('div', null, 'fw-subnav' + (tabs.length > 5 ? ' fw-subnav-dense' : ''));
@@ -1416,7 +1457,7 @@
     for (const [id, text, attention] of tabs) {
       const tab = action(text, () => {
         if (id === current) return;
-        showTab(pageId, id); renderedPage = ''; error = ''; render();
+        showTab(pageId, id); renderedPage = ''; error = ''; render(); onChange?.();
       }, attention ? 'fw-attention' : '', false, 'tab');
       tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(id === current));
       tab.dataset.fwTab = pageId + ':' + id;
@@ -1431,7 +1472,9 @@
     const box = node('section', null, 'fw-group'); box.dataset.fwGroup = title;
     if (title) {
       const head = append(node('div', null, 'fw-group-title'), node('span', title));
-      if (aside) head.appendChild(node('span', aside, 'fw-group-aside'));
+      // `aside`: a short note, or a control (an arrangeable list's lock) at the title's right.
+      if (aside) head.appendChild(typeof aside === 'string' ? node('span', aside, 'fw-group-aside') :
+        append(node('span', null, 'fw-group-lock'), aside));
       box.appendChild(head);
     }
     const body = node('div', null, 'fw-group-body' + (locked ? ' fw-locked' : '')), outer = content;
@@ -1441,14 +1484,14 @@
     if (body.children.length) content.appendChild(box);
     return box;
   }
-  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Tweaks, and Settings →
+  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Modules, and Settings →
   // FrameWork) and the Bracers' and Visor's VR Previews: the tab names the page, so it starts with
   // its first card: no module title, and in Systems the first group's title (which only repeated
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
+    return !['add', 'edit', 'folder_edit'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);
@@ -1467,31 +1510,52 @@
     const name = node('span', options.icon ? null : label, 'fw-set-label' + (options.icon ? ' fw-set-iconic' : ''));
     if (options.icon) append(name, glyph(options.icon), node('span', label, 'fw-set-name'));
     const text = append(node('span', null, 'fw-set-text'), name);
-    if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
+    if (hint) text.appendChild(typeof hint === 'string' ? node('span', hint, 'fw-set-hint') : hint);
     if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
     row.appendChild(text);
     if (list.length) row.appendChild(append(node('span', null, 'fw-set-control'), ...list));
     if (options.group) { row.setAttribute('role', 'group'); row.setAttribute('aria-label', options.group); }
     return content.appendChild(row);
   }
+  function settingDisclosure(row, label, open, toggle) {
+    const text = row.children[0];
+    const button = action(null, toggle, 'fw-fold' + (open ? ' fw-open' : ''));
+    button.appendChild(chevron(open, 'fw-chevron-side'));
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(open));
+    text.classList.add('fw-fold-text');
+    text.addEventListener('click', toggle);
+    row.insertBefore(button, text);
+  }
   // A setting that is on or off: the usual slider switch at the row's right.
   const switchChanges = new Map();
-  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = ''} = {}) {
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = '', indicator = false} = {}) {
     const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
     const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
     const status = node('span', '', 'fw-switch-progress');
+    const dot = indicator ? node('span', null, 'fw-module-dot') : null;
+    dot?.setAttribute('aria-hidden', 'true');
     status.setAttribute('role', 'status');
     const paint = change => {
-      const busy = change?.pending === true;
+      // Settling: the change went through but this drawing still has the old setting (its new
+      // state is on its way): keep showing the new place, so the switch never flicks back.
+      if (change?.settling && !!checked === change.enabled) {
+        clearTimeout(change.timer);
+        switchChanges.delete(key);
+        change = null;
+      }
+      const busy = change?.pending === true || change?.settling === true;
       toggle.checked = busy ? change.enabled : !!checked;
-      toggle.disabled = busy || disabled;
+      dot?.classList.toggle('fw-on', toggle.checked);
+      toggle.disabled = change?.pending === true || disabled;
       toggle.setAttribute('aria-checked', String(toggle.checked));
       toggle.setAttribute('aria-busy', String(busy));
       toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
-      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+      status.textContent = !change?.feedback ? '' : change.pending ? (change.enabled ? 'Enabling…' : 'Disabling…') :
         toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
     };
+    paint.checked = !!checked;
     Object.assign(toggle.dataset, data);
     const current = switchChanges.get(key);
     if (current) current.paint = paint;
@@ -1504,6 +1568,7 @@
       const change = {enabled, pending:true, feedback:false, paint, timer:null};
       switchChanges.set(key, change);
       paint(change);
+      let failed = false;
       try {
         const result = apply(enabled);
         if (result && typeof result.then === 'function') {
@@ -1511,11 +1576,13 @@
             change.feedback = true;
             change.paint(change);
           }, 400);
-          await result;
+          // request() answers a refusal with null and its error on the page, rather than throwing.
+          if (await result === null && error) failed = true;
         } else if (change.paint === paint) {
           checked = enabled;
         }
       } catch (err) {
+        failed = true;
         if (!stopped) setError(err);
       } finally {
         clearTimeout(change.timer);
@@ -1525,14 +1592,26 @@
             switchChanges.delete(key);
             change.paint(null);
           };
-          if (change.feedback) {
+          if (!failed && change.paint.checked !== enabled) {
+            // Through, but the page hasn't drawn the new setting yet: hold the new place until it
+            // does (paint lets go then), or for 3 s at most, then show whatever the Frame says.
+            change.settling = true;
+            change.paint(change);
+            change.timer = setTimeout(() => { if (switchChanges.get(key) === change) clear(); }, 3000);
+          } else if (change.feedback) {
             change.paint(change);
             change.timer = setTimeout(clear, 650);
           } else clear();
         }
       }
     });
-    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row', icon});
+    const row = setting(label, [status, toggle], hint, {label:true, locked,
+      cls:dot ? 'fw-switch-row fw-module-toggle' : 'fw-switch-row', icon});
+    if (dot) {
+      const title = row.children[0].children[0];
+      title.classList.add('fw-set-iconic');
+      title.replaceChildren(dot, node('span', label));
+    }
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].
@@ -1613,23 +1692,28 @@
   function appsEnabled() { return snapshot?.config?.modules?.dock_folders?.enabled !== false; }
   function coolingEnabled() { return snapshot?.config?.modules?.cooling?.enabled !== false; }
   function diagnosticsEnabled() { return snapshot?.config?.modules?.diagnostics?.enabled !== false; }
-  function tweaksEnabled() { return snapshot?.config?.modules?.tweaks?.enabled !== false; }
   function devicesEnabled() { return snapshot?.config?.modules?.devices?.enabled !== false; }
   // Off until turned on (it takes the aux button from SteamVR).
   function controlsEnabled() { return snapshot?.config?.modules?.controls?.enabled === true; }
   function screensEnabled(){return snapshot?.config?.modules?.screens?.enabled!==false;}
   function customizationEnabled() { return snapshot?.config?.modules?.customization?.enabled !== false; }
   function captureEnabled() { return snapshot?.config?.modules?.capture?.enabled !== false; }
+  // Capture's two parts, each with its own switch and tab (framework/recorder.py capture_parts).
+  function captureParts() {
+    const capture = snapshot?.config?.modules?.capture || {}, on = capture.enabled !== false;
+    return {record:on && capture.record !== false, screenshots:on && capture.screenshots !== false};
+  }
+  function recordingEnabled() { return captureParts().record; }
   function stripEnabled() { return snapshot?.config?.modules?.control_strip?.enabled !== false; }
-  function pcStuck() { return tweaksEnabled() && !!snapshot?.pc_desktop?.stuck; }
+  function pcStuck() { return !!snapshot?.pc_desktop?.stuck; }
   function firstPage() {
     return appsEnabled() ? 'home' : coolingEnabled() ? 'cooling' :
       diagnosticsEnabled() ? 'diagnostics' : devicesEnabled() ? 'devices' : controlsEnabled() ? 'controls' : screensEnabled() ? 'screens' :
-      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : tweaksEnabled() ? 'tweaks' : 'manage';
+      customizationEnabled() ? 'customization' : captureEnabled() ? 'capture' : 'manage';
   }
   function currentTheme() { return snapshot?.config?.modules?.customization?.theme || 'classic'; }
   function applyTheme() {
-    const id = customizationEnabled() ? themePreview || currentTheme() : 'classic';
+    const id = customizationEnabled() ? applyingTheme || currentTheme() : 'classic';
     const colors = themeDraft?.colors || snapshot?.themes?.find(theme => theme.id === id)?.colors || {};
     if (window.FrameWorkDesktop) {
       // A darker backdrop than the cards, as the world is behind the headset's cards.
@@ -1687,9 +1771,11 @@
     appearanceLoading = true;
     const reply = await call('appearance_status');
     appearanceLoading = false;
+    const previous = appearance;
     appearance = reply.ok ? reply.value : {values:null, reason:reply.error || 'SteamVR settings are unavailable'};
     // (Customization shows these, and Monitors its passthrough switch.)
-    if (visible && (page === 'customization' || page === 'screens') && replyChanged('appearance', appearance)) renderSoon();
+    if (visible && (page === 'screens' || page === 'customization' && pageTabs.customization === 'room') &&
+        JSON.stringify(previous) !== JSON.stringify(appearance)) renderSoon();
   }
   async function setAppearance(changes) {
     const reply = await call('set_appearance', {changes});
@@ -1829,15 +1915,23 @@
     });
   }
   // ── ui/06-refresh.js ──
+  function startupShown() { return visible && page === 'customization' && customizationEnabled() && pageTabs.customization === 'startup'; }
+  function keyboardShown() {
+    return visible && page === 'customization' && (!customizationEnabled() || pageTabs.customization === 'keyboard');
+  }
   async function refreshCustomization() {
-    if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
-    refreshAppearance(); refreshSplash();
+    if (keyboardShown()) { refreshControls(); return; }
+    if (!visible || page !== 'customization' || !customizationEnabled()) return;
+    if (pageTabs.customization === 'room') refreshAppearance();
+    if (!startupShown() || customizationLoading) return;
+    refreshSplash();
     customizationLoading = true;
+    const previous = customizationStatus, choice = movieChoice;
     const reply = await call('customization_status');
     customizationLoading = false;
-    if (!visible || page !== 'customization') return;
+    if (!startupShown() || customizationStatus !== previous) return;
     customizationStatus = reply.ok ? reply.value : {error:reply.error || 'Customization unavailable'};
-    if (reply.ok) {
+    if (reply.ok && movieChoice === choice) {
       const selection = customizationStatus.selection || {};
       movieChoice = customizationStatus.movies?.find(m => selection.id !== '0' ? m.item_id === selection.id :
         m.source !== 'Owned' && m.steam_url === selection.path)?.id || 'default';
@@ -1845,7 +1939,9 @@
     renderSoon();
   }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
-  function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
+  // The fan has 69 steps (30-98) for 31-100%: rounded up, every percentage shows but 51% (75% and
+  // 80% among them), as framework/cooling.py fan_percent.
+  function fanPercent(pwm, maximum = 98) { return Math.ceil(pwm * 100 / maximum - 1e-9) + '%'; }
   async function refreshCooling() {
     if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
     coolingLoading = true;
@@ -1854,8 +1950,10 @@
     if (!visible || page !== 'cooling') return;
     coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     if (!replyChanged('cooling', coolingStatus) && (coolingLiveElement?.isConnected || coolingStatus.error)) return;
-    if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
-    else renderSoon();
+    if (coolingLiveElement && !coolingStatus.error) {
+      if (coolingDetailElement) coolingDetailElement.textContent = coolingSummary(coolingStatus).message;
+      coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
+    } else renderSoon();
   }
   async function refreshDiagnostics() {
     if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
@@ -1865,21 +1963,25 @@
     if (!visible || page !== 'diagnostics') return;
     diagnosticsStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     updateDiagnosticsTime();
-    if (diagnosticsElement) diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    if (diagnosticsElement) updateDiagnosticCards();
     else render();
   }
   function updateDiagnosticsTime() {
     if (diagnosticsTimeElement) diagnosticsTimeElement.textContent = diagnosticsStatus?.sampled_at ?
       `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
   }
+  function generalSettingsShown() {
+    return visible && !moduleClosed && page === 'manage' && !desktopPanelSetup &&
+      (desktopControls || (pageTabs.manage || 'general') === 'general');
+  }
   async function refreshTweaks() {
-    if (tweaksLoading || !visible || !['tweaks','manage'].includes(page) || (page==='tweaks' && !tweaksEnabled())) return;
+    if (tweaksLoading || !generalSettingsShown()) return;
     tweaksLoading = true;
-    let reply = await call(page==='manage'?'settings_status':'tweaks_status');
-    if(!reply.ok && page==='manage' && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
+    let reply = await call('settings_status');
+    if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!visible || !['tweaks','manage'].includes(page)) return;
-    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    if (!generalSettingsShown()) return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
@@ -1934,23 +2036,23 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks') refreshTweaks();
+    if (page === 'manage') refreshTweaks();
   }
-  function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
-    desktopPanelSetup = false;
+  function openPage(target, setup = false) {
+    if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage','accessibility'].includes(target)) return;
+    desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') refreshControls();  // the screenshot settings
+    if (target === 'capture') refreshControls();  // screenshots
   }
   // ── ui/07-command-bar.js ──
   function chip(kind, label, click, pressed, busyName, title) {
@@ -2098,6 +2200,21 @@
   }
   // Command Bar items can be switched off one by one in Settings.
   function stripItem(name) { return snapshot?.config?.modules?.control_strip?.items?.[name] !== false; }
+  // The Command Bar's cards (the tabs on its top edge) and buttons, each in the user's order
+  // (control_strip card_order, button_order), with any the saved order lacks in their default places.
+  const STRIP_CARDS = ['clock', 'battery'];
+  const STRIP_BUTTONS = ['wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications'];
+  function stripOrder(kind) {
+    const known = kind === 'cards' ? STRIP_CARDS : STRIP_BUTTONS;
+    const saved = snapshot?.config?.modules?.control_strip?.[kind === 'cards' ? 'card_order' : 'button_order'];
+    const order = (Array.isArray(saved) ? saved : []).filter((id, n, all) => known.includes(id) && all.indexOf(id) === n);
+    known.forEach((id, n) => {
+      if (order.includes(id)) return;
+      const before = known.slice(0, n).filter(other => order.includes(other));
+      order.splice(before.length ? order.indexOf(before[before.length - 1]) + 1 : 0, 0, id);
+    });
+    return order;
+  }
   // Wi-Fi arcs lit by signal strength: 0 (dot only) to 3 (all arcs); null lights everything.
   function wifiLevel(dbm) { return dbm == null ? null : dbm >= -55 ? 3 : dbm >= -67 ? 2 : dbm >= -78 ? 1 : 0; }
   function wifiGlyph(level) { return glyph('wifi', {level}); }
@@ -2294,22 +2411,39 @@
       wrist:change=>base({...change,bracer:'secondary'})};
     return host;
   }
-  function selectBracer(which,notify=true) {
-    if(!['primary','secondary'].includes(which) || which===bracerSelection)return;
+  function setBracerSelection(which) {
+    if(!['primary','secondary'].includes(which) || which===bracerSelection)return false;
     bracerSelection=which;dropBracerStage();bracerContent=null;bracerLiveKey='';bracerModule='';bracerTarget=null;
     bracerEditButton='';bracerSlotOpen=null;bracerCommandForm=false;bracerPreviewFace=null;wristResetConfirm=false;handleRailOpen=false;
+    return true;
+  }
+  function selectBracer(which,notify=true) {
+    if(!setBracerSelection(which))return;
     if(notify)window.frameworkSelectBracer?.(which);
     render();
   }
-  // The two Bracers by arm (the primary and secondary are always on different arms): which are
-  // on, and which one the settings below are for. Each arm's tile is pressed to edit that
-  // Bracer; its switch turns it on or off.
+  function bracersByHand(pair) {
+    const first = ['primary', pair?.wristSettings], second = ['secondary', pair?.secondaryWristSettings];
+    return first[1]?.hand === 'right' ? {left:second, right:first} : {left:first, right:second};
+  }
+  function primaryBracerHand(pair) {
+    return dock().primary_bracer || (pair?.wristSettings?.hand === 'right' ? 'right' : 'left');
+  }
+  function selectInitialBracer(pair) {
+    if (!bracerEntry || !pair?.wristSettings) return;
+    bracerEntry = false;
+    const {left, right} = bracersByHand(pair);
+    const enabled = ([, wrist]) => !!wrist && wrist.on !== false;
+    const [which] = !enabled(left) && enabled(right) ? right : left;
+    setBracerSelection(which);
+    if (desktopControls) window.frameworkSelectBracer?.(which);
+  }
+  // The arm tile opens its editor, the star sets the mirror source, and the switch enables it.
   function bracerArms() {
-    const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
-    const leftIs=primary?.hand==='right'?'secondary':'primary';
+    const pair=panelControls(false), arms=bracersByHand(pair), primary=primaryBracerHand(pair);
     const tiles=node('div',null,'fw-bracer-arms');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Enable Bracers');
     for(const [hand,name] of [['left','Left'],['right','Right']]){
-      const which=hand==='left'?leftIs:leftIs==='primary'?'secondary':'primary',wrist=which==='primary'?primary:secondary;
+      const [which,wrist]=arms[hand];
       const on=!!wrist&&wrist.on!==false,editing=which===bracerSelection;
       const tile=node('div',null,'fw-bracer-arm-tile'+(editing?' fw-selected':'')+(on?'':' fw-off'));
       const pick=action(null,()=>selectBracer(which),'fw-bracer-arm-pick',!wrist);
@@ -2322,7 +2456,8 @@
         pair.wrist({on:toggle.checked,...(which==='secondary'?{bracer:'secondary'}:{})});
         if(toggle.checked&&!editing)selectBracer(which);
       });
-      tiles.appendChild(append(tile,pick,toggle));
+      const star=primaryStar(hand===primary,name+' Bracer','bracer',()=>request('set_primary_bracer',{hand}),!wrist);
+      tiles.appendChild(append(tile,pick,star,toggle));
     }
     setting('Enable Bracers',null,'',{stack:true,cls:'fw-bracer-arms-row'}).appendChild(tiles);
   }
@@ -2340,13 +2475,14 @@
     strip.setAttribute('role', 'toolbar'); strip.setAttribute('aria-label', 'Command Bar');
     // The clock's tab on the bar's top-left corner, mirroring the battery's on the right.
     clockElement = null;
+    let clockTab = null;
     if (stripItem('clock')) {
       const time = clockText();
       clockElement = node('span', time, 'fw-clock-time');
       const tab = append(node('span', null, 'fw-strip-tab fw-clock-tab'), clockElement);
       tab.setAttribute('role', 'img'); tab.setAttribute('aria-label', 'Time ' + time);
       tab.dataset.fwClockSize = clockSize();
-      strip.appendChild(tab);
+      strip.appendChild(tab); clockTab = tab;
     }
     // The bar leaves room above itself for its tallest tab; the native panel's move grip below it.
     const [clockFont, clockHeight] = CLOCK_SIZES[clockSize()];
@@ -2367,10 +2503,12 @@
     })() : null;
     const audio = stripItem('audio') && status.audio?.available ? status.audio : null;
     const hasAudio=stripItem('audio')&&(preview||audio||status.microphone?.available||status.audio_mirror?.available);
-    {
-      const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
-      const airplane = radios.airplane === true;
-      if ((preview || 'wifi' in radios) && stripItem('wifi')) {
+    // The buttons, left to right in the user's order (Settings → Bar → Buttons).
+    const radios = status.radios || {}, tray = status.tray || {}, bt = status.bluetooth;
+    const airplane = radios.airplane === true;
+    const buttons = {
+      wifi:() => {
+        if (!(preview || 'wifi' in radios)) return null;
         const level = radios.wifi ? wifiLevel(status.wifi_signal) : null;
         const strength = ['weak', 'fair', 'good', 'strong'][level] || '';
         const wifi = stripButton('wifi', preview ? 'Wi-Fi' : !radios.wifi ? 'Wi-Fi off' : strength ?
@@ -2378,40 +2516,48 @@
           () => stripAction('wifi', 'strip_action', {name:'wifi', enabled:!radios.wifi}),
           radios.wifi ? 'Tap again to turn off Wi-Fi. PC streaming over Wi-Fi stops.' : '');
         if (level != null) { wifi.replaceChildren(wifiGlyph(level)); wifi.dataset.fwSignal = String(level); }
-        strip.appendChild(wifi);
-      }
-      if ((preview ? devicesEnabled() : bt?.available) && stripItem('bluetooth')) strip.appendChild(stripButton('bluetooth',
+        return wifi;
+      },
+      bluetooth:() => (preview ? devicesEnabled() : bt?.available) ? stripButton('bluetooth',
         preview ? 'Bluetooth' : `Bluetooth ${bt.enabled ? 'on' : 'off'}${bt.connected ? `, ${bt.connected} connected` : ''}`, bt?.enabled,
-        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})));
-      if ((preview || 'airplane' in radios) && stripItem('airplane')) strip.appendChild(stripButton('airplane',
+        () => stripAction('bluetooth', 'set_bluetooth', {enabled:!bt.enabled})) : null,
+      airplane:() => (preview || 'airplane' in radios) ? stripButton('airplane',
         preview ? 'Airplane Mode' : airplane ? 'Airplane mode on' : 'Airplane mode off',
         airplane, () => stripAction('airplane', 'strip_action', {name:'airplane', enabled:!airplane}),
-        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.'));
-      if (hasAudio) {
+        airplane ? '' : 'Tap again to turn on airplane mode. Wi-Fi, Bluetooth and PC streaming stop.') : null,
+      audio:() => {
+        if (!hasAudio) return null;
         const speaker = stripButton(audio?.muted ? 'speaker_off' : 'speaker',
           preview?'Audio controls':audio?`Volume ${audio.volume}%${audio.muted ? ', muted' : ''}`:'Audio controls', stripCard === 'volume', () => { toggleCard('volume'); updateStrip(); });
         speaker.replaceChildren(speakerGlyph(audio||{volume:0,muted:false}));
         speaker.dataset.fwVolumeLevel = audio?.muted ? 'muted' : String(volumeLevel(audio?.volume||0));
-        strip.appendChild(speaker); speakerButton = speaker;
-      }
-      if ((preview || tray.room_view?.present) && stripItem('room_view')) strip.appendChild(stripButton('room_view',
+        speakerButton = speaker;
+        return speaker;
+      },
+      room_view:() => (preview || tray.room_view?.present) ? stripButton('room_view',
         preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
-        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon));
-      if ((preview || tray.playspace?.present) && stripItem('playspace')) strip.appendChild(stripButton('playspace', 'Playspace menu', undefined,
-        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon));
-    }
-    if (stripItem('streaming')) strip.appendChild(streamButton(status));
-    // Capture's record button: lit (a stop square) while recording.
-    if (captureEnabled() && stripItem('record')) {
-      const recording = !preview && !!captureState().recording;
-      const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
-        'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
-        () => stripAction('record', 'capture_toggle', {}));
-      if (recording) record.classList.add('fw-recording');
-      strip.appendChild(record);
+        () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon) : null,
+      playspace:() => (preview || tray.playspace?.present) ? stripButton('playspace', 'Playspace menu', undefined,
+        () => stripAction('playspace', 'strip_action', {name:'playspace'}), '', false, tray.playspace?.icon) : null,
+      streaming:() => streamButton(status),
+      // Capture's record button: lit (a stop square) while recording.
+      record:() => {
+        if (!recordingEnabled()) return null;
+        const recording = !preview && !!captureState().recording;
+        const record = stripButton(recording ? 'record_stop' : 'record', preview ? 'Record' : recording ?
+          'Stop recording (' + recordingTime() + ')' : 'Record what you see', recording,
+          () => stripAction('record', 'capture_toggle', {}));
+        if (recording) record.classList.add('fw-recording');
+        return record;
+      },
+      notifications:() => (preview || status.notifications) ? notesButton(status) : null,
+    };
+    for (const id of stripOrder('buttons')) {
+      const made = stripItem(id) && buttons[id]?.();
+      if (made) strip.appendChild(made);
     }
     if (!preview && status.pc_stuck) {
-      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; openPage('tweaks'); });
+      const fix = chip('alert', 'Fix PC Desktop', () => { repairConfirm = false; showTab('manage', 'general'); openPage('manage'); });
       fix.className += ' fw-alert-chip'; strip.appendChild(fix);
     }
     strip.appendChild(node('span', null, 'fw-strip-spacer'));
@@ -2424,8 +2570,12 @@
         'Detach the Command Bar: move it by its grip, or drop it above the docked window to dock it there',
         !loose, () => barHost.strip(!loose)));
     }
-    if (stripItem('notifications') && (preview || status.notifications)) strip.appendChild(notesButton(status));
     if (batteryChip) strip.appendChild(batteryChip);
+    // The cards on the bar's top edge, in the user's order: the first at the left corner, the next at
+    // the right (one alone keeps its own side: the clock's left, the battery's right).
+    const cards = stripOrder('cards').map(id => id === 'clock' ? clockTab : id === 'battery' ? batteryChip : null)
+      .filter(Boolean);
+    if (cards.length > 1) cards.forEach((card, n) => card.classList.add(n ? 'fw-tab-right' : 'fw-tab-left'));
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
     if (preview) return strip;
     if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
@@ -2456,10 +2606,12 @@
   function stopDeviceScan() {
     if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
   }
-  function leavePage() { if (page === 'devices') stopDeviceScan(); themePreview = ''; themeDraft = null;
-    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+  function leavePage() { if (page === 'devices') stopDeviceScan(); themeDraft = null;
+    bracerEntry = true;
+    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     moviePreviewId = ''; movieRemoveConfirm = ''; forgetConfirm = null; stopGameConfirm = '';
-    controlsOpen = ''; controlsConfirm = ''; controlsNotice = ''; }
+    controlsOpen = ''; controlsConfirm = ''; controlsNotice = '';
+    if (page === 'cooling') { stopCoolingEdit(); coolingDraft = null; coolingPickerOpen = false; } }
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
     if (!reply.ok) { setError(reply.error || 'Action failed'); return; }
@@ -2477,28 +2629,54 @@
     return location === PANEL ? (dock().root_members || []) :
       (folders().find(f => f.id === location)?.members || []);
   }
+  // The state without what changes while FrameWork is simply in use: a recording's seconds and its
+  // copy's progress, where the eyes are, and the Bracers' tracking (outside the Bracer view, the one
+  // page that draws it). Counted as changes, they rebuilt the open page every second or so while
+  // recording or wearing the headset, swapping out what the pointer was over: the stutter. The
+  // recording clock, copy progress and Look line are kept up to date in place (liveLines).
+  function stateShape(state) {
+    const capture = state.capture && {...state.capture, seconds:0,
+      copy:state.capture.copy && {...state.capture.copy, progress:0}};
+    const visor = state.visor && {...state.visor, gaze:''};
+    const live = state.panel_state;
+    const panelState = live && page !== 'bracer' ? {...live, bracer:null, bracerSecondary:null} : live;
+    return {...state, capture, visor, panel_state:panelState};
+  }
+  function liveLines() {
+    const copy = captureState().copy || {};
+    if (captureCopyElement?.isConnected && copy.sending)
+      captureCopyElement.textContent = `Copying ${copy.sending} to the PC… ${Math.round((copy.progress || 0) * 100)}%`;
+    if (visorGazeElement?.isConnected) {
+      const gaze = visorGazeElement.dataset.fwLooks === 'true' ? (snapshot?.visor?.gaze || 'waiting') : 'off';
+      visorGazeElement.textContent = VISOR_GAZE[gaze] || '';
+      visorGazeElement.className = gaze === 'unavailable' ? 'fw-error' : 'fw-muted';
+    }
+  }
   function receiveState(state, force = false) {
     if (!state?.config?.modules?.dock_folders) return;
     // The same state again (a refresh, or a push for something this page does not show)
     // leaves the panel as it is.
     const native = window.frameworkPanel;
-    const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
+    const changed = replyChanged('state', [stateShape(state), native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    if (!changed) liveLines();
     const controls = state.config.modules.controls;
     if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
       controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
-    if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
-    if (page === 'cooling' && !coolingEnabled()) page = firstPage();
-    if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
-    if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
-    if (page === 'devices' && !devicesEnabled()) page = firstPage();
-    if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
-    if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !captureEnabled()) page = firstPage();
+    // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).
+    if (!appsEnabled() && ['add','edit','folder_edit'].includes(page)) page = desktopControls ? 'home' : firstPage();
+    if (!desktopControls) {
+      if (!appsEnabled() && page === 'home') page = firstPage();
+      if (page === 'cooling' && !coolingEnabled()) page = firstPage();
+      if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
+      if (page === 'devices' && !devicesEnabled()) page = firstPage();
+      if (page === 'controls' && !controlsEnabled()) page = firstPage();
+      if (page === 'screens' && !screensEnabled()) page = firstPage();
+      if (page === 'capture' && !captureEnabled()) page = firstPage();
+    }
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -2508,11 +2686,13 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
+      if (page === 'capture' && !controlsStatus) refreshControls();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
+      if (keyboardShown() && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
-      if (page === 'customization' && !customizationStatus) refreshCustomization();
+      if (page === 'customization' && ((startupShown() && !customizationStatus) ||
+          (pageTabs.customization === 'room' && !appearance))) refreshCustomization();
     } else {
       // Hidden, the theme's colours are still kept current: the Bracer button and the arm's
       // buttons take theirs from this page.
@@ -2542,7 +2722,6 @@
     if (!moduleClosed) {
       if (page === 'cooling') refreshCooling();
       if (page === 'diagnostics') refreshDiagnostics();
-      if (page === 'tweaks') refreshTweaks();
       if (page === 'devices') refreshDevices();
       if (page === 'controls') refreshControls();
       if (page === 'customization') refreshCustomization();
@@ -2555,10 +2734,11 @@
   }
   function hide() {
     onPointerCancel();
+    bracerEntry = true;
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = ''; folderEditName = '';
     removeFolderId = ''; exitConfirm = false; wristResetConfirm = false; repairConfirm = false; backupConfirm = false; backupNote = '';
-    themePreview = ''; themeDraft = null; themeDeleteConfirm = '';
-    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+    themeDraft = null; themeDeleteConfirm = '';
+    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     movieRemoveConfirm = ''; renderHeld = false; renderPending = false;
     stopDeviceScan(); forgetConfirm = null;
     render(); call('menu_state', {open:false});
@@ -2897,6 +3077,8 @@
     call('set_folder_open', {folder_id:id, open}).then(reply => { if (!reply.ok) setError(reply.error || 'Folder state not saved'); });
   }
   function renderHome() {
+    if (desktopControls) content.appendChild(append(node('div', null, 'fw-folder-row'),
+      append(node('h3', null, 'fw-quick-access-heading'), node('span', 'Quick Access', 'fw-folder-name'))));
     const apps = renderMembers(PANEL);
     apps.classList.add('fw-home-grid');
     content.appendChild(apps);
@@ -3037,14 +3219,33 @@
     content.appendChild(form);
   }
   // ── ui/10-cooling.js ──
-  function coolingLive(status) {
+  // Cooling's profiles: Stock (Valve's fan control), the built-in curves, and the user's saved ones.
+  const COOLING_BUILT_IN = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],['performance','Performance'],['full','Full']];
+  const COOLING_DEFAULT_CURVE = [[40,30],[55,40],[70,58],[80,80],[90,98]];
+  // What is chosen: its name and curve (none for Stock). The built-in curves come with the Frame's status.
+  function coolingChoice(status = coolingStatus) {
+    const conf = coolingConfig(), selected = conf.profile || 'stock', saved = conf.saved_profiles || [];
+    const active = selected === 'custom' ? saved.find(profile => profile.id === conf.active_profile) || null : null;
+    const name = selected === 'custom' ? active?.name || 'Custom' : COOLING_BUILT_IN.find(([id]) => id === selected)?.[1] || 'Stock';
+    const curve = selected === 'stock' ? null : selected === 'custom' ? active?.curve || conf.custom_curve || null :
+      status?.profile_curves?.[selected] || null;
+    return {conf, selected, saved, active, name, curve};
+  }
+  function coolingSummary(status) {
     const live = status.framework_controller && status.controller_mode === 'custom';
     const stock = (status.stock_control || (status.framework_controller && status.controller_mode === 'stock'));
     const healthy = (live || stock) && status.fan_alarm === 0;
+    return {healthy, message:healthy ? (live ? coolingChoice(status).name : 'Stock') + ' cooling is active' :
+      status.offline ? 'Connect the Frame to see its fan' : 'Check the fan controller'};
+  }
+  function coolingBanner(status) {
+    const {healthy, message} = coolingSummary(status);
     const banner = node('div', null, 'fw-cooling-status' + (healthy ? '' : ' fw-alert'));
-    append(banner, node('span', null, 'fw-cooling-dot'),
-      node('span', healthy ? live ? 'FrameWork Cooling is active' : 'Stock cooling is active' :
-        'Check the fan controller'));
+    return append(banner, node('span', null, 'fw-cooling-dot'), node('span', message));
+  }
+  // The status, the curve right under it, then the readings. Refreshed in place (refreshCooling): the
+  // curve's picture is kept, so an edit in progress is not redrawn under the pointer.
+  function coolingLive(status) {
     const grid = node('div', null, 'fw-cooling-grid');
     function card(value, label) {
       return append(node('div', null, 'fw-cooling-card'),
@@ -3055,7 +3256,26 @@
       card(status.hottest ? status.hottest.celsius.toFixed(1) + ' °C' : '—', 'Hottest sampled CPU/GPU'),
       card(status.pwm == null ? '—' : fanPercent(status.pwm, status.pwm_max || 98), 'Fan output setting'),
       card(status.fan_alarm == null ? '—' : status.fan_alarm === 0 ? 'Clear' : 'Alarm', 'Fan alarm'));
-    return [banner, grid];
+    // Not editing, the chosen profile's curve (drawn again as readings arrive: the built-in curves come with them).
+    if (!coolingEditing()) {
+      const curve = coolingChoice(status).curve;
+      coolingGraphElement = curve ? coolingGraph(curve) : null;
+    }
+    return [...(desktopControls ? [] : [coolingBanner(status)]), ...(coolingGraphElement ? [coolingGraphElement] : []), grid];
+  }
+  function coolingEditing() { return coolingNew || coolingEdit; }
+  // Editing starts from the chosen profile: a saved one is changed (and can be renamed); a built-in
+  // one, or a curve from before profiles had names, becomes a new profile to name.
+  function startCoolingEdit(draw = true) {
+    const {selected, active, curve} = coolingChoice();
+    coolingPickerOpen = false; coolingDeleteConfirm = false; coolingDirty = false;
+    coolingDraft = (curve || coolingConfig().custom_curve || COOLING_DEFAULT_CURVE).map(point => [...point]);
+    coolingNew = !active; coolingEdit = !!active; coolingName = active?.name || '';
+    coolingDraftKey = active?.id || 'new:' + selected;
+    if (draw) render();
+  }
+  function stopCoolingEdit() {
+    coolingNew = false; coolingEdit = false; coolingDraftKey = ''; coolingDirty = false; coolingDeleteConfirm = false;
   }
   function renderCooling() {
     const status = coolingStatus;
@@ -3067,47 +3287,87 @@
       content.appendChild(node('p', status.error, 'fw-error'));
       return;
     }
+    const {conf, selected, saved, active, name, curve} = coolingChoice(status);
+    const editing = coolingEditing();
+    if (editing && !coolingDraft) startCoolingEdit(false);
+    coolingGraphElement = editing ? coolingGraph(coolingDraft) : null;
     coolingLiveElement = node('div', null, 'fw-cooling-live');
     coolingLiveElement.replaceChildren(...coolingLive(status));
     content.appendChild(coolingLiveElement);
-    const builtIn = [['stock','Stock'],['quiet','Quiet'],['balanced','Balanced'],
-      ['performance','Performance'],['full','Full']];
-    const conf = coolingConfig(), selected = conf.profile || 'stock';
-    const saved = conf.saved_profiles || [];
-    const active = selected === 'custom' ? saved.find(profile => profile.id === conf.active_profile) : null;
+    // The profile picker, and beside it the pencil that edits the chosen profile.
     const profileBox = node('div', null, 'fw-cooling-profile');
-    const selectedLabel = coolingNew ? 'New Profile' : selected === 'custom' ? active?.name || 'Custom' :
-      builtIn.find(([id]) => id === selected)?.[1] || 'Stock';
+    const row = node('div', null, 'fw-cooling-profile-row');
     const toggle = action(null, () => {
       coolingPickerOpen = !coolingPickerOpen; render();
     }, 'fw-cooling-profile-toggle fw-dropdown');
-    append(toggle, node('span', 'Profile: ' + selectedLabel, 'fw-picker-name'), chevron(coolingPickerOpen));
+    append(toggle, node('span', 'Profile: ' + (coolingNew ? 'New Profile' : name), 'fw-picker-name'), chevron(coolingPickerOpen));
     toggle.setAttribute('aria-label', 'Choose Cooling profile');
     toggle.setAttribute('aria-expanded', String(coolingPickerOpen));
-    profileBox.appendChild(toggle);
+    row.appendChild(toggle);
+    if (selected !== 'stock' || editing) {
+      const pencil = iconAction('pencil', editing ? 'Stop editing' : active ? 'Edit ' + active.name :
+        selected === 'custom' ? 'Name and edit this curve' : 'Edit a copy of ' + name, () => {
+        if (editing) { stopCoolingEdit(); render(); } else startCoolingEdit();
+      }, 'fw-state' + (editing ? ' fw-on' : ''));
+      pencil.setAttribute('aria-pressed', String(editing));
+      row.appendChild(pencil);
+    }
+    profileBox.appendChild(row);
     if (coolingPickerOpen) {
       const list = node('div', null, 'fw-picker-list');
       const option = (label, chosen, pick) => {
-        const item = action(label, () => {
-          coolingPickerOpen = false; coolingNew = false; coolingDraftKey = ''; coolingDeleteConfirm = false; pick();
-        }, 'fw-picker-option');
+        const item = action(label, () => { coolingPickerOpen = false; stopCoolingEdit(); pick(); }, 'fw-picker-option');
         item.setAttribute('aria-selected', String(chosen));
         list.appendChild(item);
       };
-      for (const [id, label] of builtIn)
+      for (const [id, label] of COOLING_BUILT_IN)
         option(label, !coolingNew && id === selected, () => request('set_cooling_profile', {profile:id}));
       for (const profile of saved)
         option(profile.name, !coolingNew && active?.id === profile.id, () => request('use_cooling_profile', {id:profile.id}));
       // A custom curve from before profiles had names stays selectable until it is saved under one.
       if (selected === 'custom' && !active) option('Custom', !coolingNew, () => render());
-      option('+ New Profile', coolingNew, () => { coolingNew = true; render(); });
+      option('+ New Profile', coolingNew, () => {
+        coolingNew = true; coolingName = ''; coolingDirty = false;
+        coolingDraft = (curve || COOLING_DEFAULT_CURVE).map(point => [...point]); coolingDraftKey = 'new:' + selected;
+        render();
+      });
       profileBox.appendChild(list);
     }
     content.appendChild(profileBox);
-    if (selected !== 'stock' && !status.framework_controller) content.appendChild(node('p',
-      'Profile saved. Install the Cooling controller to apply it; stock cooling remains active.', 'fw-muted'));
-    if (coolingNew || selected === 'custom') renderCoolingCurve(active, saved.length);
+    if (selected !== 'stock' && !status.framework_controller && !status.offline) content.appendChild(node('p',
+      'Profile saved. Install FrameWork again with your Frame password to apply it; stock cooling stays on.', 'fw-muted'));
+    else if (status.framework_controller && status.controller_current === false) content.appendChild(node('p',
+      'Install FrameWork again with your Frame password to update the Cooling controller.', 'fw-muted'));
+    if (editing) renderCoolingEditor(active, saved.length);
     renderPerformance(status, conf);
+  }
+  // The fan curve's picture (a draft being edited, or the chosen profile's).
+  function coolingGraph(points) {
+    const plot = svgNode('svg', {viewBox:'0 0 520 118',class:'fw-curve-preview',
+      role:'img','aria-label':'Fan speed curve'});
+    const x = temp => 24 + (temp - 40) * 9.44, y = pwm => 88 - (pwm - 30) * 1.15;
+    // Dotted guides: one upright line at each temperature the curve is set at, and the
+    // lowest and highest fan output across.
+    for (const pwm of [30, 98]) plot.appendChild(svgNode('line', {x1:10, x2:510, y1:y(pwm), y2:y(pwm),
+      stroke:'var(--fw-inactive)', 'stroke-width':1, 'stroke-dasharray':'2 5', 'stroke-opacity':0.6}));
+    for (const [temp] of points) {
+      plot.appendChild(svgNode('line', {x1:x(temp), x2:x(temp), y1:6, y2:94, stroke:'var(--fw-inactive)',
+        'stroke-width':1, 'stroke-dasharray':'2 4', 'data-fw-guide':temp}));
+      const label = svgNode('text', {x:x(temp), y:110, 'text-anchor':'middle', 'font-size':11, fill:'var(--fw-inactive)'});
+      label.textContent = temp + '°';
+      plot.appendChild(label);
+    }
+    const graph = svgNode('polyline', {fill:'none',stroke:'var(--fw-accent)',
+      'stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'});
+    plot.appendChild(graph);
+    const dots = points.map(() => plot.appendChild(svgNode('circle', {r:5, fill:'var(--fw-surface)',
+      stroke:'var(--fw-accent-blue)', 'stroke-width':2.5})));
+    plot.update = () => {
+      graph.setAttribute('points', points.map(([temp,pwm]) => `${x(temp)},${y(pwm)}`).join(' '));
+      points.forEach(([temp, pwm], index) => { dots[index].setAttribute('cx', x(temp)); dots[index].setAttribute('cy', y(pwm)); });
+    };
+    plot.update();
+    return plot;
   }
   // Standalone performance profiles: stock-limit CPU/GPU clock ranges, applied by the Cooling controller.
   const PERFORMANCE = [['stock','Stock'],['responsive','Responsive'],['balanced_battery','Balanced Battery'],
@@ -3127,65 +3387,33 @@
     box.appendChild(node('p', PERFORMANCE_HELP[chosen] + ' Never above stock clocks; thermal limits still apply.', 'fw-muted'));
     let state = '';
     if (!applied || !applied.available) {
-      if (chosen !== 'stock') state = 'Saved. Install or update the Cooling controller to apply it; stock clocks remain.';
+      if (chosen !== 'stock') state = 'Saved. Install FrameWork again with your Frame password to apply it; stock clocks remain.';
     } else if (applied.detail) state = applied.detail;
     else if (applied.profile !== chosen) state = 'Applying…';
     if (state) box.appendChild(node('p', state, applied?.detail ? 'fw-error' : 'fw-muted'));
     content.appendChild(box);
   }
-  function renderCoolingCurve(active, savedCount) {
-    const key = coolingNew ? 'new' : active?.id || 'custom';
-    if (!coolingDraft || coolingDraftKey !== key) {
-      coolingDraft = (active?.curve || coolingConfig().custom_curve || [[40,30],[55,40],[70,58],[80,80],[90,98]])
-        .map(point => [...point]);
-      coolingDraftKey = key; coolingDirty = false; coolingDeleteConfirm = false;
-      coolingName = coolingNew ? '' : active?.name || '';
-    }
+  // Editing a profile: its name, then its five points (the curve above follows them).
+  function renderCoolingEditor(active, savedCount) {
     const name = field('Profile name', coolingName, 'cooling-profile-name'); name.maxLength = 30;
     name.setAttribute('aria-label', 'Profile name');
     const canSave = () => !!coolingName.trim() && (coolingDirty || coolingNew || !active || coolingName.trim() !== active.name);
     const save = saveButton('Save fan profile', async () => {
       const result = await request('save_cooling_profile',
         {id:coolingNew ? null : active?.id || null, name:coolingName.trim(), points:coolingDraft});
-      if (result) { coolingDirty = false; coolingNew = false; coolingDraftKey = ''; render(); }
+      if (result) { stopCoolingEdit(); render(); }
     }, !canSave());
     name.addEventListener('input', () => { coolingName = name.value; save.disabled = !canSave(); });
-    const buttons = [save];
-    if (coolingNew) buttons.push(action('Cancel', () => { coolingNew = false; coolingDraftKey = ''; render(); }));
-    else if (active) buttons.push(trashButton('Remove fan profile ' + active.name, async () => {
+    const buttons = [save, action('Cancel', () => { stopCoolingEdit(); render(); })];
+    if (!coolingNew && active) buttons.push(trashButton('Remove fan profile ' + active.name, async () => {
       if (!coolingDeleteConfirm) { coolingDeleteConfirm = true; render(); return; }
       coolingDeleteConfirm = false;
-      if (await request('delete_cooling_profile', {id:active.id})) { coolingDraftKey = ''; render(); }
+      if (await request('delete_cooling_profile', {id:active.id})) { stopCoolingEdit(); render(); }
     }, false, coolingDeleteConfirm));
     content.appendChild(fieldRow(name, ...buttons));
     if (coolingNew && savedCount >= 12)
       content.appendChild(node('p', 'Twelve profiles are saved. Remove one before saving another.', 'fw-error'));
     content.appendChild(node('div', 'Fan output (% of max)', 'fw-section'));
-    const plot = svgNode('svg', {viewBox:'0 0 520 118',class:'fw-curve-preview',
-      role:'img','aria-label':'Custom fan speed curve'});
-    const x = temp => 24 + (temp - 40) * 9.44, y = pwm => 88 - (pwm - 30) * 1.15;
-    // Dotted guides: one upright line at each temperature the curve is set at, and the
-    // lowest and highest fan output across.
-    for (const pwm of [30, 98]) plot.appendChild(svgNode('line', {x1:10, x2:510, y1:y(pwm), y2:y(pwm),
-      stroke:'var(--fw-inactive)', 'stroke-width':1, 'stroke-dasharray':'2 5', 'stroke-opacity':0.6}));
-    for (const [temp] of coolingDraft) {
-      plot.appendChild(svgNode('line', {x1:x(temp), x2:x(temp), y1:6, y2:94, stroke:'var(--fw-inactive)',
-        'stroke-width':1, 'stroke-dasharray':'2 4', 'data-fw-guide':temp}));
-      const label = svgNode('text', {x:x(temp), y:110, 'text-anchor':'middle', 'font-size':11, fill:'var(--fw-inactive)'});
-      label.textContent = temp + '°';
-      plot.appendChild(label);
-    }
-    const graph = svgNode('polyline', {fill:'none',stroke:'var(--fw-accent)',
-      'stroke-width':4,'stroke-linecap':'round','stroke-linejoin':'round'});
-    plot.appendChild(graph);
-    const dots = coolingDraft.map(() => plot.appendChild(svgNode('circle', {r:5, fill:'var(--fw-surface)',
-      stroke:'var(--fw-accent-blue)', 'stroke-width':2.5})));
-    content.appendChild(plot);
-    const updateGraph = () => {
-      graph.setAttribute('points', coolingDraft.map(([temp,pwm]) => `${x(temp)},${y(pwm)}`).join(' '));
-      coolingDraft.forEach(([temp, pwm], index) => { dots[index].setAttribute('cx', x(temp)); dots[index].setAttribute('cy', y(pwm)); });
-    };
-    updateGraph();
     coolingDraft.forEach((point, index) => {
       const row = node('div', null, 'fw-curve-row');
       const value = node('span', fanPercent(point[1]), 'fw-curve-pwm');
@@ -3193,7 +3421,7 @@
       const ceiling = index === 4 ? 98 : index < 4 ? coolingDraft[index + 1][1] : 98;
       const step = (delta) => {
         point[1] = Math.max(floor, Math.min(ceiling, point[1] + delta));
-        coolingDirty = true; value.textContent = fanPercent(point[1]); updateGraph(); render();
+        coolingDirty = true; value.textContent = fanPercent(point[1]); coolingGraphElement?.update?.(); render();
       };
       const down = action('−', () => step(-1), 'fw-curve-step');
       const up = action('+', () => step(1), 'fw-curve-step');
@@ -3206,12 +3434,41 @@
     content.appendChild(node('p', 'Available output: 31–100%. At 80 °C the minimum is 80%; at 90 °C it is 100%. Charging keeps at least 41%.', 'fw-muted'));
   }
   // ── ui/11-diagnostics.js ──
-  function diagnosticCards(status) {
+  // Polls update only the cards whose readings changed. Keep the header under the pointer
+  // and leave other cards (including the incident controls) attached to the page.
+  function updateDiagnosticCards() {
+    const status = diagnosticsStatus, target = diagnosticsElement;
+    if (status?.error && target.children.length === 1 && target.children[0].className === 'fw-error' &&
+        target.children[0].textContent === status.error) return;
+    const kept = new Map(Array.from(target.children, el => [el.dataset.fwComponent, el]));
+    function readingCard(id, title, readings, build) {
+      const shown = kept.get(id), key = JSON.stringify(readings);
+      if (shown) {
+        const body = shown.children[1];
+        if (body && key !== shown.fwReadings) {
+          const fresh = node('div');
+          build(fresh);
+          morphChildren(body, Array.from(fresh.children));
+        }
+        shown.fwReadings = key;
+        return shown;
+      }
+      const el = card(id, title, build);
+      el.fwReadings = key;
+      return el;
+    }
+    const cards = diagnosticCards(status, readingCard);
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i] !== target.children[i]) target.insertBefore(cards[i], target.children[i] || null);
+    }
+    while (target.children.length > cards.length) target.children[target.children.length - 1].remove();
+  }
+  function diagnosticCards(status, readingCard) {
     if (!status) return [node('p', 'Reading system and connection state…', 'fw-muted')];
     if (status.error) return [node('p', status.error, 'fw-error')];
     const cells = [];
     const value = (number, suffix = '') => number == null ? 'Unavailable' : `${number}${suffix}`;
-    const rowsCard = (title, id, rows) => card(id, title, box => {
+    const rowsCard = (title, id, rows) => readingCard(id, title, rows, box => {
       for (const [label, reading] of rows) box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
         node('span', label), node('span', reading)));
     });
@@ -3238,7 +3495,7 @@
     cells.push(rowsCard('Compatibility', 'framework.conflicts', issues.length
       ? issues.map(issue => [issue.name || 'Conflict', issue.detail || 'Review the conflicting app'])
       : [['Conflicting apps', 'None detected'], ['Fan control', conflicts.fan_safe ? 'Single owner verified' : 'Ownership unavailable']]));
-    cells.push(...connectionCard(status, net, stream, value));
+    cells.push(...connectionCard(status, net, stream, value, readingCard));
     return cells;
   }
   const SOURCE_LABELS = {stream:'Stream', wifi:'Wi-Fi', pc:'PC'};
@@ -3246,14 +3503,16 @@
   const wifiBand = mhz => mhz == null ? null : mhz < 3000 ? '2.4 GHz' : mhz < 5925 ? '5 GHz' : '6 GHz';
   // Everything between the PC and this Frame, a card each: the stream links with overall
   // health, the Frame's Wi-Fi underneath them, FrameWork's own Steam bridges, the event history.
-  function connectionCard(status, net, stream, value) {
+  function connectionCard(status, net, stream, value, readingCard) {
     const row = (box, label, reading) => box.appendChild(append(node('div', null, 'fw-diagnostic-row'),
       node('span', label), node('span', reading)));
     const health = status.health || null, summary = health?.summary || {};
     const wifi = net.wifi || {}, bridge = net.framework || {};
     const links = Array.isArray(stream.links) ? stream.links : [];
     const cards = [];
-    cards.push(card('framework.connection.stream', 'PC Streaming', box => {
+    const age = stream.state === 'last_seen' && stream.observed_at != null
+      ? Math.max(0, status.sampled_at - stream.observed_at) : null;
+    cards.push(readingCard('framework.connection.stream', 'PC Streaming', [!!health, summary.state, summary.issues, stream.state, links, age], box => {
       if (health) {
         const state = summary.state || 'idle';
         box.appendChild(append(node('div', null, 'fw-health-state fw-health-' + state),
@@ -3261,15 +3520,15 @@
         if (summary.issues?.length) row(box, 'Issues now', summary.issues.join(', '));
       }
       row(box, 'Reading', stream.state === 'live' ? 'Live from SteamVR'
-        : stream.state === 'last_seen' && stream.observed_at != null
-          ? `Last shown ${Math.max(0, status.sampled_at - stream.observed_at)}s ago` : 'Waiting for Steam streaming status');
+        : age !== null
+          ? `Last shown ${age}s ago` : 'Waiting for Steam streaming status');
       for (const link of links) {
         row(box, link.name, link.connected ? `Connected · ${link.quality || 'quality unavailable'}` : 'Disconnected');
         if (link.connected) row(box, `${link.name} loss · ping`,
           `${value(link.packet_loss_percent, '%')} · ${value(link.ping_ms, ' ms')}`);
       }
     }));
-    cards.push(card('framework.connection.wifi', 'Frame Wi-Fi', box => {
+    cards.push(readingCard('framework.connection.wifi', 'Frame Wi-Fi', [wifi, net.interface, net.gateway], box => {
       row(box, 'Wi-Fi', wifi.connected == null ? 'Unavailable' : wifi.connected ? 'Connected' : 'Disconnected');
       if (wifi.connected) {
         const band = wifiBand(wifi.frequency_mhz);
@@ -3279,11 +3538,11 @@
       }
       row(box, 'Network route', net.interface ? `${net.interface} → ${net.gateway || 'gateway unavailable'}` : 'Unavailable');
     }));
-    cards.push(card('framework.connection.bridges', 'FrameWork', box => {
+    cards.push(readingCard('framework.connection.bridges', 'FrameWork', bridge, box => {
       row(box, 'Steam Dashboard', bridge.dashboard ? 'Connected' : 'Disconnected');
       row(box, 'FrameWork taskbar', bridge.taskbar ? 'Connected' : 'Disconnected');
     }));
-    if (health) cards.push(card('framework.connection.health', 'Recent Events', box => {
+    if (health) cards.push(readingCard('framework.connection.health', 'Recent Events', [health.events, summary.recent_minutes, summary.recent_warnings], box => {
       row(box, `Warnings, last ${summary.recent_minutes || 10} min`, String(summary.recent_warnings || 0));
       const events = Array.isArray(health.events) ? health.events : [];
       if (!events.length) box.appendChild(node('p', 'No connection events recorded yet.', 'fw-muted'));
@@ -3308,7 +3567,7 @@
       if (buttons.length) box.appendChild(line(...buttons));
     }));
     const capture = status.incidents;
-    if (capture) cards.push(card('framework.connection.incidents', 'Incident Capture', box => incidentCard(box, capture)));
+    if (capture) cards.push(readingCard('framework.connection.incidents', 'Incident Capture', capture, box => incidentCard(box, capture)));
     return cards;
   }
   // Optional, bounded capture of serious connection events (off by default). Files stay on this
@@ -3378,7 +3637,7 @@
   }
   function renderDiagnostics() {
     diagnosticsElement = node('div', null, 'fw-diagnostic-content');
-    diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    updateDiagnosticCards();
     content.appendChild(diagnosticsElement);
   }
   // SteamVR setting controls remain visible with their last saved values when the owner is down.
@@ -3473,19 +3732,12 @@
     const live=screensStatus.status||{};
     if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
-      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
+      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.mount,s.carried,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
   async function screenAction(action,extra={}) {
     if(screensBusy)return;screensBusy=true;
     const reply=await call('screens_action',{action,...extra});screensBusy=false;
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
-  }
-  async function monitorDock(change) {
-    if(screensBusy)return;screensBusy=true;
-    const dock={screen:null,side:'right',bar:'across',...(screensStatus?.dock||(desktopControls?snapshot?.config?.modules?.screens?.dock:null)),...change};
-    const reply=await call('screens_dock',dock);screensBusy=false;
-    if(!reply.ok){setError(reply.error||'Monitor docking failed');return;}
     screensStatus={...screensStatus,...reply.value};error='';render();
   }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
@@ -3785,13 +4037,10 @@
       screensRemoveArmed=key;screensRemoveTimer=setTimeout(()=>{screensRemoveArmed=null;renderSoon();},4000);render();
     },disabled,armed);
   }
-  function primaryStar(primary,name,choose,disabled=false){
-    const star=iconAction('star',primary?name+' is the primary monitor':'Make '+name+' the primary monitor',()=>{if(!primary)choose();},
-      'fw-state fw-monitor-star'+(primary?' fw-on':''));
-    star.setAttribute('aria-pressed',String(primary));star.disabled=!!disabled;
-    return star;
-  }
   function renderScreens() {
+    const live=screensStatus?.status||{},connected=!!live.connected,closed=!connected;
+    if(screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled()))
+      statusBanner('off','SteamVR is closed','Changes here apply when SteamVR next starts.');
     if (desktopControls) {
       renderMonitorSetup();
       shareMonitors();
@@ -3799,7 +4048,7 @@
     } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
-    const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};
+    const conf=screensStatus.settings||{},features=live.features||{};
     const streaming=conf.enabled&&live.streaming!==false;
     const windows=live.platform==='windows';   // the helper's own system: Windows capture asks no approval
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
@@ -3807,7 +4056,6 @@
     // (screensctl.configure saves them), all but what needs the monitors in view. The PC's service
     // adds what the list shows then (screensctl.closed_workspace): the PC's own displays, the ones
     // left out, and the virtual monitors still to be made.
-    const connected=!!live.connected,closed=!connected;
     const away=closed?screensStatus.closed||{}:{};
     const kindOf=s=>current.get(s.id)?.kind||(String(s.source_id||'').startsWith('managed-virtual:')?'virtual':'physical');
     const monitors=(conf.screens||[]).filter(s=>closed||current.has(s.id));
@@ -3819,14 +4067,11 @@
       return saved?(kind==='virtual'?'Virtual Monitor ':'Monitor ')+(same.findIndex(s=>s.id===id)+1):'Unavailable monitor';
     };
     const sharingStopped=String(live.error||'').includes('permission revoked');
-    statusBanner(live.connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':live.connected?
-      monitors.length+' '+(monitors.length===1?'monitor':'monitors'):'SteamVR is closed',
+    if(connected || live.error)statusBanner(connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':
+      monitors.length+' '+(monitors.length===1?'monitor':'monitors'),
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
-        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
+        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
-    // Docking is the Frame's: the PC app answers the rest itself and reads it from the Frame's settings.
-    const dockSaved=screensStatus.dock||(desktopControls&&!frameOffline&&snapshot?.config?{screen:null,side:'right',bar:'across',...snapshot.config.modules?.screens?.dock}:null);
-    const docked=dockSaved||{screen:null,side:'right',bar:'across'};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
     const waiting=closed?Math.max(0,away.virtual_waiting??((conf.virtual_count||0)-savedVirtual)):0;   // made when SteamVR starts
@@ -3852,7 +4097,7 @@
           closed&&physical&&s.source_id&&displays.length&&!d&&!windows?'not connected':'',(connected?current.get(s.id)?.visible:s.visible)===false?'hidden':''].filter(Boolean).join(' · ');
         monitorRow({name:label,detail,selected:s.id===screensSelected,
           select:()=>{if(screensSelected!==s.id){screensSelected=s.id;screensResolutionOpen=false;render();}},
-          controls:[canPrimary&&primaryStar(s.id===primaryId,label,()=>screenAction('primary',{screen:s.id}),screensBusy),
+          controls:[canPrimary&&primaryStar(s.id===primaryId,label,'monitor',()=>screenAction('primary',{screen:s.id}),screensBusy),
             canRemove&&removeButton(s.id,'Remove '+label,()=>screenAction('remove',{screen:s.id,value:true}),screensBusy)]});
       }
       // Virtual monitors asked for while SteamVR was closed: made when it starts.
@@ -3867,15 +4112,15 @@
         const note=removed?'Removed':!d.source?'Shown in VR when SteamVR starts':away.selection_pending?'Choose it in the sharing dialog when SteamVR starts':'Not shown in VR: use Choose Monitors';
         monitorRow({name:d.name,detail:[modeText(d.modes?.find(m=>m.id===d.mode)?.label)||`${d.pixels[0]} × ${d.pixels[1]}`,note].join(' · '),
           controls:[removed?action('Restore',()=>screenAction('restore',{value:d.source}),'fw-compact-action',screensBusy):
-            d.source&&primaryStar(false,d.name,()=>screenAction('primary',{value:d.source}),screensBusy)]});
+            d.source&&primaryStar(false,d.name,'monitor',()=>screenAction('primary',{value:d.source}),screensBusy)]});
       }
-      if(!monitors.length&&!waiting&&!others.length)block(node('p',closed?'No monitors yet. Add a virtual monitor, or start SteamVR on your PC to find its displays.':'No monitors are shown.','fw-muted'));
-      actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
-        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8),
-        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
-      const choosing=connected?live.selection_pending:away.selection_pending&&!windows;
-      if(choosing)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'You choose which displays to show in the PC’s sharing dialog when SteamVR next starts.','fw-muted'));
-      else if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
+      const add = iconAction('plus','Add Virtual Monitor',()=>screenAction('virtual_add'));
+      add.disabled = screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
+        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8;
+      const choose = action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy);
+      if(!monitors.length&&!waiting&&!others.length)setting('No Monitors Yet.',[add,choose]);
+      else actions(node('span',null,'fw-spacer'),add,choose);
+      if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
     },'',false);
     if(pending)statusBanner('warn',windows?'Adding the new monitor':'Approve the new monitor',
       windows?'Windows is adding a virtual monitor to your desktop.':'Confirm the sharing dialog on your PC.');
@@ -3909,10 +4154,22 @@
       const display=closed&&kindOf(saved)!=='virtual'&&displayOf(saved);
       const modes=connected?(features.resolution?item.resolution_modes||[]:[]):kindOf(saved)==='virtual'?away.virtual_modes||[]:display?display.modes:[];
       const chosen=connected?item.resolution_current:kindOf(saved)==='virtual'?(away.virtual_sizes?.[saved.id]||[1920,1080]).join('x'):display?.mode;
-      if(modes.length)dropdownSetting('Resolution','Screen resolution',
+      // A virtual monitor stands either way: its sizes for the way it stands now, and the other way
+      // round (the same size turned, else the nearest the driver offers) where any are offered.
+      const tall=mode=>Array.isArray(mode?.size)&&mode.size[1]>mode.size[0];
+      const current=modes.find(mode=>mode.id===chosen);
+      if(kindOf(saved)==='virtual'&&current&&modes.some(mode=>tall(mode)!==tall(current))){
+        const turn=portrait=>{if(portrait===tall(current))return;
+          const [w,h]=current.size,same=modes.find(mode=>mode.size[0]===h&&mode.size[1]===w);
+          const other=same||modes.filter(mode=>tall(mode)===portrait).sort((a,b)=>Math.abs(a.size[0]*a.size[1]-w*h)-Math.abs(b.size[0]*b.size[1]-w*h))[0];
+          if(other)screenAction('resolution',{screen:saved.id,value:other.id});};
+        setting('Orientation',segmented('Monitor orientation',[[false,'Landscape'],[true,'Portrait']],tall(current),turn,screensBusy),'',{stack:true});
+      }
+      const shownModes=kindOf(saved)==='virtual'&&current?modes.filter(mode=>tall(mode)===tall(current)):modes;
+      if(shownModes.length)dropdownSetting('Resolution','Screen resolution',
         modeText(modes.find(mode=>mode.id===chosen)?.label)||sizeOf(saved)||'—',screensResolutionOpen,
         ()=>{screensResolutionOpen=!screensResolutionOpen;render();},options=>{
-          for(const mode of modes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
+          for(const mode of shownModes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
             button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===chosen));options.appendChild(button);}
         });
       else if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'This display’s own sizes show once SteamVR finds it.');
@@ -3932,12 +4189,46 @@
       // An older live sample must not immediately flip the switch back.
       const locked=!conf.arrange||!!saved.locked;
       // Size and shape, as the handles in VR set them.
-      setting('Size',slideControl('Monitor width',0.3,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
+      // Narrowest a monitor goes: what the running helper allows (older ones, 30 cm).
+      const narrowest=connected?Number(features.min_width||0.3):0.15;
+      setting('Size',slideControl('Monitor width',narrowest,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
         value=>screenAction('set',{screen:saved.id,settings:{width:value}}),screensBusy),linked?'Linked monitors scale together.':'',{stack:true});
       setting('Curvature',slideControl('Monitor curvature',0,35,1,Math.round((saved.curvature||0)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{curvature:value/100}}),screensBusy||connected&&!features.curvature),'',{stack:true});
-      setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
+      const mount=saved.mount||'';
+      if(!mount)setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
+      setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
+        value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
+      // Seen only from in front: within this angle of straight ahead (as the Bracer's button is).
+      if(features.view_angle||closed)setting('Viewing Angle',slideControl('Monitor viewing angle',10,90,5,Number(saved.view_angle??90),
+        v=>v>=90?'Anywhere in front':'Within '+Math.round(v)+'°',view_angle=>screenAction('set',{screen:saved.id,settings:{view_angle}}),
+        screensBusy),'Hidden from behind, and when you look at it from further to the side.',{stack:true});
+      // Its lock: in the button row, or just inside a corner (locked, the lock is all that shows).
+      if(features.lock_place||closed)setting('Lock Position',segmented('Monitor lock position',
+        [['row','Button Row'],['top-left','Top Left'],['top-right','Top Right'],['bottom-left','Bottom Left'],['bottom-right','Bottom Right']],
+        saved.lock_place||'row',lock_place=>screenAction('set',{screen:saved.id,settings:{lock_place}}),screensBusy,true),
+        linked?'Linked monitors share it.':'',{stack:true});
+      // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
+      // rather than standing in the room. In VR, while it's held, outlines on the Bracers show where
+      // it can dock: let go on one. Undock beside its lock puts it back where it last stood in the room.
+      if(features.mounting||closed){
+        setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
+          value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
+          linked?'Unlink it to dock it.':mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'',{stack:true});
+        if(mount&&saved.mount_at){
+          const at={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,...saved.mount_at};
+          const cmText=v=>Math.round(v*100)+' cm',deg=v=>Math.round(v)+'°';
+          const place=(key,next,low,high)=>screenAction('set',{screen:saved.id,
+            settings:{mount_at:{...at,[key]:Math.round(Math.max(low,Math.min(high,next))*1000)/1000}}});
+          // Distance is how far out in front (the device looks along its −Z).
+          for(const [label,key,step,low,high,shown,sign] of [['Across','x',.02,-3,3,cmText,1],['Up','y',.02,-3,3,cmText,1],
+            ['Distance','z',.02,-3,3,cmText,-1],['Turn','yaw',5,-180,180,deg,1],['Tilt','pitch',5,-90,90,deg,1],['Roll','roll',5,-180,180,deg,1]])
+            setting(label,stepControl(label,shown(at[key]*sign),()=>place(key,at[key]-step*sign,low,high),()=>place(key,at[key]+step*sign,low,high),
+              {canLess:sign>0?at[key]>low+1e-6:at[key]<high-1e-6,canMore:sign>0?at[key]<high-1e-6:at[key]>low+1e-6,
+               lessLabel:'less',moreLabel:'more'}));
+        }else if(mount)block(node('p','It takes its place there when SteamVR next shows it.','fw-muted'));
+      }
       if(features.monitor_linking||closed){
         setting('Link',action(linked?'Unlink Monitor':'Link Nearby Edges',()=>screenAction(linked?'unlink':'link',{screen:saved.id}),'',
           screensBusy||!linked&&(closed||!item.link_candidate)),
@@ -3956,33 +4247,13 @@
       if(connected)block(node('p',live.input?.desktop_control?'Trigger to click · joystick to scroll.':windows?'Desktop control starts with the monitor’s capture.':
         'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
     });
-    if(saved&&dockSaved)group('Docking',()=>{
-      block(node('p','Drag the Panel or Command Bar toward a monitor or Steam Dashboard. Release when the docking outline appears. The Panel also docks at either side.','fw-muted'));
-      const unavailable=screensBusy||!(connected?item.visible:saved.visible);
-      setting('Panel',segmented('Attach Panel',[['left','Left','Attach Panel: Left'],['right','Right','Attach Panel: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      setting('Panel above',segmented('Attach Panel above',[['top-left','Left','Attach Panel above: Left'],['top-center','Center','Attach Panel above: Center'],['top-right','Right','Attach Panel above: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      const barScreen=['left','center','right','across'].includes(docked.bar)?(docked.bar_screen||docked.screen):null;
-      setting('Command Bar',segmented('Attach Command Bar',[['left','Left','Attach Command Bar: Left'],['center','Center','Attach Command Bar: Center'],['right','Right','Attach Command Bar: Right']],
-        barScreen===saved.id?docked.bar:'',bar=>monitorDock({bar_screen:saved.id,bar}),unavailable,true),'',{stack:true});
-      if(docked.screen===saved.id || barScreen===saved.id)actions(
-        action('Undock from Monitor',()=>monitorDock({screen:docked.screen===saved.id?null:docked.screen,
-          bar_screen:barScreen===saved.id?null:docked.bar_screen,bar:barScreen===saved.id?'free':docked.bar}),'',screensBusy));
-      if(screensStatus.dock_status?.reason)
-        block(node('p',screensStatus.dock_status.reason,'fw-muted'));
-    });
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
       if(canPrimary&&monitors.length>1){
-        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15 FPS'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS']],conf.secondary_fps||30,
+        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15'],[30,'30'],[60,'60'],...(!connected||features.secondary_fps_max>=144?[[90,'90'],[120,'120']]:[])],conf.secondary_fps||30,
           secondary_fps=>screenAction('budget',{settings:{secondary_fps}}),screensBusy),'The primary monitor (the star) gets the first share of the capture budget; the others are capped here.');
         const budget=live.rate_budget||{},transport=budget.transport||{};
-        if(connected)block(node('p',`${budget.pixel_budget_mpps||800} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||15} FPS. `+
+        if(connected)block(node('p',`${budget.pixel_budget_mpps||1600} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||conf.secondary_fps||30} FPS. `+
           (transport.measured?`Measured stream capacity: ${transport.measured_mbps} Mbit/s; safe ceiling: ${budget.stream_limit_mbps||transport.usable_mbps} Mbit/s. `:transport.note||'Awaiting measured connection capacity. ')+
           'Multi-Link does not automatically multiply this budget.','fw-muted'));
       }
@@ -3995,11 +4266,11 @@
   }
   // ── ui/13-controls-tweaks.js ──
   async function refreshControls() {
-    if (controlsLoading || !visible || !['controls','tweaks'].includes(page)) return;
+    if (controlsLoading || !visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsLoading = true;
     const reply = await call('controls_status');
     controlsLoading = false;
-    if (!visible || !['controls','tweaks'].includes(page)) return;
+    if (!visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsStatus = reply.ok ? reply.value : {error:reply.error || 'Controls unavailable'};
     if (replyChanged('controls', controlsStatus)) renderSoon();
   }
@@ -4033,10 +4304,15 @@
       if (result) { controlsNotice = `${name}: ${result.result}`; render(); }
     }));
   }
+  function controlsHeadPointerHint() {
+    return controlsStatus?.status?.aux?.head_pointer
+      ? "No controllers: the aux button is SteamVR's head pointer for now." : '';
+  }
   function renderControls() {
     const status = controlsStatus;
-    if (!status) { block(node('p', 'Reading Controls…', 'fw-muted')); return; }
-    if (status.error) { block(node('p', status.error, 'fw-error')); return; }
+    if (!status?.settings) {
+      block(node('p', status?.error || 'Reading Controls…', status?.error ? 'fw-error' : 'fw-muted')); return;
+    }
     const conf = status.settings, live = status.status || {}, replaced = status.replaced || {};
     const auxApp = replaced.aux_shortcuts || {}, knockApp = replaced.knockthru || {};
     const others = [auxApp.running || auxApp.enabled ? 'Frame Aux Shortcuts' : '',
@@ -4049,8 +4325,11 @@
     else if (auxLive.conflict) statusBanner('warn', 'Frame Aux Shortcuts has the aux button',
       'Controls leaves the button alone while that app runs.');
     else if (auxLive.available === false && conf.aux.enabled) statusBanner('warn', 'The aux button is unavailable', auxLive.problem || '');
-    else statusBanner('good', 'Controls is on', auxLive.head_pointer ? "No controllers: the aux button is SteamVR's head pointer for now." :
-      live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '');
+    else {
+      const detail = live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '';
+      if (!desktopControls) statusBanner('good', 'Controls is on', detail);
+      else if (detail) block(node('p', detail, 'fw-muted'));
+    }
     if (controlsNotice) content.appendChild(node('p', controlsNotice, 'fw-muted'));
     if (others.length) group('Replace the other apps', () => {
       setting(`${others.join(' and ')} ${others.length > 1 ? 'are' : 'is'} still running`, null,
@@ -4065,11 +4344,11 @@
           (result.done.join('. ') || 'Nothing needed stopping.'); render(); }
       }, armed ? 'fw-danger' : ''));
     });
-    const tab = subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['more', 'Preferences']]);
+    const tab = controlsTabs();
     if (tab === 'aux') {
       group('Aux button', () => {
         switchSetting('Use the aux button', conf.aux.enabled, on => controlsChange(['aux', 'enabled'], on),
-          {hint:'Off: it does what SteamVR does with it.'});
+          {hint:'Off: Steam Defaults'});
         if (conf.aux.enabled) for (const [slot, label] of CONTROL_SLOTS.aux) controlsActionPicker(conf, live, 'aux', slot, label);
       });
       if (conf.aux.enabled) group('Timing', () => {
@@ -4098,12 +4377,20 @@
       }
     });
   }
+  function controlsTabs() {
+    return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks'], ['more', 'Preferences']]);
+  }
   function renderControlsKnocks(conf, live) {
     const calibrating = live.calibration;
     group('Knocks', () => {
       switchSetting('Knocks', conf.knocks.enabled, on => controlsChange(['knocks', 'enabled'], on),
         {hint:'Knock a controller on something, twice or three times.'});
       if (!conf.knocks.enabled) return;
+      // The helper's own check, when knocks can't hear a controller (framework_input checkKnockSense).
+      const deaf = {no_controllers:'No controllers are connected.', no_roles:'SteamVR hasn’t given the controllers a hand yet.',
+        no_poses:'SteamVR isn’t sending the controllers’ positions, so knocks can’t be heard.',
+        no_right:'SteamVR isn’t sending the right controller’s position.', no_left:'SteamVR isn’t sending the left controller’s position.'}[live.knock_sense];
+      if (deaf) content.appendChild(node('p', deaf, 'fw-error'));
       switchGrid(KNOCK_KINDS.map(([kind, label]) => [label, conf.knocks.kinds[kind],
         on => controlsChange(['knocks', 'kinds', kind], on), {aria:`Listen for knocks ${label.toLowerCase()}`}]));
       for (const [slot, label] of CONTROL_SLOTS.knocks) controlsActionPicker(conf, live, 'knocks', slot, label);
@@ -4220,7 +4507,7 @@
         setting('Step '+(index+1),stepControl('Brightness step '+(index+1),value+'%',()=>set(value-5),()=>set(value+5),
           {canLess:value>40,canMore:value<125}),index===0?'The first brightness level in the cycle.':'');
       });
-      actions(action('Restore 100 / 60 / 40%',()=>controlsChange(['brightness_levels'],[100,60,40])));
+      actions(node('span', null, 'fw-spacer'), action('Restore Defaults',()=>controlsChange(['brightness_levels'],[100,60,40])));
     });
     group('Commands', () => {
       for (const command of conf.commands) setting(command.name, trashButton('Remove ' + command.name, () =>
@@ -4234,6 +4521,7 @@
         rec?.state === 'saved' ? `Saved to ${rec.path.split('/').pop()} in Logs` : rec?.state === 'failed' ? 'The recording failed.' :
           'If knocks are missed or heard when they should not be, record yourself knocking for a report.');
     });
+    if (conf.osc) group('VRChat OSC', () => renderControlIntegration('integrations'));
   }
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
@@ -4283,7 +4571,7 @@
         vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
-        'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
+        'Allow PC apps to read eye tracking during streaming.',pcLocked);
     },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
@@ -4292,18 +4580,21 @@
     if(controlsStatus.error){if(section==='screenshots')statusBanner('off',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
     if(!conf?.screenshots)return;
-    if(section==='screenshots')group('Screenshots',()=>{
-      // Empty: the Screenshots folder in FrameWork's root folder (Settings → General → Storage).
-      const inRoot=contentRoot()+'/Screenshots';
-      const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
-      setting('Save Folder',null,'Where the screenshot action saves images on the Frame. Leave it empty for '+inRoot+'.');
-      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
-      switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
-        {hint:'Add captured screenshots to Steam’s screenshot library.'});
-      if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
-        {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
-    });
-    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    if(section==='screenshots'){
+      group('Screenshots',()=>{
+        switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
+          {hint:'Add captured screenshots to Steam’s screenshot library.'});
+        if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
+          {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
+      });
+      // Last, as on the Recording tab. Empty: the Screenshots folder in FrameWork's root folder.
+      group('Save Folder',()=>{
+        const inRoot=contentRoot()+'/Screenshots';
+        const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
+        block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
+      });
+    }
+    // Controls → Preferences: where VRChat's mute action sends (inside the group it is called in).
     if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
@@ -4320,25 +4611,37 @@
     const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
     return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
   }
-  let captureTimerElement=null;
+  let captureTimerElement=null,captureCopyElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
+  function setCaptureParts(parts){return request('set_capture_parts',{parts});}
+  // Capture: two parts, each switched on its own and with its own tab (one on: its tab opens).
   function renderCapture(){
-    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
-      block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
+    const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+      block_passthrough:true,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
-    captureTimerElement=null;
+    captureTimerElement=null;captureCopyElement=null;
+    leadGroup('Capture',()=>{
+      switchSetting(desktopControls ? 'Recording' : 'Recording Capture',parts.record,record=>setCaptureParts({record}),
+        {aria:'Enable Recording Capture',icon:desktopControls ? '' : 'record',indicator:desktopControls});
+      switchSetting(desktopControls ? 'Screenshots' : 'Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),
+        {aria:'Enable Screenshot Capture',icon:desktopControls ? '' : 'camera',indicator:desktopControls});
+    });
+    const tabs=[...(parts.record?[['recording','Recording']]:[]),...(parts.screenshots?[['screenshots','Screenshots']]:[])];
+    if(!tabs.length)return;
+    const tab=subnav('capture','Capture sections',tabs);
+    if(tab==='screenshots'){renderControlIntegration('screenshots');return;}
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
       button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
-      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const line=state.recording?'Recording '+recordingTime(state):state.stopping?'Saving the recording…':state.error?state.error:state.last?'Saved '+state.last:'Ready';
       const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
       const copy=state.copy||{};
-      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
-        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      if(rec.to_pc&&(copy.sending||copy.error)){const line=node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted');block(line);if(copy.sending)captureCopyElement=line;}
       setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
       setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
       setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),
@@ -4350,43 +4653,29 @@
     });
     group('Privacy',()=>{
       switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
-        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
-    });
-    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
-    group('Leave Out',()=>{
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
-        hint:'Hidden while recording. The FrameWork button brings them back.'});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+        {hint:'Passthrough stays off until you stop, and your room never shows in a recording.'});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
       const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
-    renderControlIntegration('screenshots');
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
-  function renderTweaks() {
-    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
-    else{
-      renderPcDesktop(tweaksStatus);
-      const {pc,pcReason,pcLocked}=vrContext();
-      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
-    }
-    // Screenshots live in Capture; here only while Capture is switched off.
-    if(!captureEnabled())renderControlIntegration('screenshots');
-    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
-    const vr=tweaksStatus?vrContext():null;
+  // Settings → General, after streaming and eye tracking (once Tweaks): the tracking sent over OSC,
+  // SteamVR compatibility, and the PC Desktop's capture. renderVrSettings shows the notice while loading.
+  function renderPcSettings() {
+    if(!tweaksStatus)return;
+    const vr=vrContext();
     group('OSC',()=>{
-      renderControlIntegration('integrations');
-      if(!vr)return;
       vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
         (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
       if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
     });
+    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',vr.pc,vr.pcReason,
+      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',vr.pcLocked,true));
+    renderPcDesktop(tweaksStatus);
   }
+
   // ── ui/14-devices.js ──
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',
@@ -4473,18 +4762,12 @@
         node('p', status.error || "Steam's Bluetooth service is not running.", 'fw-muted'));
       return;
     }
-    // One header row: the Bluetooth switch on the left, search on the right.
     const power = switchInput(status.enabled, 'Bluetooth');
     power.addEventListener('change', () => { power.disabled = true; deviceRequest('set_bluetooth', {enabled:power.checked}); });
-    const header = append(node('div', null, 'fw-device-header'),
-      append(node('label', null, 'fw-switch-label'), power, node('span', 'Bluetooth')), node('span', null, 'fw-spacer'));
-    if (status.enabled) {
-      const search = iconAction('search', status.scanning ? 'Stop searching' : 'Search for devices',
-        () => deviceRequest('devices_scan', {enabled:!status.scanning}), status.scanning ? 'fw-searching' : '');
-      search.setAttribute('aria-pressed', status.scanning ? 'true' : 'false');
-      header.appendChild(search);
-    }
-    content.appendChild(header);
+    const search = status.enabled ? iconAction('search', status.scanning ? 'Stop searching' : 'Search for devices',
+      () => deviceRequest('devices_scan', {enabled:!status.scanning}), status.scanning ? 'fw-searching' : '') : null;
+    search?.setAttribute('aria-pressed', String(status.scanning === true));
+    group('', () => setting('Bluetooth', [search, power]));
     vrSection();
     if (!status.enabled) return;
     if (status.scanning) {
@@ -4528,10 +4811,14 @@
   function themeDraftOf(theme) {
     return {id:theme.id, name:theme.name, builtin:!!theme.builtin, colors:{...THEME_DEFAULTS, ...theme.colors}};
   }
+  function newThemeDraft() {
+    const base = (snapshot?.themes || []).find(item => item.id === currentTheme());
+    return {id:null, name:'My theme', builtin:false, colors:{...THEME_DEFAULTS, ...base?.colors}};
+  }
   function openThemeEditor(id, key = '') {
     const theme = (snapshot?.themes || []).find(item => item.id === id);
     themeModalOpen = true; themeModalScroll = 0; themeDeleteConfirm = ''; themeResetConfirm = '';
-    themeDraft = theme ? themeDraftOf(theme) : null; themeColorKey = theme ? key : '';
+    themeDraft = id === null ? newThemeDraft() : theme ? themeDraftOf(theme) : null; themeColorKey = theme ? key : '';
     render();
   }
   function renderThemeModal() {
@@ -4561,8 +4848,7 @@
     // "New theme" is the last card in the grid rather than a row of its own.
     const custom = themes.filter(theme => theme.builtin === false).length;
     const create = action('+ New theme', () => {
-      const base = themes.find(theme => theme.id === (themePreview || currentTheme()));
-      themeDraft = {id:null,name:'My theme',builtin:false,colors:{...THEME_DEFAULTS,...(base?.colors || {})}};
+      themeDraft = newThemeDraft();
       themeColorKey = ''; themeDeleteConfirm = ''; themeResetConfirm = ''; render();
     }, 'fw-theme-card fw-theme-new', custom >= 20);
     create.setAttribute('aria-label', 'New theme');
@@ -4681,14 +4967,13 @@
           const id = themeDraft.id;
           const deleted = await request('delete_theme', {id});
           if (!deleted) return;
-          themePreview = ''; themeDraft = null; themeColorKey = ''; themeModalOpen = false;
+          themeDraft = null; themeColorKey = ''; themeModalOpen = false;
           themeDeleteConfirm = ''; render(); refreshAppearance();
         }, !themeDraft.id, deleting);
       dialog.appendChild(append(line(themeSave = saveButton('Save theme', async () => {
         const draft = themeDraft;
         const reply = await request('save_theme', {id:draft.id,name:draft.name.trim(),colors:draft.colors});
         if (!reply) return;
-        themePreview = draft.id || reply.themes?.find(theme => theme.name === draft.name.trim())?.id || '';
         themeDraft = null; themeColorKey = ''; themeModalOpen = false; themeResetConfirm = ''; render();
         refreshAppearance();
       }, !themeDraft.name.trim())), ...[remove].filter(Boolean)));
@@ -4735,6 +5020,20 @@
     showDialog(append(backdrop, dialog));
     if (fresh && !window.frameworkPreview) video.play?.()?.catch?.(() => { message.textContent = 'Press play to preview this video.'; });
   }
+  async function useMovie(movie, preview) {
+    if (movie?.source === 'Folder') {
+      movieBusy = 'import'; render();
+      const reply = await call('import_startup_movie', {path:movie.path}, 30000);
+      movieBusy = '';
+      if (!reply.ok) { setError(reply.error || 'Video import failed'); return; }
+      customizationStatus = reply.value;
+      movie = reply.value.movies?.find(item => item.filename === reply.value.imported_movie);
+      if (!movie) { setError('The imported video is unavailable'); return; }
+      movieChoice = movie.id;
+    }
+    if (preview) await previewMovie(movie);
+    else await setStartupMovie(movie?.id || 'default');
+  }
   async function previewMovie(movie) {
     if (movie.source === 'Owned' && !movie.downloaded) {
       movieBusy = 'download'; render();
@@ -4762,96 +5061,25 @@
     if (movie.source === 'Custom') movieChoice = 'default';
     render();
   }
-  function renderMovieModal() {
-    const backdrop = node('div', null, 'fw-confirm-backdrop');
-    const dialog = node('div', null, 'fw-confirm fw-movie-dialog');
-    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Custom Boot Videos');
-    dialog.addEventListener('scroll', () => { movieModalScroll = dialog.scrollTop; });
-    dialog.appendChild(dialogHead('Custom Boot Videos', () => { movieModalOpen = false; movieImportChoice = ''; render(); },
-      'Close Custom Boot Videos'));
-    dialog.appendChild(node('p', 'Choose a folder on this Frame. Add its WebM videos to the startup list.', 'fw-muted'));
-    if (error) dialog.appendChild(node('p', error, 'fw-error'));
-    const folder = field('Folder under your home directory', movieFolderDraft, 'custom-boot-video-folder');
-    folder.maxLength = 512;
-    folder.addEventListener('input', () => { movieFolderDraft = folder.value; saveFolder.disabled = !folder.value.trim(); });
-    let saveFolder = saveButton('Save folder', async () => {
-      movieBusy = 'folder'; render();
-      const reply = await call('set_movie_folder', {path:movieFolderDraft.trim()}, 20000);
-      movieBusy = '';
-      if (!reply.ok) { setError(reply.error || 'Could not save video folder'); return; }
-      error = ''; customizationStatus = reply.value; movieFolderDraft = reply.value.movie_folder; movieImportChoice = ''; render();
-    }, !movieFolderDraft.trim() || !!movieBusy);
-    const rescan = iconAction('refresh', 'Refresh videos', () => refreshCustomization());
-    rescan.disabled = !!movieBusy;
-    dialog.appendChild(append(node('label', 'Video folder', 'fw-form'), fieldRow(folder, saveFolder, rescan)));
-    const status = customizationStatus || {};
-    if (status.folder_error) dialog.appendChild(node('p', status.folder_error, 'fw-error'));
-    if (movieFolderDraft !== status.movie_folder) {
-      dialog.appendChild(node('p', 'Save the folder to see its videos.', 'fw-muted'));
-    } else {
-      dialog.appendChild(node('div', 'Videos in Folder', 'fw-section fw-section-break'));
-      const found = status.importable || [];
-      if (!found.length) dialog.appendChild(node('p', 'No WebM videos found in this folder yet.', 'fw-muted'));
-      else {
-        const list = node('div', null, 'fw-movie-options');
-        list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Videos in custom folder');
-        for (const item of found) {
-          const choice = action(item.name + ' · ' + movieSize(item.bytes), () => {
-            movieImportChoice = item.path; render();
-          });
-          choice.setAttribute('role', 'option');
-          choice.setAttribute('aria-selected', String(movieImportChoice === item.path));
-          list.appendChild(choice);
-        }
-        dialog.appendChild(list);
-        const chosen = found.find(item => item.path === movieImportChoice);
-        dialog.appendChild(line(action('Add and Preview', async () => {
-          movieBusy = 'import'; render();
-          const reply = await call('import_startup_movie', {path:chosen.path}, 30000);
-          movieBusy = '';
-          if (!reply.ok) { setError(reply.error || 'Video import failed'); return; }
-          error = ''; customizationStatus = reply.value;
-          const added = reply.value.movies?.find(movie => movie.filename === reply.value.imported_movie);
-          if (added) { movieChoice = added.id; moviePreviewId = added.id; }
-          render();
-        }, 'fw-primary', !chosen || !!movieBusy)));
-      }
-    }
-    const installed = (status.movies || []).filter(movie => movie.source === 'Custom');
-    if (installed.length) {
-      dialog.appendChild(node('div', 'Added Videos', 'fw-section fw-section-break'));
-      for (const movie of installed) {
-        const item = node('div', null, 'fw-movie-item');
-        item.appendChild(node('strong', movie.name));
-        const selected = !status.selection?.shuffle && status.selection?.id === '0' &&
-          status.selection?.path === movie.steam_url;
-        item.appendChild(line(eyeButton('Preview ' + movie.name, () => previewMovie(movie), !!movieBusy),
-          saveButton('Use ' + movie.name + ' at startup', () => setStartupMovie(movie.id),
-            !!movieBusy || selected || !status.selection_available),
-          ...(movie.managed ? [trashButton('Remove ' + movie.name,
-            () => removeStartupMovie(movie), !!movieBusy, movieRemoveConfirm === movie.id)] : [])));
-        dialog.appendChild(item);
-      }
-    }
-    dialog.appendChild(node('p', 'WebM (VP8, VP9 or AV1), up to 2 minutes, 1920 × 1200 and 80 MB. Longer clips extend the startup presentation.', 'fw-muted'));
-    showDialog(append(backdrop, dialog));
-    dialog.scrollTop = movieModalScroll;
-  }
   let splashRefreshing = false;
   async function refreshSplash() {
     if (splashRefreshing) return;
     splashRefreshing = true;
+    const previous = splashStatus;
     const reply = await call('splash_status');
     splashRefreshing = false;
-    if (!reply.ok) { splashStatus = splashStatus || {error:reply.error || 'Could not read splash images'}; render(); return; }
-    const changed = JSON.stringify(splashStatus) !== JSON.stringify(reply.value);
-    splashStatus = reply.value;
-    if (changed && visible && page === 'customization') renderSoon();
+    if (splashStatus !== previous) return;
+    if (!reply.ok && previous && !previous.error) return;
+    const status = reply.ok ? reply.value : {error:reply.error || 'Could not read splash images'};
+    const changed = JSON.stringify(status) !== JSON.stringify(splashStatus);
+    splashStatus = status;
+    if (reply.ok) for (const [slot] of SPLASH_SLOTS) {
+      const pick = splashPick[slot];
+      if (pick && pick !== '@stock' && pick !== '@other' && !status.images?.some(image => image.path === pick))
+        splashPick[slot] = null;
+    }
+    if (changed && startupShown()) renderSoon();
   }
-  const splashPoll = setInterval(() => {
-    if (visible && page === 'customization' && !splashBusy && !renderHeld && !collapsedCards.has('framework.customization.splash')) refreshSplash();
-  }, 5000);
   const SPLASH_SLOTS = [['logo', 'Logo'], ['background', 'Background']];
   // What a slot shows now: an image from the folder, '@stock', or '@other' (a custom image
   // that did not come from this folder).
@@ -4894,11 +5122,11 @@
     error = ''; splashPick = {logo:null, background:null}; render();
   }
   // A setting whose value is picked from a list that opens under its row.
-  function dropdownSetting(label, aria, shown, open, toggle, fill) {
+  function dropdownSetting(label, aria, shown, open, toggle, fill, leading = null) {
     const button = action(null, toggle, 'fw-movie-toggle fw-dropdown');
     append(button, node('span', shown, 'fw-picker-name'), chevron(open));
     button.setAttribute('aria-label', aria); button.setAttribute('aria-expanded', String(open));
-    setting(label, button, '', {cls:'fw-dropdown-row'});
+    setting(label, leading ? [leading, button] : button, '', {cls:'fw-dropdown-row'});
     if (open) {
       const options = node('div', null, 'fw-movie-options'); options.setAttribute('role', 'listbox');
       fill(options);
@@ -4933,29 +5161,12 @@
     const previewButton = eyeButton(splashPreview ? 'Hide splash screen preview' : 'Preview splash screen',
       () => { splashPreview = !splashPreview; render(); }, splashBusy);
     previewButton.setAttribute('aria-pressed', String(splashPreview));
-    let importButton = null;
-    if (window.FrameWorkDesktop && window.frameworkSplashImport) {
-      const busy = splashImport.busy;
-      importButton = action(busy ? 'Copying…' : 'Copy PNGs from PC', () => {
-        splashImport = {busy:true, note:''}; render();
-        window.frameworkSplashImport(splashStatus.folder, result => {
-          splashImport = {busy:false, note:result?.error ? result.error : result?.copied ?
-            `Copied ${result.copied} image${result.copied === 1 ? '' : 's'} to the Frame.` +
-            (result.skipped ? ` ${result.skipped} already there or not valid.` : '') :
-            'No new 2048 × 2048 PNG images in the PC folder.', error:!!result?.error};
-          refreshSplash(); render();
-        }, (splashStatus.images || []).map(item => item.path.split('/').pop()));
-      }, '', busy || splashBusy);
-      importButton.setAttribute('aria-label', 'Copy splash images from this PC to the Frame');
-    }
-    actions(previewButton,
+    actions(node('span', null, 'fw-spacer'), previewButton,
       saveButton('Save splash screen', saveSplash, splashBusy || !pending),
-      trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm),
-      node('span', null, 'fw-spacer'), importButton, iconAction('refresh', 'Refresh images', refreshSplash));
+      trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm));
     // The preview sits in the section, under the pickers and buttons, as wide as the section.
     if (splashPreview) { const outer = content; content = block(); try { renderSplashPreview(); } finally { content = outer; } }
-    block(splashImport.note ? node('p', splashImport.note, splashImport.error ? 'fw-error' : 'fw-muted') : null,
-      node('p', (images.length ? '' : `No 2048 × 2048 PNG images in ${splashStatus.folder}. `) +
+    block(node('p', (images.length ? '' : `No 2048 × 2048 PNG images in ${splashStatus.folder}. `) +
       'Shows before the startup video, from the next boot or the one after.', 'fw-muted'));
   }
   // Where a splash image can be shown: in the headset its own file; on the PC a copy fetched
@@ -4999,7 +5210,6 @@
     content.appendChild(stage);
     for (const note of notes) content.appendChild(node('p', note, 'fw-muted'));
   }
-  function movieSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
   function currentMovieLabel(status) {
     const selection = status.selection;
     if (!status.selection_available || !selection) return '';
@@ -5009,19 +5219,26 @@
     if (selection.path) return status.movies?.find(movie => movie.steam_url === selection.path)?.name || 'Custom video';
     return 'Steam default';
   }
+  async function applyThemeChoice(id) {
+    if (applyingTheme || id === currentTheme()) return;
+    applyingTheme = id;
+    themeResetConfirm = '';
+    render();
+    const saved = await request('set_theme', {theme:id});
+    applyingTheme = '';
+    render();
+    if (saved) refreshAppearance();
+  }
   function renderThemes() {
     const systemWide = snapshot.config.modules.customization?.system_wide === true;
-    const selected = themePreview || currentTheme();
-    const previewing = !!themePreview && themePreview !== currentTheme();
+    const selected = applyingTheme || currentTheme();
     const themes = snapshot.themes || [];
-    group('Theme', () => {
+    group('Themes', () => {
       const cards = node('div', null, 'fw-theme-grid');
       for (const theme of themes) {
-        const pick = action(null, () => {
-          themeDraft = null; themeDeleteConfirm = ''; themeResetConfirm = ''; themePreview = theme.id; render();
-        }, 'fw-theme-card');
+        const pick = action(null, () => applyThemeChoice(theme.id), 'fw-theme-card', !!applyingTheme);
         pick.setAttribute('aria-pressed', String(theme.id === selected));
-        pick.setAttribute('aria-label', 'Preview ' + theme.name + ' theme');
+        pick.setAttribute('aria-label', 'Apply ' + theme.name + ' theme');
         themeCardFace(pick, theme);
         if (theme.id === currentTheme()) pick.appendChild(node('span', 'In use', 'fw-theme-current'));
         cards.appendChild(pick);
@@ -5029,26 +5246,20 @@
       block(cards);
       const shown = themes.find(theme => theme.id === selected);
       const resetting = !!shown?.edited && themeResetConfirm === shown.id;
-      actions(action('Edit Theme', () => openThemeEditor(selected), '', !shown),
-        shown?.edited ? action(resetting ? 'Confirm Reset' : 'Reset to Default', async () => {
+      const add = iconAction('plus', 'Add theme', () => openThemeEditor(null));
+      add.disabled = !!applyingTheme || themes.filter(theme => theme.builtin === false).length >= 20;
+      const edit = iconAction('pencil', 'Edit selected theme', () => openThemeEditor(selected));
+      edit.disabled = !shown || !!applyingTheme;
+      actions(shown?.edited ? action(resetting ? 'Confirm Reset' : 'Reset to Default', async () => {
           if (!resetting) { themeResetConfirm = shown.id; render(); return; }
           themeResetConfirm = '';
           if (await request('reset_theme', {id:shown.id})) refreshAppearance();
         }, resetting ? 'fw-danger' : '') : null,
-        node('span', null, 'fw-spacer'),
-        action('Cancel', () => { themePreview = ''; themeDraft = null; themeDeleteConfirm = ''; render(); }, '', !themePreview && !themeDraft),
-        saveButton('Save theme choice', async () => {
-          const theme = themePreview;
-          if (!theme) return;
-          if (await request('set_theme', {theme})) {
-            if (themePreview === theme) themePreview = '';
-            render(); refreshAppearance();
-          }
-        }, !previewing || !!themeDraft));
-    }, previewing ? 'Previewing ' + (themes.find(theme => theme.id === themePreview)?.name || '') + ' · save to keep' : '');
+        node('span', null, 'fw-spacer'), add, edit);
+    });
     group('', () => {
       switchSetting('Apply System-Wide', systemWide, async enabled => {
-        if (await request('set_system_theme', {enabled})) setTimeout(refreshCustomization, 2500);
+        await request('set_system_theme', {enabled});
       }, {hint:"Use the theme in Steam's own menus too."});
     });
   }
@@ -5057,10 +5268,11 @@
     if (!customizationStatus) { block(node('p', 'Finding local videos…', 'fw-muted')); return; }
     const status = customizationStatus;
     const movies = status.movies || [];
+    const folderMovies = (status.importable || []).map(item => ({...item, id:'folder:' + item.path, source:'Folder', selectable:true}));
     const current = currentMovieLabel(status);
     setting('Playing at Startup', node('span', current || 'Unknown', 'fw-set-value'),
       current ? '' : status.selection_error || 'Steam startup settings are unavailable.');
-    const chosen = movies.find(movie => movie.id === movieChoice);
+    const chosen = [...movies, ...folderMovies].find(movie => movie.id === movieChoice);
     dropdownSetting('Video', 'Startup video picker', chosen?.name || 'Steam default', movieDropdownOpen,
       () => { movieDropdownOpen = !movieDropdownOpen; render(); }, options => {
         const option = item => {
@@ -5076,6 +5288,10 @@
         };
         option({id:'default', name:'Steam default'});
         movies.filter(movie => movie.source === 'Custom').forEach(option);
+        if (folderMovies.length) {
+          options.appendChild(node('div', 'Videos in Folder', 'fw-movie-group'));
+          folderMovies.forEach(option);
+        }
         const owned = movies.filter(movie => movie.source === 'Owned');
         if (owned.length) {
           options.appendChild(node('div', 'Owned on Steam', 'fw-movie-group'));
@@ -5089,24 +5305,21 @@
       });
     const owned = chosen?.source === 'Owned';
     const selection = status.selection || {};
-    const inUse = !selection.shuffle && (owned ? selection.id === chosen.item_id :
+    const inUse = chosen?.source !== 'Folder' && !selection.shuffle && (owned ? selection.id === chosen.item_id :
       selection.id === '0' && selection.path === (chosen?.steam_url || ''));
     const removable = !!chosen?.managed || owned && chosen.downloaded;
     const removing = removable && movieRemoveConfirm === chosen.id;
     const busy = !!movieBusy;
-    actions(
+    actions(node('span', null, 'fw-spacer'),
       eyeButton(movieBusy === 'download' ? 'Downloading…' : owned && !chosen.downloaded ? 'Download and preview' : 'Preview video',
-        () => previewMovie(chosen), !chosen || busy),
-      saveButton('Use this video at startup', () => setStartupMovie(movieChoice),
+        () => useMovie(chosen, true), !chosen || busy),
+      saveButton('Use this video at startup', () => useMovie(chosen, false),
         busy || !status.selection_available || (!!chosen && (!chosen.selectable || owned && !chosen.downloaded)) || inUse),
       removable ? trashButton(owned ? 'Remove download' : 'Remove video', async () => {
         await removeStartupMovie(chosen);
-      }, busy, removing) : null, node('span', null, 'fw-spacer'),
-      action('Custom Boot Videos', () => {
-        movieFolderDraft = status.movie_folder || '~/Documents/FrameWork/Boot_Videos'; movieImportChoice = '';
-        movieModalScroll = 0; movieModalOpen = true; render();
-      }));
-    block(status.owned_error ? node('p', status.owned_error, 'fw-muted') : null,
+      }, busy, removing) : null);
+    block(status.folder_error ? node('p', status.folder_error, 'fw-error') : null,
+      status.owned_error ? node('p', status.owned_error, 'fw-muted') : null,
       movieBusy === 'download' ? node('p', 'Downloading from Steam…', 'fw-muted') : null,
       owned ? node('p', chosen.downloaded ? 'Downloaded from your Steam Points Shop items.' :
         'Owned on Steam. Preview downloads it; then save it for startup.', 'fw-muted') : null,
@@ -5122,7 +5335,7 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75',
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'', size:100,
       ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
@@ -5208,20 +5421,38 @@
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
-  function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
+  async function setKeyboard(changes) {
+    const result = await request('set_keyboard_theme', {changes});
+    if (result && Object.hasOwn(changes, 'takeover')) refreshControls();
+    return result;
+  }
+  function renderKeyboardControls(keyboard = keyboardSettings()) {
+    const catalog = snapshot.keyboard_layouts, status = controlsStatus?.framework_keyboard || customizationStatus?.framework_keyboard;
+    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
+    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
+    group('', () => {
+      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
+        {hint:'Off: Steam Defaults', indicator:true});
+      if (!keyboard.takeover) return;
+      if (status?.wanted && !status.active && status.error && status.error !== 'waiting')
+        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+      if (catalog)
+        setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
+          layout => setKeyboard({layout}), false, true), '', {stack:true});
+      const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
+      setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
+        value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
+      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
+      if (native && arms.length)
+        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
+          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
+    });
+  }
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
-    const catalog = snapshot.keyboard_layouts;
-    const status = customizationStatus?.framework_keyboard;
     let preview = null;
-    group('Keyboard', () => {
-      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
-        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
-      if (keyboard.takeover && catalog)
-        setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
-          layout => setKeyboard({layout}), false, true), '', {stack:true});
-      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
-        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+    renderKeyboardControls(keyboard);
+    group('Keyboard Appearance', () => {
       switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
         {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});
       preview = keyboard.takeover ? layoutPreview(keyboard) : keyboardPreview(keyboard);
@@ -5298,8 +5529,9 @@
     });
   }
   function renderCustomization() {
+    if (!customizationEnabled()) { renderKeyboardControls(); return; }
     const tab = subnav('customization', 'Customization sections',
-      [['theme', 'Theme'], ['keyboard', 'Keyboard'], ['room', 'Room'], ['startup', 'Startup']]);
+      [['theme', 'Themes'], ['keyboard', 'Keyboard'], ['room', 'Room'], ['startup', 'Startup']], refreshCustomization);
     if (tab === 'theme') renderThemes();
     else if (tab === 'keyboard') renderKeyboard();
     else if (tab === 'room') renderAppearance();
@@ -5330,6 +5562,82 @@
     try { for (const [label, checked, apply, options] of items) switchSetting(label, checked, apply, options); }
     finally { content = outer; }
     return content.appendChild(grid);
+  }
+  // A switchGrid whose rows can be put in order: unlocked, a row drags to a new place (or Alt+arrow
+  // keys move it on), and `save` is given the ids in their new order. items: [id, label, checked, apply, options].
+  function arrangeGrid(items, unlocked, save) {
+    const grid = switchGrid(items.map(([, label, checked, apply, options]) => [label, checked, apply, options]));
+    if (!unlocked) return grid;
+    const rows = [...grid.children], ids = items.map(item => item[0]);
+    grid.classList.add('fw-arranging');
+    const clear = () => rows.forEach(row => row.classList.remove('fw-arrange-before', 'fw-arrange-after', 'fw-arrange-dragging'));
+    const move = (id, to) => {
+      const next = ids.filter(other => other !== id);
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+      if (next.join() !== ids.join()) save(next);
+    };
+    rows.forEach((row, index) => {
+      const id = ids[index];
+      row.dataset.fwArrange = id; row.tabIndex = 0; row.title = 'Drag to reorder (or Alt+arrow keys)';
+      row.addEventListener('keydown', event => {
+        const step = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key];
+        if (!event.altKey || !step) return;
+        event.preventDefault(); move(id, index + step);
+      });
+      row.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target?.closest?.('input')) return;
+        arrangeDrag = {id, row, pointer:event.pointerId, x:event.clientX, y:event.clientY, moved:false, to:null};
+        row.setPointerCapture?.(event.pointerId);
+      });
+      row.addEventListener('pointermove', event => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || event.pointerId !== drag.pointer) return;
+        if (!drag.moved) {
+          if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+          drag.moved = true; holdRender();
+        }
+        clear(); row.classList.add('fw-arrange-dragging');
+        // Before the row under the pointer, or after it past its middle.
+        const target = rows.find(other => {
+          const r = other.getBoundingClientRect?.();
+          return r && event.clientX >= r.left && event.clientX < r.right && event.clientY >= r.top && event.clientY < r.bottom;
+        });
+        drag.to = null;
+        if (!target || target === row) return;
+        const r = target.getBoundingClientRect(), after = event.clientX >= r.left + r.width / 2;
+        target.classList.add(after ? 'fw-arrange-after' : 'fw-arrange-before');
+        const at = rows.indexOf(target) + (after ? 1 : 0);
+        drag.to = at > index ? at - 1 : at;
+      });
+      const end = (event, cancel) => {
+        const drag = arrangeDrag;
+        if (!drag || drag.row !== row || (event.pointerId != null && event.pointerId !== drag.pointer)) return;
+        arrangeDrag = null; row.releasePointerCapture?.(drag.pointer); clear();
+        if (!drag.moved) return;
+        arrangeClickBlock = Date.now() + 400;   // the drag's release is not a tap on the switch
+        releaseRender();
+        if (!cancel && drag.to != null) move(id, drag.to);
+      };
+      row.addEventListener('pointerup', event => end(event, false));
+      row.addEventListener('pointercancel', event => end(event, true));
+      row.addEventListener('click', event => {
+        if (Date.now() < arrangeClickBlock) { event.preventDefault(); event.stopPropagation?.(); }
+      }, true);
+    });
+    return grid;
+  }
+  // An order saved from a list that shows only some of `full` (Record without Capture): the hidden
+  // ones keep their places.
+  function withHidden(shown, full) {
+    const out = [...shown];
+    full.forEach((id, n) => { if (!out.includes(id)) out.splice(Math.min(n, out.length), 0, id); });
+    return out;
+  }
+  function arrangeLock(unlocked, label, toggle) {
+    const lock = iconAction(unlocked ? 'unlock' : 'lock', (unlocked ? 'Lock ' : 'Unlock ') + label, toggle,
+      'fw-state' + (unlocked ? '' : ' fw-on'));
+    lock.setAttribute('aria-pressed', String(!unlocked));
+    return lock;
   }
   // The paired PC's monitor capture service, asked through the Frame (Monitors' setup in the headset).
   let monitorService = null, monitorServiceBusy = false;
@@ -5381,15 +5689,28 @@
       if (panelHost) renderBarDocking(panelHost);
       return;
     }
+    // Cards ride on the bar's top edge; buttons sit along it. Each list in the bar's order, and with
+    // the lock open, put in a new one.
+    const lock = arrangeLock(barItemsUnlocked, 'Command Bar order', () => { barItemsUnlocked = !barItemsUnlocked; render(); });
     group('Command Bar Items', () => {
-      switchGrid([['clock', 'Clock'], ['wifi', 'Wi-Fi'], ['bluetooth', 'Bluetooth'],
-        ['airplane', 'Airplane Mode'], ['audio', 'Audio'], ['room_view', 'Room View'], ['playspace', 'Playspace'],
-        ['streaming', 'PC Streaming'], ...(captureEnabled() ? [['record', 'Record']] : []), ['notifications', 'Notifications'],
-        ['battery', 'Battery']]
-        .map(([id, label]) => [label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
-          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}}]));
-    });
+      const items = ids => ids.map(id => {
+        const [label, icon] = STRIP_ITEM_NAMES[id];
+        return [id, label, stripItem(id), enabled => request('set_strip_item', {item:id, enabled}),
+          {aria:`Show ${label} on the Command Bar`, data:{fwStripItem:id}, icon}];
+      });
+      block(node('div', 'Cards', 'fw-subhead'));
+      arrangeGrid(items(stripOrder('cards')), barItemsUnlocked, order => request('set_strip_order', {kind:'cards', order}));
+      block(node('div', 'Buttons', 'fw-subhead'));
+      const buttons = stripOrder('buttons').filter(id => id !== 'record' || recordingEnabled());
+      arrangeGrid(items(buttons), barItemsUnlocked,
+        order => request('set_strip_order', {kind:'buttons', order:withHidden(order, stripOrder('buttons'))}));
+    }, lock);
   }
+  // The Command Bar's items: their names and icons (as the bar draws them).
+  const STRIP_ITEM_NAMES = {clock:['Clock', 'clock'], battery:['Battery', 'battery_card'], wifi:['Wi-Fi', 'wifi'],
+    bluetooth:['Bluetooth', 'bluetooth'], airplane:['Airplane Mode', 'airplane'], audio:['Audio', 'speaker'],
+    room_view:['Room View', 'room_view'], playspace:['Playspace', 'playspace'], streaming:['PC Streaming', 'stream_pc'],
+    record:['Record', 'record'], notifications:['Notifications', 'bell']};
   function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
@@ -5402,7 +5723,8 @@
         ['window', 'Window', 'Command Bar across the top of the window']], width,
         next => native.stripPlace?.(next === 'window' ? 3 : 1)), 'Window spans the top of the window while docked.');
       // The Command Bar's own button returns it too; this one is here in case the bar is out of reach.
-      if (native.stripDetached && native.strip) actions(action('Return Command Bar', () => native.strip(false)));
+      if (native.stripDetached && native.strip) actions(node('span', null, 'fw-spacer'),
+        action('Reset Bar Position', () => native.strip(false)));
     });
   }
   // The Visor: FrameWork modules held in view (framework/visor.py). Its button chord turns
@@ -5423,7 +5745,8 @@
     ['system','System','The Frame’s CPU and GPU load, temperatures and memory.'],
     ['controllers','Controllers','Each controller’s battery.'],
     ['network','Network','Wi-Fi signal, band and speed, and PC streaming.'],
-    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.']];
+    ['notifications','Notifications','Steam’s latest notification, for 10 seconds when it arrives.'],
+    ['recording','Recording','A red dot and the time while Capture records.']];
   const VISOR_SHOW = {always:'Always', armed:'Interacting', look:'Look'};
   // A module's row while it is on: where it is and when it shows.
   function visorSummary(current, slots) {
@@ -5433,6 +5756,7 @@
       .filter(Boolean).join(' · ');
   }
   // The eye tracking's state for Look modules (the native panel's report).
+  let visorGazeElement = null;   // the Look line, kept current in place (liveLines)
   const VISOR_GAZE = {
     off:'Set a module’s Visible to Look to show it when you look into its zone.',
     waiting:'Waiting for eye tracking: it starts once the headset is on (Settings → General → Eye Tracking).',
@@ -5508,7 +5832,10 @@
     const looks = VISOR_ITEMS.some(([item]) => visor.items?.[item]?.on !== false && visor.items?.[item]?.show === 'look');
     if (section === 'behavior') group('Look', () => {
       const look = visor.look || {dwell_ms:300, linger_ms:1500};
-      block(node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted'));
+      // Kept up to date in place as the eyes move (liveLines): the gaze is not a reason to redraw.
+      visorGazeElement = node('p', VISOR_GAZE[looks ? (visor.gaze || 'waiting') : 'off'], visor.gaze === 'unavailable' && looks ? 'fw-error' : 'fw-muted');
+      visorGazeElement.dataset.fwLooks = String(looks);
+      block(visorGazeElement);
       // Calibration: targets in the headset to look at in turn; the fit corrects every look after.
       const progress = visor.calibration, fitted = !!look.calibration, running = progress?.state === 'running';
       const calibrate = action(running ? 'Cancel' : fitted ? 'Calibrate Again' : 'Calibrate',
@@ -5590,16 +5917,9 @@
         });
         const row = setting(label, toggle, on ? visorSummary(current, slots) : hint, {cls:'fw-visor-module'});
         row.dataset.fwVisorModule = item;
-        const fold = () => { setExpanded('visor:' + item, !open); render(); };
-        const more = on ? action(null, fold, 'fw-fold' + (open ? ' fw-open' : '')) : node('span', null, 'fw-fold fw-fold-none');
         if (on) {
-          more.appendChild(chevron(open, 'fw-chevron-side'));
-          more.setAttribute('aria-label', label + ' options'); more.setAttribute('aria-expanded', String(open));
-          // The name folds them too.
-          row.children[0].classList.add('fw-fold-text');
-          row.children[0].addEventListener('click', fold);
-        }
-        row.insertBefore(more, row.children[0]);
+          settingDisclosure(row, label + ' options', open, () => { setExpanded('visor:' + item, !open); render(); });
+        } else row.insertBefore(node('span', null, 'fw-fold fw-fold-none'), row.children[0]);
         if (open) {
           const sub = node('div', null, 'fw-subsettings'), outer = content;
           content.appendChild(sub); content = sub;
@@ -5620,12 +5940,11 @@
       ['look','Look','Shown when you look toward it']], current.show || 'always', show => setVisor({items:{[item]:{show}}}), off),
       'Look: when you look toward it, and while interacting.');
     if (current.show === 'look') {
-      const zone = {left:6, right:6, up:6, down:6, ...(current.zone || {})}, sides = Object.values(zone);
-      const same = sides.every(v => v === sides[0]);
-      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, same ? sides[0] : Math.round(sides.reduce((a, b) => a + b) / 4),
+      // The same reach on every side (an older, uneven zone reads as its widest side).
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      setting('Look Zone', slideControl(label + ' look zone', 0, VISOR_ZONE_LIMIT, 1, reach,
         value => value + '°', value => setVisor({items:{[item]:{zone:{left:value, right:value, up:value, down:value}}}}), off),
-        'How far round it a look counts' + (same ? '.' : ' (sets all four sides).') +
-        (desktopControls ? ' Drag its sides on the map.' : ''));
+        'How far round it a look counts, on every side.' + (desktopControls ? ' Drag its edge on the map.' : ''));
     }
     if (item === 'panel') {
       // Where the open Panel stands: beside its button, or where it was moved on its own.
@@ -5655,13 +5974,28 @@
   // module places it freely; dragging a zone's side sets how far it reaches.
   // (As native/overlay/visor.hpp sizes them: metres at a metre.)
   const VISOR_SIZES = {panel:[0.07, 0.07], clock:[0.12, 0.048], battery:[0.10, 0.048], bar:[0.30, 0.05],
-    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06]};
-  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications'];
+    diagnostics:[0.22, 0.13], system:[0.17, 0.075], controllers:[0.15, 0.048], network:[0.17, 0.06], notifications:[0.24, 0.06],
+    recording:[0.12, 0.048]};
+  const VISOR_CARDS = ['diagnostics', 'system', 'controllers', 'network', 'notifications', 'recording'];
   const VISOR_SHOW_NAMES = {always:'Always', armed:'Interacting', look:'Look'};
   const VISOR_UNIT = 100;                        // map units for a metre on the plane
   const VISOR_MARGIN = 0.14;                     // the map shows this much (metres on the plane) round the edges
   const VISOR_ZONE_LIMIT = 30;
   let visorDrag = null;                          // a module, or a zone's side, being dragged on the map
+  // The PC's monitors docked on the Visor, shown (and placed) on the map: read every few seconds
+  // while it shows.
+  let visorScreens = null, visorScreensAt = 0, visorScreensLoading = false;
+  const visorMonitors = status => (status?.settings?.screens || []).filter(s => s.mount === 'visor' && s.mount_at && -s.mount_at.z > 0.05);
+  async function refreshVisorScreens() {
+    if (visorScreensLoading || typeof screensEnabled !== 'function' || !screensEnabled()) return;
+    visorScreensLoading = true;
+    const reply = await call('screens_status');
+    visorScreensLoading = false; visorScreensAt = Date.now();
+    if (!reply.ok) return;
+    const before = JSON.stringify(visorMonitors(visorScreens));
+    visorScreens = reply.value;
+    if (JSON.stringify(visorMonitors(visorScreens)) !== before && visible && page === 'visor' && !visorDrag) render();
+  }
   // A free module's place as shown: to a tenth of a degree.
   const visorDegrees = value => Math.round((Number(value) || 0) * 10) / 10 || 0;
   const visorDeg = radians => radians * 180 / Math.PI, visorTan = degrees => Math.tan(degrees * Math.PI / 180);
@@ -5838,9 +6172,10 @@
         text(right, ph / 2, percent >= 0 ? percent + '%' : none, ph * 0.36, {'text-anchor':'end', fill:'var(--fw-accent)'});
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
-      const kinds = [['wifi','wifi'], ['bluetooth','bluetooth'], ['airplane','airplane'], ['audio','speaker'],
-        ['room_view','room_view'], ['playspace','playspace'], ['record','record'], ['notifications','bell']]
-        .filter(([key]) => stripItem(key) && (key !== 'record' || captureEnabled())).map(([, kind]) => kind);
+      const glyphs = {wifi:'wifi', bluetooth:'bluetooth', airplane:'airplane', audio:'speaker', room_view:'room_view',
+        playspace:'playspace', record:'record', notifications:'bell'};
+      const kinds = stripOrder('buttons').filter(key => glyphs[key] && stripItem(key) && (key !== 'record' || recordingEnabled()))
+        .map(key => glyphs[key]);
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;
       const shown = kinds.slice(0, Math.max(0, Math.floor(room / (size * 1.12))));
@@ -5884,6 +6219,10 @@
             'stroke-width':1.5, 'stroke-dasharray':'6 4'}));
         text(28, top + 11, n ? 'GPU' : 'CPU', 16, dim);
       });
+    } else if (item === 'recording') {
+      card();
+      g.appendChild(svgNode('circle', {cx:46, cy:48, r:18, fill:'#ff4d4d'}));
+      text(78, ph / 2, captureState().recording ? recordingTime() : '0:00', 40);
     } else if (item === 'notifications') {
       card();
       text(24, 34, 'Latest notification', 28);
@@ -5965,7 +6304,9 @@
       }
     };
     for (const box of boxes.filter(b => items[b.item]?.show === 'look')) {
-      const current = items[box.item], zone = visorZone(box, current.zone, tans);
+      const current = items[box.item];
+      const reach = Math.max(...Object.values({left:6, right:6, up:6, down:6, ...(current.zone || {})}));
+      const zone = visorZone(box, {left:reach, right:reach, up:reach, down:reach}, tans);
       const rect = svgNode('rect', {fill:'var(--fw-accent)', 'fill-opacity':0.14, stroke:'var(--fw-text)',
         'stroke-opacity':0.75, 'stroke-width':0.9, 'stroke-dasharray':'2.5 2'});
       rect.dataset.fwVisorZone = box.item;
@@ -5976,7 +6317,7 @@
         handle.dataset.fwZoneHandle = box.item + ':' + side;
         handle.style.cursor = zoneSides[side][1] === 'x' ? 'ew-resize' : 'ns-resize';
         handle.addEventListener('pointerdown', event => start(event, {kind:'zone', item:box.item, side, box, rect, handles,
-          zone:{left:6, right:6, up:6, down:6, ...(current.zone || {})}}));
+          zone:{left:reach, right:reach, up:reach, down:reach}}));
         handles[side] = handle;
       }
       drawZone(rect, zone, handles);
@@ -6016,11 +6357,47 @@
           {'font-size':4.5, fill:'var(--fw-inactive)', 'text-anchor':dir > 0 ? 'start' : 'end'}));
       }
     }
+    // The PC's monitors docked on the Visor, where they sit in view (as far out as they are); dragged,
+    // one keeps its distance and turns to face the eye where it is let go.
+    if (Date.now() - visorScreensAt > 4000) refreshVisorScreens();
+    const liveScreens = visorScreens?.status?.screens || [];
+    // Clipped to the map's frame: a big monitor up close is wider than the view, and its edges
+    // would otherwise hang off the map. Its name stays inside the part that shows.
+    const clipId = 'fw-visor-monitor-clip', monitorLayer = svgNode('g', {'clip-path':`url(#${clipId})`});
+    const clip = svgNode('clipPath', {id:clipId});
+    clip.appendChild(svgNode('rect', {x:left, y:top, width, height, rx:10}));
+    append(svg, append(svgNode('defs'), clip), monitorLayer);
+    const labelAt = (cx, cy, w, h) => [Math.max(left + 12, Math.min(left + width - 12, Math.max(cx - w / 2 + 12, Math.min(cx + w / 2 - 12, cx)))),
+      Math.max(top + 6, Math.min(top + height - 6, cy))];
+    for (const monitor of visorMonitors(visorScreens)) {
+      const at = monitor.mount_at, d = -at.z, live = liveScreens.find(s => s.id === monitor.id) || {};
+      const aspect = live.width > 0 && live.height > 0 ? live.height / live.width : 0.5625;
+      const w = Number(monitor.width || 1) / d * U, h = w * aspect, cx = at.x / d * U, cy = -at.y / d * U;
+      const name = 'Monitor ' + (Number(String(monitor.id).split('-')[1]) + 1);
+      const rect = svgNode('rect', {x:cx - w / 2, y:cy - h / 2, width:w, height:h, rx:1.5, fill:'var(--fw-blue, #30b9ff)', 'fill-opacity':0.12,
+        stroke:'var(--fw-blue, #30b9ff)', 'stroke-width':0.7});
+      rect.dataset.fwVisorMonitor = monitor.id;
+      rect.appendChild(svgNode('title')).textContent = name + ' (docked on the Visor)';
+      rect.style.cursor = 'grab';
+      const [lx, ly] = labelAt(cx, cy, w, h);
+      const label = text(lx, ly, name, {'font-size':4.5, fill:'var(--fw-text)', 'pointer-events':'none'});
+      rect.addEventListener('pointerdown', event => start(event, {kind:'monitor', monitor, rect, label, w, h, d, centre:[at.x / d, at.y / d], labelAt}));
+      append(monitorLayer, rect, label);
+    }
     // Dragging: a module follows the pointer (kept inside the edges) and is placed freely where it
-    // is let go; a zone's side follows it, 0 to 30 degrees out from its module.
+    // is let go; a zone's side follows it, 0 to 30 degrees out from its module, and the other sides
+    // with it (a zone reaches the same way round).
     const angle = v => visorDeg(Math.atan(v));
     const update = (drag, at) => {
       const {box} = drag;
+      if (drag.kind === 'monitor') {
+        const limit = Math.max(tans.side, tans.top, tans.bottom) + VISOR_MARGIN;
+        drag.to = [0, 1].map(i => Math.max(-limit, Math.min(limit, drag.centre[i] + at[i] - drag.from[i])));
+        drag.rect.setAttribute('x', drag.to[0] * U - drag.w / 2); drag.rect.setAttribute('y', -drag.to[1] * U - drag.h / 2);
+        const [lx, ly] = drag.labelAt(drag.to[0] * U, -drag.to[1] * U, drag.w, drag.h);
+        drag.label.setAttribute('x', lx); drag.label.setAttribute('y', ly);
+        return;
+      }
       if (drag.kind === 'module') {
         const to = [box.at[0] + angle(at[0]) - angle(drag.from[0]), box.at[1] + angle(at[1]) - angle(drag.from[1])];
         drag.to = visorClampAt(drag.item, box.w, box.h, to[0], to[1], edges);
@@ -6034,7 +6411,9 @@
       const reach = {left:angle(x0) - angle(at[0]), right:angle(at[0]) - angle(x1),
         down:angle(y0) - angle(at[1]), up:angle(at[1]) - angle(y1)}[drag.side];
       drag.value = Math.round(Math.min(VISOR_ZONE_LIMIT, Math.max(0, reach)));
-      drawZone(drag.rect, visorZone(box, {...drag.zone, [drag.side]:drag.value}, tans), drag.handles);
+      // A zone grows the same on every side: dragging one side moves them all.
+      const even = {left:drag.value, right:drag.value, up:drag.value, down:drag.value};
+      drawZone(drag.rect, visorZone(box, even, tans), drag.handles);
     };
     svg.addEventListener('pointermove', event => {
       const drag = visorDrag;
@@ -6053,10 +6432,20 @@
       svg.releasePointerCapture?.(drag.id);
       if (drag.moved && !cancel) {
         const round = v => Math.round(v * 10) / 10 || 0;
-        if (drag.kind === 'module' && drag.to)
+        if (drag.kind === 'monitor' && drag.to) {
+          // Out along the line to the new place, as far as before, facing back along it.
+          const {monitor, d} = drag, x = drag.to[0] * d, y = drag.to[1] * d, r = Math.hypot(x, y, d);
+          const deg = v => Math.round(v * 180 / Math.PI * 10) / 10 || 0, m = v => Math.round(v * 1000) / 1000 || 0;
+          const mount_at = {x:m(x), y:m(y), z:m(-d), yaw:deg(Math.atan2(-x, d)), pitch:deg(Math.asin(y / r)), roll:Number(monitor.mount_at.roll || 0)};
+          monitor.mount_at = mount_at;
+          call('screens_action', {action:'set', screen:monitor.id, settings:{mount_at}}).then(reply => {
+            if (!reply.ok) setError(reply.error || 'Could not place the monitor');
+            visorScreensAt = 0; render();
+          });
+        } else if (drag.kind === 'module' && drag.to)
           setVisor({items:{[drag.item]:{place:'free', at:{x:round(drag.to[0]), y:round(drag.to[1])}}}});
         else if (drag.kind === 'zone' && drag.value != null && drag.value !== drag.zone[drag.side])
-          setVisor({items:{[drag.item]:{zone:{[drag.side]:drag.value}}}});
+          setVisor({items:{[drag.item]:{zone:{left:drag.value, right:drag.value, up:drag.value, down:drag.value}}}});
       }
       if (drag.moved) { if (cancel) renderPending = true; releaseRender(); }
     };
@@ -6150,7 +6539,7 @@
       }
       setting('Update Channel', segmented('Update channel', [['stable', 'Stable'], ['beta', 'Beta']], u.channel,
         channel => frameUpdateAction('frame_update_channel', {channel}), busy),
-        'Stable: finished releases. Beta: also beta releases, which come first and may be unfinished.');
+        'Stable gets finished releases. Beta also gets betas and release candidates.');
     });
     // As the PC app's Updates tab has them: what to do first, the versions after.
     group('Versions', () => {
@@ -6207,18 +6596,19 @@
   function renderSettings() {
     if(!snapshot?.config){statusBanner('off','Waiting for Frame settings','The controls will appear when the Frame responds.');return;}
     if(snapshot.recovered)block(node('p','Configuration recovered. Review saved content before making changes.','fw-error'));
-    const panelHost=panelControls(),wristHost=panelHost?.wristSettings&&typeof panelHost.wrist==='function';
     // The PC app's Settings tab: Panel, Command Bar and Bracer settings sit beside their VR preview under Frame
     // Controls there, and folders, backups and the capture service under Settings → PC App.
     const pcSettings=desktopControls&&!desktopPanelSetup;
     // General is one pane: the interface, streaming and eye tracking, storage and backups (once General
     // and System). The modules are switched on and off under Panel, Monitors' own setup is in Monitors,
     // and About has its own tab. The PC app shows only General, with no tabs.
-    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor and
-    // Monitors, as the PC app's Systems tab has them), Updates and About.
+    // In the headset: General, Systems (each system FrameWork has: Panel, Bar, Bracers, Visor,
+    // Keyboard and Monitors, as the PC app's Systems tab has them), Updates and About.
     let tab=desktopPanelSetup||(pcSettings?'general':subnav('manage','Settings sections',[
       ['general','General'],['systems','Systems'],['updates','Updates'],['about','About']]));
     if(tab==='systems')tab=subnav('systems','Systems',[['panel','Panel'],['bar','Bar'],['bracers','Bracers'],['visor','Visor'],['screens','Monitors']]);
+    if(tab==='bracers')selectInitialBracer(panelControls(false));
+    const panelHost=panelControls();
     if(tab==='general'){
       group('Interface',()=>{
         switchSetting('Interface Sounds',dock().sound_enabled!==false,async enabled=>{
@@ -6226,6 +6616,7 @@
         },{aria:'Interface sounds',hint:'Play feedback for FrameWork buttons and menus.'});
       });
       renderVrSettings();
+      renderPcSettings();
     }else if(tab==='panel'){
       // As the Bracers' are, three tabs. Buttons: the modules its rail offers, their icons and
       // order. Fit: its text size and how it docks. Behavior: how it shares the view with Steam.
@@ -6234,19 +6625,20 @@
         // The modules the panel's rail offers, switched on and off (Monitors too: its own page is
         // only there while it is on).
         // Each with its rail icon, so the switch and the button it adds look alike.
-        group('Modules', () => switchGrid([
-          ['dock_folders', 'Apps', appsEnabled(), 'home'], ['cooling', 'Cooling', coolingEnabled()],
-          ['diagnostics', 'Diagnostics', diagnosticsEnabled()], ['devices', 'Devices', devicesEnabled()],
-          ['controls', 'Controls', controlsEnabled()], ['screens', 'Monitors', screensEnabled()],
-          ['customization', 'Customization', customizationEnabled()], ['capture', 'Capture', captureEnabled()], ['tweaks', 'Tweaks', tweaksEnabled()],
-        ].map(([id, label, enabled, rail = id]) => [label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
-          {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}])));
-        group('Icons and Order', () => {
+        // In the rail's order; the lock at the title's right puts them in a new one (as the rail's own does).
+        const modules = {home:['dock_folders', 'Apps', appsEnabled()], cooling:['cooling', 'Cooling', coolingEnabled()],
+          diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled()], devices:['devices', 'Devices', devicesEnabled()],
+          controls:['controls', 'Controls', controlsEnabled()], screens:['screens', 'Monitors', screensEnabled()],
+          customization:['customization', 'Customization', customizationEnabled()], capture:['capture', 'Capture', captureEnabled()]};
+        group('Modules', () => arrangeGrid(panelModuleOrder().filter(rail => modules[rail]).map(rail => {
+          const [id, label, enabled] = modules[rail];
+          return [rail, label, enabled, on => request('set_module_enabled', {module_id:id, enabled:on}),
+            {aria:id === 'screens' ? 'Enable Monitors module' : `Enable ${label} module`, icon:'module:' + rail}];
+        }), layoutUnlocked, order => request('set_module_order', {order})),
+        arrangeLock(layoutUnlocked, 'module order', () => { layoutUnlocked = !layoutUnlocked; selected = null; render(); }));
+        group('Icons', () => {
           setting('Icon Size', sizeControl('icons', dock().icon_size || 'medium', size => request('set_icon_size', {size}),
             'fwIconSize'), '', {group:'Icon Size'});
-          // (The PC app's lock is the VR Preview's; with Apps on, the headset's is beside its +.)
-          if (!window.FrameWorkDesktop && !appsEnabled())
-            setting('Layout Lock', layoutLockButton(), '', {group:'Layout Lock', hint:'Unlocked, drag module buttons into order.'});
         });
       }else if(section==='fit'){
         if (panelHost) group('Text', () => {
@@ -6274,11 +6666,8 @@
           switchSetting('Hide Original Icons', !!dock().hide_grouped_icons, enabled => request('set_consolidation', {enabled}),
             {aria:'Hide assigned original icons', hint:'For apps assigned to the panel or a folder.'});
           const ignored = dock().ignored_apps || [];
-          const toggle = action(null, () => { ignoredOpen = !ignoredOpen; render(); }, 'fw-swatch-button');
-          toggle.setAttribute('aria-label', 'Ignored Apps');
-          toggle.setAttribute('aria-expanded', String(ignoredOpen));
-          append(toggle, node('span', ignoredOpen ? 'Hide' : 'Show'), chevron(ignoredOpen));
-          setting(`Ignored Apps (${ignored.length})`, toggle, 'Apps left out of Add.');
+          const row = setting(`Ignored Apps (${ignored.length})`, null, 'Apps left out of Add.');
+          settingDisclosure(row, 'Ignored Apps', ignoredOpen, () => { ignoredOpen = !ignoredOpen; render(); });
           if (ignoredOpen) {
             const body = block();
             if (!ignored.length) body.appendChild(node('p', 'No ignored apps.', 'fw-muted'));
@@ -6295,7 +6684,7 @@
     }else if(tab==='visor'){
       renderVisorSettings();
     }else if(tab==='bracers'){
-      if(wristHost)wristSettings(panelHost);
+      if(typeof panelHost?.wrist==='function')wristSettings(panelHost);
       else statusBanner('off','Bracer controls unavailable','Connect the Frame’s native panel to configure its bracers.');
     }else if(tab==='screens'){
       renderFrameMonitorSetup();
@@ -6908,16 +7297,23 @@
       let [x,y,z]=getBase();[x,z]=turn(x,z,20+orbit.yaw);[y,z]=turn(y,z,orbit.pitch);[x,y]=turn(x,y,orbit.roll);
       const project=world=>{const local=sub(world,centre);return [width/2+dot(local,x)*k,top+reach-dot(local,y)*k];};
       stage._project=project;stage._view=z;
+      // The rail turned most toward you is the one marked and named, however the model was turned:
+      // marking the rail it was first aimed at put that outline on the far side, seen through the
+      // near rail, so Top looked to have moved to the bottom. The far side's edges are dashed.
+      const near=surfaces.reduce((a,b)=>dot(b.radial,z)>dot(a.radial,z)?b:a).face;stage._facingFace=near;
       for(const surface of [...surfaces].sort((a,b)=>dot(sub(a.centre,b.centre),z))){
-        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
-        surface.polygon.setAttribute('stroke-opacity',surface.face===viewFace?'.8':'.3');
-        svg.insertBefore(surface.polygon,handLine);
         const facing=dot(surface.radial,z),at=project(surface.labelAt),from=project(surface.labelFrom);
+        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
+        surface.polygon.setAttribute('stroke-opacity',surface.face===near?'.8':facing>0?'.3':'.15');
+        surface.polygon.setAttribute('stroke-dasharray',facing>0?'':'3 4');
+        svg.insertBefore(surface.polygon,handLine);
         surface.label.setAttribute('x',at[0]);surface.label.setAttribute('y',at[1]+4);
         surface.label.setAttribute('text-anchor',Math.abs(at[0]-from[0])<2?'middle':at[0]<from[0]?'end':'start');
         surface.label.setAttribute('opacity',facing>-.15?String(Math.min(1,.35+facing)):'0');
-        surface.label.setAttribute('fill',surface.face===viewFace?'var(--fw-accent)':'var(--fw-inactive)');
+        surface.label.setAttribute('fill',surface.face===near?'var(--fw-accent)':'var(--fw-inactive)');
       }
+      const facingText=`Facing: ${rails[near].name} rail`;
+      if(stage._facingLabel&&stage._facingLabel.textContent!==facingText)stage._facingLabel.textContent=facingText;
       // The controller (it can stand past the model): kept at the stage's edge then.
       const handAt=project(handPoint),mouthAt=project(mouth),cx=Math.max(8,Math.min(width-8,handAt[0])),cy=Math.max(top+8,Math.min(height-8,handAt[1]));
       hand.setAttribute('cx',cx);hand.setAttribute('cy',cy);
@@ -6945,10 +7341,10 @@
     bracerAnim=wrist.anim??220;bracerRetractAfter=wrist.retractAfter||0;stage.style.setProperty('--fw-bracer-anim',bracerAnim+'ms');bracerSync();
     // Turning to face each rail in turn, by name.
     // Round the rails in the layout's order.
-    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
+    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[stage._facingFace??viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
-    const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
+    const facing=node('span',`Facing: ${rails[stage._facingFace??viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');stage._facingLabel=facing;
     bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
     // How to use it is the preview's tooltip; the line under it speaks only while a button is dragged.
     bracerStage.title='Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Right-click a button to remove it.';
@@ -7089,12 +7485,12 @@
       });
     }else if(section==='fit'){
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
-      const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
-      if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        // The primary Bracer's place, body and handle, mirrored onto the secondary on the other arm.
-        const from=primary.hand==='right'?'Right':'Left',to=from==='Left'?'Right':'Left';
-        setting(`${from} to ${to}`,action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(primary),bracer:'secondary'})),
-          `The ${to} Bracer, placed as the ${from} one’s mirror image. Buttons stay as they are.`,{stack:true});
+      const pair=panelControls(false), arms=bracersByHand(pair);
+      const from=primaryBracerHand(pair), to=from==='left'?'right':'left';
+      const [,source]=arms[from], [target,destination]=arms[to];
+      if(source&&destination&&typeof pair.wrist==='function')group('',()=>{
+        setting('Mirror Configuration',action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(source),bracer:target})),
+          `Mirror the ${from} Bracer’s fit onto the ${to} Bracer.`);
       });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
@@ -7124,28 +7520,23 @@
               button.setAttribute('role','option');button.setAttribute('aria-selected',String(chosen));
               options.appendChild(button);
             }
-          });
+          }, action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
         block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom Inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
         slider('Handle Rotation','handleRotation',-180,180,15,0,degrees,'Turns the handle, its Lock button and the guide together.');
         switchSetting('Show Editing Guide',wrist.handleGuide!==false,handleGuide=>native.wrist({handleGuide}));
-        actions(action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
       });
       group('Saved Position',()=>{
         // Each side's Default Location: where the user likes it, to come back to after a stray move.
         const homes = wrist.homes && typeof wrist.homes === 'object' ? wrist.homes : {};
         const home = homes[place];
         const atHome = !!home && placeKeys.every(key => typeof home[key] !== 'number' || Math.abs(home[key] - here()[key]) < 1e-4);
-        setting('Default Location', null, !home ? 'Remember where the Bracer is now.' :
+        const reset = wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); });
+        setting('Default Location', [reset, saveButton('Save Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), atHome)],
+          !home ? 'Remember where the Bracer is now.' :
           atHome ? 'Everything is at its Default Location.' : 'Something has moved since it was set.');
-        actions(action('Set Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), '', atHome),
-          action('Return to Default Location', () => native.wrist({...home}), 'fw-primary', !home || atHome),
-          node('span', null, 'fw-spacer'),
-          // Back to FrameWork's starting sizes and place; the arm, buttons, inputs, animation and
-          // Default Locations stay.
-          wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); }));
         if (wristResetConfirm) {
           const row = setting('Back to FrameWork’s starting sizes and position?', [
             action('Cancel', () => { wristResetConfirm = false; render(); }),
@@ -7191,7 +7582,8 @@
   // the left arm and mirrored by the overlay for the right, so the values copy as they are; a rail
   // `face` on one arm is rail 8 − face on the other.
   const BRACER_MIRROR_KEYS=['side','lift','along','tilt','roll','spin','railTurn','panelX','panelY','panelZ','panelTilt','panelTurn',
-    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation'];
+    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation',
+    'keyboardWidth','keyboardX','keyboardY','keyboardZ','keyboardTilt','keyboardTurn','keyboardRoll'];
   function mirroredBracer(from){
     const change={};
     for(const key of BRACER_MIRROR_KEYS)if(typeof from[key]==='number'&&Number.isFinite(from[key]))change[key]=from[key];
@@ -7202,7 +7594,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -7243,7 +7635,7 @@
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));
@@ -7292,10 +7684,11 @@
   // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
   const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
-    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens', 'capture'].includes(view)) return;
+    if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
+    if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
-      openPage('manage'); desktopPanelSetup = view; render(); return;
+      openPage('manage', view); return;
     }
     desktopPanelSetup = false;
     // The PC app clears its header's lock on each switch: told again, even when nothing changed.
@@ -7310,7 +7703,7 @@
     } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage'].includes(panelPage)) page = panelPage;
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage'].includes(panelPage)) page = panelPage;
       leavePage(); error = '';
       if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
       render();
@@ -7524,6 +7917,7 @@
   }
   function renderBracer() {
     if(window.FrameWorkDesktop && !snapshot){statusBanner('off','Waiting for Frame settings','The Bracer controls will appear when the Frame responds.');return;}
+    selectInitialBracer(panelControls(false));
     const host = panelControls();
     if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
     if (!host?.wristSettings || typeof host.wrist !== 'function') {
@@ -7571,6 +7965,27 @@
     return lock;
   }
 
+  // The PC app's Modules tab: each module's page starts with its own switch (in the headset they are in
+  // Settings → Systems → Panel → Buttons). Capture has its two parts' switches instead. Returns
+  // whether the page goes on.
+  const PC_MODULE_SWITCHES = {home:['dock_folders', 'Apps', appsEnabled], cooling:['cooling', 'Cooling', coolingEnabled],
+    diagnostics:['diagnostics', 'Diagnostics', diagnosticsEnabled], devices:['devices', 'Devices', devicesEnabled],
+    controls:['controls', 'Controls', controlsEnabled], customization:['customization', 'Customization', customizationEnabled]};
+  function pcModuleSwitch() {
+    const entry = desktopControls && PC_MODULE_SWITCHES[page];
+    if (!entry) return true;
+    const [id, label, enabled] = entry, on = enabled();
+    if (page === 'cooling' && on) {
+      const summary = coolingStatus && !coolingStatus.error ? coolingSummary(coolingStatus).message : '';
+      coolingDetailElement = node('span', summary, 'fw-set-hint');
+    }
+    const hint = page === 'cooling' ? (on ? coolingDetailElement : 'Steam Defaults Active') :
+      page === 'controls' && on ? controlsHeadPointerHint() : '';
+    leadGroup(label, () => switchSetting(label, on, value => request('set_module_enabled', {module_id:id, enabled:value}),
+      {aria:`Enable ${label} module`, indicator:true, hint}));
+    return on;
+  }
+
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     reportEditLock();
@@ -7610,7 +8025,7 @@
     if (body.className !== bodyClass) body.className = bodyClass;
     if (stripElement && stripElement.parentNode !== panel) panel.insertBefore(stripElement, keptBody);
     if (!keptBody) panel.appendChild(body);
-    coolingLiveElement = null; diagnosticsElement = null; pickerListElement = null;
+    coolingLiveElement = null; coolingDetailElement = null; coolingGraphElement = null; diagnosticsElement = null; pickerListElement = null;
     const keptRail = railElement?.parentNode === body ? railElement : null;
     // The Bracer view keeps its content box and the preview in it (see bracerStage).
     const keptContent = page === 'bracer' && bracerContent?.parentNode === body ? bracerContent : null;
@@ -7660,16 +8075,13 @@
       openPage('screens');
     },'fw-rail-tab'+(page==='screens'?' fw-active':''),'tab'):null;
     screensTab?.setAttribute('aria-current',page==='screens'?'page':'false');
-    const customizationTab = customizationEnabled() ? iconAction('module:customization', 'Customization', () => {
+    const customizationOn = customizationEnabled();
+    const customizationTab = customizationOn || keyboardSettings().takeover ?
+      iconAction(customizationOn ? 'module:customization' : 'keyboard', customizationOn ? 'Customization' : 'Keyboard', () => {
       if (collapseIfOpen(page === 'customization')) return;
       leavePage(); page = 'customization'; setModuleClosed(false); error = ''; render(); refreshCustomization();
     }, 'fw-rail-tab' + (page === 'customization' ? ' fw-active' : ''), 'tab') : null;
     customizationTab?.setAttribute('aria-current', page === 'customization' ? 'page' : 'false');
-    const tweaksTab = tweaksEnabled() ? iconAction('module:tweaks', pcStuck() ? 'Tweaks: PC Desktop needs attention' : 'Tweaks', () => {
-      if (collapseIfOpen(page === 'tweaks')) return;
-      leavePage(); page = 'tweaks'; setModuleClosed(false); error = ''; repairConfirm = false; render(); refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'tweaks' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab') : null;
-    tweaksTab?.setAttribute('aria-current', page === 'tweaks' ? 'page' : 'false');
     const captureTab = captureEnabled() ? iconAction('module:capture', captureState().recording ? 'Capture: recording' : 'Capture', () => {
       if (collapseIfOpen(page === 'capture')) return;
       openPage('capture');
@@ -7687,13 +8099,14 @@
         else await request('set_panel_attachment', {attached:!attached});
       }, 'fw-rail-tab fw-rail-dock' + (attached ? ' fw-on' : '')) : null;
     if (dockTab) { dockTab.disabled = !dockAvailable; dockTab.setAttribute('aria-pressed', String(attached)); }
-    const settingsTab = iconAction('module:manage', 'FrameWork settings', () => {
+    // The PC Desktop's capture fix is in Settings → General (it was in Tweaks).
+    const settingsTab = iconAction('module:manage', pcStuck() ? 'FrameWork settings: PC Desktop needs attention' : 'FrameWork settings', () => {
       if (collapseIfOpen(page === 'manage')) return;
       leavePage(); page = 'manage'; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();refreshTweaks();
-    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : ''), 'tab');
+    }, 'fw-rail-tab' + (page === 'manage' ? ' fw-active' : '') + (pcStuck() ? ' fw-attention' : ''), 'tab');
     settingsTab.setAttribute('aria-current', page === 'manage' ? 'page' : 'false');
     const moduleTabs={home:appsTab,cooling:coolingTab,diagnostics:diagnosticsTab,devices:devicesTab,
-      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab,tweaks:tweaksTab};
+      controls:controlsTab,screens:screensTab,customization:customizationTab,capture:captureTab};
     for(const [id,button] of Object.entries(moduleTabs))bindPanelModule(button,id);
     const enabledTabs = panelModuleOrder().map(id => moduleTabs[id]).filter(Boolean);
     append(rail, ...enabledTabs, node('div', null, enabledTabs.length ? 'fw-rail-break fw-rail-bottom' : 'fw-rail-bottom'),
@@ -7717,8 +8130,8 @@
     }
     const header = node('div', null, 'fw-head');
     const title = node('span', page === 'home' ? 'Apps' : page === 'manage' ? 'Settings' : page === 'cooling' ? 'Cooling' :
-      page === 'diagnostics' ? 'Diagnostics' : page === 'tweaks' ? 'Tweaks' : page === 'devices' ? 'Devices' :
-      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? 'Customization' : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
+      page === 'diagnostics' ? 'Diagnostics' : page === 'devices' ? 'Devices' :
+      page === 'accessibility' ? 'Accessibility' : page === 'controls' ? 'Controls' : page === 'screens' ? 'Monitors' : page === 'customization' ? (customizationEnabled() ? 'Customization' : 'Keyboard') : page === 'capture' ? 'Capture' : page === 'bracer' ? 'Bracers' : page === 'visor' ? 'Visor' :
       page === 'add' ? 'Add' : page === 'edit' ? 'Customize app' :
         page === 'folder_edit' ? 'Folder settings' : '', 'fw-head-title');
     diagnosticsTimeElement = page === 'diagnostics' ? node('span', '', 'fw-head-time') : null;
@@ -7731,11 +8144,15 @@
       slidePanel(false, () => { setModuleClosed(true); render(); });
     }, '', 'close');
     append(header, ...(back ? [back] : []), title, ...(diagnosticsTimeElement ? [diagnosticsTimeElement] : []),
-      // The PC app has one lock for the module order, in its VR Preview's header (toggleEditLock).
-      ...(appPage ? [...(window.FrameWorkDesktop ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
-    if (!systemsPane()) {
+      // The PC app's Systems → Panel has one lock for the module order, in its VR Preview's header
+      // (toggleEditLock); its Modules → Apps, with no preview, has the page's own.
+      ...(appPage ? [...(window.FrameWorkDesktop && !desktopControls ? [] : [layoutLockButton()]), add] : []), ...(page === 'bracer' || page === 'visor' || desktopControls ? [] : [close]));
+    const pane = systemsPane(), desktopApps = pane && desktopControls && page === 'home';
+    if (!pane) {
       content.appendChild(header);
       updateDiagnosticsTime();
+      const hint = page === 'controls' ? controlsHeadPointerHint() : '';
+      if (hint) content.appendChild(node('p', hint, 'fw-muted'));
       content.appendChild(node('div', null, 'fw-home-divider'));
     }
     // The PC's own displays: shown with the Frame away too.
@@ -7746,10 +8163,17 @@
     } else if (frameOffline) content.appendChild(node('p', 'Showing the Frame’s last known settings. Offline edits sync when it reconnects.', 'fw-error fw-offline'));
     if (error) content.appendChild(node('p', error, 'fw-error'));
     if (!snapshot) { content.appendChild(node('p', 'Connecting to FrameWork…')); return; }
-    if (page === 'manage') renderSettings();
+    // Keyboard controls also work with Customization switched off.
+    const moduleOn = pcModuleSwitch();
+    if (desktopApps) {
+      title.remove();
+      header.classList.add('fw-head-tools');
+      content.appendChild(header);
+    }
+    if (!moduleOn) { if (page === 'customization') renderKeyboardControls(); }
+    else if (page === 'manage') renderSettings();
     else if (page === 'cooling') renderCooling();
     else if (page === 'diagnostics') renderDiagnostics();
-    else if (page === 'tweaks') renderTweaks();
     else if (page === 'devices') renderDevices();
     else if (page === 'controls') renderControls();
     else if (page === 'accessibility') renderAccessibility();
@@ -7762,8 +8186,7 @@
     else if (page === 'edit') renderEdit();
     else if (page === 'folder_edit') renderFolderEdit();
     else renderHome();
-    if (page === 'customization' && themeModalOpen) renderThemeModal();
-    if (page === 'customization' && movieModalOpen) renderMovieModal();
+    if (page === 'customization' && customizationEnabled() && themeModalOpen) renderThemeModal();
     if (page === 'customization' && moviePreviewId) {
       const movie = customizationStatus?.movies?.find(item => item.id === moviePreviewId);
       if (movie) renderMoviePreview(movie);
@@ -7792,7 +8215,7 @@
   function dispose() {
     if (stopped) return;
     clearTimeout(screensRemoveTimer);
-    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(recordingClock); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll); clearInterval(splashPoll);
+    stopped = true; clearTimeout(frameUpdatesPoll); clearInterval(watchdog); clearInterval(coolingPoll); clearInterval(diagnosticsPoll); clearInterval(tweaksPoll); clearInterval(devicesPoll); clearInterval(recordingClock); clearInterval(controlsPoll); clearInterval(screensPoll); clearInterval(desktopPoll); clearInterval(stripPoll);
     onPointerCancel(); markDrop(null);
     callbacks.forEach(cb => cb({ok:false,error:'unloaded'})); callbacks.clear();
     for (const change of switchChanges.values()) clearTimeout(change.timer);
@@ -7929,7 +8352,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && page === 'manage') refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -7942,7 +8365,7 @@
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
-    tweaks:tweaksEnabled, manage:() => true};
+    manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';
@@ -7966,7 +8389,11 @@
     selectBracer:which => selectBracer(which,false),
     shareMonitors:receiveMonitors,toggleEditLock,
     setPreviewMirror:on => { bracerMirror = !!on; bracerLiveKey = ''; render(); },
-    desktopVisibility:on => { if (!window.FrameWorkDesktop || visible === !!on) return; visible = !!on; render(); },
+    desktopVisibility:on => {
+      if (!window.FrameWorkDesktop || visible === !!on) return;
+      if (!on && desktopControls) bracerEntry = true;
+      visible = !!on; render();
+    },
     wristRail,desktopKeyboard,
     // The wrist's native buttons play the panel's own tap sounds.
     cue:kind => playSound(['tab', 'close', 'tap'].includes(kind) ? kind : 'tap'),

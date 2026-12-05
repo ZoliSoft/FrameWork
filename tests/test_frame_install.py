@@ -1,5 +1,7 @@
 """OneClick release and remote command validation."""
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -26,14 +28,16 @@ class FrameInstallTests(unittest.TestCase):
         self.assertFalse(newer_release(f'v{major}.{minor}.{patch_level + 1}-dev'))
         self.assertFalse(newer_release('v1.0.18; echo unsafe'))
 
-    def test_betas_sort_before_their_stable_release(self):
-        order = ['1.0.28', '1.0.29-beta.1', '1.0.29-beta.2', '1.0.29-beta.10', '1.0.29', '1.0.30-beta.1', '1.0.30']
+    def test_prerelease_order(self):
+        order = ['1.0.28', '1.0.29-test.1', '1.0.29-beta.1', '1.0.29-beta.10',
+                 '1.0.29-RC.1', '1.0.29-rc.2', '1.0.29-RC.10', '1.0.29', '1.0.30-beta.1', '1.0.30']
         self.assertEqual(sorted(reversed(order), key=version_tuple), order)
         self.assertTrue(is_prerelease('v1.0.29-beta.1'))
         self.assertTrue(is_prerelease('v1.0.29-test.1'), 'the Beta channel\'s first name still reads')
+        self.assertTrue(is_prerelease('v1.0.29-RC.1'))
         self.assertFalse(is_prerelease('v1.0.29'))
         self.assertLess(version_tuple('1.0.30-test.1'), version_tuple('1.0.30'))
-        for bad in ('v1.0.29-beta', 'v1.0.29-rc.1', 'v1.0.29-beta.1; rm', '1.0'):
+        for bad in ('v1.0.29-beta', 'v1.0.29-RC', 'v1.0.29-RC.1; rm', 'v1.0.29-beta.1; rm', '1.0'):
             self.assertIsNone(version_tuple(bad))
         # Moving from a beta to its stable release is an update; back to an older stable is not.
         self.assertTrue(newer_release('v1.0.29', '1.0.29-beta.3'))
@@ -46,6 +50,9 @@ class FrameInstallTests(unittest.TestCase):
         self.assertEqual(latest_release_tag(refs), 'v1.0.28', 'Stable never offers a beta')
         self.assertEqual(latest_release_tag(refs, 'stable'), 'v1.0.28')
         self.assertEqual(latest_release_tag(refs, 'beta'), 'v1.0.29-beta.10')
+        refs += b'abc\trefs/tags/v1.0.29-RC.1\nabc\trefs/tags/v1.0.29-RC.9^{}\n'
+        self.assertEqual(latest_release_tag(refs, 'stable'), 'v1.0.28')
+        self.assertEqual(latest_release_tag(refs, 'beta'), 'v1.0.29-RC.1')
         refs += b'abc\trefs/tags/v1.0.29\n'
         self.assertEqual(latest_release_tag(refs, 'beta'), 'v1.0.29', 'the stable release supersedes its betas')
         # Apps before channels read only plain tags (their pattern), so betas stay invisible to them.
@@ -96,6 +103,24 @@ class FrameInstallTests(unittest.TestCase):
                 preflight_script(invalid)
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 installation_script(invalid)
+
+    def test_the_frame_password_reaches_install_sh_on_its_stdin_only(self):
+        archive = install_archive_name('b' * 32)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'source'
+            source.mkdir()
+            (source / 'install.sh').write_text('IFS= read -r p || true; printf "%s|%s|" "${FRAMEWORK_SUDO_STDIN:-}" "$p"\n'
+                                               'if [[ -t 0 ]]; then echo tty; fi\n')
+            packed = Path(folder) / 'bundle.tar.gz'
+            subprocess.run(['tar', '-czf', str(packed), '-C', str(source), 'install.sh'], check=True)
+            for password, expected in (("it's $HOME `x` \\", "1|it's $HOME `x` \\|"), ('', '||')):
+                with self.subTest(password=password):
+                    script = installation_script(archive, password=password)
+                    script = script.replace(archive, str(packed)).replace(f'rm -f -- "{packed}"', 'true')
+                    result = subprocess.run(['bash', '-s'], input=script, capture_output=True, text=True, check=True)
+                    self.assertEqual(result.stdout, expected)
+        with self.assertRaises(ValueError):
+            installation_script(archive, password='one\ntwo')
 
     def test_latest_release_is_selected_from_github_refs(self):
         refs = (b'abc\trefs/tags/v1.0.14\n'

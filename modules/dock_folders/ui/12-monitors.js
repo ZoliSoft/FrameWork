@@ -68,19 +68,12 @@
     const live=screensStatus.status||{};
     if(replyChanged('screens',[screensStatus.error,screensStatus.settings,screensStatus.closed,live.connected,live.phase,live.error,live.features,live.virtual_sessions,
       screensStatus.dock,screensStatus.dock_status,live.input?.desktop_control,
-      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
+      (live.screens||[]).map(s=>[s.id,s.kind,s.visible,s.locked,s.mount,s.carried,s.width_m,s.curvature,s.pitch,s.roll,s.phase,s.error,s.resolution_current,s.resolution_modes,s.vertical_linked,s.vertical_bend])]))renderSoon();
   }
   async function screenAction(action,extra={}) {
     if(screensBusy)return;screensBusy=true;
     const reply=await call('screens_action',{action,...extra});screensBusy=false;
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
-  }
-  async function monitorDock(change) {
-    if(screensBusy)return;screensBusy=true;
-    const dock={screen:null,side:'right',bar:'across',...(screensStatus?.dock||(desktopControls?snapshot?.config?.modules?.screens?.dock:null)),...change};
-    const reply=await call('screens_dock',dock);screensBusy=false;
-    if(!reply.ok){setError(reply.error||'Monitor docking failed');return;}
     screensStatus={...screensStatus,...reply.value};error='';render();
   }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
@@ -380,13 +373,10 @@
       screensRemoveArmed=key;screensRemoveTimer=setTimeout(()=>{screensRemoveArmed=null;renderSoon();},4000);render();
     },disabled,armed);
   }
-  function primaryStar(primary,name,choose,disabled=false){
-    const star=iconAction('star',primary?name+' is the primary monitor':'Make '+name+' the primary monitor',()=>{if(!primary)choose();},
-      'fw-state fw-monitor-star'+(primary?' fw-on':''));
-    star.setAttribute('aria-pressed',String(primary));star.disabled=!!disabled;
-    return star;
-  }
   function renderScreens() {
+    const live=screensStatus?.status||{},connected=!!live.connected,closed=!connected;
+    if(screensStatus && !screensStatus.error && closed && (!desktopControls || screensEnabled()))
+      statusBanner('off','SteamVR is closed','Changes here apply when SteamVR next starts.');
     if (desktopControls) {
       renderMonitorSetup();
       shareMonitors();
@@ -394,7 +384,7 @@
     } else renderFrameMonitorSetup();
     if(!screensStatus){block(node('p','Reading PC monitors…','fw-muted'));return;}
     if(screensStatus.error){block(node('p',screensStatus.error,'fw-error'));return;}
-    const conf=screensStatus.settings||{},live=screensStatus.status||{},features=live.features||{};
+    const conf=screensStatus.settings||{},features=live.features||{};
     const streaming=conf.enabled&&live.streaming!==false;
     const windows=live.platform==='windows';   // the helper's own system: Windows capture asks no approval
     const current=new Map((live.screens||[]).map(s=>[s.id,s]));
@@ -402,7 +392,6 @@
     // (screensctl.configure saves them), all but what needs the monitors in view. The PC's service
     // adds what the list shows then (screensctl.closed_workspace): the PC's own displays, the ones
     // left out, and the virtual monitors still to be made.
-    const connected=!!live.connected,closed=!connected;
     const away=closed?screensStatus.closed||{}:{};
     const kindOf=s=>current.get(s.id)?.kind||(String(s.source_id||'').startsWith('managed-virtual:')?'virtual':'physical');
     const monitors=(conf.screens||[]).filter(s=>closed||current.has(s.id));
@@ -414,14 +403,11 @@
       return saved?(kind==='virtual'?'Virtual Monitor ':'Monitor ')+(same.findIndex(s=>s.id===id)+1):'Unavailable monitor';
     };
     const sharingStopped=String(live.error||'').includes('permission revoked');
-    statusBanner(live.connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':live.connected?
-      monitors.length+' '+(monitors.length===1?'monitor':'monitors'):'SteamVR is closed',
+    if(connected || live.error)statusBanner(connected&&streaming&&!live.error?'good':'off',live.error?'Sharing stopped':!streaming?'Desktop sharing stopped':
+      monitors.length+' '+(monitors.length===1?'monitor':'monitors'),
       sharingStopped?(windows?'Restart SteamVR on your PC to share your monitors again.':'Restart SteamVR on your PC, then approve screen sharing and mouse control.'):
-        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':!live.connected?'Changes here apply when SteamVR next starts.':''));
+        live.error||(!streaming?'Capture and monitor uploads are paused. Resume to return to your workspace.':''));
     const saved=monitors.find(s=>s.id===screensSelected),item=current.get(screensSelected)||{};
-    // Docking is the Frame's: the PC app answers the rest itself and reads it from the Frame's settings.
-    const dockSaved=screensStatus.dock||(desktopControls&&!frameOffline&&snapshot?.config?{screen:null,side:'right',bar:'across',...snapshot.config.modules?.screens?.dock}:null);
-    const docked=dockSaved||{screen:null,side:'right',bar:'across'};
     const pending=(live.virtual_sessions||[]).some(s=>['starting','selecting-virtual-monitor','creating-virtual-monitor'].includes(s.phase));
     const savedVirtual=monitors.filter(s=>kindOf(s)==='virtual').length;
     const waiting=closed?Math.max(0,away.virtual_waiting??((conf.virtual_count||0)-savedVirtual)):0;   // made when SteamVR starts
@@ -447,7 +433,7 @@
           closed&&physical&&s.source_id&&displays.length&&!d&&!windows?'not connected':'',(connected?current.get(s.id)?.visible:s.visible)===false?'hidden':''].filter(Boolean).join(' · ');
         monitorRow({name:label,detail,selected:s.id===screensSelected,
           select:()=>{if(screensSelected!==s.id){screensSelected=s.id;screensResolutionOpen=false;render();}},
-          controls:[canPrimary&&primaryStar(s.id===primaryId,label,()=>screenAction('primary',{screen:s.id}),screensBusy),
+          controls:[canPrimary&&primaryStar(s.id===primaryId,label,'monitor',()=>screenAction('primary',{screen:s.id}),screensBusy),
             canRemove&&removeButton(s.id,'Remove '+label,()=>screenAction('remove',{screen:s.id,value:true}),screensBusy)]});
       }
       // Virtual monitors asked for while SteamVR was closed: made when it starts.
@@ -462,15 +448,15 @@
         const note=removed?'Removed':!d.source?'Shown in VR when SteamVR starts':away.selection_pending?'Choose it in the sharing dialog when SteamVR starts':'Not shown in VR: use Choose Monitors';
         monitorRow({name:d.name,detail:[modeText(d.modes?.find(m=>m.id===d.mode)?.label)||`${d.pixels[0]} × ${d.pixels[1]}`,note].join(' · '),
           controls:[removed?action('Restore',()=>screenAction('restore',{value:d.source}),'fw-compact-action',screensBusy):
-            d.source&&primaryStar(false,d.name,()=>screenAction('primary',{value:d.source}),screensBusy)]});
+            d.source&&primaryStar(false,d.name,'monitor',()=>screenAction('primary',{value:d.source}),screensBusy)]});
       }
-      if(!monitors.length&&!waiting&&!others.length)block(node('p',closed?'No monitors yet. Add a virtual monitor, or start SteamVR on your PC to find its displays.':'No monitors are shown.','fw-muted'));
-      actions(action('Add Virtual Monitor',()=>screenAction('virtual_add'),'',screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
-        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8),
-        action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy));
-      const choosing=connected?live.selection_pending:away.selection_pending&&!windows;
-      if(choosing)block(node('p',windows?'Removed monitors return next time SteamVR starts.':'You choose which displays to show in the PC’s sharing dialog when SteamVR next starts.','fw-muted'));
-      else if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
+      const add = iconAction('plus','Add Virtual Monitor',()=>screenAction('virtual_add'));
+      add.disabled = screensBusy||pending||connected&&(!features.multiple_virtual||!streaming)||
+        virtuals>=8||virtuals+monitors.filter(s=>kindOf(s)!=='virtual').length>=8;
+      const choose = action(windows?'Restore Removed Monitors':'Choose Monitors…',()=>screenAction('select'),'',screensBusy);
+      if(!monitors.length&&!waiting&&!others.length)setting('No Monitors Yet.',[add,choose]);
+      else actions(node('span',null,'fw-spacer'),add,choose);
+      if(windows&&live.selection_pending)block(node('p','Removed monitors return next time SteamVR starts.','fw-muted'));
     },'',false);
     if(pending)statusBanner('warn',windows?'Adding the new monitor':'Approve the new monitor',
       windows?'Windows is adding a virtual monitor to your desktop.':'Confirm the sharing dialog on your PC.');
@@ -504,10 +490,22 @@
       const display=closed&&kindOf(saved)!=='virtual'&&displayOf(saved);
       const modes=connected?(features.resolution?item.resolution_modes||[]:[]):kindOf(saved)==='virtual'?away.virtual_modes||[]:display?display.modes:[];
       const chosen=connected?item.resolution_current:kindOf(saved)==='virtual'?(away.virtual_sizes?.[saved.id]||[1920,1080]).join('x'):display?.mode;
-      if(modes.length)dropdownSetting('Resolution','Screen resolution',
+      // A virtual monitor stands either way: its sizes for the way it stands now, and the other way
+      // round (the same size turned, else the nearest the driver offers) where any are offered.
+      const tall=mode=>Array.isArray(mode?.size)&&mode.size[1]>mode.size[0];
+      const current=modes.find(mode=>mode.id===chosen);
+      if(kindOf(saved)==='virtual'&&current&&modes.some(mode=>tall(mode)!==tall(current))){
+        const turn=portrait=>{if(portrait===tall(current))return;
+          const [w,h]=current.size,same=modes.find(mode=>mode.size[0]===h&&mode.size[1]===w);
+          const other=same||modes.filter(mode=>tall(mode)===portrait).sort((a,b)=>Math.abs(a.size[0]*a.size[1]-w*h)-Math.abs(b.size[0]*b.size[1]-w*h))[0];
+          if(other)screenAction('resolution',{screen:saved.id,value:other.id});};
+        setting('Orientation',segmented('Monitor orientation',[[false,'Landscape'],[true,'Portrait']],tall(current),turn,screensBusy),'',{stack:true});
+      }
+      const shownModes=kindOf(saved)==='virtual'&&current?modes.filter(mode=>tall(mode)===tall(current)):modes;
+      if(shownModes.length)dropdownSetting('Resolution','Screen resolution',
         modeText(modes.find(mode=>mode.id===chosen)?.label)||sizeOf(saved)||'—',screensResolutionOpen,
         ()=>{screensResolutionOpen=!screensResolutionOpen;render();},options=>{
-          for(const mode of modes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
+          for(const mode of shownModes){const button=action(modeText(mode.label),()=>{screensResolutionOpen=false;screenAction('resolution',{screen:saved.id,value:mode.id});},mode.id===chosen?'fw-on':'',screensBusy);
             button.setAttribute('role','option');button.setAttribute('aria-selected',String(mode.id===chosen));options.appendChild(button);}
         });
       else if(closed)setting('Resolution',node('span','While SteamVR runs','fw-set-value'),'This display’s own sizes show once SteamVR finds it.');
@@ -527,12 +525,46 @@
       // An older live sample must not immediately flip the switch back.
       const locked=!conf.arrange||!!saved.locked;
       // Size and shape, as the handles in VR set them.
-      setting('Size',slideControl('Monitor width',0.3,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
+      // Narrowest a monitor goes: what the running helper allows (older ones, 30 cm).
+      const narrowest=connected?Number(features.min_width||0.3):0.15;
+      setting('Size',slideControl('Monitor width',narrowest,8,0.05,Number(saved.width||2),v=>v.toFixed(2)+' m wide',
         value=>screenAction('set',{screen:saved.id,settings:{width:value}}),screensBusy),linked?'Linked monitors scale together.':'',{stack:true});
       setting('Curvature',slideControl('Monitor curvature',0,35,1,Math.round((saved.curvature||0)*100),v=>v+'%',
         value=>screenAction('set',{screen:saved.id,settings:{curvature:value/100}}),screensBusy||connected&&!features.curvature),'',{stack:true});
-      setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
+      const mount=saved.mount||'';
+      if(!mount)setting('Tilt',slideControl('Monitor tilt',-90,90,1,Number(saved.pitch||0),v=>Math.round(v)+'°',
         pitch=>screenAction('set',{screen:saved.id,settings:{pitch}}),screensBusy||connected&&!features.orientation),'',{stack:true});
+      setting('Opacity',slideControl('Monitor opacity',10,100,5,Math.round(Number(saved.opacity??1)*100),v=>v+'%',
+        value=>screenAction('set',{screen:saved.id,settings:{opacity:value/100}}),screensBusy),'',{stack:true});
+      // Seen only from in front: within this angle of straight ahead (as the Bracer's button is).
+      if(features.view_angle||closed)setting('Viewing Angle',slideControl('Monitor viewing angle',10,90,5,Number(saved.view_angle??90),
+        v=>v>=90?'Anywhere in front':'Within '+Math.round(v)+'°',view_angle=>screenAction('set',{screen:saved.id,settings:{view_angle}}),
+        screensBusy),'Hidden from behind, and when you look at it from further to the side.',{stack:true});
+      // Its lock: in the button row, or just inside a corner (locked, the lock is all that shows).
+      if(features.lock_place||closed)setting('Lock Position',segmented('Monitor lock position',
+        [['row','Button Row'],['top-left','Top Left'],['top-right','Top Right'],['bottom-left','Bottom Left'],['bottom-right','Bottom Right']],
+        saved.lock_place||'row',lock_place=>screenAction('set',{screen:saved.id,settings:{lock_place}}),screensBusy,true),
+        linked?'Linked monitors share it.':'',{stack:true});
+      // Docked: carried on the Visor (it moves with your head) or a Bracer's hand (with that arm),
+      // rather than standing in the room. In VR, while it's held, outlines on the Bracers show where
+      // it can dock: let go on one. Undock beside its lock puts it back where it last stood in the room.
+      if(features.mounting||closed){
+        setting('Dock',segmented('Dock this monitor',[['','None'],['visor','Visor'],['left','Left Bracer'],['right','Right Bracer']],mount,
+          value=>screenAction('set',{screen:saved.id,settings:{mount:value}}),screensBusy||linked&&!mount,true),
+          linked?'Unlink it to dock it.':mount==='visor'?'Moves with your head.':mount?'Moves with that arm.':'',{stack:true});
+        if(mount&&saved.mount_at){
+          const at={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,...saved.mount_at};
+          const cmText=v=>Math.round(v*100)+' cm',deg=v=>Math.round(v)+'°';
+          const place=(key,next,low,high)=>screenAction('set',{screen:saved.id,
+            settings:{mount_at:{...at,[key]:Math.round(Math.max(low,Math.min(high,next))*1000)/1000}}});
+          // Distance is how far out in front (the device looks along its −Z).
+          for(const [label,key,step,low,high,shown,sign] of [['Across','x',.02,-3,3,cmText,1],['Up','y',.02,-3,3,cmText,1],
+            ['Distance','z',.02,-3,3,cmText,-1],['Turn','yaw',5,-180,180,deg,1],['Tilt','pitch',5,-90,90,deg,1],['Roll','roll',5,-180,180,deg,1]])
+            setting(label,stepControl(label,shown(at[key]*sign),()=>place(key,at[key]-step*sign,low,high),()=>place(key,at[key]+step*sign,low,high),
+              {canLess:sign>0?at[key]>low+1e-6:at[key]<high-1e-6,canMore:sign>0?at[key]<high-1e-6:at[key]>low+1e-6,
+               lessLabel:'less',moreLabel:'more'}));
+        }else if(mount)block(node('p','It takes its place there when SteamVR next shows it.','fw-muted'));
+      }
       if(features.monitor_linking||closed){
         setting('Link',action(linked?'Unlink Monitor':'Link Nearby Edges',()=>screenAction(linked?'unlink':'link',{screen:saved.id}),'',
           screensBusy||!linked&&(closed||!item.link_candidate)),
@@ -551,33 +583,13 @@
       if(connected)block(node('p',live.input?.desktop_control?'Trigger to click · joystick to scroll.':windows?'Desktop control starts with the monitor’s capture.':
         'Approve pointer access in the PC sharing dialog to control desktop windows.','fw-muted'));
     });
-    if(saved&&dockSaved)group('Docking',()=>{
-      block(node('p','Drag the Panel or Command Bar toward a monitor or Steam Dashboard. Release when the docking outline appears. The Panel also docks at either side.','fw-muted'));
-      const unavailable=screensBusy||!(connected?item.visible:saved.visible);
-      setting('Panel',segmented('Attach Panel',[['left','Left','Attach Panel: Left'],['right','Right','Attach Panel: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      setting('Panel above',segmented('Attach Panel above',[['top-left','Left','Attach Panel above: Left'],['top-center','Center','Attach Panel above: Center'],['top-right','Right','Attach Panel above: Right']],
-        docked.screen===saved.id?docked.side:'',side=>monitorDock({screen:saved.id,side,
-          bar_screen:docked.bar_screen||(['left','center','right','across'].includes(docked.bar)?docked.screen:null),
-          bar:!docked.screen&&!docked.bar_screen&&!docked.bar.startsWith('steam-')?'free':docked.bar}),unavailable,true),'',{stack:true});
-      const barScreen=['left','center','right','across'].includes(docked.bar)?(docked.bar_screen||docked.screen):null;
-      setting('Command Bar',segmented('Attach Command Bar',[['left','Left','Attach Command Bar: Left'],['center','Center','Attach Command Bar: Center'],['right','Right','Attach Command Bar: Right']],
-        barScreen===saved.id?docked.bar:'',bar=>monitorDock({bar_screen:saved.id,bar}),unavailable,true),'',{stack:true});
-      if(docked.screen===saved.id || barScreen===saved.id)actions(
-        action('Undock from Monitor',()=>monitorDock({screen:docked.screen===saved.id?null:docked.screen,
-          bar_screen:barScreen===saved.id?null:docked.bar_screen,bar:barScreen===saved.id?'free':docked.bar}),'',screensBusy));
-      if(screensStatus.dock_status?.reason)
-        block(node('p',screensStatus.dock_status.reason,'fw-muted'));
-    });
     group('Workspace',()=>{
       switchSetting('Show all monitors',conf.visible!==false,on=>screenAction(on?'show':'hide'),{disabled:screensBusy||!conf.enabled});
       if(canPrimary&&monitors.length>1){
-        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15 FPS'],[30,'30 FPS'],[45,'45 FPS'],[60,'60 FPS']],conf.secondary_fps||30,
+        setting('Secondary Limit',segmented('Secondary monitor FPS limit',[[15,'15'],[30,'30'],[60,'60'],...(!connected||features.secondary_fps_max>=144?[[90,'90'],[120,'120']]:[])],conf.secondary_fps||30,
           secondary_fps=>screenAction('budget',{settings:{secondary_fps}}),screensBusy),'The primary monitor (the star) gets the first share of the capture budget; the others are capped here.');
         const budget=live.rate_budget||{},transport=budget.transport||{};
-        if(connected)block(node('p',`${budget.pixel_budget_mpps||800} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||15} FPS. `+
+        if(connected)block(node('p',`${budget.pixel_budget_mpps||1600} MP/s shared capture budget. Secondary cap: ${budget.secondary_fps_cap||conf.secondary_fps||30} FPS. `+
           (transport.measured?`Measured stream capacity: ${transport.measured_mbps} Mbit/s; safe ceiling: ${budget.stream_limit_mbps||transport.usable_mbps} Mbit/s. `:transport.note||'Awaiting measured connection capacity. ')+
           'Multi-Link does not automatically multiply this budget.','fw-muted'));
       }

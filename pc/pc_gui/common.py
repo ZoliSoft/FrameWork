@@ -31,6 +31,11 @@ ICON = HERE / 'framework.svg' if (HERE / 'framework.svg').exists() else HERE.par
 ICON_TEMPLATE = HERE / 'framework-template.svg' if (HERE / 'framework-template.svg').exists() else HERE.parent / 'native/framework.svg'
 
 
+# The modules' rail icons (modules/dock_folders/icons), installed beside the app as module-icons/.
+MODULE_ICON_DIR = (HERE / 'module-icons' if (HERE / 'module-icons').is_dir() else
+                   HERE.parent / 'modules/dock_folders/icons')
+
+
 HOST = re.compile(r'^[A-Za-z_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$')
 
 
@@ -102,18 +107,14 @@ SPLASH_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[Pp][Nn][Gg]')
 
 
 # Labelled readings per widget: (key, caption, has a meter).
+# Each widget's readings; its switches, pickers and buttons are built with it (dashboard.py).
 DASHBOARD_READINGS = {
-    'apps': (('folders', 'Folders', False), ('hidden', 'Ignored apps', False)),
-    'cooling': (('profile', 'Profile', False), ('temperature', 'Hottest', True), ('fan', 'Fan', True)),
-    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU Load', True), ('gpu', 'GPU Load', True),
-                    ('memory', 'Memory', True), ('system_disk', 'System Disk', True),
-                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU Temp', True),
-                    ('gpu_temp', 'GPU Temp', True), ('fan', 'Fan Output', True)),
-    'devices': (('connected', 'Connected devices', False),),
-    'controls': (('aux', 'Aux button', False), ('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
-    'customization': (('videos', 'Boot videos', False), ('splash', 'Splash images', False)),
-    'clipboard': (('preview', 'PC clipboard', False),),
-    'files': (('pc', 'This PC', False), ('frame', 'Frame', False)),
+    'diagnostics': (('battery', 'Battery', True), ('cpu', 'CPU', True), ('gpu', 'GPU', True),
+                    ('memory', 'RAM', True), ('system_disk', 'System Disk', True),
+                    ('user_disk', 'User Disk', True), ('cpu_temp', 'CPU °C', True),
+                    ('gpu_temp', 'GPU °C', True), ('fan', 'Fan', True)),
+    'controls': (('calibrated', 'Calibrated', False), ('last', 'Last action', False)),
+    'capture': (('last', 'Last recording', False),),
 }
 
 
@@ -127,15 +128,23 @@ DASHBOARD_DEFAULTS = ('connections', 'desktop_capture')
 
 
 DASHBOARD_VERSION = 2
+DASHBOARD_GRID_PITCH = 8
+DASHBOARD_LEGACY_GRID_PITCH = 56
 
 
-DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'tweaks'),
-                     'apps': ('Apps', 'home'), 'cooling': ('Cooling', 'cooling'),
+DASHBOARD_MODULES = {'connections': ('Connections', 'settings'), 'desktop_capture': ('Desktop Capture', 'settings'),
+                     'cooling': ('Cooling', 'cooling'),
                      'diagnostics': ('Diagnostics', 'diagnostics'), 'devices': ('Devices', 'devices'),
                      'controls': ('Controls', 'controls'),
-                     'customization': ('Customization', 'customization'),
+                     'customization': ('Customization', 'customization'), 'capture': ('Capture', 'capture'),
                      'clipboard': ('Clipboard', 'utilities'), 'files': ('Files', 'utilities'),
                      'compatibility': ('Compatibility', 'settings')}
+# Each widget's icon left of its title: a module icon file (MODULE_ICON_DIR), or '@kind' for an
+# octagon glyph (widgets.OCTAGON_GLYPHS).
+DASHBOARD_ICONS = {'connections': 'settings.svg', 'desktop_capture': 'monitors.svg', 'cooling': 'cooling.svg',
+                   'diagnostics': 'diagnostics.svg', 'devices': 'devices.svg', 'controls': 'controls.svg',
+                   'customization': 'customization.svg', 'capture': 'capture.svg', 'compatibility': 'tweaks.svg',
+                   'clipboard': '@clipboard', 'files': '@transfer'}
 # Widgets folded into another (v1.0.24): Frame Connection's address is a row of Connections, and
 # Tweaks' Capture Protection switch is on Desktop Capture. A saved Dashboard keeps its place.
 DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_capture'}
@@ -143,12 +152,13 @@ DASHBOARD_MERGED = {'frame_connection': 'connections', 'tweaks': 'desktop_captur
 
 # The window's tabs, by name: the user can drag them into any order, which is kept
 # (`tab_order`); TAB_ORDER is the order they start in. Settings has two tabs of its own.
-TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES = (
-    'dashboard', 'utilities', 'systems', 'tweaks', 'settings', 'updates')
+# Modules: every Frame module's page, as the Panel shows it (Tweaks was one tab; its settings are now
+# in Settings → General and Controls; a saved order's 'tweaks' becomes Modules, in its place).
+TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_MODULES, TAB_SETTINGS, TAB_UPDATES = (
+    'dashboard', 'utilities', 'systems', 'modules', 'settings', 'updates')
 TAB_ABOUT = 'about'
-TAB_CAPTURE = 'capture'  # Capture's page (recording, screenshots), as the headset shows it
-TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_CAPTURE, TAB_TWEAKS, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
-TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_CAPTURE: 'Capture', TAB_TWEAKS: 'Tweaks',
+TAB_ORDER = (TAB_DASHBOARD, TAB_UTILITIES, TAB_FRAME, TAB_MODULES, TAB_SETTINGS, TAB_UPDATES, TAB_ABOUT)
+TAB_NAMES = {TAB_DASHBOARD: 'Dashboard', TAB_UTILITIES: 'Utilities', TAB_FRAME: 'Systems', TAB_MODULES: 'Modules',
              TAB_SETTINGS: 'Settings', TAB_UPDATES: 'Updates', TAB_ABOUT: 'About'}
 SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 
@@ -156,7 +166,9 @@ SETTINGS_FRAMEWORK, SETTINGS_PC = range(2)
 def tab_order(saved):
     """The tabs in the user's order: the names saved that still exist, then any new ones in
     their default places."""
-    order = [name for name in saved if name in TAB_ORDER] if isinstance(saved, list) else []
+    renamed = {'tweaks': TAB_MODULES}
+    order = [renamed.get(name, name) for name in saved] if isinstance(saved, list) else []
+    order = [name for name in order if name in TAB_ORDER]
     order = list(dict.fromkeys(order))
     for index, name in enumerate(TAB_ORDER):
         if name not in order:
@@ -165,7 +177,7 @@ def tab_order(saved):
             order.insert(order.index(before[-1]) + 1 if before else 0, name)
     return order
 # Tabs that show the shared Frame page (and its Refresh button).
-SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_CAPTURE, TAB_TWEAKS)
+SHARED_PAGE_TABS = (TAB_FRAME, TAB_SETTINGS, TAB_MODULES)
 
 
 # A restart after a PC companion update brings the window back: the tray service starts hidden
@@ -187,6 +199,18 @@ def take_reopen():
     except OSError:
         return False
     return fresh
+
+
+def pc_display(path, home=None):
+    """Show an absolute path under the PC user's home as ~/… on either platform."""
+    home = Path.home() if home is None else home
+    path = type(home)(path)
+    if path.parts[:1] == ('~',):
+        return path.as_posix()
+    if path.is_relative_to(home) and '..' not in path.parts:
+        relative = path.relative_to(home)
+        return '~/' + relative.as_posix() if relative.parts else '~'
+    return str(path)
 
 
 def read_settings(path=GUI_FILE):
@@ -214,6 +238,12 @@ def read_settings(path=GUI_FILE):
     grid = {section: {name: rect for name, rect in cards.items() if isinstance(name, str)}
             for section, cards in grid.items()
             if section in ('overview', 'utilities', 'settings') and isinstance(cards, dict)} if isinstance(grid, dict) else {}
+    if isinstance(data, dict) and data.get('card_grid_pitch', DASHBOARD_LEGACY_GRID_PITCH) == DASHBOARD_LEGACY_GRID_PITCH:
+        scale = DASHBOARD_LEGACY_GRID_PITCH // DASHBOARD_GRID_PITCH
+        for name, rect in grid.get('overview', {}).items():
+            if isinstance(rect, list) and len(rect) == 4 and all(type(value) is int for value in rect):
+                x, y, width, height = rect
+                grid['overview'][name] = [x, y * scale, width, height * scale]
     collapsed = data.get('collapsed_cards', {}) if isinstance(data, dict) else {}
     collapsed = {section: values for section, values in collapsed.items()
                  if section in ('overview', 'utilities', 'settings') and isinstance(values, dict)} if isinstance(collapsed, dict) else {}

@@ -110,8 +110,8 @@ class UpdatesMixin:
         self.channel_picker.setCurrentIndex(max(0, self.channel_picker.findData(self.update_channel)))
         self.channel_picker.currentIndexChanged.connect(
             lambda _index: self.set_update_channel(self.channel_picker.currentData()))
-        group.add(setting_row('Update Channel', 'Stable: finished releases. Beta: also beta releases, which come '
-                              'first and may be unfinished. Both the Frame and this PC follow it.', self.channel_picker))
+        group.add(setting_row('Update Channel', 'Stable gets finished releases. Beta also gets betas and release '
+                              'candidates. Both the Frame and this PC follow it.', self.channel_picker))
         layout.addWidget(group)
 
         # The versions, under what updates them. The Frame's row installs FrameWork, or once it has

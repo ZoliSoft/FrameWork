@@ -204,7 +204,7 @@ for (const role of ['controls', 'preview']) test(`PC ${role} separates Bracer se
   if(role==='controls') {
     // Buttons, Fit and Behavior, as the Bracers' are.
     assert.ok(find(panel,el=>el.dataset?.fwTab==='panel:buttons'));
-    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Icons and Order'));
+    assert.ok(find(panel,el=>el.dataset?.fwGroup==='Icons'));
     assert.ok(!find(panel,el=>el.dataset.fwTab==='manage:general'),'Panel controls focus on panel settings');
     window.FrameWorkUI.openPage('manage');await flush();await flush();
     // The PC's Settings tab is one pane, with no tabs: it leaves out what Systems, PC App and
@@ -414,6 +414,17 @@ test('PC Bracer preview orbits and rolls freely without changing the headset lay
   assert.notEqual(geometry(),rotated);stage().fire('pointercancel',{pointerId:23});
   const rolled=geometry();stage().fire('keydown',{key:'ArrowLeft'});assert.notEqual(geometry(),rolled);
   find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');assert.equal(geometry(),original);
+  // Turned half over, the Bottom rail faces you: it is the one marked and named, and the Top rail
+  // it was aimed at sits behind, dashed, never outlined where the near rail is (user report, beta.5).
+  const facingText=()=>find(panel,e=>e.className==='fw-cuff-facing').textContent;
+  assert.equal(facingText(),'Facing: Top rail');
+  for(let i=0;i<30;i++)stage().fire('keydown',{key:'ArrowDown'});
+  assert.equal(facingText(),'Facing: Bottom rail');
+  const marked=descendants(stage()).filter(e=>e.tag==='polygon'&&e.getAttribute('stroke-opacity')==='.8');
+  assert.equal(marked.length,1);assert.equal(marked[0].getAttribute('stroke-dasharray'),'','the marked rail is on the near side');
+  assert.deepEqual(descendants(stage()).filter(e=>e.tag==='text'&&e.getAttribute('fill')==='var(--fw-accent)').map(e=>e.textContent),['Bottom']);
+  assert.ok(descendants(stage()).some(e=>e.tag==='polygon'&&e.getAttribute('stroke-dasharray')==='3 4'),'the far side is dashed');
+  find(panel,e=>e.tag==='button'&&e.textContent==='Reset View').fire('click');assert.equal(geometry(),original);
   assert.equal(JSON.stringify(state.panel_state.wrist),saved);
   assert.equal(calls.filter(r=>r.action==='panel_action').length,before,'camera gestures issue no headset commands');
   window.FrameWorkUI.dispose();
@@ -437,6 +448,29 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(byLabel('Overall Scale'));assert.ok(byLabel('Along the Arm'));
   assert.ok(!find(panel,e=>e.className.split(' ').includes('fw-bracer-stage')));
   assert.ok(!find(panel,e=>e.tag==='iframe'),'the headset does not render an extra preview page');
+  // Keyboard settings live together in Customization.
+  assert.ok(!byLabel('Across')&&!find(panel,e=>e.tag==='button'&&e.textContent==='Reset Keyboard Place'),'no keyboard in Bracer Fit');
+  openTab(panel,'manage:systems');await flush();
+  assert.ok(!find(panel,e=>e.dataset?.fwTab==='systems:keyboard'),'no Systems → Keyboard');
+  // Use FrameWork Keyboard first: off, the rest is hidden.
+  window.FrameWorkUI.openPage('customization');await flush();await flush();openTab(panel,'customization:keyboard');await flush();
+  assert.ok(byLabel('Use FrameWork Keyboard'),'which keyboard comes first');
+  assert.ok(!byLabel('Across')&&!byLabel('Keep Keyboard Open'),'off: nothing else');
+  state.config.modules.customization={enabled:false,keyboard:{takeover:true,layout:'75',bracer_layout:''}};
+  window.FrameWorkUI.receive(0,{ok:true,value:state});window.FrameWorkUI.openPage('customization');await flush();await flush();
+  // Steam places every keyboard (its own handle moves it): no Bracer places and no Move; a size.
+  assert.ok(!byLabel('Across')&&!find(panel,e=>e.textContent==='In the Room'),'no Bracer keyboard places');
+  assert.ok(!find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard'),'no Move');
+  assert.equal(Number(byLabel('Keyboard size').value),100);
+  byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
+  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true,"bracer":"primary"}');
+  const sizeCalls=[];const frameworkCall=window.frameworkCall;
+  window.frameworkCall=raw=>{const r=JSON.parse(raw);if(r.action==='set_keyboard_theme')sizeCalls.push(r.arg);return frameworkCall(raw);};
+  byLabel('Keyboard size').value='150';byLabel('Keyboard size').fire('change');await flush();
+  window.frameworkCall=frameworkCall;
+  assert.deepEqual(sizeCalls.at(-1),{changes:{size:150}});
+  window.FrameWorkUI.openPage('manage');await flush();await flush();
+  openTab(panel,'manage:bracers');await flush();
   openTab(panel,'bracer-primary:behavior');await flush();
   assert.ok(!find(panel,e=>e.dataset?.fwGroup==='On the PC')&&!byLabel('Mirror in the Headset'),'On the PC is the PC App’s alone');
   // Editing by hand is the lock: closed, then opened.
@@ -461,6 +495,7 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
       const {action,bracer,...change}=r.arg,key=bracer==='secondary'?'wristSecondary':'wrist';state.panel_state[key]={...state.panel_state[key],...change};
     }
     if(r.action==='set_bracer_rail_order')state.config.modules.dock_folders.bracer_rail_order=r.arg.order;
+    if(r.action==='set_primary_bracer')state.config.modules.dock_folders.primary_bracer=r.arg.hand;
     // FrameWork's icon, as the service reads native/framework.svg (framework/app_icon.py).
     const icon=['svg',{viewBox:'0 0 64 64'},[['path',{d:'M8 8H56V56H8Z',fill:'#30b9ff'},[]]]];
     queueMicrotask(()=>window.FrameWorkUI.receive(r.id,{ok:true,value:r.action==='framework_icon'?icon:state}));
@@ -579,6 +614,17 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   assert.equal(mirrored.bracer,'secondary');assert.equal(mirrored.side,-.06);assert.equal(mirrored.roll,40);
   assert.equal(mirrored.handleFace,6,'rail 2 on one arm is rail 6 on the other');
   assert.ok(!('rail' in mirrored)&&!('placements' in mirrored),'buttons stay as they are');
+  assert.equal(byLabel('Left Bracer is the primary bracer').getAttribute('aria-pressed'),'true');
+  const star=byLabel('Make Right Bracer the primary bracer');
+  assert.equal(star.parentNode.children[2],byLabel('Enable the Right Bracer'),'the star sits before its switch');
+  star.fire('click');await flush();await flush();
+  assert.equal(byLabel('Right Bracer is the primary bracer').getAttribute('aria-pressed'),'true');
+  assert.equal(byLabel('Edit the Left Bracer').getAttribute('aria-pressed'),'true','the star changes the mirror source');
+  state.panel_state.wristSecondary.side=-.1;
+  window.FrameWorkUI.receiveState(state,true);
+  find(panel,e=>e.tag==='button'&&e.textContent==='Copy Primary to Secondary').fire('click');await flush();await flush();
+  const reverse=calls.findLast(call=>call.action==='panel_action').arg;
+  assert.equal(reverse.bracer,'primary');assert.equal(reverse.side,-.1);assert.equal(reverse.handleFace,2);
   // Rail order: Top first, then round by the inside; with the Bracer unlocked a rail's name moves.
   openTab(panel,'bracer-primary:buttons');await flush();
   const railRows=()=>descendants(byLabel('Bracer layout')).filter(e=>e.className.split(' ').includes('fw-cuff-rail'));
@@ -601,6 +647,12 @@ test('Bracer layout: named rails, choose then place, drag to swap, add and remov
   const sent=calls.filter(r=>r.action==='set_bracer_rail_order').length;
   railRows()[1].fire('keydown',{altKey:true,key:'ArrowUp'});await flush();
   assert.equal(calls.filter(r=>r.action==='set_bracer_rail_order').length,sent);
+  window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();
+  assert.equal(byLabel('Edit the Left Bracer').getAttribute('aria-pressed'),'true','the enabled left arm opens first');
+  state.panel_state.wrist.on=false;
+  window.FrameWorkUI.receiveState(state);
+  window.FrameWorkUI.setView('panel');window.FrameWorkUI.setView('bracer');await flush();
+  assert.equal(byLabel('Edit the Right Bracer').getAttribute('aria-pressed'),'true','the enabled right arm opens when left is off');
   window.FrameWorkUI.dispose();
 });
 

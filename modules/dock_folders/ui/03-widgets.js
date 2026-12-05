@@ -146,6 +146,8 @@
       refresh:'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
       close:'M23 23l18 18 M41 23L23 41',
       attach:'M20 20v24 M45 32H26 M33 25l-7 7 7 7',
+      clock:'M32 14a18 18 0 1 1 0 36a18 18 0 1 1 0-36 M32 22v10l7 5',
+      battery_card:'M17 24h27v16H17z M44 29h4v6h-4 M21 28h11v8H21z',
       // The Panel's dock (an arrow into a side) turned to point down: the Command Bar onto the Panel.
       dock_bar:'M20 44h24 M32 19v19 M25 31l7 7 7-7',
       back:'M39 21L27 32l12 11',
@@ -291,6 +293,14 @@
   function saveButton(label, click, disabled = false) {
     const btn = iconAction('save', label, click, 'fw-icon-save'); btn.disabled = !!disabled; return btn;
   }
+  function primaryStar(primary, name, kind, choose, disabled = false) {
+    const label = primary ? name + ' is the primary ' + kind : 'Make ' + name + ' the primary ' + kind;
+    const star = iconAction('star', label, () => { if (!primary) choose(); },
+      'fw-state fw-primary-star' + (primary ? ' fw-on' : ''));
+    star.setAttribute('aria-pressed', String(primary));
+    star.disabled = !!disabled;
+    return star;
+  }
   function eyeButton(label, click, disabled = false) {
     const btn = iconAction('eye', label, click, 'fw-icon-eye'); btn.disabled = !!disabled; return btn;
   }
@@ -351,7 +361,7 @@
     }, 'fw-card-head', false, 'tab');
     head.setAttribute('aria-expanded', String(open));
     head.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title);
-    append(head, node('span', title, 'fw-card-title'), glyph(open ? 'chevron_up' : 'chevron_down'));
+    append(head, chevron(open, 'fw-chevron-side'), node('span', title, 'fw-card-title'));
     box.appendChild(head);
     if (open) {
       const body = node('div', null, 'fw-card-body'), outer = content;
@@ -381,11 +391,12 @@
   try { Object.assign(pageTabs, JSON.parse(localStorage.getItem('framework-tabs') || '{}')); }
   catch (_) { /* storage is optional */ }
   function showTab(pageId, id) {
+    if ((pageId === 'manage' || pageId === 'systems') && pageTabs[pageId] !== id) bracerEntry = true;
     pageTabs[pageId] = id;
     try { localStorage.setItem('framework-tabs', JSON.stringify(pageTabs)); } catch (_) {}
   }
   // The tab bar across the top of a page: `tabs` is [[id, label, attention]]. Returns the tab shown.
-  function subnav(pageId, label, tabs) {
+  function subnav(pageId, label, tabs, onChange) {
     const current = tabs.some(([id]) => id === pageTabs[pageId]) ? pageTabs[pageId] : tabs[0][0];
     // Six or more tabs: smaller text, each tab as wide as its name, so the names still fit.
     const bar = node('div', null, 'fw-subnav' + (tabs.length > 5 ? ' fw-subnav-dense' : ''));
@@ -393,7 +404,7 @@
     for (const [id, text, attention] of tabs) {
       const tab = action(text, () => {
         if (id === current) return;
-        showTab(pageId, id); renderedPage = ''; error = ''; render();
+        showTab(pageId, id); renderedPage = ''; error = ''; render(); onChange?.();
       }, attention ? 'fw-attention' : '', false, 'tab');
       tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(id === current));
       tab.dataset.fwTab = pageId + ':' + id;
@@ -408,7 +419,9 @@
     const box = node('section', null, 'fw-group'); box.dataset.fwGroup = title;
     if (title) {
       const head = append(node('div', null, 'fw-group-title'), node('span', title));
-      if (aside) head.appendChild(node('span', aside, 'fw-group-aside'));
+      // `aside`: a short note, or a control (an arrangeable list's lock) at the title's right.
+      if (aside) head.appendChild(typeof aside === 'string' ? node('span', aside, 'fw-group-aside') :
+        append(node('span', null, 'fw-group-lock'), aside));
       box.appendChild(head);
     }
     const body = node('div', null, 'fw-group-body' + (locked ? ' fw-locked' : '')), outer = content;
@@ -418,14 +431,14 @@
     if (body.children.length) content.appendChild(box);
     return box;
   }
-  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Tweaks, and Settings →
+  // The PC app's own tabs (Systems' Panel, Bar, Bracers, Visor and Monitors, Modules, and Settings →
   // FrameWork) and the Bracers' and Visor's VR Previews: the tab names the page, so it starts with
   // its first card: no module title, and in Systems the first group's title (which only repeated
   // the tab's name) left off. (The headset keeps its titles: the module's close button is there.)
   function systemsPane() {
     if (!window.FrameWorkDesktop) return false;
     if (!desktopControls) return page === 'bracer' || page === 'visor' || page === 'arrangement';
-    return ['bracer', 'screens', 'manage', 'capture', 'tweaks'].includes(page);
+    return !['add', 'edit', 'folder_edit'].includes(page);
   }
   function leadGroup(title, build, aside = '') {
     const box = group(title, build, aside);
@@ -444,31 +457,52 @@
     const name = node('span', options.icon ? null : label, 'fw-set-label' + (options.icon ? ' fw-set-iconic' : ''));
     if (options.icon) append(name, glyph(options.icon), node('span', label, 'fw-set-name'));
     const text = append(node('span', null, 'fw-set-text'), name);
-    if (hint) text.appendChild(node('span', hint, 'fw-set-hint'));
+    if (hint) text.appendChild(typeof hint === 'string' ? node('span', hint, 'fw-set-hint') : hint);
     if (options.why) text.appendChild(node('span', options.why, 'fw-set-hint fw-set-why'));
     row.appendChild(text);
     if (list.length) row.appendChild(append(node('span', null, 'fw-set-control'), ...list));
     if (options.group) { row.setAttribute('role', 'group'); row.setAttribute('aria-label', options.group); }
     return content.appendChild(row);
   }
+  function settingDisclosure(row, label, open, toggle) {
+    const text = row.children[0];
+    const button = action(null, toggle, 'fw-fold' + (open ? ' fw-open' : ''));
+    button.appendChild(chevron(open, 'fw-chevron-side'));
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(open));
+    text.classList.add('fw-fold-text');
+    text.addEventListener('click', toggle);
+    row.insertBefore(button, text);
+  }
   // A setting that is on or off: the usual slider switch at the row's right.
   const switchChanges = new Map();
-  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = ''} = {}) {
+  function switchSetting(label, checked, apply, {hint = '', disabled = false, aria = label, locked = false, data = {}, icon = '', indicator = false} = {}) {
     const target = page === 'screens' ? screensSelected : page === 'bracer' ? bracerSelection : '';
     const key = page + ':' + target + ':' + aria;
     const toggle = switchInput(checked, aria);
     const status = node('span', '', 'fw-switch-progress');
+    const dot = indicator ? node('span', null, 'fw-module-dot') : null;
+    dot?.setAttribute('aria-hidden', 'true');
     status.setAttribute('role', 'status');
     const paint = change => {
-      const busy = change?.pending === true;
+      // Settling: the change went through but this drawing still has the old setting (its new
+      // state is on its way): keep showing the new place, so the switch never flicks back.
+      if (change?.settling && !!checked === change.enabled) {
+        clearTimeout(change.timer);
+        switchChanges.delete(key);
+        change = null;
+      }
+      const busy = change?.pending === true || change?.settling === true;
       toggle.checked = busy ? change.enabled : !!checked;
-      toggle.disabled = busy || disabled;
+      dot?.classList.toggle('fw-on', toggle.checked);
+      toggle.disabled = change?.pending === true || disabled;
       toggle.setAttribute('aria-checked', String(toggle.checked));
       toggle.setAttribute('aria-busy', String(busy));
       toggle.dataset.fwWaiting = busy && change.feedback ? 'visible' : '';
-      status.textContent = !change?.feedback ? '' : busy ? (change.enabled ? 'Enabling…' : 'Disabling…') :
+      status.textContent = !change?.feedback ? '' : change.pending ? (change.enabled ? 'Enabling…' : 'Disabling…') :
         toggle.checked !== change.enabled ? 'Unchanged' : (toggle.checked ? 'On' : 'Off');
     };
+    paint.checked = !!checked;
     Object.assign(toggle.dataset, data);
     const current = switchChanges.get(key);
     if (current) current.paint = paint;
@@ -481,6 +515,7 @@
       const change = {enabled, pending:true, feedback:false, paint, timer:null};
       switchChanges.set(key, change);
       paint(change);
+      let failed = false;
       try {
         const result = apply(enabled);
         if (result && typeof result.then === 'function') {
@@ -488,11 +523,13 @@
             change.feedback = true;
             change.paint(change);
           }, 400);
-          await result;
+          // request() answers a refusal with null and its error on the page, rather than throwing.
+          if (await result === null && error) failed = true;
         } else if (change.paint === paint) {
           checked = enabled;
         }
       } catch (err) {
+        failed = true;
         if (!stopped) setError(err);
       } finally {
         clearTimeout(change.timer);
@@ -502,14 +539,26 @@
             switchChanges.delete(key);
             change.paint(null);
           };
-          if (change.feedback) {
+          if (!failed && change.paint.checked !== enabled) {
+            // Through, but the page hasn't drawn the new setting yet: hold the new place until it
+            // does (paint lets go then), or for 3 s at most, then show whatever the Frame says.
+            change.settling = true;
+            change.paint(change);
+            change.timer = setTimeout(() => { if (switchChanges.get(key) === change) clear(); }, 3000);
+          } else if (change.feedback) {
             change.paint(change);
             change.timer = setTimeout(clear, 650);
           } else clear();
         }
       }
     });
-    setting(label, [status, toggle], hint, {label:true, locked, cls:'fw-switch-row', icon});
+    const row = setting(label, [status, toggle], hint, {label:true, locked,
+      cls:dot ? 'fw-switch-row fw-module-toggle' : 'fw-switch-row', icon});
+    if (dot) {
+      const title = row.children[0].children[0];
+      title.classList.add('fw-set-iconic');
+      title.replaceChildren(dot, node('span', label));
+    }
     return toggle;
   }
   // A choice between a few options as one joined control; `options` is [[value, text, aria]].

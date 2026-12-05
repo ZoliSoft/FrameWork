@@ -86,6 +86,7 @@ test('Controls: takeover, action pickers, calibration and the module switch', as
   byLabel('Hold time: more').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.findLast(call => call[0] === 'set_controls')[1].changes, [[['aux', 'long_press_ms'], 700]]);
   // Knocks: the imported calibration, the game in front, and a calibration in progress.
+  assert.equal(find(panel, el => el.dataset.fwTab === 'controls:knocks').textContent, 'Knocks');
   openTab(panel, 'controls:knocks');
   assert.match(panel.textContent, /Calibrated to you \(strength 21\)/);
   assert.ok(!byLabel("SteamVR's own aux action"), 'no aux-only action is offered for knocks');
@@ -196,7 +197,7 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{curvature:0.05}}]);
     control('Monitor tilt').value=80;control('Monitor tilt').fire('change');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'set',screen:'monitor-0',settings:{pitch:80}}]);
-    button('Add Virtual Monitor').fire('click');await flush();await flush();
+    control('Add Virtual Monitor').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'virtual_add'}]);
     button('Stop Desktop Sharing').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'pause'}]);
@@ -208,17 +209,8 @@ test('Standalone Monitors module in Panel and Bracer: controls, virtual displays
     button('Unlink Monitor').fire('click');await flush();await flush();
     assert.deepEqual(calls.findLast(c=>c[0]==='screens_action'),['screens_action',{action:'unlink',screen:'monitor-0'}]);
     assert.ok(find(panel,el=>el.textContent==='Trigger to click · joystick to scroll.'));
-    control('Attach Panel: Right').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,'monitor-0');
-    assert.ok(button('Undock from Monitor'));
-    control('Attach Command Bar: Left').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar_screen,'monitor-0');
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'left');
-    control('Attach Panel above: Center').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].side,'top-center');
-    button('Undock from Monitor').fire('click');await flush();await flush();
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].screen,null);
-    assert.equal(calls.findLast(c=>c[0]==='screens_dock')[1].bar,'free');
+    // Docking to a monitor is done in the headset, by dragging the Panel or Bar onto it: no Docking group here.
+    assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'));
     const removedBefore=calls.filter(c=>c[0]==='screens_action' && c[1].action==='remove').length;
     // The list's trash can, with a second tap to confirm.
     assert.match(find(panel,el=>String(el.className).includes('fw-monitor-row')).textContent,/^Monitor 11920 × 1080 · Auto, 30 FPS in VR/);
@@ -300,7 +292,7 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   assert.deepEqual(last(),['screens_action',{action:'unlink',screen:'monitor-0'}]);
   assert.equal(control('Lock placement'),undefined);
   assert.equal(button('Lock All'),undefined,'placement locks are for VR');
-  assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking needs the Frame');
+  assert.ok(!find(panel,el=>el.dataset?.fwGroup==='Docking'),'docking is done in the headset');
   // Choosing another line opens its settings: a virtual monitor's sizes are FrameWork's.
   control('Virtual Monitor 1, 2560 × 1440 · Auto, 30 FPS in VR · hidden').fire('click');await flush();
   assert.ok(find(panel,el=>el.dataset?.fwGroup==='Virtual Monitor 1'));
@@ -315,7 +307,7 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   button('Restore').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'restore',value:'HDMI-A-1'}]);
   // Adding a virtual monitor, and removing one (made or still to be made): saved for the next session.
-  button('Add Virtual Monitor').fire('click');await flush();await flush();
+  control('Add Virtual Monitor').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'virtual_add'}]);
   const before=calls.length;
   control('Remove the new virtual monitor').fire('click');await flush();
@@ -330,13 +322,19 @@ test('Monitors with SteamVR closed: every saved monitor, changed for its next st
   Object.assign(receipt.closed,{virtual_waiting:0,virtual_sizes:{},selection_pending:true,removed:[]});
   button('Choose Monitors…').fire('click');await flush();await flush();
   assert.deepEqual(last(),['screens_action',{action:'select'}]);
-  assert.match(panel.textContent,/choose which displays to show in the PC’s sharing dialog when SteamVR next starts/);
+  assert.doesNotMatch(panel.textContent,/choose which displays to show in the PC’s sharing dialog when SteamVR next starts/);
   assert.match(text('DP-1'),/Choose it in the sharing dialog when SteamVR starts/);
+  receipt.closed.displays=[];
+  button('Choose Monitors…').fire('click');await flush();await flush();
+  const empty=find(panel,el=>el.className==='fw-set'&&el.textContent.startsWith('No Monitors Yet.'));
+  assert.ok(empty);
+  assert.equal(find(empty,el=>el.attributes.get('aria-label')==='Add Virtual Monitor'),control('Add Virtual Monitor'));
+  assert.equal(find(empty,el=>el===button('Choose Monitors…')),button('Choose Monitors…'));
   assert.equal(find(panel,el=>/new virtual monitor/.test(el.textContent||'')&&el.tag==='p'),undefined);
   window.FrameWorkUI.dispose();
 });
 
-test('Settings uses four tabs, Controls has motion-friendly brightness, and integrations live in Tweaks',async()=>{
+test('Settings uses four tabs, Controls has motion-friendly brightness, and Tweaks\' settings live in Settings and Controls',async()=>{
   const head=new Element('head'),body=new Element('body');
   const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
   const conf={aux:{enabled:false},knocks:{enabled:false},taps:{enabled:false},feedback:{haptics:true,sounds:true},
@@ -355,43 +353,53 @@ test('Settings uses four tabs, Controls has motion-friendly brightness, and inte
   const panel=body.children.find(e=>e.id==='framework-main'),byLabel=label=>find(panel,e=>e.getAttribute('aria-label')===label);
   assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('manage:')).map(e=>e.textContent),['General','Systems','Updates','About']);
   openTab(panel,'manage-general:streaming');await flush();await flush();assert.ok(byLabel('Multi-Link streaming'));assert.ok(calls.some(c=>c.action==='settings_status'));
-  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));assert.ok(!byLabel('Send tracking over OSC'));
+  openTab(panel,'manage-general:eyes');assert.ok(byLabel('Eye tracking'));
+  // Once Tweaks: OSC tracking, SteamVR compatibility and Desktop Capture are in General.
+  assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Disable floor reflections'));
   window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
   assert.ok(!byLabel('Brightness steps in percent'),'no comma-separated text input');
-  assert.ok(!byLabel('Screenshot folder')&&!byLabel('VRChat PC address'));
+  assert.ok(!byLabel('Screenshot folder'));assert.ok(byLabel('VRChat PC address'),'VRChat\'s address is with its mute action, in Controls');
   byLabel('Brightness step 2: more').fire('click');await flush();await flush();
   assert.deepEqual(conf.brightness_levels,[100,65,40]);
   find(byLabel('Number of brightness steps'),e=>e.tag==='button'&&e.textContent==='4').fire('click');await flush();await flush();
   assert.deepEqual(conf.brightness_levels,[100,65,40,40]);assert.ok(byLabel('Brightness step 4: more'));
+  const restore = find(panel, el => el.tag === 'button' && el.textContent === 'Restore Defaults');
+  assert.equal(restore.parent.children[0].className, 'fw-spacer');
+  restore.fire('click'); await flush();
+  assert.deepEqual(conf.brightness_levels,[100,60,40]);
+  // An old Tweaks link (a Bracer button) opens Settings.
   window.FrameWorkUI.openPage('tweaks');await flush();await flush();
-  assert.ok(!find(panel,e=>e.dataset.fwTab==='tweaks:streaming')&&!find(panel,e=>e.dataset.fwTab==='tweaks:eyes'));
-  openTab(panel,'tweaks:screenshots');await flush();await flush();
-  // Tweaks is one pane (the integrations); screenshots live in Capture while it is on.
-  assert.ok(byLabel('VRChat PC address'),'the integrations are in Tweaks');
-  assert.ok(!byLabel('Screenshot folder'),'screenshots are Capture\'s');
+  assert.ok(find(panel,e=>e.dataset.fwTab==='manage:general'));
   window.FrameWorkUI.openPage('capture');await flush();await flush();
+  // Capture has a tab for each of its parts, Recording first.
+  assert.deepEqual(descendants(panel).filter(e=>e.dataset.fwTab?.startsWith('capture:')).map(e=>e.textContent),['Recording','Screenshots']);
+  assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
+  // Hide while Recording is gone: FrameWork stays usable while recording.
+  assert.ok(!find(panel,e=>e.dataset?.fwGroup==='Hide while Recording'));
+  for(const name of ['Panel & Command Bar','Bracers','Visor'])assert.ok(!byLabel(name),name+' has no hide switch');
+  assert.ok(byLabel('Recording folder'));assert.ok(!byLabel('Screenshot folder'));
+  openTab(panel,'capture:screenshots');await flush();await flush();
   // Screenshots go to Screenshots in the root folder unless one is chosen.
   assert.equal(byLabel('Screenshot folder').value,'');
   assert.equal(byLabel('Screenshot folder').placeholder,'~/Documents/FrameWork/Screenshots');
-  assert.ok(byLabel('Block Passthrough while Recording')?.checked,'the room stays out of recordings by default');
-  assert.ok(byLabel('Recording folder'));
   byLabel('Copy to PC').checked=false;byLabel('Copy to PC').fire('change');await flush();await flush();
   assert.equal(conf.screenshots.to_pc,false);
   byLabel('Screenshot folder').value='~/Pictures/VR';byLabel('Save screenshot folder').fire('click');await flush();await flush();
   assert.equal(conf.screenshots.folder,'~/Pictures/VR');
-  window.FrameWorkUI.openPage('tweaks');await flush();await flush();
-  openTab(panel,'tweaks:integrations');await flush();await flush();
-  assert.ok(byLabel('VRChat PC address'));assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
-  // Desktop Capture is one group, Capture Protection first.
+  // Desktop Capture (Steam's capture of the PC Desktop) is in Settings → General: one group, Capture Protection first.
+  window.FrameWorkUI.openPage('manage');await flush();await flush();
   const capture=find(panel,e=>e.dataset?.fwGroup==='Desktop Capture');
   const protection=capture&&find(capture,e=>e.attributes?.get?.('aria-label')==='Keep SteamVR Status from taking focus');
   assert.ok(protection,'Capture Protection is in Desktop Capture');
   const rows=capture.children.flatMap(function walk(e){return [e,...(e.children||[]).flatMap(walk)];}).filter(e=>e.className?.split?.(' ').includes('fw-set'));
   assert.ok(find(rows[0],e=>e===protection),'and first in it');
-  // OSC is one group: where it goes, then the tracking sent over it.
-  const osc=find(panel,e=>e.dataset?.fwGroup==='OSC');
-  assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address')&&find(osc,e=>e.attributes?.get?.('aria-label')==='Send tracking over OSC'));
-  assert.ok(!find(panel,e=>['VRChat Mute','OSC Tracking'].includes(e.dataset?.fwGroup)));
+  assert.ok(find(rows[1],e=>e.className==='fw-pill fw-good'&&e.textContent==='Ready'));
+  assert.match(source, /\.fw-pill\.fw-good::before\{background:var\(--fw-accent\)\}/);
+  assert.ok(byLabel('Send tracking over OSC'));assert.ok(byLabel('Include face tracking over OSC'));
+  // Where VRChat's mute action sends: with the action, in Controls → Preferences.
+  window.FrameWorkUI.openPage('controls');await flush();await flush();openTab(panel,'controls:more');
+  const osc=find(panel,e=>e.dataset?.fwGroup==='VRChat OSC');
+  assert.ok(osc&&find(osc,e=>e.attributes?.get?.('aria-label')==='VRChat PC address'));
   byLabel('VRChat OSC port').value='9001';byLabel('Save VRChat address').fire('click');await flush();await flush();
   assert.equal(conf.osc.port,9001);assert.equal(conf.screenshots.folder,'~/Pictures/VR');
   // Settings → Visor: the button chord (both grips and L3 + R3 by default, up to four buttons), its
@@ -549,4 +557,76 @@ test('the Visor\'s Command Bar page shows the bar alone, its cards above it at t
   assert.ok(!calls.some(c=>c.action==='menu_state'),'the Panel\'s menu is its own business');
   window.FrameWorkUI.visorBar('top');assert.ok(!body.classList.contains('fw-visor-bottom'));
   await flush();await flush();window.FrameWorkUI.dispose();
+});
+
+test('a switch holds its new place until the page has the new setting: no on, off, on again',async()=>{
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{dock_folders:{enabled:true,root_members:[],folders:[]},capture:{enabled:true,record:true,screenshots:false}}},
+    themes:[],candidates:[],capture:{recording:false}};
+  let refuse=false;
+  const window={frameworkCall(raw){
+    const req=JSON.parse(raw);
+    // As v1.1.3-beta.3 answered: the recording's status, without the settings.
+    const reply=refuse&&req.action==='set_capture_parts'?{ok:false,error:'Refused'}:
+      {ok:true,value:req.action==='set_capture_parts'?{recording:false}:state};
+    queueMicrotask(()=>window.FrameWorkUI.receive(req.id,reply));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise,JSON});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('capture');await flush();await flush();
+  const panel=body.children.find(e=>e.id==='framework-main');
+  const toggle=()=>find(panel,e=>e.getAttribute('aria-label')==='Enable Screenshot Capture');
+  toggle().checked=true;toggle().fire('change');await flush();await flush();
+  assert.equal(toggle().checked,true,'answered without the new setting: still on');
+  // The new state arrives: the switch follows it (and lets go of its held place).
+  window.FrameWorkUI.receiveState({...state,config:{modules:{...state.config.modules,capture:{enabled:true,record:true,screenshots:true}}}});
+  await flush();
+  assert.equal(toggle().checked,true);
+  window.FrameWorkUI.receiveState(state);await flush();
+  assert.equal(toggle().checked,false,'held only until the page had the setting');
+  // Refused: the switch goes straight back.
+  refuse=true;toggle().checked=true;toggle().fire('change');await flush();await flush();
+  assert.equal(toggle().checked,false,'a refused change does not hold');
+});
+
+test('Monitors: opacity, and docking a monitor on the Visor or a Bracer placed by steps', async () => {
+  const head=new Element('head'),body=new Element('body');
+  const document={head,body,documentElement:new Element('html'),createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),
+    addEventListener(){},removeEventListener(){}};
+  const state={config:{modules:{screens:{enabled:true},control_strip:{enabled:false},dock_folders:{enabled:true,root_members:[],folders:[]}}},themes:[],candidates:[]};
+  const saved={id:'monitor-0',visible:true,locked:true,width:2,curvature:0,opacity:0.8};
+  const receipt={settings:{enabled:true,arrange:true,visible:true,screens:[saved]},dock:{screen:null,side:'right',bar:'across'},dock_status:{ready:false,reason:''},
+    status:{connected:true,streaming:true,input:{desktop_control:true},features:{orientation:true,curvature:true,mounting:true},
+      screens:[{id:'monitor-0',kind:'physical',visible:true,locked:true,phase:'capturing'}]}};
+  const calls=[];
+  const window={frameworkCall(payload){
+    const req=JSON.parse(payload);calls.push([req.action,req.arg]);
+    if(req.action==='screens_action'&&req.arg.action==='set')Object.assign(saved,req.arg.settings);
+    queueMicrotask(()=>window.FrameWorkUI?.receive(req.id,{ok:true,value:req.action==='get_state'?state:receipt}));
+  }};
+  vm.runInNewContext(source,{window,document,setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},Date,Math,Promise});
+  await flush();window.FrameWorkUI.toggleMenu();window.FrameWorkUI.openPage('screens');await flush();await flush();
+  const panel=body.children.find(el=>el.id==='framework-main');
+  const control=label=>find(panel,el=>el.attributes.get('aria-label')===label);
+  const lastSet=()=>calls.findLast(c=>c[0]==='screens_action')[1];
+  assert.equal(control('Monitor opacity').value,80);
+  control('Monitor opacity').value='45';control('Monitor opacity').fire('change');await flush();await flush();
+  assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{opacity:0.45}});
+  // In the room: tilted by the room's slider; no carried place.
+  assert.ok(control('Monitor tilt'));assert.equal(control('Distance: more'),undefined);
+  const carry=control('Dock this monitor');
+  assert.deepEqual(carry.children.map(b=>b.textContent),['None','Visor','Left Bracer','Right Bracer']);
+  carry.children[1].fire('click');await flush();await flush();
+  assert.deepEqual(lastSet(),{action:'set',screen:'monitor-0',settings:{mount:'visor'}});
+  // Placed on the Visor (the helper saves where it first put it): stepped from there, the whole place sent.
+  saved.mount_at={x:0,y:-0.05,z:-1,yaw:0,pitch:0,roll:0};
+  window.FrameWorkUI.openPage('screens');await flush();await flush();
+  assert.equal(control('Monitor tilt'),undefined,'a carried monitor is tilted on its carrier instead');
+  control('Distance: more').fire('click');await flush();await flush();
+  assert.deepEqual(lastSet().settings.mount_at,{x:0,y:-0.05,z:-1.02,yaw:0,pitch:0,roll:0},'further away is more negative Z');
+  saved.mount_at={x:0,y:-0.05,z:-1,yaw:0,pitch:0,roll:0};
+  control('Tilt: less').fire('click');await flush();await flush();
+  assert.equal(lastSet().settings.mount_at.pitch,-5);
+  assert.ok(control('Lock placement'),'carried monitors lock like any other');
+  window.FrameWorkUI.dispose();
 });

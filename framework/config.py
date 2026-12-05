@@ -7,9 +7,10 @@ import tempfile
 from pathlib import Path
 from . import controls
 from .screen_docking import validate_dock
+from .panel_edits import MAX_FOLDERS, MAX_MEMBERS  # noqa: F401 (also imported from here)
 from .cooling import DEFAULT_CUSTOM, upgrade_legacy_curve, validate_cooling
 from .keyboard_theme import validate_keyboard
-from .recorder import validate_capture
+from .recorder import RETIRED as RETIRED_RECORDING, validate_capture
 from .visor import validate_visor
 from .customization import THEMES, MAX_USER_THEMES, validate_theme_profile, validate_overrides, DEFAULT_MOVIE_FOLDER
 from .splash import DEFAULT_SPLASH_FOLDER
@@ -19,22 +20,36 @@ from .desktop_utilities import (DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, D
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'framework'
 CONFIG = ROOT / 'layout.json'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,48}$')
-MAX_FOLDERS = 16
-MAX_MEMBERS = 64
 # Command Bar items that can be switched off one by one; a missing entry means shown.
 # The Command Bar clock's size in Settings.
 CLOCK_SIZES = ('small', 'medium', 'large')
 STRIP_ITEMS = ('clock', 'dock', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
                'notifications', 'battery', 'record')
+# The Command Bar's items in two arrangeable lists (Settings → Bar → Buttons): the cards on its top
+# edge (the clock's and battery's tabs, first at the left) and its buttons, left to right.
+STRIP_CARDS = ('clock', 'battery')
+STRIP_BUTTONS = ('wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications')
+STRIP_ORDERS = {'card_order': STRIP_CARDS, 'button_order': STRIP_BUTTONS}
+
+
+def validate_strip_order(order, known):
+    """A saved card or button order: each known item at most once (ones added later are placed in
+    their default places, as the pages do)."""
+    if not isinstance(order, list) or any(not isinstance(i, str) for i in order) or len(set(order)) != len(order) or \
+            not set(order) <= set(known):
+        raise ValueError('Choose each Command Bar item once')
+    return order
 MODULE_PAGES = ('home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks')
 # Pages added since a saved module order was made: a saved order may leave them out, and gets them
 # placed (before the page named) when the settings load.
 LATER_PAGES = {'capture': 'tweaks'}
+# Pages a saved order may still hold but that no longer show (Tweaks moved into Settings and Controls).
+RETIRED_PAGES = {'tweaks'}
 
 
 def validate_module_order(order):
     if (not isinstance(order,list) or any(not isinstance(p,str) for p in order) or len(set(order))!=len(order) or
-            not set(MODULE_PAGES)-set(LATER_PAGES)<=set(order)<=set(MODULE_PAGES)):
+            not set(MODULE_PAGES)-set(LATER_PAGES)-RETIRED_PAGES<=set(order)<=set(MODULE_PAGES)):
         raise ValueError('Choose each Panel module once')
     return order
 
@@ -159,7 +174,11 @@ def validate(data):
         raise ValueError('Invalid or duplicate theme')
     strip = mods.get('control_strip', {'enabled': True, 'collapsed': False})  # Older layouts predate it.
     items = strip.get('items', {}) if isinstance(strip, dict) else None
-    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray', 'items', 'clock_size', 'battery_size'} or
+    for key, known in STRIP_ORDERS.items():
+        if isinstance(strip, dict) and key in strip:
+            validate_strip_order(strip[key], known)
+    if (not isinstance(strip, dict) or set(strip) - {'enabled', 'collapsed', 'hide_tray', 'items', 'clock_size', 'battery_size',
+                                                     *STRIP_ORDERS} or
             strip.get('clock_size', 'small') not in CLOCK_SIZES or strip.get('battery_size', 'small') not in CLOCK_SIZES or
             not isinstance(strip.get('enabled'), bool) or not isinstance(strip.get('collapsed', False), bool) or
             not isinstance(strip.get('hide_tray', True), bool) or
@@ -170,6 +189,8 @@ def validate(data):
         raise ValueError('Invalid panel side')
     if 'module_order' in dock:validate_module_order(dock['module_order'])
     if 'bracer_rail_order' in dock:validate_bracer_rail_order(dock['bracer_rail_order'])
+    if dock.get('primary_bracer', 'left') not in ('left', 'right'):
+        raise ValueError('Choose the Left or Right Bracer as primary')
     for key in ('dock_gap', 'bar_gap'):  # centimetres between the window and the panel / the bar above
         gap = dock.get(key, 3.0)
         if type(gap) not in (int, float) or not 0 <= gap <= 15:
@@ -245,6 +266,10 @@ class Store:
                 value['modules'].setdefault('devices', {'enabled': True})
                 value['modules'].setdefault('screens', {'enabled':True})
                 value['modules'].setdefault('capture', {'enabled': True})
+                recording = value['modules']['capture'].get('recording')
+                if isinstance(recording, dict):
+                    for key in RETIRED_RECORDING:
+                        recording.pop(key, None)
                 if 'module_order' in value['modules']['dock_folders']:
                     dock['module_order']=complete_module_order(dock['module_order'])
                 value['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})

@@ -52,7 +52,7 @@ class Capture {
     pw_stream *stream = nullptr;
     spa_hook listener{};
     spa_video_info_raw format{};double logicalScaleX=1,logicalScaleY=1;
-    Clock::time_point lastFrame{};
+    Clock::time_point lastFrame{}, nextFrame{};
     bool active = true;
     int appliedFps=0;
     uint32_t node = 0;
@@ -350,7 +350,7 @@ class Capture {
             SPA_FORMAT_VIDEO_format,SPA_POD_CHOICE_ENUM_Id(5,SPA_VIDEO_FORMAT_BGRx,SPA_VIDEO_FORMAT_BGRx,SPA_VIDEO_FORMAT_BGRA,SPA_VIDEO_FORMAT_RGBx,SPA_VIDEO_FORMAT_RGBA),
             SPA_FORMAT_VIDEO_size,SPA_POD_CHOICE_RANGE_Rectangle(&preferred,&low,&high),
             SPA_FORMAT_VIDEO_framerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minimum,&rate),
-            SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_Fraction(&rate)))};
+            SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minimum,&rate)))};
           pw_thread_loop_lock(loop);const int result=pw_stream_update_params(node.stream,params,1);pw_thread_loop_unlock(loop);
           node.appliedFps=rateWanted;
           if(result<0)node.s.fail("Desktop rejected the requested monitor resolution/frame rate");
@@ -415,7 +415,12 @@ class Capture {
     if (!buffer) return;
     try {
       const auto now = Clock::now();
-      if (c.s.wanted && !c.s.quit && !c.s.retired && now - c.lastFrame >= std::chrono::microseconds(1000000 / c.s.fps.load())) {
+      // Paced on a schedule, not on the gap since the last frame: frames arrive with jitter, and
+      // "a whole interval since the last one" dropped every early frame (120 FPS from a 120 Hz
+      // display came out near 70).
+      const auto interval = std::chrono::microseconds(1000000 / std::max(1, c.s.fps.load()));
+      if (c.s.wanted && !c.s.quit && !c.s.retired && now + interval / 4 >= c.nextFrame) {
+        c.nextFrame = std::max(c.nextFrame, now - interval) + interval;
         spa_buffer *b = buffer->buffer;
         if (!b || b->n_datas != 1 || !b->datas[0].chunk ||
             (b->datas[0].type != SPA_DATA_MemFd && b->datas[0].type != SPA_DATA_MemPtr))
@@ -474,7 +479,7 @@ class Capture {
                                                       SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA),
         SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&preferred, &low, &high),
         SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&rate, &minRate, &rate),
-        SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_Fraction(&rate)))};
+        SPA_FORMAT_VIDEO_maxFramerate,SPA_POD_CHOICE_RANGE_Fraction(&rate,&minRate,&rate)))};
     node.appliedFps=node.s.fps.load();
     if (pw_stream_connect(node.stream, PW_DIRECTION_INPUT, serial ? PW_ID_ANY : node.node,
         pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_DONT_RECONNECT),

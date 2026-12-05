@@ -1,6 +1,7 @@
 #pragma once
 #include <openvr.h>
 #include "../../native/monitor_controls.hpp"
+#include "screens_arrange.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -67,7 +68,7 @@ inline float segment(float x,float y,float ax,float ay,float bx,float by,float r
   return std::hypot(px-dx*t,py-dy*t)-r;
 }
 // The Panel's grip: a pill across the middle of a wide, otherwise empty bar.
-inline Canvas grip(bool locked=false) {
+inline Canvas grip(bool locked=false,bool carried=false) {
   Canvas c(monitor_controls::headerPixelsWidth,monitor_controls::headerPixelsHeight);
   if(!locked)c.shape([](float x,float y){return roundedBox(x,y,monitor_controls::headerPixelsWidth/2,64,40,5,5);},2.f);
   // The eye hides a workspace without removing any monitor.
@@ -76,7 +77,16 @@ inline Canvas grip(bool locked=false) {
     return std::min(std::abs(std::hypot(x,y)-1.f)*15-2.f,std::hypot(u-eye,v-64)-4.f);});
   // New controls share this persistent header texture.
   auto px=[](float metres){return monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0));};
+  // Opacity (steps through 100, 80, 60 and 40%): a ring, half filled.
+  {const float x=px(-monitor_controls::opacityOffset);
+    c.shape([x](float u,float v){const float r=std::hypot(u-x,v-64);
+      return std::min(std::abs(r-22.f)-3.f,std::max(r-22.f,u-x));});}
   if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
+  // Carried (docked on the Visor or a Bracer): Undock, beside the lock - an arrow up and away
+  // from a base line.
+  if(carried){const float x=px(monitor_controls::undockOffset);
+    c.shape([x](float u,float v){return std::min({segment(u,v,x-16,80,x+16,80,3),segment(u,v,x,70,x,44,3),
+      segment(u,v,x,44,x-10,54,3),segment(u,v,x,44,x+10,54,3)});});}
   // FrameWork's icon (this PC's framework.svg, screens_icon.hpp), kept distinct from monitor
   // actions by a gap: its octagon as wide as the marks beside it.
   const IconMark &icon=frameworkIcon();
@@ -133,6 +143,10 @@ inline Canvas chain() {
 class ScreensChrome {
  public:
   static bool inputSurface(int part){return part!=2 && part!=5 && part!=6;}
+  // The device a carried monitor rides on (none: in the room), and the room-to-device transform.
+  void carriedBy(vr::TrackedDeviceIndex_t device,const screens::Matrix &toDevice){
+    carrier=device;std::memcpy(toCarrier.m,toDevice.m,sizeof(toCarrier.m));
+  }
   std::array<vr::VROverlayHandle_t,7> handles{};
   void create(vr::IVROverlay *overlay,const std::string &key) {
     static const char *names[]={"move","resize","lock","bend-left","bend-right","remove","link"};
@@ -162,22 +176,34 @@ class ScreensChrome {
     if(frameworkOn!=panelOpen){frameworkOn=panelOpen;headerDirty=true;}
     if(armed!=removeConfirmation){removeConfirmation=armed;paint(overlay,5,screens_paint::remove(armed));tinted[5]=-1;}
     if(headerHighlight!=highlight){headerHighlight=highlight;headerDirty=true;}
-    if(headerDirty){paint(overlay,0,screens_paint::grip(locked));headerDirty=false;}
+    const float scale=header?header->scale:monitor_controls::roomScale;const bool above=header && header->above,carried=header && header->carried;
+    if(carried!=drawnCarried){drawnCarried=carried;headerDirty=true;lastLock=-1;}
+    if(headerDirty){paint(overlay,0,screens_paint::grip(locked,carried));headerDirty=false;}
+    if(scale!=drawnScale){for(int i=0;i<7;++i)if(handles[i])overlay->SetOverlayWidthInMeters(handles[i],monitor_controls::width(i)*scale);drawnScale=scale;}
     for(int i=0;i<7;++i)if(handles[i]) {
       const bool top=monitor_controls::headerPart(i);
-      const auto at=top && header?monitor_controls::pose(header->pose,header->width,header->height,header->curvature,i):monitor_controls::pose(pose,width,height,curvature,i,outside);
-      if(!haveTransform || std::memcmp(&at,&lastAt[i],sizeof(at))!=0){overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&at);lastAt[i]=at;}
-      if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature);
+      const auto at=top && header?monitor_controls::headerPose(*header,i):monitor_controls::pose(pose,width,height,curvature,i,outside,scale,above);
+      // Carried with the wearer: placed on the device, as the monitor is.
+      vr::HmdMatrix34_t placed=at;
+      if(carrier!=vr::k_unTrackedDeviceIndexInvalid)
+        for(int r=0;r<3;++r){for(int c=0;c<4;++c){placed.m[r][c]=0;for(int k=0;k<3;++k)placed.m[r][c]+=toCarrier.m[r][k]*at.m[k][c];}
+          placed.m[r][3]+=toCarrier.m[r][3];}
+      if(!haveTransform || placedBy[i]!=carrier || std::memcmp(&placed,&lastAt[i],sizeof(placed))!=0){
+        if(carrier!=vr::k_unTrackedDeviceIndexInvalid)overlay->SetOverlayTransformTrackedDeviceRelative(handles[i],carrier,&placed);
+        else overlay->SetOverlayTransformAbsolute(handles[i],vr::TrackingUniverseStanding,&placed);
+        lastAt[i]=placed;placedBy[i]=carrier;}
+      if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature,scale);
         if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}
       const bool internal=(i==3 && leftLinked)||(i==4 && rightLinked)||(i==1 && rightLinked);
-      const bool visible=shown && (!top || !header || header->enabled) && (i==0 || i==2 || (!locked && !internal));
+      // Locked: the lock alone.
+      const bool visible=shown && (!top || !header || header->enabled) && (i==2 || (!locked && !internal));
       if(visible!=visibleState[i]) {
         if(visible)overlay->ShowOverlay(handles[i]);else overlay->HideOverlay(handles[i]);
         visibleState[i]=visible;
       }
       tint(overlay,i,visible && (highlight==i || (i==2 && locked) || (i==6 && (leftLinked||rightLinked||linkReady))));
     }
-    if(lastLock!=int(locked)){paint(overlay,2,screens_paint::padlock(locked));paint(overlay,0,screens_paint::grip(locked));maskHeader(overlay,locked);lastLock=int(locked);}
+    if(lastLock!=int(locked)){paint(overlay,2,screens_paint::padlock(locked));paint(overlay,0,screens_paint::grip(locked,carried));maskHeader(overlay,locked);lastLock=int(locked);}
     haveTransform=true;
   }
   void setTheme(uint32_t rest,uint32_t active,uint32_t blue=0x30b9ff) {
@@ -193,7 +219,8 @@ class ScreensChrome {
     auto add=[&](float x,float half){vr::VROverlayIntersectionMaskPrimitive_t m{};m.m_nPrimitiveType=vr::OverlayIntersectionPrimitiveType_Rectangle;
       const float scale=monitor_controls::headerPixelsWidth/monitor_controls::width(0);
       m.m_Primitive.m_Rectangle={(0.5f+x/monitor_controls::width(0))*monitor_controls::headerPixelsWidth-half*scale,20,2*half*scale,88};masks.push_back(m);};
-    add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);
+    add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);add(-monitor_controls::opacityOffset,0.05f);
+    if(drawnCarried)add(monitor_controls::undockOffset,0.045f);
     if(!locked){add(0,0.055f);add(-0.13f,0.045f);add(-monitor_controls::lockOffset,0.06f);add(monitor_controls::lockOffset+0.12f,0.06f);}
     overlay->SetOverlayIntersectionMask(handles[0],masks.data(),uint32_t(masks.size()));
   }
@@ -211,7 +238,7 @@ class ScreensChrome {
       const bool framework=local>0.5f,add=std::abs(local+0.13f)<0.05f;
       const float t=std::clamp(float(y)/canvas.h,0.f,1.f);
       for(int channel=0;channel<3;++channel){const int shift=16-8*channel;
-        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f))?activeColor:restColor)>>shift)&255;
+        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f) || (headerHighlight==12 && std::abs(local+monitor_controls::opacityOffset)<0.05f) || (headerHighlight==11 && std::abs(local-monitor_controls::undockOffset)<0.045f))?activeColor:restColor)>>shift)&255;
         pixels[pixel+channel]=uint8_t(std::lround(pixels[pixel+channel]*color/255));}
     }
     // The explicit intersection mask supplies the button hit areas. Keep the
@@ -219,9 +246,13 @@ class ScreensChrome {
     if(overlay->SetOverlayRaw(handles[kind],pixels.data(),uint32_t(canvas.w),uint32_t(canvas.h),4)!=vr::VROverlayError_None)
       throw std::runtime_error("could not draw monitor controls");
   }
-  uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false;int headerHighlight=-1;
+  uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false,drawnCarried=false;int headerHighlight=-1;
+  float drawnScale=1;
   std::array<std::vector<unsigned char>,7> images;
   bool visibleState[7]{};int lastLock=-1,tinted[7]={-1,-1,-1,-1,-1,-1,-1};
   std::array<vr::HmdMatrix34_t,7> lastAt{};bool haveTransform=false;
+  std::array<vr::TrackedDeviceIndex_t,7> placedBy{vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,
+      vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid};
+  vr::TrackedDeviceIndex_t carrier=vr::k_unTrackedDeviceIndexInvalid;screens::Matrix toCarrier;
   float lastHeaderCurve=-1;
 };

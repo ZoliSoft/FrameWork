@@ -6,15 +6,15 @@ import subprocess
 import zipfile
 import hostos
 from PySide6.QtCore import QTimer, QUrl, Qt
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QHBoxLayout,
+from PySide6.QtGui import QDesktopServices, QPainterPath, QRegion
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout)
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 from datetime import datetime
 from pathlib import Path
-from desktop_utilities import DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
+from desktop_utilities import DEFAULT_CONTENT_ROOT, DEFAULT_TRANSFER_FOLDER, content_folders, create_directory, delete_entries
 from .common import (FRAME_UTILITY_COMMAND, INCIDENT_FILE, MAX_TRANSFER_FILE, PARTIAL_DIR, STREAM_RATE,
-                     TRANSFER_STALL_MS, free_name, pc_timeline, streaming_from_this_pc)
+                     TRANSFER_STALL_MS, free_name, pc_display, pc_timeline, streaming_from_this_pc)
 from .transfer import Transfer, TransferTask
 from .widgets import SettingsGroup, setting_row
 
@@ -35,6 +35,16 @@ def frame_absolute(text):
     if not text.startswith('/') or len(text) > 1024 or any(ord(c) < 32 or ord(c) == 127 for c in text):
         return None
     return posixpath.normpath(text)
+
+
+class FileTree(QTreeWidget):
+    """Clip the native header, rows and scrollbar inside the surrounding rounded frame."""
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        inner = QPainterPath()
+        # The surrounding frame's 8 px radius, inside its 1 px border.
+        inner.addRoundedRect(0, 0, self.width(), self.height(), 7, 7)
+        self.setMask(QRegion(inner.toFillPolygon().toPolygon()))
 
 
 class FilesMixin:
@@ -72,8 +82,9 @@ class FilesMixin:
             pane.setSpacing(7)
             pane.addWidget(QLabel('This PC' if side == 'pc' else 'Frame', objectName='filePaneTitle'))
             # The folder shown below, always: type another and press Go (or Enter) to open it.
-            folder_edit = QLineEdit(self.pc_folder if side == 'pc' else DEFAULT_TRANSFER_FOLDER)
-            folder_edit.setPlaceholderText('/home/you/Files' if side == 'pc' else '~/Documents')
+            # Files opens in each side's FrameWork folder (its Root Folder: Documents/FrameWork unless moved).
+            folder_edit = QLineEdit(pc_display(self.pc_browse) if side == 'pc' else self.frame_content_root)
+            folder_edit.setPlaceholderText(pc_display(self.pc_content_root) if side == 'pc' else self.frame_content_root)
             folder_edit.setAccessibleName(('PC' if side == 'pc' else 'Frame') + ' folder')
             folder_edit.returnPressed.connect(self.go_pc_folder if side == 'pc' else self.go_frame_folder)
             setattr(self, side + '_folder_edit', folder_edit)
@@ -112,7 +123,7 @@ class FilesMixin:
             controls.addWidget(location, 1)
             controls.addStretch(0)
             pane.addLayout(controls)
-            listing = QTreeWidget(objectName='fileTree')
+            listing = FileTree(objectName='fileTree')
             listing.setHeaderLabels(['Name', 'Size', 'Type'])
             listing.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
             listing.setMinimumHeight(250)
@@ -124,7 +135,11 @@ class FilesMixin:
                 lambda point, target=side: self._file_menu(target, point).exec(
                     getattr(self, target + '_file_tree').viewport().mapToGlobal(point)))
             setattr(self, side + '_file_tree', listing)
-            pane.addWidget(listing)
+            outline = QFrame(objectName='fileTreeFrame')
+            inset = QVBoxLayout(outline)
+            inset.setContentsMargins(0, 0, 0, 0)  # The styled frame supplies the 1 px inset.
+            inset.addWidget(listing)
+            pane.addWidget(outline)
             paths.addLayout(pane, 1)
             if side == 'pc':
                 arrows = QVBoxLayout()
@@ -166,7 +181,13 @@ class FilesMixin:
             queue_actions.addWidget(button)
         queue_actions.addStretch()
         col.addLayout(queue_actions)
-        files.add_block(col, 1)
+        # One panel, shown here or on the Dashboard's Files card (DashboardMixin._place_files_panel).
+        self.files_panel = QWidget(objectName='filesPanel')
+        col.setContentsMargins(0, 0, 0, 0)
+        self.files_panel.setLayout(col)
+        self.files_home = QVBoxLayout()
+        self.files_home.addWidget(self.files_panel)
+        files.add_block(self.files_home, 1)
         layout.addWidget(files, 1)
         return page
 
@@ -205,12 +226,13 @@ class FilesMixin:
         """Opens the folder typed in the PC's path bar (anywhere on this PC)."""
         path = Path(self.pc_folder_edit.text().strip()).expanduser()
         if not path.is_absolute() or len(str(path)) > 1024:
-            self.message.setText('Type a PC folder starting with / or ~/.')
+            self.message.setText('Enter an absolute PC path or a folder starting with ~/.')
             return
         if not path.is_dir():
             self.message.setText('That PC folder does not exist.')
             return
         self.pc_browse = str(path.resolve())
+        self.pc_folder_edit.setText(pc_display(self.pc_browse))
         self._refresh_pc_files()
 
     def go_frame_folder(self):
@@ -235,7 +257,9 @@ class FilesMixin:
             self.message.setText('Could not open log folder: ' + str(exc)[:180])
 
     def save_content_folders(self):
-        pc_root = Path(self.content_folder_edits['pc']['root'].text().strip()).expanduser()
+        pc_edit = self.content_folder_edits['pc']['root']
+        pc_text = pc_edit.text()
+        pc_root = Path(pc_text.strip()).expanduser()
         frame_root = self.content_folder_edits['frame']['root'].text().strip().rstrip('/')
         if (not pc_root.is_absolute() or pc_root == Path('/') or '..' in pc_root.parts or
                 len(str(pc_root)) > 480 or pc_root.is_symlink()):
@@ -264,11 +288,13 @@ class FilesMixin:
             self.pc_content_folders = pc_folders
             self.frame_content_folders = frame_folders
             self.pc_folder = pc_transfer
+            if pc_edit.text() == pc_text:
+                pc_edit.setText(pc_display(pc_root))
             self.frame_config = state['config']
             self._pc_folder_pending = None
             self._frame_folder_pending = None
-            self.pc_browse = pc_transfer
-            self.frame_browse = frame_absolute(frame_transfer)
+            self.pc_browse = str(Path(pc_root).expanduser())
+            self.frame_browse = frame_absolute(frame_root)
             self._save_settings()
             self._refresh_pc_files()
             self._refresh_frame_files()
@@ -277,13 +303,13 @@ class FilesMixin:
             self._pc_folder_pending = None
             self._frame_folder_pending = None
         self._frame_rpc('set_content_folders', {'frame_root': frame_root,
-                                                'pc_transfer_folder': pc_transfer}, finished, failed)
+                                                'pc_transfer_folder': pc_display(pc_transfer)}, finished, failed)
 
     def _update_content_folder_fields(self, side, root):
         folders = content_folders(root.strip())
         for kind, field in self.content_folder_edits[side].items():
             if kind != 'root':
-                field.setText(folders[kind])
+                field.setText(pc_display(folders[kind]) if side == 'pc' else folders[kind])
 
     def save_pc_folder(self):
         path = Path(self.pc_folder_edit.text().strip()).expanduser()
@@ -294,7 +320,7 @@ class FilesMixin:
             path.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.pc_folder = str(path)
             self.pc_content_folders['transfer'] = self.pc_folder
-            self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
+            self.content_folder_edits['pc']['transfer'].setText(pc_display(self.pc_folder))
             self.pc_browse = str(path)
             self._save_settings()
             self._refresh_pc_files()
@@ -304,7 +330,7 @@ class FilesMixin:
                 self._pc_folder_pending = None
                 self.frame_config = state['config']
                 self.message.setText('PC transfer folder saved on both devices.')
-            self._frame_rpc('set_pc_transfer_folder', {'path': self.pc_folder},
+            self._frame_rpc('set_pc_transfer_folder', {'path': pc_display(self.pc_folder)},
                             synced, on_error=lambda _exc: setattr(self, '_pc_folder_pending', None))
         except OSError as exc:
             self.message.setText('Could not create PC folder: ' + str(exc))
@@ -325,9 +351,9 @@ class FilesMixin:
             self.pc_folder = str(path)
             self.pc_content_folders['transfer'] = self.pc_folder
             if not self.content_folder_edits['pc']['transfer'].hasFocus():
-                self.content_folder_edits['pc']['transfer'].setText(self.pc_folder)
+                self.content_folder_edits['pc']['transfer'].setText(pc_display(self.pc_folder))
             if not self.pc_folder_edit.hasFocus():
-                self.pc_folder_edit.setText(self.pc_folder)
+                self.pc_folder_edit.setText(pc_display(self.pc_folder))
             self._save_settings()
             self._refresh_pc_files()
 
@@ -354,12 +380,9 @@ class FilesMixin:
         return Path(self.pc_browse)
 
     def _frame_home_default(self):
-        """Until a Frame folder is opened, its transfer folder is shown."""
+        """Until a Frame folder is opened, its FrameWork folder (Root Folder) is shown."""
         if not getattr(self, 'frame_browse', None):
-            try:
-                self.frame_browse = frame_absolute(self._frame_transfer_folder())
-            except ValueError:
-                self.frame_browse = frame_absolute(DEFAULT_TRANSFER_FOLDER)
+            self.frame_browse = (frame_absolute(self.frame_content_root) or frame_absolute(DEFAULT_CONTENT_ROOT))
         if not self.frame_folder_edit.hasFocus():
             self.frame_folder_edit.setText(frame_display(self.frame_browse))
 
@@ -417,12 +440,12 @@ class FilesMixin:
                         files.append({'name': path.name, 'path': str(path), 'size': size})
             self._fill_file_tree(self.pc_file_tree, directories, files)
             if not self.pc_folder_edit.hasFocus():
-                self.pc_folder_edit.setText(str(directory))
+                self.pc_folder_edit.setText(pc_display(directory))
             self.pc_file_location.hide()
         except (OSError, ValueError) as exc:
             self.pc_file_tree.clear()
             if not self.pc_folder_edit.hasFocus():
-                self.pc_folder_edit.setText(str(self.pc_browse))
+                self.pc_folder_edit.setText(pc_display(self.pc_browse))
             self.pc_file_location.setText('PC folder unavailable')
             self.pc_file_location.show()
             self.message.setText(str(exc)[:200])

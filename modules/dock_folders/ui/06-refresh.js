@@ -1,12 +1,20 @@
+  function startupShown() { return visible && page === 'customization' && customizationEnabled() && pageTabs.customization === 'startup'; }
+  function keyboardShown() {
+    return visible && page === 'customization' && (!customizationEnabled() || pageTabs.customization === 'keyboard');
+  }
   async function refreshCustomization() {
-    if (customizationLoading || !visible || page !== 'customization' || !customizationEnabled()) return;
-    refreshAppearance(); refreshSplash();
+    if (keyboardShown()) { refreshControls(); return; }
+    if (!visible || page !== 'customization' || !customizationEnabled()) return;
+    if (pageTabs.customization === 'room') refreshAppearance();
+    if (!startupShown() || customizationLoading) return;
+    refreshSplash();
     customizationLoading = true;
+    const previous = customizationStatus, choice = movieChoice;
     const reply = await call('customization_status');
     customizationLoading = false;
-    if (!visible || page !== 'customization') return;
+    if (!startupShown() || customizationStatus !== previous) return;
     customizationStatus = reply.ok ? reply.value : {error:reply.error || 'Customization unavailable'};
-    if (reply.ok) {
+    if (reply.ok && movieChoice === choice) {
       const selection = customizationStatus.selection || {};
       movieChoice = customizationStatus.movies?.find(m => selection.id !== '0' ? m.item_id === selection.id :
         m.source !== 'Owned' && m.steam_url === selection.path)?.id || 'default';
@@ -14,7 +22,9 @@
     renderSoon();
   }
   function coolingConfig() { return snapshot?.config?.modules?.cooling || {profile:'stock'}; }
-  function fanPercent(pwm, maximum = 98) { return Math.round(pwm * 100 / maximum) + '%'; }
+  // The fan has 69 steps (30-98) for 31-100%: rounded up, every percentage shows but 51% (75% and
+  // 80% among them), as framework/cooling.py fan_percent.
+  function fanPercent(pwm, maximum = 98) { return Math.ceil(pwm * 100 / maximum - 1e-9) + '%'; }
   async function refreshCooling() {
     if (coolingLoading || !visible || page !== 'cooling' || !coolingEnabled()) return;
     coolingLoading = true;
@@ -23,8 +33,10 @@
     if (!visible || page !== 'cooling') return;
     coolingStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     if (!replyChanged('cooling', coolingStatus) && (coolingLiveElement?.isConnected || coolingStatus.error)) return;
-    if (coolingLiveElement && !coolingStatus.error) coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
-    else renderSoon();
+    if (coolingLiveElement && !coolingStatus.error) {
+      if (coolingDetailElement) coolingDetailElement.textContent = coolingSummary(coolingStatus).message;
+      coolingLiveElement.replaceChildren(...coolingLive(coolingStatus));
+    } else renderSoon();
   }
   async function refreshDiagnostics() {
     if (diagnosticsLoading || !visible || page !== 'diagnostics' || !diagnosticsEnabled()) return;
@@ -34,21 +46,25 @@
     if (!visible || page !== 'diagnostics') return;
     diagnosticsStatus = reply.ok ? reply.value : {error:reply.error || 'Readings unavailable'};
     updateDiagnosticsTime();
-    if (diagnosticsElement) diagnosticsElement.replaceChildren(...diagnosticCards(diagnosticsStatus));
+    if (diagnosticsElement) updateDiagnosticCards();
     else render();
   }
   function updateDiagnosticsTime() {
     if (diagnosticsTimeElement) diagnosticsTimeElement.textContent = diagnosticsStatus?.sampled_at ?
       `Updated: ${new Date(diagnosticsStatus.sampled_at * 1000).toLocaleTimeString()}` : '';
   }
+  function generalSettingsShown() {
+    return visible && !moduleClosed && page === 'manage' && !desktopPanelSetup &&
+      (desktopControls || (pageTabs.manage || 'general') === 'general');
+  }
   async function refreshTweaks() {
-    if (tweaksLoading || !visible || !['tweaks','manage'].includes(page) || (page==='tweaks' && !tweaksEnabled())) return;
+    if (tweaksLoading || !generalSettingsShown()) return;
     tweaksLoading = true;
-    let reply = await call(page==='manage'?'settings_status':'tweaks_status');
-    if(!reply.ok && page==='manage' && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
+    let reply = await call('settings_status');
+    if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!visible || !['tweaks','manage'].includes(page)) return;
-    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Tweaks unavailable'};
+    if (!generalSettingsShown()) return;
+    tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
   // Whether this view draws the Command Bar (the Visor's own Panel and the PC's settings pane never do).
@@ -103,21 +119,21 @@
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'tweaks') refreshTweaks();
+    if (page === 'manage') refreshTweaks();
   }
-  function openPage(target) {
-    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage','accessibility'].includes(target)) return;
-    desktopPanelSetup = false;
+  function openPage(target, setup = false) {
+    if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
+    if (!['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage','accessibility'].includes(target)) return;
+    desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (target === 'manage') refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     if (target === 'cooling') refreshCooling();
     if (target === 'diagnostics') refreshDiagnostics();
-    if (target === 'tweaks') { refreshTweaks(); refreshControls(); }
     if (target === 'devices') refreshDevices();
     if (target === 'controls') refreshControls();
     if (target === 'screens') refreshScreens();
     if (target === 'customization') refreshCustomization();
-    if (target === 'capture') refreshControls();  // the screenshot settings
+    if (target === 'capture') refreshControls();  // screenshots
   }

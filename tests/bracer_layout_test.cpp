@@ -42,9 +42,15 @@ int main(){
   monitors[0]={"main",2560,1440,120,true};
   for(int i=0;i<6;++i)monitors.push_back({"extra"+std::to_string(i),1920,1080,144,true});
   auto rates=screens::allocateRates(monitors,policy,144);assert(rates[0]==120);
-  double total=0;for(size_t i=0;i<rates.size();++i){if(i)assert(rates[i]<=15);total+=double(monitors[i].width)*monitors[i].height*rates[i];}assert(total<=800e6);
-  policy.measured=true;rates=screens::allocateRates(monitors,policy,120);assert(rates[0]==120);for(size_t i=1;i<rates.size();++i)assert(rates[i]<=30);
-  policy.degraded=true;rates=screens::allocateRates(monitors,policy,120);assert(rates[0]<=60);for(size_t i=1;i<rates.size();++i)assert(rates[i]<=10);
+  // Secondaries keep their own limit whether or not the link was measured (no longer held at 15).
+  double total=0;for(size_t i=0;i<rates.size();++i){if(i)assert(rates[i]==30);total+=double(monitors[i].width)*monitors[i].height*rates[i];}assert(total<=1600e6);
+  policy.measured=true;rates=screens::allocateRates(monitors,policy,120);assert(rates[0]==120);for(size_t i=1;i<rates.size();++i)assert(rates[i]==30);
+  // A 120 limit for secondaries: as much as the pixel budget leaves, shared evenly.
+  policy.secondary=120;rates=screens::allocateRates(monitors,policy,120);assert(rates[0]==120);
+  total=0;for(size_t i=0;i<rates.size();++i){if(i)assert(rates[i]>=60&&rates[i]<=120);total+=double(monitors[i].width)*monitors[i].height*rates[i];}assert(total<=1600e6);
+  // A link Steam reports as poor: the primary at 60 at most, secondaries at 30.
+  policy.degraded=true;rates=screens::allocateRates(monitors,policy,120);assert(rates[0]<=60);for(size_t i=1;i<rates.size();++i)assert(rates[i]<=30);
+  policy.secondary=30;
   policy.degraded=false;monitors[0].visible=false;rates=screens::allocateRates(monitors,policy,72);assert(rates[0]==0);
   std::cout<<"bracer geometry and monitor budgets passed\n";
 }

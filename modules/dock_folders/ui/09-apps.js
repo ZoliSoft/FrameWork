@@ -325,6 +325,8 @@
     call('set_folder_open', {folder_id:id, open}).then(reply => { if (!reply.ok) setError(reply.error || 'Folder state not saved'); });
   }
   function renderHome() {
+    if (desktopControls) content.appendChild(append(node('div', null, 'fw-folder-row'),
+      append(node('h3', null, 'fw-quick-access-heading'), node('span', 'Quick Access', 'fw-folder-name'))));
     const apps = renderMembers(PANEL);
     apps.classList.add('fw-home-grid');
     content.appendChild(apps);

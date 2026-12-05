@@ -6,10 +6,18 @@ from ..config import validate as validate_config
 from ..customization import save_movie_folder
 from ..desktop_utilities import CONTENT_SUBFOLDERS, content_folders, create_directory, delete_entries, list_files as list_transfer_files, list_path, transfer_folder, validate_pc_folder, writable_path
 from ..diagnostics import collect as diagnostic_collect, _battery as frame_battery
+from ..cooling import fan_percent
 from ..fan_probe import hottest
 from ..overlay import valid_placement
 from pathlib import Path
 from .common import LOG, rpc_action
+
+
+def _modified(path):
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0
 
 
 class DesktopActions:
@@ -25,7 +33,7 @@ class DesktopActions:
     @rpc_action('dashboard_status', which=('main',))
     async def _rpc_dashboard_status(self, action, arg, which):
         requested = arg.get('widgets', [])
-        allowed = {'cooling', 'diagnostics', 'devices', 'files', 'customization', 'controls'}
+        allowed = {'cooling', 'diagnostics', 'devices', 'files', 'customization', 'controls', 'capture'}
         if not isinstance(requested, list) or len(requested) > len(allowed) or any(
                 not isinstance(name, str) or name not in allowed for name in requested):
             raise ValueError('Invalid dashboard widgets')
@@ -44,11 +52,28 @@ class DesktopActions:
                 temps = cooling['temperatures_c']
                 result['diagnostics'].update(
                     cpu_temp_c=hottest(temps, 'cpu'), gpu_temp_c=hottest(temps, 'gpu'),
-                    fan_percent=round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None)
+                    fan_percent=fan_percent(cooling['pwm'], cooling['pwm_max']))
             except (OSError, ValueError, KeyError, TimeoutError) as exc:
                 LOG.debug('Dashboard temperatures unavailable: %s', exc)
         if 'devices' in requested:
-            result['devices'] = (await self.strip_status()).get('bluetooth', {'available': False})
+            result['devices'] = dict((await self.strip_status()).get('bluetooth') or {'available': False})
+            # The Devices widget lists them: the headset and controllers, then paired Bluetooth devices.
+            try:
+                state = await self.devices.state() if self.devices_enabled() else {}
+            except (OSError, ConnectionError, RuntimeError, TimeoutError, ValueError) as exc:
+                LOG.debug('Dashboard devices unavailable: %s', exc)
+                state = {}
+            listed = []
+            for item in [*(state.get('vr') or []), *(state.get('paired') or [])][:24]:
+                if isinstance(item, dict) and isinstance(item.get('name'), str):
+                    battery = item.get('battery')
+                    side = item.get('side')
+                    listed.append({'name': item['name'][:60], 'kind': str(item.get('kind') or '')[:24],
+                                   'side': side if side in ('left', 'right') else None,
+                                   'connected': item.get('connected') is True,
+                                   'battery': battery if type(battery) is int and 0 <= battery <= 100 else None,
+                                   'charging': item.get('charging') is True})
+            result['devices']['list'] = listed
         if 'controls' in requested:
             live = self.controls.public()
             conf = self.controls_conf()
@@ -64,8 +89,13 @@ class DesktopActions:
             folder = self.store.state['modules']['customization'].get('transfer_folder')
             try:
                 listing = await asyncio.to_thread(list_transfer_files, folder)
-                result['files'] = {'files': len(listing['files']),
-                                   'folders': len(listing['directories'])}
+                # The Files widget offers the newest few to bring to the PC.
+                newest = sorted(listing['files'], key=lambda item: _modified(item['path']), reverse=True)[:30]
+                # Every name there, so a file sent from the widget never replaces one without asking.
+                names = [item['name'] for item in listing['files'] + listing['directories']]
+                result['files'] = {'files': len(listing['files']), 'folders': len(listing['directories']),
+                                   'path': str(transfer_folder(folder, create=False)), 'newest': newest,
+                                   'names': names}
             except (OSError, ValueError):
                 result['files'] = {'unavailable': True}
         if 'customization' in requested:
@@ -81,6 +111,8 @@ class DesktopActions:
             except (OSError, ValueError):
                 splash_count = 0
             result['customization'] = {'boot_videos': movie_count, 'splash_images': splash_count}
+        if 'capture' in requested:
+            result['capture'] = self.capture_status()
         return result
 
     @rpc_action('list_transfer_files', which=('main',))
@@ -137,9 +169,11 @@ class DesktopActions:
             transfer_folder(root)
             requested = content_folders(root)
         # (Apps from before the Screenshots folder send the other four: it follows the same root.)
-        if isinstance(requested, dict) and 'screenshots' not in requested and isinstance(requested.get('logs'), str) \
-                and requested['logs'].endswith('/Logs'):
-            requested = {**requested, 'screenshots': requested['logs'][:-len('/Logs')] + '/Screenshots'}
+        # (and before the Recordings folder, the other five).
+        if isinstance(requested, dict) and isinstance(requested.get('logs'), str) and requested['logs'].endswith('/Logs'):
+            root = requested['logs'][:-len('/Logs')]
+            requested = {**{kind: root + '/' + name for kind, name in (('screenshots', 'Screenshots'),
+                                                                     ('recordings', 'Recordings'))}, **requested}
         if not isinstance(requested, dict) or set(requested) != set(CONTENT_SUBFOLDERS):
             raise ValueError('Provide every Frame content folder')
         pc_transfer = validate_pc_folder(arg.get('pc_transfer_folder'))

@@ -73,13 +73,17 @@ class ReleaseFilesTests(unittest.TestCase):
         self.releases = Releases(open=self.github.open)
 
     def test_the_newest_on_each_channel(self):
-        for tag in ('v1.2.0', 'v1.3.0-beta.2', 'v1.1.9'):
+        for tag in ('v1.2.0', 'v1.3.0-beta.2', 'v1.3.0-RC.1', 'v1.1.9'):
             self.github.add(tag, {})
         self.github.add('v1.4.0', {}, draft=True)
         self.github.releases.append({'tag_name': 'v1.5.0', 'draft': False, 'assets': []})   # no files: not one of these
         self.github.releases.append({'tag_name': 'nightly', 'draft': False, 'assets': [{'name': 'SHA256SUMS'}]})
         self.assertEqual(self.releases.latest('stable'), 'v1.2.0')
-        self.assertEqual(self.releases.latest('beta'), 'v1.3.0-beta.2')
+        self.assertEqual(self.releases.latest('beta'), 'v1.3.0-RC.1')
+        manifest, notes = self.releases.details('v1.3.0-RC.1')
+        self.assertEqual(release_files.parse_release_manifest(manifest, 'v1.3.0-RC.1'),
+                         {'frame': '1.3.0-RC.1', 'pc': '1.3.0-RC.1'})
+        self.assertIn('News of v1.3.0-RC.1', release_files.release_notes(notes, 'v1.3.0-RC.1'))
         manifest, notes = self.releases.details('v1.2.0')
         self.assertEqual(release_files.parse_release_manifest(manifest, 'v1.2.0'), {'frame': '1.2.0', 'pc': '1.2.0'})
         self.assertIn('News of v1.2.0', notes)

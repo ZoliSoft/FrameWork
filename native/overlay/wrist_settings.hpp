@@ -116,6 +116,13 @@ struct WristSettings {
   // them, up from them, out of the arm) and its turn (degrees about each of those lines).
   float panelWidth = 0.22f, panelHeight = 0.16f, panelZoom = 1.0f;
   float panelX = 0.0f, panelY = 0.01f, panelZ = 0.0f, panelTilt = 0.0f, panelTurn = 0.0f, panelRoll = 0.0f;
+  // FrameWork's keyboard opened by this arm's Keyboard button opens on this arm, placed as the
+  // panel is (m along, up from and out of the FrameWork button's spot; degrees about those lines),
+  // `keyboardWidth` wide. `keyboardKeep`: FrameWork's keyboard stays open (it opens again when a
+  // click on FrameWork's own things closes it) until its hide key or the Keyboard button.
+  bool keyboardKeep = false;
+  float keyboardWidth = 0.40f, keyboardX = 0.0f, keyboardY = -0.06f, keyboardZ = 0.04f;
+  float keyboardTilt = 0.0f, keyboardTurn = 0.0f, keyboardRoll = 0.0f;
   // `anim`: how long each motion takes (ms; 0 for none). `panelInput`: how the module panel is
   // used: touch with the other controller's tip, SteamVR's laser, or both.
   float anim = 220.0f;
@@ -151,6 +158,10 @@ struct WristSettings {
       {"panelY", &WristSettings::panelY, -0.20, 0.30}, {"panelZ", &WristSettings::panelZ, -0.10, 0.20},
       {"panelTilt", &WristSettings::panelTilt, -90, 90}, {"panelTurn", &WristSettings::panelTurn, -90, 90},
       {"panelRoll", &WristSettings::panelRoll, -180, 180},
+      {"keyboardWidth", &WristSettings::keyboardWidth, .15, .80}, {"keyboardX", &WristSettings::keyboardX, -.60, .60},
+      {"keyboardY", &WristSettings::keyboardY, -.60, .60}, {"keyboardZ", &WristSettings::keyboardZ, -.40, .50},
+      {"keyboardTilt", &WristSettings::keyboardTilt, -180, 180}, {"keyboardTurn", &WristSettings::keyboardTurn, -90, 90},
+      {"keyboardRoll", &WristSettings::keyboardRoll, -180, 180},
       {"bracerRadius", &WristSettings::bracerRadius, .03, .12}, {"bracerLength", &WristSettings::bracerLength, .12, .60},
       {"bracerScale", &WristSettings::bracerScale, .5, 2}, {"shellOpacity", &WristSettings::shellOpacity, 0, .35},
       {"bracerFlare", &WristSettings::bracerFlare, 0, .10},
@@ -226,6 +237,7 @@ struct WristSettings {
     panelInput = inputFrom(o.value("panelInput").toString(), panelInput);
     buttonInput = inputFrom(o.value("buttonInput").toString(), buttonInput);
     if (o.value("locked").isBool()) locked = o.value("locked").toBool();
+    if (o.value("keyboardKeep").isBool()) keyboardKeep = o.value("keyboardKeep").toBool();
     if (o.value("retractAway").isBool()) retractAway = o.value("retractAway").toBool();
     if (o.value("rail").isArray()) {
       QStringList pages;
@@ -257,7 +269,7 @@ struct WristSettings {
   QJsonObject json() const {
     QJsonObject o{{"on", on}, {"frameworkButton",frameworkButton}, {"hand", left ? "left" : "right"}, {"rail", QJsonArray::fromStringList(rail)}, {"screensKnown",true},
                   {"panelInput", inputName(panelInput)}, {"buttonInput", inputName(buttonInput)}, {"locked", locked},
-                  {"retractAway", retractAway},
+                  {"retractAway", retractAway}, {"keyboardKeep", keyboardKeep},
                   {"place", watch ? "watch" : "inner"}};
     QJsonObject spots;for(const auto &[key,p]:placements)spots[key]=QJsonObject{{"face",p.face},{"along",p.along},{"across",p.across}};
     o["placements"]=spots;

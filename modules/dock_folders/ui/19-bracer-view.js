@@ -4,10 +4,11 @@
   // Monitors' preview is the PC's display arrangement (`page` 'arrangement', 12-monitors.js).
   const OWN_VIEWS = ['bracer', 'visor', 'arrangement'];
   function setView(view) {
-    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens'].includes(view)) return;
-    if (view === 'screens' && desktopControls) { openPage('screens'); return; }
+    if (!window.FrameWorkDesktop || !['panel', 'bar', 'bracer', 'visor', 'screens', 'capture'].includes(view)) return;
+    if ((view === 'screens' || view === 'capture') && desktopControls) { openPage(view); return; }
+    if (view === 'capture') view = 'panel';   // its preview: the Panel, as the headset shows it
     if (view !== 'bracer' && desktopControls) {
-      openPage('manage'); desktopPanelSetup = view; render(); return;
+      openPage('manage', view); return;
     }
     desktopPanelSetup = false;
     // The PC app clears its header's lock on each switch: told again, even when nothing changed.
@@ -22,7 +23,7 @@
     } else if (OWN_VIEWS.includes(page)) {
       // Back to the panel: shown as the headset opens it, the rail alone.
       page = 'home';
-      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks','manage'].includes(panelPage)) page = panelPage;
+      if (['home','cooling','diagnostics','devices','controls','screens','customization','capture','manage'].includes(panelPage)) page = panelPage;
       leavePage(); error = '';
       if (railFirst) { if (panelSlide) stopSlide(); moduleClosed = true; }
       render();
@@ -236,6 +237,7 @@
   }
   function renderBracer() {
     if(window.FrameWorkDesktop && !snapshot){statusBanner('off','Waiting for Frame settings','The Bracer controls will appear when the Frame responds.');return;}
+    selectInitialBracer(panelControls(false));
     const host = panelControls();
     if (!host?.wristSettings || typeof host.wrist !== 'function' || host.wristSettings.on === false) dropBracerStage();
     if (!host?.wristSettings || typeof host.wrist !== 'function') {

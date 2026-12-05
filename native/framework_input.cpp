@@ -278,6 +278,11 @@ class PoseThread {
   std::atomic<bool> worn{false};
   std::atomic<bool> reading{false};  // poses are being read now
   std::atomic<int> controllers{0};
+  // What the knocks hear, for the helper's check: valid controller samples since it last looked,
+  // whether both hands have a role, and whether the raw poses came back empty (standing used then).
+  std::atomic<int> seenLeft{0}, seenRight{0};
+  std::atomic<bool> roles{false}, standing{false};
+  void takeSeen(int &left, int &right) { left = seenLeft.exchange(0); right = seenRight.exchange(0); }
 
   PoseThread() : thread_([this] { loop(); }) {}
   ~PoseThread() { stop_ = true; thread_.join(); }
@@ -303,7 +308,7 @@ class PoseThread {
     fw::PoseRate rate;
     std::array<vr::TrackedDeviceIndex_t, 3> index{vr::k_unTrackedDeviceIndex_Hmd, vr::k_unTrackedDeviceIndexInvalid,
                                                   vr::k_unTrackedDeviceIndexInvalid};
-    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};
+    std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{}, fallback{};
     auto next = std::chrono::steady_clock::now();
     auto refresh = next;
     while (!stop_) {
@@ -321,6 +326,7 @@ class PoseThread {
         for (vr::TrackedDeviceIndex_t i = 1; i < vr::k_unMaxTrackedDeviceCount; ++i)
           if (system->GetTrackedDeviceClass(i) == vr::TrackedDeviceClass_Controller && system->IsTrackedDeviceConnected(i)) ++count;
         controllers = count;
+        roles = index[1] < vr::k_unMaxTrackedDeviceCount || index[2] < vr::k_unMaxTrackedDeviceCount;
         refresh = now + std::chrono::milliseconds(100);
       }
       // Knocks need a controller; taps and recordings only the headset.
@@ -336,6 +342,19 @@ class PoseThread {
       // Gestures use relative motion, never the playspace. Raw poses remain independent
       // of room setup/recentering, including when starting outside the boundary.
       system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseRawAndUncalibrated, 0, poses.data(), count);
+      // A controller SteamVR knows but whose raw pose is empty: read all three as standing poses
+      // instead (the gestures only use motion relative to each other, so either universe works).
+      bool empty = false;
+      for (std::size_t k = 1; k < 3; ++k)
+        if (index[k] < count && !poses[index[k]].bPoseIsValid) empty = true;
+      bool helped = false;
+      if (empty) {
+        system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, fallback.data(), count);
+        for (std::size_t k = 1; k < 3; ++k)
+          if (index[k] < count && fallback[index[k]].bPoseIsValid) helped = true;
+        if (helped) poses.swap(fallback);  // otherwise nothing better there: the raw poses stay
+      }
+      standing = helped;
       const double t = std::chrono::duration<double>(now.time_since_epoch()).count();
       std::array<PoseSample, 3> read;
       std::size_t n = 0;
@@ -346,6 +365,8 @@ class PoseThread {
         const auto &pose = poses[index[k]];
         read[n++] = {fw::Device(k), t, position(pose), vec(pose.vVelocity), vec(pose.vAngularVelocity)};
         if (k) { ++tracked; fastest = std::max(fastest, fw::norm(vec(pose.vVelocity))); }
+        if (k == 1) ++seenLeft;
+        if (k == 2) ++seenRight;
       }
       {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -728,6 +749,7 @@ class Helper {
         emit("status", "\"scene_app\":" + str(sceneKey) + ",\"scene_name\":" + str(name));
       }
     }
+    if (housekeepingTicks % 20 == 0) checkKnockSense();  // every 10 s
     const bool headPointer = pointer.update(poses.controllers == 0, ms);
     static bool lastPointer = false;
     if (headPointer != lastPointer) {
@@ -735,6 +757,34 @@ class Helper {
       emit("status", std::string("\"head_pointer\":") + (headPointer ? "true" : "false"));
     }
     updateAux();
+  }
+
+  // Whether knocks can hear the controllers: told to the service (and the log) when it changes,
+  // so "knocks do nothing" has an answer.
+  std::string knockSense = "";
+  void checkKnockSense() {
+    int left = 0, right = 0;
+    poses.takeSeen(left, right);
+    std::string sense = "ok", text;
+    if (!engine.knocks) sense = "off";
+    else if (!poses.worn) sense = "not_worn";
+    else if (poses.controllers == 0) sense = "no_controllers", text = "SteamVR shows no controllers connected";
+    else if (!poses.roles) sense = "no_roles", text = "SteamVR gives neither controller a left or right hand";
+    else if (!left && !right) sense = "no_poses", text = "SteamVR gives no controller positions to Controls";
+    else if (!right) sense = "no_right", text = "SteamVR gives no right controller positions to Controls";
+    else if (!left) sense = "no_left", text = "SteamVR gives no left controller positions to Controls";
+    static bool loggedStanding = false;
+    if (sense == "ok" && poses.standing != loggedStanding) {
+      loggedStanding = poses.standing;
+      logLine(loggedStanding ? "Knocks: raw controller poses are empty; using standing poses"
+                             : "Knocks: raw controller poses are back");
+    }
+    if (sense == knockSense) return;
+    const bool wasProblem = !knockSense.empty() && knockSense != "ok" && knockSense != "off" && knockSense != "not_worn";
+    knockSense = sense;
+    emit("status", "\"knock_sense\":" + str(sense));
+    if (!text.empty()) logLine("Knocks can't hear the controllers: " + text);
+    else if (sense == "ok" && wasProblem) logLine("Knocks hear the controllers again");
   }
 
   void hapticTick(int64_t ms) {

@@ -2,7 +2,7 @@
 import asyncio
 import json
 from .. import audio, notifications
-from ..config import CLOCK_SIZES, STRIP_ITEMS
+from ..config import CLOCK_SIZES, STRIP_ITEMS, STRIP_ORDERS, validate_strip_order
 from ..stream_indicator import press_stop, start_stream
 from .common import LOG, TRAY_NAMES, clean_icon, rpc_action
 
@@ -82,6 +82,9 @@ class StripActions:
                 await notifications.act(arg.get('do'), arg.get('id'))
                 self._notes = None
             elif name in TRAY_NAMES:
+                recorder = getattr(self, 'recorder', None)
+                if name == 'room_view' and recorder is not None and recorder.blocks_room():
+                    raise ValueError('Passthrough stays off while recording (Block Passthrough)')
                 if not await self.send_js('bar', 'window.FrameWorkBar&&FrameWorkBar.pressTray(%s)' % json.dumps(name),
                                           require_truthy=True):
                     raise ValueError('That SteamVR button is not available right now')
@@ -100,6 +103,18 @@ class StripActions:
             conf['modules'].setdefault('control_strip', {'enabled': True, 'collapsed': False})
             conf['modules']['control_strip']['hide_tray'] = hide
         self.store.mutate(set_hide)
+        await self.publish()
+        return self.state()
+
+    @rpc_action('set_strip_order', which=('main',))
+    async def _rpc_set_strip_order(self, action, arg, which):
+        # Cards (along the bar's top edge) or buttons, in the order the bar shows them.
+        key = {'cards': 'card_order', 'buttons': 'button_order'}.get(arg.get('kind'))
+        if key is None:
+            raise ValueError('Invalid Command Bar list')
+        order = list(validate_strip_order(arg.get('order'), STRIP_ORDERS[key]))
+        self.store.mutate(lambda conf: conf['modules'].setdefault(
+            'control_strip', {'enabled': True, 'collapsed': False}).__setitem__(key, order))
         await self.publish()
         return self.state()
 

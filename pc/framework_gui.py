@@ -25,9 +25,9 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, Q
 from customization import CLASSIC_COLORS
 from frame_install import SOURCE_VERSION
 from pc_gui import common  # noqa: E402
-from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_CAPTURE, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
-                           TAB_TWEAKS, TAB_UPDATES, TAB_UTILITIES)
-from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_MODULES,
+from pc_gui.common import (SHARED_PAGE_TABS, TAB_ABOUT, TAB_DASHBOARD, TAB_FRAME, TAB_NAMES, TAB_SETTINGS,  # noqa: E402
+                           TAB_MODULES, TAB_UPDATES, TAB_UTILITIES)
+from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOARD_GRID_PITCH, DASHBOARD_MODULES,
                            DASHBOARD_READINGS, DASHBOARD_VERSION, DEFAULT_HOST,
                            FRAME_UTILITY_COMMAND, GUI_FILE, HERE, HOST, ICON, ICON_TEMPLATE, INCIDENT_FILE,
                            INSTALL_BUNDLE, MAX_TRANSFER_FILE, PARTIAL_DIR, PC_BACKUP_FILES, PC_LOG_LINE,
@@ -36,8 +36,8 @@ from pc_gui.common import (BACKGROUND_POLL_SECONDS, DASHBOARD_DEFAULTS, DASHBOAR
                            free_name, pairing_summary, parse_frame_status, parse_frame_theme, pc_timeline,
                            read_backup, read_settings, replace_pc_files, ssh_shared_options,
                            streaming_from_this_pc, write_backup)  # noqa: F401
-from pc_gui.widgets import (ACCENT_ICONS, NavigationPages, OctagonButton, SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE, ACTION_PATHS, FRAME_GLYPHS, GRID_COLLAPSED, GRID_COLUMNS, GRID_GAP,
-                            GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, GRID_ROW, MovableCard,
+from pc_gui.widgets import (ACCENT_ICONS, NavigationPages, OctagonButton, SYMBOL_BUTTON_SIZE, SYMBOL_ICON_SIZE, ACTION_PATHS, FRAME_GLYPHS, GRID_COLUMNS, GRID_GAP,
+                            GRID_MIN_HEIGHT, GRID_MIN_WIDTH, GRID_PITCH, MovableCard,
                             OverviewBoard, PowerMark, ResizeGrip, STATE_COLORS, SegmentedBattery,
                             SeparatedTabBar, SettingsGroup, ThemedSwitch, action_icon, battery_fill_levels, card,
                             controls_widget, frame_glyph, grid_overlap, pill, render_icon, row, set_color,
@@ -80,6 +80,13 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.frame_content_root = settings['frame_content_root']
         self.pc_content_folders = settings['pc_content_folders']
         self.frame_content_folders = settings['frame_content_folders']
+        # This PC's content folders are there from the start (Recordings, Screenshots and the rest),
+        # not only once something is first saved into them.
+        for folder in self.pc_content_folders.values():
+            try:
+                Path(folder).expanduser().mkdir(mode=0o700, parents=True, exist_ok=True)
+            except OSError:
+                pass
         self.card_order = settings['card_order']
         self.card_sizes = settings['card_sizes']
         self.card_rows = settings['card_rows']
@@ -96,6 +103,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.dashboard_widget_cards = {}
         self.dashboard_live = {}
         self.dashboard_refreshing = False
+        self.dashboard_refresh_again = False
         self.dismissed_update = settings['dismissed_update']
         if not isinstance(self.dismissed_update, dict):
             self.dismissed_update = {'frame': '', 'pc': ''}
@@ -124,7 +132,12 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self._waiting_to_show = False
         self.utility_processes = set()
         # The folders the Files panes show: the transfer folders until another is opened.
-        self.pc_browse = self.pc_folder
+        # Files opens in this PC's FrameWork folder (Documents/FrameWork, or the Root Folder chosen).
+        self.pc_browse = str(Path(self.pc_content_root).expanduser())
+        try:
+            Path(self.pc_browse).mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError:
+            self.pc_browse = self.pc_folder
         self.frame_browse = None
         self._pc_folder_pending = None
         self._frame_folder_pending = None
@@ -265,10 +278,8 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
         self.preview_handle.hide()
         self._paint_preview_handle()
         self.workspace_splitter.splitterMoved.connect(lambda *_args: self._position_frame_view())
-        self.tweaks_surface = QWidget()
-        self.capture_surface = QWidget()
         pages = {TAB_DASHBOARD: self._overview(), TAB_UTILITIES: self._utilities(), TAB_FRAME: self._frame_panel(),
-                 TAB_CAPTURE: self.capture_surface, TAB_TWEAKS: self.tweaks_surface, TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
+                 TAB_MODULES: self._modules_page(), TAB_SETTINGS: self._settings(), TAB_UPDATES: self._updates_page(),
                  TAB_ABOUT: self._about_page()}
         # In the user's order; dragging a tab moves it, and the order is kept for the next start.
         self.tab_pages = {}
@@ -335,6 +346,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
                                     'frame_content_folders': self.frame_content_folders,
                                     'card_order': self.card_order, 'card_sizes': self.card_sizes,
                                     'card_rows': self.card_rows, 'card_grid': self.card_grid,
+                                    'card_grid_pitch': DASHBOARD_GRID_PITCH,
                                     'collapsed_cards': self.collapsed_cards,
                                     'dashboard_widgets': self.dashboard_widgets,
                                     'dashboard_version': DASHBOARD_VERSION,
@@ -418,7 +430,7 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
             side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         grid.addWidget(start, 0, 0)
         grid.addWidget(end, 0, 2)
-        self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar())
+        self.subtabs = stack(None, self.frame_switch, self.settings_tabs.tabBar(), self.module_switch)
         grid.addWidget(self.subtabs, 1, 1)
         return rail
 
@@ -442,11 +454,13 @@ class Window(DashboardMixin, FilesMixin, FrameViewMixin, CompanionMixin, Updates
     def _tab_changed(self, _index):
         tab = self._current_tab()
         self.tab_actions.setCurrentIndex(1 if tab == TAB_DASHBOARD else 2 if tab in SHARED_PAGE_TABS else 0)
-        self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2}.get(tab, 0))
+        self.subtabs.setCurrentIndex({TAB_FRAME: 1, TAB_SETTINGS: 2, TAB_MODULES: 3}.get(tab, 0))
         self._place_preview_handle()
+        self._place_files_panel()
         if tab == TAB_DASHBOARD and self.isVisible():
+            self._update_dashboard_widgets()
             self.refresh_dashboard_widgets()
-        if tab == TAB_UTILITIES and self.isVisible():
+        if self.isVisible() and (tab == TAB_UTILITIES or tab == TAB_DASHBOARD and 'files' in self.dashboard_widgets):
             self._refresh_pc_files()
             self._refresh_frame_files()
         QTimer.singleShot(0, self._activate_shared_page)

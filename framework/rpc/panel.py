@@ -6,6 +6,7 @@ from pathlib import Path
 from .. import app_icon
 from .. import controls as controls_settings
 from ..config import validate_bracer_rail_order, validate_module_order
+from ..recorder import PARTS
 from .common import LOG, PANEL_PAGES, rpc_action
 
 
@@ -171,6 +172,8 @@ class PanelActions:
             conf['modules'].setdefault('customization', {'enabled': True, 'theme': 'classic'})
             conf['modules']['controls'] = controls_settings.merged(conf['modules'].get('controls'))
             conf['modules'][module_id]['enabled'] = enabled
+            if module_id == 'capture' and enabled and not any(conf['modules']['capture'].get(p, True) for p in PARTS):
+                conf['modules']['capture'].update({p: True for p in PARTS})   # back on: both parts
             if module_id == 'cooling' and not enabled:
                 conf['modules']['cooling']['profile'] = 'stock'
                 conf['modules']['cooling']['performance'] = 'stock'
@@ -188,6 +191,13 @@ class PanelActions:
     async def _rpc_set_bracer_rail_order(self, action, arg, which):
         order = validate_bracer_rail_order(arg.get('order'))
         self.store.mutate(lambda c: c['modules']['dock_folders'].update(bracer_rail_order=list(order)))
+
+    @rpc_action('set_primary_bracer', which=('main',), locked=True)
+    async def _rpc_set_primary_bracer(self, action, arg, which):
+        hand = arg.get('hand')
+        if hand not in ('left', 'right'):
+            raise ValueError('Choose the Left or Right Bracer as primary')
+        self.store.mutate(lambda c: c['modules']['dock_folders'].update(primary_bracer=hand))
 
     @rpc_action('set_panel_sides', which=('main',), locked=True)
     async def _rpc_set_panel_sides(self, action, arg, which):

@@ -9,7 +9,9 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include "screens_space.hpp"
+#include "../../native/monitor_controls.hpp"
 #include <cmath>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -26,18 +28,48 @@ inline QString stateDir() {
   const QString base = qEnvironmentVariable("XDG_CONFIG_HOME");
   return QDir::fromNativeSeparators(base.isEmpty() ? fallback : base) + "/framework-pc";
 }
+// The names of monitor_controls::LockPlace, in order (saved as "lock_place").
+inline const QStringList kLockPlaces{"row","top-left","top-right","bottom-left","bottom-right"};
 struct ScreenConfig {
   QString id = "monitor-0", sourceId;
   bool visible = true, locked = false;
   std::optional<bool> pinned;
   int fps = 0; // zero inherits the default; independent caps otherwise
   float width = 2, x = 0, y = 1.4f, z = -1.5f, yaw = 0, opacity = 1, curvature = 0, pitch=0, roll=0;
+  // Carried with the wearer rather than standing in the room: "visor" (with the headset), "left"
+  // or "right" (with that hand's controller, which wears the Bracer), and where on it: `mountAt`,
+  // the Layout's x..roll in the headset's or controller's own space (m, degrees). None yet: it is
+  // put in front of the headset, or above the wrist, when first carried. x..roll above stay the
+  // room place it had, for when it is put back.
+  QString mount;
+  std::optional<screens::Layout> mountAt;
+  // Remembered for going back: the room place (and size and bend) it had before it was docked,
+  // and where (and how wide) it last was on each carrier ("visor", "left", "right").
+  std::optional<screens::Layout> freeAt;
+  std::map<QString,screens::Layout> mountPlaces;
+  // Shown only to a viewer within this many degrees of straight in front of it (90: anywhere in
+  // front); never from behind.
+  float viewAngle=90;
+  // Where its lock goes (monitor_controls::LockPlace): "row", or a corner.
+  int lockPlace=monitor_controls::LockInRow;
 };
+// Docked somewhere else, or back in the room: where it was is remembered, and it goes back to
+// where it last was there (else, docked, it is placed afresh; undocked, it stays where it is).
+inline void remount(ScreenConfig &s,const QString &mount){
+  if(mount==s.mount)return;
+  if(s.mount.isEmpty())s.freeAt=screens::Layout{s.x,s.y,s.z,s.yaw,s.width,s.curvature,s.pitch,s.roll};
+  else if(s.mountAt){auto place=*s.mountAt;place.width=s.width;place.curvature=0;s.mountPlaces[s.mount]=place;}
+  s.mount=mount;s.mountAt.reset();
+  if(mount.isEmpty()){
+    if(s.freeAt){const auto &f=*s.freeAt;s.x=f.x;s.y=f.y;s.z=f.z;s.yaw=f.yaw;s.width=f.width;s.curvature=f.curvature;s.pitch=f.pitch;s.roll=f.roll;}
+  }else if(const auto it=s.mountPlaces.find(mount);it!=s.mountPlaces.end()){s.mountAt=it->second;s.width=it->second.width;}
+}
+inline bool validMount(const QString &mount){return mount.isEmpty() || mount=="visor" || mount=="left" || mount=="right";}
 struct Config {
   bool enabled = false, visible = true, pinned = true, arrange = false;
   float width = 2, x = 0, y = 1.4f, z = -1.5f, yaw = 0, opacity = 1, curvature = 0, pitch=0, roll=0;
   int fps = 30, selectionRevision = 0, virtualCount = 0;
-  QString primaryScreen;int secondaryFps=30;double pixelBudget=800;
+  QString primaryScreen;int secondaryFps=30;double pixelBudget=1600;
   std::vector<ScreenConfig> screens;
 };
 inline bool configBool(const QJsonObject &o, const char *key, bool fallback) {
@@ -52,7 +84,7 @@ inline double configNumber(const QJsonObject &o, const char *key, double fallbac
   return value;
 }
 template<class T> inline void readGeometry(const QJsonObject &o, T &c) {
-  c.width = configNumber(o, "width", c.width, 0.3, 8); c.x = configNumber(o, "x", c.x, -10, 10);
+  c.width = configNumber(o, "width", c.width, monitor_controls::minWidth, 8); c.x = configNumber(o, "x", c.x, -10, 10);
   c.y = configNumber(o, "y", c.y, 0, 5); c.z = configNumber(o, "z", c.z, -10, 10);
   c.yaw = configNumber(o, "yaw", c.yaw, -180, 180); c.opacity = configNumber(o, "opacity", c.opacity, 0.1, 1);
   c.curvature = configNumber(o,"curvature",c.curvature,0,0.35);
@@ -76,8 +108,8 @@ inline Config parseConfig(const QJsonObject &o) {
   c.fps = int(fps); c.selectionRevision = int(revision);
   c.primaryScreen=o.value("primary_screen").toString();
   if(o.contains("primary_screen") && (!o.value("primary_screen").isString() || (!c.primaryScreen.isEmpty() && !QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(c.primaryScreen).hasMatch())))throw std::runtime_error("invalid primary monitor");
-  const double secondary=configNumber(o,"secondary_fps",30,1,60);if(std::floor(secondary)!=secondary)throw std::runtime_error("invalid secondary FPS");c.secondaryFps=int(secondary);
-  c.pixelBudget=configNumber(o,"pixel_budget_mpps",800,100,2000);
+  const double secondary=configNumber(o,"secondary_fps",30,1,144);if(std::floor(secondary)!=secondary)throw std::runtime_error("invalid secondary FPS");c.secondaryFps=int(secondary);
+  c.pixelBudget=configNumber(o,"pixel_budget_mpps",1600,100,4000);
   const double virtualCount=configNumber(o,"virtual_count",0,0,8);
   if(std::floor(virtualCount)!=virtualCount)throw std::runtime_error("invalid virtual monitor count");
   c.virtualCount=int(virtualCount);
@@ -88,7 +120,7 @@ inline Config parseConfig(const QJsonObject &o) {
   for (const auto &item : array) {
     if (!item.isObject()) throw std::runtime_error("invalid screen settings");
     const auto v = item.toObject();
-    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps"};
+    const QStringList allowed{"id","source_id","visible","locked","pinned","width","x","y","z","yaw","pitch","roll","opacity","curvature","fps","mount","mount_at","free_at","mount_places","view_angle","lock_place"};
     for (auto it=v.begin(); it!=v.end(); ++it) if (!allowed.contains(it.key())) throw std::runtime_error("unknown per-monitor setting");
     ScreenConfig s; s.id = v.value("id").toString(); s.sourceId = v.value("source_id").toString();
     if (!QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(s.id).hasMatch() || !ids.insert(s.id).second)
@@ -101,7 +133,53 @@ inline Config parseConfig(const QJsonObject &o) {
     const double fpsOverride=configNumber(v,"fps",0,0,144);
     if(std::floor(fpsOverride)!=fpsOverride)throw std::runtime_error("invalid per-monitor FPS");
     s.fps=int(fpsOverride);
-    readGeometry(v,s); c.screens.push_back(s);
+    readGeometry(v,s);
+    if(v.contains("mount")){
+      if(!v.value("mount").isString() || !validMount(v.value("mount").toString()))throw std::runtime_error("invalid monitor mount");
+      s.mount=v.value("mount").toString();
+    }
+    if(v.contains("mount_at")){
+      const auto at=v.value("mount_at").toObject();
+      if(!v.value("mount_at").isObject() || at.size()!=6)throw std::runtime_error("invalid monitor mount place");
+      screens::Layout l;
+      l.x=configNumber(at,"x",NAN,-3,3);l.y=configNumber(at,"y",NAN,-3,3);l.z=configNumber(at,"z",NAN,-3,3);
+      l.yaw=configNumber(at,"yaw",NAN,-180,180);l.pitch=configNumber(at,"pitch",NAN,-90,90);l.roll=configNumber(at,"roll",NAN,-180,180);
+      for(const float n:{l.x,l.y,l.z,l.yaw,l.pitch,l.roll})if(!std::isfinite(n))throw std::runtime_error("invalid monitor mount place");
+      s.mountAt=l;
+    }
+    if(v.contains("free_at")){
+      if(!v.value("free_at").isObject())throw std::runtime_error("invalid monitor room place");
+      const auto at=v.value("free_at").toObject();
+      const QStringList keys{"x","y","z","yaw","pitch","roll","width","curvature"};
+      for(auto it=at.begin();it!=at.end();++it)if(!keys.contains(it.key()))throw std::runtime_error("invalid monitor room place");
+      for(const char *key:{"x","y","z","yaw","width"})if(!at.contains(key))throw std::runtime_error("invalid monitor room place");
+      screens::Layout l;
+      l.width=configNumber(at,"width",l.width,monitor_controls::minWidth,8);l.x=configNumber(at,"x",l.x,-10,10);l.y=configNumber(at,"y",l.y,0,5);
+      l.z=configNumber(at,"z",l.z,-10,10);l.yaw=configNumber(at,"yaw",l.yaw,-180,180);l.curvature=configNumber(at,"curvature",0,0,0.35);
+      l.pitch=configNumber(at,"pitch",0,-90,90);l.roll=configNumber(at,"roll",0,-180,180);s.freeAt=l;
+    }
+    if(v.contains("mount_places")){
+      if(!v.value("mount_places").isObject())throw std::runtime_error("invalid monitor dock places");
+      const auto places=v.value("mount_places").toObject();
+      for(auto it=places.begin();it!=places.end();++it){
+        if(it.key().isEmpty() || !validMount(it.key()) || !it.value().isObject())throw std::runtime_error("invalid monitor dock places");
+        const auto at=it.value().toObject();
+        if(at.size()!=7)throw std::runtime_error("invalid monitor dock places");
+        screens::Layout l;
+        l.x=configNumber(at,"x",NAN,-3,3);l.y=configNumber(at,"y",NAN,-3,3);l.z=configNumber(at,"z",NAN,-3,3);
+        l.yaw=configNumber(at,"yaw",NAN,-180,180);l.pitch=configNumber(at,"pitch",NAN,-90,90);l.roll=configNumber(at,"roll",NAN,-180,180);
+        l.width=configNumber(at,"width",NAN,monitor_controls::minWidth,8);l.curvature=0;
+        for(const float n:{l.x,l.y,l.z,l.yaw,l.pitch,l.roll,l.width})if(!std::isfinite(n))throw std::runtime_error("invalid monitor dock places");
+        s.mountPlaces[it.key()]=l;
+      }
+    }
+    s.viewAngle=float(configNumber(v,"view_angle",90,10,90));
+    if(v.contains("lock_place")){
+      const int place=int(kLockPlaces.indexOf(v.value("lock_place").toString()));
+      if(place<0)throw std::runtime_error("invalid monitor lock place");
+      s.lockPlace=place;
+    }
+    c.screens.push_back(s);
   }
   return c;
 }
@@ -123,7 +201,7 @@ inline void writeConfig(const Config &c) {
   putGeometry(o,c);
   if(!c.primaryScreen.isEmpty())o["primary_screen"]=c.primaryScreen;
   if(c.secondaryFps!=30)o["secondary_fps"]=c.secondaryFps;
-  if(c.pixelBudget!=800)o["pixel_budget_mpps"]=c.pixelBudget;
+  if(c.pixelBudget!=1600)o["pixel_budget_mpps"]=c.pixelBudget;
   if (c.arrange) o["arrange"]=true;
   if (c.selectionRevision) o["selection_revision"]=c.selectionRevision;
   if(c.virtualCount)o["virtual_count"]=c.virtualCount;
@@ -131,7 +209,21 @@ inline void writeConfig(const Config &c) {
     QJsonArray array;
     for (const auto &s:c.screens) {
       QJsonObject v{{"id",s.id},{"source_id",s.sourceId},{"visible",s.visible},{"locked",s.locked}};
-      putGeometry(v,s); if(s.fps)v["fps"]=s.fps; if (s.pinned) v["pinned"]=*s.pinned; array.append(v);
+      putGeometry(v,s); if(s.fps)v["fps"]=s.fps; if (s.pinned) v["pinned"]=*s.pinned;
+      if(!s.mount.isEmpty())v["mount"]=s.mount;
+      if(s.mountAt)v["mount_at"]=QJsonObject{{"x",s.mountAt->x},{"y",s.mountAt->y},{"z",s.mountAt->z},
+          {"yaw",s.mountAt->yaw},{"pitch",s.mountAt->pitch},{"roll",s.mountAt->roll}};
+      if(s.freeAt){const auto &f=*s.freeAt;QJsonObject at{{"x",f.x},{"y",f.y},{"z",f.z},{"yaw",f.yaw},{"width",f.width}};
+        if(f.curvature>0)at["curvature"]=f.curvature;
+        if(f.pitch!=0)at["pitch"]=f.pitch;
+        if(f.roll!=0)at["roll"]=f.roll;
+        v["free_at"]=at;}
+      if(!s.mountPlaces.empty()){QJsonObject places;
+        for(const auto &[name,l]:s.mountPlaces)places[name]=QJsonObject{{"x",l.x},{"y",l.y},{"z",l.z},{"yaw",l.yaw},{"pitch",l.pitch},{"roll",l.roll},{"width",l.width}};
+        v["mount_places"]=places;}
+      if(s.viewAngle!=90)v["view_angle"]=s.viewAngle;
+      if(s.lockPlace!=monitor_controls::LockInRow)v["lock_place"]=kLockPlaces.value(s.lockPlace);
+      array.append(v);
     }
     o["screens"]=array;
   }

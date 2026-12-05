@@ -72,9 +72,9 @@ class KeyboardSettingsTest(unittest.TestCase):
 
     def test_config_validation(self):
         config = default()
-        config['modules']['customization']['keyboard'] = {'enabled': True, 'style': 'raised', 'colors': {'label': '#ffffff'}}
+        config['modules']['customization']['keyboard'] = {'enabled': True, 'style': 'raised', 'colors': {'label': '#ffffff'}, 'size': 150}
         validate(config)
-        for bad in ({'enabled': 1}, {'style': 'x'}, {'colors': {'key': '#fff'}}, {'extra': True}, []):
+        for bad in ({'enabled': 1}, {'style': 'x'}, {'colors': {'key': '#fff'}}, {'extra': True}, [], {'size': 40}, {'size': 1.5}):
             config['modules']['customization']['keyboard'] = bad
             with self.assertRaises(ValueError, msg=bad):
                 validate(config)
@@ -129,6 +129,12 @@ class KeyboardThemeSyncTest(unittest.IsolatedAsyncioTestCase):
                              {'enabled': True, 'style': 'flat', 'colors': {'highlight': '#123456'}}, 'unchanged')
             await rpc('set_module_enabled', module_id='customization', enabled=False)
             self.assertIsNone(app.keyboard_theme.wanted, 'disabling Customization restores Steam\'s keyboard')
+            # Systems → Keyboard: which keyboard and its layouts need no module; its look does.
+            await rpc('set_keyboard_theme', changes={'takeover': True, 'layout': '75'})
+            self.assertTrue(app.store.state['modules']['customization']['keyboard']['takeover'])
+            with self.assertRaisesRegex(ValueError, 'Customization is disabled'):
+                await rpc('set_keyboard_theme', changes={'takeover': False, 'style': 'flat'})
+            await rpc('set_keyboard_theme', changes={'takeover': False})
             await rpc('set_module_enabled', module_id='customization', enabled=True)
             reloaded = FrameWork(Store(Path(directory) / 'layout.json'))
             self.assertEqual(reloaded.keyboard_theme.wanted, app.keyboard_theme.wanted, 'kept across restarts')

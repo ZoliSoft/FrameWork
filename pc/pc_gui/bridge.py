@@ -12,7 +12,7 @@ import hostos
 from .common import ICON_TEMPLATE, LEGAL_FILES, SPLASH_NAME, STREAM_RATE, legal_text, streaming_from_this_pc
 from .files import FilesMixin
 from .frame_link import frame_link
-from .offline import THEME_ACTIONS, frame_away, offline_frame, offline_sync, queueable
+from .offline import STATUSES, THEME_ACTIONS, frame_away, offline_frame, offline_sync, queueable
 from .transfer import Transfer, TransferTask
 from vrsettings import FRAME_SETTINGS, PC_SETTING_NAMES
 
@@ -21,6 +21,8 @@ from vrsettings import FRAME_SETTINGS, PC_SETTING_NAMES
 TWEAKS = ('settings_status', 'tweaks_status')
 COMPANION = {'set_desktop_fix': '/prevention', 'repair_pc_desktop': '/repair', 'stop_pc_game': '/stop-game'}
 REFRESH_ID, TWEAKS_ID = 2147483647, 2147483646
+# Modules' readings that only the Frame has, right now: nothing to show while it is away.
+LIVE_ONLY = ('diagnostics_status', 'devices_status', 'incidents_status', 'appearance_status', 'splash_status')
 
 
 class FrameBridge(QObject):
@@ -32,6 +34,13 @@ class FrameBridge(QObject):
         self.asked = set()     # requests on the Frame link
         self._state_loaded = False
         self._refresh_pending = False
+
+    @Slot()
+    def previewReady(self):
+        # The WebChannel and panel script load asynchronously. Use the tab and visibility
+        # at the point the preview can receive them, including after a renderer restart.
+        if self.view is self.window.preview_view:
+            self.window._sync_preview_page()
 
     @Slot(bool)
     def previewMirror(self, enabled):
@@ -109,9 +118,21 @@ class FrameBridge(QObject):
                 if request.get('action') == 'get_state':
                     self._deliver_remembered(ident, {})
                     return
+                if request.get('action') in STATUSES:
+                    self._deliver_status(ident, request['action'])
+                    return
+                if request.get('action') in LIVE_ONLY:
+                    self._deliver(ident, {'ok': False, 'error': 'Connect the Frame to see this.'})
+                    return
             self._run(request, ident)
         except (ValueError, KeyError, TypeError) as exc:
             self.window.message.setText('Frame request: ' + str(exc)[:150])
+
+    def _deliver_status(self, ident, action):
+        """A module's last status from the Frame (Cooling's without its live readings)."""
+        value = offline_frame(self.window).status(self.window.frame_host, action)
+        self._deliver(ident, {'ok': True, 'value': value} if value else
+                      {'ok': False, 'error': 'Connect the Frame once to set this up from here.'})
 
     def _on_this_pc(self, ident, request):
         """Answers from this PC's companion service what it owns; True when it did."""
@@ -194,7 +215,7 @@ class FrameBridge(QObject):
                     self._refresh_pending = False
                 self._deliver(ident, {'ok': False, 'error': 'Frame address changed'})
                 return
-            if code == 0 and revision != store.revision and action in ('get_state', 'controls_status', *TWEAKS):
+            if code == 0 and revision != store.revision and action in ('get_state', 'controls_status', *TWEAKS, *STATUSES):
                 # A write was confirmed after this read started. Fetch its new value.
                 self._run(request, ident)
                 return
@@ -244,7 +265,7 @@ class FrameBridge(QObject):
     def _finished(self, ident, code, reply, action=None, request=None):
         if ident == REFRESH_ID:
             self._refresh_pending = False
-        if code != 0 and (action in ('get_state', 'controls_status', *TWEAKS) or
+        if code != 0 and (action in ('get_state', 'controls_status', *TWEAKS, *STATUSES) or
                           request and queueable(action, request.get('arg'))):
             self.window._frame_state_changed(None, online=False)
             if action == 'get_state':
@@ -258,10 +279,15 @@ class FrameBridge(QObject):
             if action in TWEAKS:
                 self._deliver_tweaks(ident)
                 return
+            if action in STATUSES:
+                self._deliver_status(ident, action)
+                return
             if request and self._queue(ident, request):
                 return
         if code == 0 and reply.get('ok') and request and queueable(action, request.get('arg')):
             offline_frame(self.window).revision += 1
+        if code == 0 and reply.get('ok') and action in STATUSES:
+            offline_frame(self.window).remember_status(self.window.frame_host, action, reply.get('value'))
         if code == 0 and action in ('controls_status', 'set_controls') and reply.get('ok'):
             settings = (reply.get('value') or {}).get('settings')
             store = offline_frame(self.window)

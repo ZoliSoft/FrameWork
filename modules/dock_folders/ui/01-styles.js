@@ -49,6 +49,21 @@
   /* Settings' battery sizes scale the whole tab from its foot, so it stays on the bar's corner. */
   #framework-main .fw-battery-chip.fw-strip-tab{transform:scale(var(--fw-battery-scale,1));transform-origin:100% 100%}
   #framework-main .fw-strip-tab .fw-power-mark{width:18px;height:18px;flex:0 0 18px}
+  /* The cards' order (Settings → Bar → Buttons): the first on the left corner, the next on the right. */
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-left{left:22px;right:auto;transform-origin:0 100%}
+  #framework-main .fw-strip .fw-strip-tab.fw-tab-right{right:22px;left:auto;transform-origin:100% 100%}
+  /* An arrangeable list unlocked (Modules, Command Bar Items): rows drag into a new order. */
+  #framework-main .fw-set-grid.fw-arranging .fw-set{cursor:grab;touch-action:none;border-radius:8px;
+    outline:1px dashed color-mix(in srgb,var(--fw-accent) 55%,transparent);outline-offset:-3px}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-dragging{opacity:.55;cursor:grabbing}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-before{box-shadow:inset 3px 0 0 var(--fw-accent)}
+  #framework-main .fw-set-grid .fw-set.fw-arrange-after{box-shadow:inset -3px 0 0 var(--fw-accent)}
+  #framework-main .fw-group-lock{margin-left:auto;align-self:center}
+  #framework-main .fw-group-lock .fw-symbol-button{width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
+  /* The octagon is the button: drawn to its edges, never past them into the group below. */
+  #framework-main .fw-group-lock .fw-symbol-button .fw-symbol{width:100%;height:100%}
+  #framework-main .fw-subhead{margin:10px 4px 4px;font-size:11.5px;font-weight:700;color:var(--fw-muted,#9fb1c6);
+    letter-spacing:.04em;text-transform:uppercase}
   #framework-main button.fw-chip,#framework-main .fw-chip{display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:4px 9px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap}
   #framework-main span.fw-chip{border:1px solid transparent;color:var(--fw-text)}
@@ -153,7 +168,7 @@
   #framework-main .fw-cuff-command input{flex:1 1 12em;min-width:0}
   #framework-main .fw-cuff-notice:empty{display:none}
   #framework-main .fw-bracer-arms-row{border-bottom:0}
-  #framework-main .fw-bracer-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:10px;width:100%;margin-top:8px}
+  #framework-main .fw-bracer-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:10px;width:100%;margin-top:8px}
   #framework-main .fw-bracer-arm-tile{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border:1px solid var(--fw-border);
     border-radius:12px;background:var(--fw-surface)}
   #framework-main .fw-bracer-arm-tile.fw-selected{border:2px solid var(--fw-accent);padding:3px 11px 3px 3px;background:color-mix(in srgb,var(--fw-accent) 12%,var(--fw-surface))}
@@ -227,6 +242,7 @@
   #framework-main .fw-grid.fw-home-grid{margin:0 0 12px}
   #framework-main .fw-home-grid + .fw-home-divider{margin:0 0 10px}
   #framework-main .fw-head-title{flex:1;min-width:0}
+  #framework-main .fw-head.fw-head-tools{justify-content:flex-end}
   #framework-main .fw-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
   #framework-main button{background:var(--fw-control);color:var(--fw-text);border:1px solid var(--fw-border);
     padding:9px 13px;min-height:42px;border-radius:8px;font:inherit;cursor:pointer}
@@ -241,6 +257,7 @@
     height:4px;border:2px solid var(--fw-accent);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 2px 7px var(--fw-accent)}
   #framework-main .fw-state .fw-symbol path:last-child,#framework-main .fw-state .fw-symbol circle{stroke:var(--fw-inactive)}
   #framework-main .fw-state.fw-on .fw-symbol path:last-child,#framework-main .fw-state.fw-on .fw-symbol circle{stroke:var(--fw-accent);filter:drop-shadow(0 0 4px var(--fw-accent))}
+  #framework-main .fw-primary-star.fw-on .fw-symbol path:last-child{fill:var(--fw-accent)}
   #framework-main .fw-symbol{width:var(--fw-action-icon);height:var(--fw-action-icon);display:block}
   #framework-main .fw-symbol stop:first-child,#framework-main .fw-logo stop:first-child{stop-color:var(--fw-accent-blue)}
   #framework-main .fw-symbol stop:last-child,#framework-main .fw-logo stop:last-child{stop-color:var(--fw-accent)}
@@ -271,8 +288,7 @@
   #framework-main .fw-stepper-value{min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
   #framework-main .fw-charging{color:#8ee6a8}
   #framework-main .fw-haptic .fw-symbol{filter:hue-rotate(-40deg) saturate(1.3)}
-  #framework-main .fw-device-header{display:flex;align-items:center;gap:12px;margin-bottom:4px}
-  #framework-main .fw-device-header .fw-spacer,#framework-main .fw-row .fw-spacer{flex:1}
+  #framework-main .fw-row .fw-spacer{flex:1}
   #framework-main .fw-splash-preview{display:block;max-width:200px;max-height:200px;object-fit:contain;
     background:var(--fw-surface-raised);border:1px solid var(--fw-border);border-radius:8px;margin:8px auto}
   #framework-main .fw-switch-label{display:flex;align-items:center;gap:12px;font-weight:650;cursor:pointer}
@@ -326,7 +342,9 @@
     font-size:11px;overflow-wrap:anywhere;min-width:0}
   #framework-main button.fw-icon-option:disabled{opacity:.45}
   #framework-main .fw-folder-row{display:flex;align-items:center;gap:6px;margin:8px 0}
-  #framework-main button.fw-folder{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;font-weight:650}
+  #framework-main button.fw-folder,#framework-main .fw-quick-access-heading{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;font-weight:650}
+  #framework-main .fw-quick-access-heading{margin:0;padding:9px 13px;min-height:42px;box-sizing:border-box;
+    font-size:inherit;background:var(--fw-control);border:1px solid var(--fw-border);border-radius:8px}
   #framework-main .fw-folder-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-folder-count{flex:none;margin-left:auto;color:var(--fw-accent);font-variant-numeric:tabular-nums}
   #framework-main .fw-folder-row.fw-unlocked button.fw-folder{cursor:grab;touch-action:none;user-select:none}
@@ -543,7 +561,9 @@
   #framework-main .fw-cooling-value{display:block;color:var(--fw-text);font-size:25px;font-weight:700;line-height:1.2}
   #framework-main .fw-cooling-label{display:block;color:var(--fw-inactive);font-size:13px;margin-top:4px}
   #framework-main .fw-cooling-profile{margin:16px 0 8px}
-  #framework-main button.fw-cooling-profile-toggle{width:100%;text-align:left}
+  #framework-main .fw-cooling-profile-row{display:flex;align-items:center;gap:8px}
+  #framework-main button.fw-cooling-profile-toggle{flex:1;min-width:0;width:100%;text-align:left}
+  #framework-main .fw-cooling-live .fw-curve-preview{margin:9px 0}
   #framework-main .fw-curve-row{display:flex;align-items:center;gap:8px;margin:6px 0}
   #framework-main .fw-curve-temp{flex:1;min-width:0}
   #framework-main .fw-curve-pwm{min-width:42px;text-align:center;font-weight:700}
@@ -557,7 +577,7 @@
     border:0;border-radius:0;background:transparent;text-align:left;font-weight:700;font-size:18px}
   #framework-main button.fw-card-head:hover{background:var(--fw-control-hover)}
   #framework-main .fw-card-title{flex:1;min-width:0}
-  #framework-main .fw-card-head .fw-symbol{width:22px;height:22px;flex:0 0 22px}
+  #framework-main .fw-card-head .fw-chevron{color:var(--fw-accent)}
   #framework-main .fw-card-body{padding:8px 12px 10px;border-top:1px solid var(--fw-border)}
   #framework-main .fw-card-body .fw-label{margin:6px 0 5px}
   #framework-main .fw-card-body .fw-movie-picker{margin:6px 0}
@@ -688,6 +708,11 @@
   #framework-main .fw-set.fw-switch-row{min-height:60px}
   #framework-main .fw-set-grid .fw-set-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-label.fw-set-iconic{display:flex;align-items:center;gap:8px;min-width:0}
+  #framework-main .fw-module-dot{box-sizing:border-box;width:10px;height:10px;flex:none;border-radius:50%;
+    border:1px solid var(--fw-inactive)}
+  #framework-main .fw-module-dot.fw-on{border-color:var(--fw-accent);background:var(--fw-accent);box-shadow:0 0 8px var(--fw-accent)}
+  #framework-main .fw-module-toggle .fw-set-hint{margin-left:18px}
+  #framework-main .fw-module-toggle .fw-set-hint:empty{display:none}
   #framework-main .fw-set-iconic .fw-symbol{flex:none;width:22px;height:22px}
   #framework-main .fw-set-iconic .fw-set-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #framework-main .fw-set-grid .fw-set:nth-child(odd){border-right:1px solid #ffffff17}
@@ -728,7 +753,7 @@
   #framework-main .fw-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
     border:1px solid var(--fw-border);background:var(--fw-surface);font-size:13px;white-space:nowrap}
   #framework-main .fw-pill::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--fw-inactive)}
-  #framework-main .fw-pill.fw-good::before{background:#4fd18b}
+  #framework-main .fw-pill.fw-good::before{background:var(--fw-accent)}
   #framework-main .fw-pill.fw-warn::before{background:#ffb35c}
   #framework-main .fw-pill.fw-bad::before{background:#ff7d7a}
   #framework-main button.fw-swatch-button{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:4px 10px 4px 5px;font-size:14px}
@@ -748,6 +773,8 @@
   #framework-main .fw-arm-row .fw-compact{width:38px;min-width:38px;min-height:36px;padding:0}
   #framework-main .fw-size-choices{display:flex;gap:2px}
   #framework-main .fw-dropdown-row .fw-set-control{flex:0 1 62%;min-width:0}
+  #framework-main .fw-dropdown-row .fw-set-control>button:not(.fw-dropdown){flex:none}
+  #framework-main .fw-dropdown-row .fw-dropdown{min-width:0}
   #framework-main button.fw-dropdown{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 12px;font-size:15px;
     text-align:left}
   #framework-main button.fw-dropdown[aria-expanded="true"],#framework-main button.fw-picker-toggle[aria-expanded="true"]{

@@ -87,7 +87,7 @@ APP_FILES = (
         'screensctl.py', 'hostos.py', 'selfsigned.py', 'winproc.py', 'steam_windows.py', 'stream_budget.py',
         'desktop_layout.py', 'windows_setup.py')),
     *((f'framework/{name}', name) for name in (
-        'cdp.py', 'controls.py', 'customization.py', 'desktop_utilities.py', 'release_files.py', 'vrsettings.py',
+        'cdp.py', 'controls.py', 'cooling.py', 'panel_edits.py', 'customization.py', 'desktop_utilities.py', 'release_files.py', 'vrsettings.py',
         'screen_docking.py', 'icon_artwork.py', 'app_icon.py')),
     ('modules/dock_folders/main_ui.js', 'main_ui.js'),
     ('native/framework.svg', 'framework.svg'),
@@ -172,6 +172,10 @@ def stage_app(dest, app_version=None, runtime_id=RUNTIME_ID):
         shutil.copyfile(ROOT / source, dest / name)
     for part in sorted((ROOT / 'pc/pc_gui').glob('*.py')):
         shutil.copyfile(part, dest / 'pc_gui' / part.name)
+    # The modules' rail icons, for the Dashboard's cards (as install-pc.sh installs them).
+    (dest / 'module-icons').mkdir(exist_ok=True)
+    for icon in sorted((ROOT / 'modules/dock_folders/icons').glob('*.svg')):
+        shutil.copyfile(icon, dest / 'module-icons' / icon.name)
     frame_archive(dest / 'frame-install.tar.gz')
     shutil.copyfile(ROOT / 'LICENSE', dest / 'LICENSE.txt')
     shutil.copyfile(ROOT / 'docs/THIRD_PARTY_NOTICES.md', dest / 'THIRD_PARTY_NOTICES.md')

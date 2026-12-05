@@ -355,16 +355,23 @@
       let [x,y,z]=getBase();[x,z]=turn(x,z,20+orbit.yaw);[y,z]=turn(y,z,orbit.pitch);[x,y]=turn(x,y,orbit.roll);
       const project=world=>{const local=sub(world,centre);return [width/2+dot(local,x)*k,top+reach-dot(local,y)*k];};
       stage._project=project;stage._view=z;
+      // The rail turned most toward you is the one marked and named, however the model was turned:
+      // marking the rail it was first aimed at put that outline on the far side, seen through the
+      // near rail, so Top looked to have moved to the bottom. The far side's edges are dashed.
+      const near=surfaces.reduce((a,b)=>dot(b.radial,z)>dot(a.radial,z)?b:a).face;stage._facingFace=near;
       for(const surface of [...surfaces].sort((a,b)=>dot(sub(a.centre,b.centre),z))){
-        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
-        surface.polygon.setAttribute('stroke-opacity',surface.face===viewFace?'.8':'.3');
-        svg.insertBefore(surface.polygon,handLine);
         const facing=dot(surface.radial,z),at=project(surface.labelAt),from=project(surface.labelFrom);
+        surface.polygon.setAttribute('points',surface.points.map(p=>project(p).join(',')).join(' '));
+        surface.polygon.setAttribute('stroke-opacity',surface.face===near?'.8':facing>0?'.3':'.15');
+        surface.polygon.setAttribute('stroke-dasharray',facing>0?'':'3 4');
+        svg.insertBefore(surface.polygon,handLine);
         surface.label.setAttribute('x',at[0]);surface.label.setAttribute('y',at[1]+4);
         surface.label.setAttribute('text-anchor',Math.abs(at[0]-from[0])<2?'middle':at[0]<from[0]?'end':'start');
         surface.label.setAttribute('opacity',facing>-.15?String(Math.min(1,.35+facing)):'0');
-        surface.label.setAttribute('fill',surface.face===viewFace?'var(--fw-accent)':'var(--fw-inactive)');
+        surface.label.setAttribute('fill',surface.face===near?'var(--fw-accent)':'var(--fw-inactive)');
       }
+      const facingText=`Facing: ${rails[near].name} rail`;
+      if(stage._facingLabel&&stage._facingLabel.textContent!==facingText)stage._facingLabel.textContent=facingText;
       // The controller (it can stand past the model): kept at the stage's edge then.
       const handAt=project(handPoint),mouthAt=project(mouth),cx=Math.max(8,Math.min(width-8,handAt[0])),cy=Math.max(top+8,Math.min(height-8,handAt[1]));
       hand.setAttribute('cx',cx);hand.setAttribute('cy',cy);
@@ -392,10 +399,10 @@
     bracerAnim=wrist.anim??220;bracerRetractAfter=wrist.retractAfter||0;stage.style.setProperty('--fw-bracer-anim',bracerAnim+'ms');bracerSync();
     // Turning to face each rail in turn, by name.
     // Round the rails in the layout's order.
-    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
+    const step=by=>{const list=bracerRailOrder(),at=list.indexOf(rails[stage._facingFace??viewFace].order);resetCamera(cuffRailFace(wrist,list[(at+by+8)%8]));};
     const previous=action('‹',()=>step(-1)),next=action('›',()=>step(1));
     previous.setAttribute('aria-label','Turn to the previous rail');next.setAttribute('aria-label','Turn to the next rail');
-    const facing=node('span',`Facing: ${rails[viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');
+    const facing=node('span',`Facing: ${rails[stage._facingFace??viewFace].name} rail`,'fw-cuff-facing');facing.setAttribute('aria-live','polite');stage._facingLabel=facing;
     bracerStage.children[0].replaceChildren(previous,facing,next,action('Reset View',()=>resetCamera(null),'fw-cuff-reset'));
     // How to use it is the preview's tooltip; the line under it speaks only while a button is dragged.
     bracerStage.title='Drag the model to turn it; Shift-drag rolls it. Drag a button to another slot to move it, or onto another button to swap them. Right-click a button to remove it.';
@@ -536,12 +543,12 @@
       });
     }else if(section==='fit'){
       // Easy setup: one Bracer placed as the other's mirror image on the other arm.
-      const pair=panelControls(false),primary=pair?.wristSettings,secondary=pair?.secondaryWristSettings;
-      if(primary&&secondary&&typeof pair.wrist==='function')group('Easy Setup',()=>{
-        // The primary Bracer's place, body and handle, mirrored onto the secondary on the other arm.
-        const from=primary.hand==='right'?'Right':'Left',to=from==='Left'?'Right':'Left';
-        setting(`${from} to ${to}`,action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(primary),bracer:'secondary'})),
-          `The ${to} Bracer, placed as the ${from} one’s mirror image. Buttons stay as they are.`,{stack:true});
+      const pair=panelControls(false), arms=bracersByHand(pair);
+      const from=primaryBracerHand(pair), to=from==='left'?'right':'left';
+      const [,source]=arms[from], [target,destination]=arms[to];
+      if(source&&destination&&typeof pair.wrist==='function')group('',()=>{
+        setting('Mirror Configuration',action('Copy Primary to Secondary',()=>pair.wrist({...mirroredBracer(source),bracer:target})),
+          `Mirror the ${from} Bracer’s fit onto the ${to} Bracer.`);
       });
       group('Body',()=>{
         for(const [key,label,low,high,step,fallback,format,hint] of [
@@ -571,28 +578,23 @@
               button.setAttribute('role','option');button.setAttribute('aria-selected',String(chosen));
               options.appendChild(button);
             }
-          });
+          }, action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
         block(node('p',`The rail the handle stands on while the Bracer is unlocked${automatic?'; Bottom Inner follows the Bracer’s fit':''}. `+
           'It turns to face you wherever the arm is held.','fw-muted'));
         slider('Handle Along Arm','handleAlong',0,1,.05,.5,percent,'0% is the wrist end; 100% the elbow end.');
         slider('Handle Offset','handleOffset',0,.15,.005,.025,cm,'How far the handle stands out from its rail.');
         slider('Handle Rotation','handleRotation',-180,180,15,0,degrees,'Turns the handle, its Lock button and the guide together.');
         switchSetting('Show Editing Guide',wrist.handleGuide!==false,handleGuide=>native.wrist({handleGuide}));
-        actions(action('Reset Handle',()=>native.wrist({handleFace:-1,handleAlong:.5,handleOffset:.025,handleRotation:0})));
       });
       group('Saved Position',()=>{
         // Each side's Default Location: where the user likes it, to come back to after a stray move.
         const homes = wrist.homes && typeof wrist.homes === 'object' ? wrist.homes : {};
         const home = homes[place];
         const atHome = !!home && placeKeys.every(key => typeof home[key] !== 'number' || Math.abs(home[key] - here()[key]) < 1e-4);
-        setting('Default Location', null, !home ? 'Remember where the Bracer is now.' :
+        const reset = wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); });
+        setting('Default Location', [reset, saveButton('Save Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), atHome)],
+          !home ? 'Remember where the Bracer is now.' :
           atHome ? 'Everything is at its Default Location.' : 'Something has moved since it was set.');
-        actions(action('Set Default Location', () => native.wrist({homes:{...homes, [place]:here()}}), '', atHome),
-          action('Return to Default Location', () => native.wrist({...home}), 'fw-primary', !home || atHome),
-          node('span', null, 'fw-spacer'),
-          // Back to FrameWork's starting sizes and place; the arm, buttons, inputs, animation and
-          // Default Locations stay.
-          wristResetConfirm ? null : action('Reset Bracer', () => { wristResetConfirm = true; render(); }));
         if (wristResetConfirm) {
           const row = setting('Back to FrameWork’s starting sizes and position?', [
             action('Cancel', () => { wristResetConfirm = false; render(); }),
@@ -638,7 +640,8 @@
   // the left arm and mirrored by the overlay for the right, so the values copy as they are; a rail
   // `face` on one arm is rail 8 − face on the other.
   const BRACER_MIRROR_KEYS=['side','lift','along','tilt','roll','spin','railTurn','panelX','panelY','panelZ','panelTilt','panelTurn',
-    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation'];
+    'panelRoll','bracerRadius','bracerLength','bracerScale','bracerFlare','shellOpacity','handleAlong','handleOffset','handleRotation',
+    'keyboardWidth','keyboardX','keyboardY','keyboardZ','keyboardTilt','keyboardTurn','keyboardRoll'];
   function mirroredBracer(from){
     const change={};
     for(const key of BRACER_MIRROR_KEYS)if(typeof from[key]==='number'&&Number.isFinite(from[key]))change[key]=from[key];
@@ -649,7 +652,7 @@
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
   const BRACER_NAMES = {accessibility:'Keyboard',home:'Apps', cooling:'Cooling', diagnostics:'Diagnostics', devices:'Devices', controls:'Controls', screens:'Monitors',
-    customization:'Customization', capture:'Capture', tweaks:'Tweaks', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
+    customization:'Customization', capture:'Capture', manage:'Settings',bracer_lock:'Edit / Lock Bracer',bracer_home:'Reset Bracer',panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button,
   // its artwork and what it does. The user's own commands are `run:command:<id>`, named by Controls.
   const BRACER_RUN={
@@ -690,7 +693,7 @@
     const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
     return BRACER_RUN[id]?.[2]||'Runs '+bracerName(key)+' on the Frame.';
   }
-  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture','tweaks'];
+  const PANEL_MODULES=['home','cooling','diagnostics','devices','controls','screens','customization','capture'];
   function panelModuleOrder(){
     const saved=Array.isArray(dock().module_order)?dock().module_order:[];
     return [...new Set([...saved,...PANEL_MODULES])].filter(id=>PANEL_MODULES.includes(id));

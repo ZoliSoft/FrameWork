@@ -253,7 +253,7 @@ class Duplicator {
   Pointer pointer;
   std::vector<uint8_t> frame;
   bool haveImage = false, dirty = false;
-  Clock::time_point lastFrame{};
+  Clock::time_point lastFrame{}, nextFrame{};
 
   static void sleep(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
   void setPhase(const char *phase) {
@@ -329,7 +329,7 @@ class Duplicator {
   void step() {
     const int fps = std::max(1, s.fps.load());
     const auto interval = std::chrono::microseconds(1000000 / fps);
-    const auto due = lastFrame + interval - Clock::now();
+    const auto due = nextFrame - interval / 4 - Clock::now();
     const int wait = dirty ? int(std::clamp<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(due).count(), 0, 50)) : 50;
     DXGI_OUTDUPL_FRAME_INFO info{};
     IDXGIResource *resource = nullptr;
@@ -377,7 +377,8 @@ class Duplicator {
   // The latest image, rotated and with the pointer, when the monitor's next frame is due.
   void produce(std::chrono::microseconds interval) {
     const auto now = Clock::now();
-    if (!dirty || !haveImage || now - lastFrame < interval) return;
+    // On a schedule with a quarter-interval of slack, so a frame arriving a little early is kept.
+    if (!dirty || !haveImage || now + interval / 4 < nextFrame) return;
     if (!s.wanted || s.quit || s.retired) { ++s.dropped; dirty = false; return; }
     context->CopyResource(staging, copy);
     D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -395,6 +396,7 @@ class Duplicator {
     drawPointer(pointer, frame, width, height);
     dirty = false;
     lastFrame = now;
+    nextFrame = std::max(nextFrame, now - interval) + interval;
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.width != width || s.height != height) { s.pending = false; s.latest.clear(); }
     s.width = width; s.height = height;

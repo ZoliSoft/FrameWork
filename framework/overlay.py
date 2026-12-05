@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 from .desktop_keys import decode as decode_desktop_keys, split_unfinished
+from .screen_docking import validate_bracer_spots
 from .visor import GAZE_STATES
 
 LOG = logging.getLogger('framework.overlay')
@@ -77,7 +78,9 @@ DEFAULT_WRIST = {'on': True, 'hand': 'left', 'place': 'inner', 'size': 0.045, 'a
                  'retractAway': False, 'retractAfter': 0.0, 'frameworkButton': True,
                  'bracerRadius': 0.065, 'bracerLength': 0.36, 'bracerScale': 1.0, 'bracerFlare': 0.0,
                  'buttonRotation': 0.0, 'buttonRotations': {}, 'handleFace':-1,'handleKnown':True,'handleAlong':.5,'handleOffset':.025,
-                 'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {}}
+                 'handleRotation':0.0,'handleGuide':True,'shellOpacity': 0.045, 'placements': {},
+                 'keyboardKeep': False, 'keyboardWidth': 0.40, 'keyboardX': 0.0,
+                 'keyboardY': -0.06, 'keyboardZ': 0.04, 'keyboardTilt': 0.0, 'keyboardTurn': 0.0, 'keyboardRoll': 0.0}
 DEFAULT_SECONDARY_WRIST = {**DEFAULT_WRIST, 'on': False, 'hand': 'right', 'frameworkButton': False, 'rail': ['home', 'manage'], 'screensKnown': True}
 # The Bracer button: on, hand, size (m), viewing angle (degrees from facing the head), its place
 # on the controller (m: across it, up from it, back along it towards the wrist), its turn
@@ -95,15 +98,30 @@ WRIST_LIMITS = {'size': (0.025, 0.08), 'angle': (15.0, 80.0), 'side': (-0.30, 0.
                 'panelTilt': (-90.0, 90.0), 'panelTurn': (-90.0, 90.0), 'panelRoll': (-180.0, 180.0),
                 'anim': (0.0, 800.0), 'retractAfter': (0.0, 600.0), 'buttonRotation': (-180.0, 180.0),
                 'handleAlong':(0.0,1.0),'handleOffset':(0.0,.15),'handleRotation':(-180.0,180.0),
-                'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35)}
+                'bracerRadius': (0.03, 0.12), 'bracerLength': (0.12, 0.60), 'bracerScale': (0.5, 2.0), 'bracerFlare': (0.0, 0.10), 'shellOpacity': (0.0, 0.35),
+                # SteamVR's keyboard carried on this arm: its width and place from the FrameWork button.
+                'keyboardWidth': (0.15, 0.80), 'keyboardX': (-0.60, 0.60), 'keyboardY': (-0.60, 0.60),
+                'keyboardZ': (-0.40, 0.50), 'keyboardTilt': (-180.0, 180.0), 'keyboardTurn': (-90.0, 90.0),
+                'keyboardRoll': (-180.0, 180.0)}
 # Modules the arm can hold (the helper's kRailPages), at most once each.
 WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
+# Buttons for pages that moved: a saved one becomes the page's new home (unless that is on the arm already).
+WRIST_RENAMED = {'tweaks': 'manage'}
 WRIST_PAGES = ('home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'capture', 'tweaks', 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
 # A button that runs one of Controls' actions (the user's own commands too): `run:<action>`.
 # The helper sends its press back as `controls_bracer_run` (WristMenu::runAction).
 WRIST_RUN = re.compile(r'^run:(command:)?[a-z0-9_-]{1,32}$')
 WRIST_RUN_LIMIT = 16
+
+
+def renamed_keys(values):
+    """A button's saved rotation or spot follows it to its new page (WRIST_RENAMED)."""
+    result = {key: value for key, value in values.items() if key not in WRIST_RENAMED}
+    for old, new in WRIST_RENAMED.items():
+        if old in values and new not in result:
+            result[new] = values[old]
+    return result
 
 
 def wrist_page(key):
@@ -116,17 +134,18 @@ WRIST_PLACE_KEYS = ('side', 'lift', 'along', 'tilt', 'roll', 'spin', 'railTurn',
                     'panelTilt', 'panelTurn', 'panelRoll')
 # Settings of the floating Settings window (November 13, replaced by the arm panel): accepted in
 # saved placements and dropped.
-WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop'}
+WRIST_RETIRED = {'floatWidth', 'floatDistance', 'floatDrop', 'keyboardMount', 'keyboardRoom'}
 
 
 def valid_wrist(value):
     if not isinstance(value, dict) or \
             set(value) - {'on', 'hand', 'rail', 'screensKnown', 'panelInput', 'buttonInput', 'locked', 'retractAway', 'place', 'otherSide',
                           'homes', 'frameworkButton', 'placements', 'buttonRotations','handleFace','handleGuide','handleKnown','buttonSizingKnown',
-                          'rotationKnown', *WRIST_LIMITS, *WRIST_RETIRED}:
+                          'rotationKnown', 'keyboardKeep', *WRIST_LIMITS, *WRIST_RETIRED}:
         return None
     result = {}
-    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown'):
+    for key in ('on', 'locked', 'retractAway', 'screensKnown', 'frameworkButton','handleGuide','handleKnown','buttonSizingKnown','rotationKnown',
+                'keyboardKeep'):
         if key in value:
             if not isinstance(value[key], bool):
                 return None
@@ -170,14 +189,14 @@ def valid_wrist(value):
                 any(not wrist_page(page) and page not in WRIST_RETIRED_ACTIONS for page in rail) or len(set(rail)) != len(rail) or \
                 sum(page.startswith('run:') for page in rail) > WRIST_RUN_LIMIT:
             return None
-        result['rail'] = [page for page in rail if page not in WRIST_RETIRED_ACTIONS]
+        result['rail'] = list(dict.fromkeys(WRIST_RENAMED.get(page, page) for page in rail if page not in WRIST_RETIRED_ACTIONS))
     if 'buttonRotations' in value:
         rotations=value['buttonRotations']
         if not isinstance(rotations,dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS
                                                   for key in rotations) or any(
                 type(angle) not in (int,float) or not math.isfinite(angle) or not -180<=angle<=180 for angle in rotations.values()):
             return None
-        result['buttonRotations']={key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS}
+        result['buttonRotations']=renamed_keys({key:round(float(angle),4) for key,angle in rotations.items() if key not in WRIST_RETIRED_ACTIONS})
     if 'placements' in value:
         spots = value['placements']
         if not isinstance(spots, dict) or any(key!='framework' and not wrist_page(key) and key not in WRIST_RETIRED_ACTIONS for key in spots):
@@ -191,7 +210,7 @@ def valid_wrist(value):
                    for k, low, high in (('along', 0, .60), ('across', -.12, .12))):
                 return None
             if key not in WRIST_RETIRED_ACTIONS:clean[key] = dict(spot)
-        result['placements'] = clean
+        result['placements'] = renamed_keys(clean)
     for key, (low, high) in WRIST_LIMITS.items():
         if key not in value:
             continue
@@ -330,10 +349,14 @@ def check_bracer_layout(wrist):
         points.append((point, size))
 
 
+KEYBOARD_ROOM_LIMITS = {'ahead': (.15, 1.5), 'right': (-1, 1), 'up': (-1.2, .6), 'tilt': (-90, 90), 'turn': (-90, 90),
+                        'roll': (-180, 180)}
+
+
 def valid_placement(value):
     """Validates a saved panel placement; files from older builds (width only) still load."""
     if not isinstance(value, dict) or not set(PLACEMENT_LIMITS) <= set(value) or \
-            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'top', 'wrist', 'wristSecondary'}:
+            not set(value) <= set(PLACEMENT_LIMITS) | set(PLACEMENT_OPTIONAL) | {'attached', 'strip', 'side', 'top', 'wrist', 'wristSecondary', 'keyboard'}:
         return None
     result = {}
     for key, (low, high) in {**PLACEMENT_LIMITS, **PLACEMENT_OPTIONAL}.items():
@@ -383,6 +406,50 @@ def valid_placement(value):
                 return None
             saved[key] = round(float(number), 4)
         result['strip'] = saved
+    if 'keyboard' in value:
+        # The keyboard (native KeyboardPlaces): Steam's own keyboard width (`steamWidth`, metres: what
+        # Size is a percentage of). Older saves' room places and openers are still read.
+        keyboard = value['keyboard']
+        if not isinstance(keyboard, dict) or set(keyboard) - set(KEYBOARD_ROOM_LIMITS) - {'openers', 'rooms', 'steamWidth'}:
+            return None
+        saved = {}
+        if 'steamWidth' in keyboard:
+            width = keyboard['steamWidth']
+            if type(width) not in (int, float) or not math.isfinite(width) or not 0.1 <= width <= 3:
+                return None
+            saved['steamWidth'] = round(float(width), 4)
+
+        def room_place(place):
+            if not isinstance(place, dict) or set(place) - set(KEYBOARD_ROOM_LIMITS):
+                return None
+            clean = {}
+            for key, number in place.items():
+                low, high = KEYBOARD_ROOM_LIMITS[key]
+                if type(number) not in (int, float) or not math.isfinite(number) or not low <= number <= high:
+                    return None
+                clean[key] = round(float(number), 4)
+            return clean
+        if 'rooms' in keyboard:
+            # A Bracer button's own room place, once its keyboard was moved into the room.
+            rooms = keyboard['rooms']
+            if not isinstance(rooms, dict) or set(rooms) - {'left', 'right'}:
+                return None
+            saved['rooms'] = {}
+            for name, place in rooms.items():
+                clean = room_place(place)
+                if clean is None:
+                    return None
+                saved['rooms'][name] = clean
+        if 'openers' in keyboard:
+            openers = keyboard['openers']
+            if not isinstance(openers, dict) or set(openers) - {'left', 'right', 'steam'} or \
+                    any(place not in ('left', 'right', 'room') for place in openers.values()):
+                return None
+            saved['openers'] = dict(openers)
+        steam = room_place({key: number for key, number in keyboard.items() if key not in ('openers', 'rooms', 'steamWidth')})
+        if steam is None:
+            return None
+        result['keyboard'] = {**steam, **saved}
     for name in ('wrist', 'wristSecondary'):
         if name in value:
             wrist = valid_wrist(value[name])
@@ -440,6 +507,8 @@ class OverlayWorker:
         self.bracer_slots = False
         self.bracer_secondary = None
         self.bracer = None  # what the Bracer is doing now (the helper says when it changes)
+        # Where monitors can dock on each arm (hand space), passed to the PC's Monitors helper.
+        self.bracer_mounts = {}
         self.monitor_tracking = None
         self.monitor_tracking_at = 0.0
         # The headset resting (in SteamVR's standby: taken off a few seconds ago). The service's
@@ -557,6 +626,9 @@ class OverlayWorker:
                 placement = self.load_placement()
                 if placement:
                     await self.send({'type': 'placement', 'placement': placement})
+                keyboard = getattr(self.app, 'framework_keyboard', None)
+                if keyboard and keyboard.corner:
+                    await self.send({'type': 'keyboard_corner', 'corner': keyboard.corner})
                 await self.send_state(self.app.state())
                 # A helper started again (SteamVR restarted) learns the window and tab already known.
                 keys = getattr(self.app, 'active_window_keys', None)
@@ -610,6 +682,11 @@ class OverlayWorker:
                     if keyboard is not None:
                         keyboard.set_mode('desktop' if message.get('on') is True else 'text')
                     continue
+                if kind == 'keyboard_docked':
+                    keyboard = getattr(self.app, 'framework_keyboard', None)
+                    if keyboard is not None:
+                        keyboard.set_docked(message.get('on') is True)
+                    continue
                 if kind == 'monitor_snap':
                     asyncio.create_task(self._monitor_snap(message.get('arg')))
                     continue
@@ -629,7 +706,11 @@ class OverlayWorker:
                     asyncio.create_task(self._rpc(message.get('request')))
                 elif kind == 'placement':
                     before = self.panel_summary(self.load_placement() or {})
-                    self.save_placement(message.get('placement'))
+                    placement = message.get('placement')
+                    if self.save_placement(placement):
+                        handle = getattr(self.app, 'keyboard_handle', None)
+                        if handle:
+                            handle.configure(handle.enabled, (placement.get('keyboard') or {}).get('steamWidth'))
                     for waiter in self.placement_waiters:
                         if not waiter.done():
                             waiter.set_result(True)
@@ -648,6 +729,11 @@ class OverlayWorker:
                             self.bracer_secondary = status
                         else:
                             self.bracer = status
+                elif kind == 'bracer_mounts':
+                    try:
+                        self.bracer_mounts = validate_bracer_spots(message.get('spots'))
+                    except ValueError as exc:
+                        LOG.warning('Bracer dock points ignored: %s', exc)
                 elif kind == 'visor':
                     if 'armed' in message:
                         self.visor_armed = message.get('armed') is True

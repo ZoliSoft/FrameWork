@@ -117,6 +117,7 @@ class StagedAppTests(unittest.TestCase):
 
     def test_versions_and_the_icon(self):
         self.assertEqual(build_windows.numeric_version('1.1.1-beta.7'), '1.1.1.7')
+        self.assertEqual(build_windows.numeric_version('1.1.4-RC.1'), '1.1.4.1')
         self.assertEqual(build_windows.numeric_version('1.2.0'), '1.2.0.65535')
         png = b'\x89PNG\r\n\x1a\nxx'
         icon = build_windows.ico([(16, png), (256, png)])

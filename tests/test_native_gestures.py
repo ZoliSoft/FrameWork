@@ -62,7 +62,9 @@ class AuxButtonPromiseTest(unittest.TestCase):
         self.assertIn('vr::k_EDeviceActivityLevel_UserInteraction_Timeout', loop)
         self.assertIn('vr::TrackingUniverseRawAndUncalibrated', loop)
         self.assertIn('!poses[index[k]].bPoseIsValid', loop)
-        self.assertEqual(len(re.findall(r'GetDeviceToAbsoluteTrackingPose', loop)), 1)
+        # Raw poses, and standing ones only when a controller's raw pose comes back empty.
+        self.assertEqual(len(re.findall(r'GetDeviceToAbsoluteTrackingPose', loop)), 2)
+        self.assertIn('if (empty) {', loop)
 
 
 if __name__ == '__main__':

@@ -126,6 +126,90 @@ class ConfigTests(unittest.TestCase):
                     with self.subTest(bad=bad),self.assertRaises(ValueError):screens.configure('set',screen='monitor-0',settings=bad)
                     self.assertEqual(before,(Path(tmp)/'screens.json').read_bytes())
 
+    def test_carried_monitor_mount_and_place_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(screens,'state_dir',return_value=Path(tmp)):
+            path=Path(tmp)/'screens.json'
+            screens.atomic_json(path,{**screens.DEFAULTS,'enabled':True,
+                'screens':[{'id':'monitor-0','source_id':'display-a','width':2}]})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True}}):
+                before=path.read_bytes()
+                with self.assertRaisesRegex(ValueError,'Visor and Bracers'):
+                    screens.configure('set',screen='monitor-0',settings={'mount':'visor'})
+                self.assertEqual(before,path.read_bytes())
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True,'mounting':True}}):
+                with self.assertRaisesRegex(ValueError,'Choose the monitor'):
+                    screens.configure('set',settings={'mount':'visor'})
+                place={'x':0.1,'y':-0.05,'z':-1,'yaw':0,'pitch':-10,'roll':0}
+                screens.configure('set',screen='monitor-0',settings={'mount':'visor','mount_at':place,'opacity':0.6})
+                saved=screens.read_config()
+                self.assertEqual(saved['screens'][0]['mount'],'visor')
+                self.assertEqual(saved['screens'][0]['mount_at'],{k:float(v) for k,v in place.items()})
+                self.assertEqual(saved['screens'][0]['opacity'],0.6)
+                self.assertNotIn('mount',saved,'a carried place stays on the monitor, not the shared defaults')
+                # Moved to a Bracer: placed afresh there; the Visor's place and size are remembered.
+                screens.configure('set',screen='monitor-0',settings={'mount':'left'})
+                self.assertNotIn('mount_at',screens.read_config()['screens'][0])
+                self.assertEqual(screens.read_config()['screens'][0]['mount_places']['visor'],{**{k:float(v) for k,v in place.items()},'width':2.0})
+                screens.configure('set',screen='monitor-0',settings={'width':0.4,'x':0.5})
+                screens.configure('set',screen='monitor-0',settings={'mount':''})
+                saved=json.loads(path.read_text())['screens'][0]
+                self.assertNotIn('mount',saved,'back in the room')
+                self.assertEqual((saved['width'],saved['x']),(2.0,0.0),'where (and how big) it stood before it was docked')
+                screens.configure('set',screen='monitor-0',settings={'mount':'visor'})
+                saved=screens.read_config()['screens'][0]
+                self.assertEqual((saved['mount_at'],saved['width']),({k:float(v) for k,v in place.items()},2.0),'back where it was on the Visor')
+                screens.configure('set',screen='monitor-0',settings={'mount':''})
+                before=path.read_bytes()
+                for bad in ({'mount':'hip'},{'mount_at':{**place,'x':4}},{'mount_at':{'x':0}},{'opacity':0.05},
+                            {'mount_at':{**place,'pitch':float('nan')}}):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        screens.configure('set',screen='monitor-0',settings=bad)
+                    self.assertEqual(before,path.read_bytes())
+
+    def test_viewing_angle_per_monitor(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(screens,'state_dir',return_value=Path(tmp)):
+            path=Path(tmp)/'screens.json'
+            screens.atomic_json(path,{**screens.DEFAULTS,'enabled':True,'screens':[{'id':'monitor-0','source_id':'display-a','width':2}]})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True}}):
+                with self.assertRaisesRegex(ValueError,'Restart SteamVR'):
+                    screens.configure('set',screen='monitor-0',settings={'view_angle':45})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True,'view_angle':True}}):
+                screens.configure('set',screen='monitor-0',settings={'view_angle':45})
+                self.assertEqual(screens.read_config()['screens'][0]['view_angle'],45)
+                self.assertNotIn('view_angle',screens.read_config(),'per monitor only')
+                for bad in (5,91,True,float('nan')):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        screens.configure('set',screen='monitor-0',settings={'view_angle':bad})
+                with self.assertRaises(ValueError):
+                    screens.configure('set',settings={'view_angle':45})
+
+    def test_lock_place_per_monitor_shared_by_links(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(screens,'state_dir',return_value=Path(tmp)):
+            path=Path(tmp)/'screens.json'
+            monitors=[{'id':'monitor-%d'%i,'source_id':'display-%d'%i,'width':2} for i in range(3)]
+            screens.atomic_json(path,{**screens.DEFAULTS,'enabled':True,'screens':monitors})
+            screens.atomic_json(Path(tmp)/'screens_links.json',{'schema_version':1,'edges':[['monitor-0','monitor-1']]})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True}}):
+                with self.assertRaisesRegex(ValueError,'Restart SteamVR'):
+                    screens.configure('set',screen='monitor-0',settings={'lock_place':'top-left'})
+            with patch.object(screens,'status',return_value={'connected':True,'features':{'per_monitor_controls':True,'lock_place':True}}):
+                screens.configure('set',screen='monitor-1',settings={'lock_place':'top-left'})
+                saved={item['id']:item.get('lock_place','row') for item in screens.read_config()['screens']}
+                self.assertEqual(saved,{'monitor-0':'top-left','monitor-1':'top-left','monitor-2':'row'},'linked monitors share one lock')
+                self.assertNotIn('lock_place',screens.read_config(),'per monitor only')
+                before=path.read_bytes()
+                for bad in ('middle','',3,None):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        screens.configure('set',screen='monitor-2',settings={'lock_place':bad})
+                    self.assertEqual(before,path.read_bytes())
+                with self.assertRaises(ValueError):
+                    screens.configure('set',settings={'lock_place':'top-left'})
+
+    def test_portrait_virtual_sizes(self):
+        self.assertIn((1080,1920),screens.VIRTUAL_MODES)
+        self.assertEqual(len(set(screens.VIRTUAL_MODES)),len(screens.VIRTUAL_MODES))
+        self.assertTrue(all((h,w) in screens.VIRTUAL_MODES for w,h in screens.VIRTUAL_MODES))
+
     def test_defaults_disabled_and_invalid_settings_fail_closed(self):
         self.assertFalse(screens.DEFAULTS['enabled'])
         for change in ({'schema_version': 2}, {'schema_version': True}, {'enabled': 1},
@@ -295,7 +379,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(result['screens'][1]['x'], 2)
             self.assertEqual(result['screens'][1]['yaw'], -30)
             before = path.read_bytes()
-            with self.assertRaises(ValueError): screens.configure('scale', screen='monitor-1', value=0.1)
+            with self.assertRaises(ValueError): screens.configure('scale', screen='monitor-1', value=0.05)
             self.assertEqual(path.read_bytes(), before)
             with patch.object(screens,'status',return_value={'connected':True}):
                 with self.assertRaisesRegex(ValueError,'multi-monitor update'):

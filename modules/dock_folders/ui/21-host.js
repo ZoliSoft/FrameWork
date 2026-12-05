@@ -115,7 +115,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'tweaks') { refreshControls(); refreshTweaks(); }
+    if (visible && page === 'manage') refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -128,7 +128,7 @@
   };
   const WRIST_ENABLED = {accessibility:()=>true,home:appsEnabled, cooling:coolingEnabled, diagnostics:diagnosticsEnabled,
     devices:devicesEnabled, controls:controlsEnabled,screens:screensEnabled, customization:customizationEnabled, capture:captureEnabled,
-    tweaks:tweaksEnabled, manage:() => true};
+    manage:() => true};
   // The helper asks every few seconds; the icons are only drawn again when something they show
   // (the pages, their colours, which modules are on) has changed.
   let wristRailKey = '', wristRailJson = '';
@@ -152,7 +152,11 @@
     selectBracer:which => selectBracer(which,false),
     shareMonitors:receiveMonitors,toggleEditLock,
     setPreviewMirror:on => { bracerMirror = !!on; bracerLiveKey = ''; render(); },
-    desktopVisibility:on => { if (!window.FrameWorkDesktop || visible === !!on) return; visible = !!on; render(); },
+    desktopVisibility:on => {
+      if (!window.FrameWorkDesktop || visible === !!on) return;
+      if (!on && desktopControls) bracerEntry = true;
+      visible = !!on; render();
+    },
     wristRail,desktopKeyboard,
     // The wrist's native buttons play the panel's own tap sounds.
     cue:kind => playSound(['tab', 'close', 'tap'].includes(kind) ? kind : 'tap'),

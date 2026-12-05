@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import audio, controls, vrsettings
 from .overlay import steamvr_running
+from .recorder import capture_parts
 from .visor import visor_settings
 
 LOG = logging.getLogger('framework.controls')
@@ -27,6 +28,7 @@ CHECK_SECONDS = 3.0
 QUICK_EXIT = 10.0      # a helper that ends this soon after starting...
 RETRY_AFTER = 30.0     # ...is started again only after this long
 ROOM_VIEW_CONFIRM = 1.2
+BLOCKED_WHILE_RECORDING = 'Passthrough stays off while recording (Block Passthrough)'
 # The helper's calibration (native/gestures.hpp Calibrator) and check (its trial).
 CALIBRATION_KNOCKS, CALIBRATION_GET_READY, CALIBRATION_SECONDS, CALIBRATION_CHECK_SECONDS = 10, 3.0, 90, 30
 
@@ -47,6 +49,7 @@ class InputWorker:
         self.passthrough_lock = asyncio.Lock()  # one Room View change at a time
         self.scene = {'key': '', 'name': ''}
         self.head_pointer = False
+        self.knock_sense = ''  # the helper's check: 'ok', 'no_poses', 'no_right'... (checkKnockSense)
         self.conflict = False
         self.peeking = False        # passthrough turned on by a held aux press
         self.calibration = None     # the walkthrough's state, for the panel
@@ -96,6 +99,7 @@ class InputWorker:
         self.room_view = None
         self.room_view_changed.clear()
         self.scene = {'key': '', 'name': ''}
+        self.knock_sense = ''
         self.peeking = False
         self.queue = asyncio.Queue(maxsize=64)
         self.reader = asyncio.create_task(self._read(self.process))
@@ -232,6 +236,8 @@ class InputWorker:
                 self.conflict = bool(message['aux_conflict'])
             if 'head_pointer' in message:
                 self.head_pointer = bool(message['head_pointer'])
+            if 'knock_sense' in message:
+                self.knock_sense = str(message['knock_sense'])[:20]
             if 'scene_app' in message:
                 self.scene = {'key': str(message['scene_app'])[:128], 'name': str(message.get('scene_name', ''))[:100]}
         elif kind == 'recording':
@@ -357,6 +363,8 @@ class InputWorker:
             await asyncio.to_thread(audio.set_muted, not status['muted'], target=audio.SOURCE)
             return 'unmuted' if status['muted'] else 'muted'
         if action == 'screenshot':
+            if not capture_parts(self.app.store.state['modules'].get('capture'))['screenshots']:
+                raise ValueError('Screenshots are switched off in Capture')
             folder = os.path.expanduser(self.app.screenshot_folder())
             await asyncio.to_thread(os.makedirs, folder, 0o755, True)
             path = await self.helper('screenshot', urllib.parse.quote(folder, safe=''),
@@ -365,7 +373,7 @@ class InputWorker:
             return Path(path).name
         if action == 'record_toggle':
             name = await self.app.recorder.toggle()
-            return ('recording ' if self.app.recorder.recording() else 'saved ') + name
+            return ('saving ' if self.app.recorder.stopping else 'recording ') + name
         if action == 'recenter':
             return await self.helper('recenter')
         if action == 'dashboard_open':
@@ -481,6 +489,9 @@ class InputWorker:
             word = 'on' if want else 'off'
             if want == before:
                 return word
+            recorder = getattr(self.app, 'recorder', None)
+            if want and recorder is not None and recorder.blocks_room():
+                raise ValueError(BLOCKED_WHILE_RECORDING)
             self.room_view_changed.clear()
             try:
                 await self.set_room_view(want)
@@ -654,6 +665,7 @@ class InputWorker:
                     'problem': self.ready.get('aux_problem', '') if running else '',
                     'conflict': self.conflict, 'head_pointer': self.head_pointer},
             'room_view': self.room_view,
+            'knock_sense': self.knock_sense if running else '',
             'scene': self.scene,
             'scene_blocked': bool(self.scene['key'] and self.scene['key'] in conf['knocks']['blocked_apps']),
             'events': list(self.events),

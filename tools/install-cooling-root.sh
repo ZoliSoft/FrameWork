@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Run with sudo on the Frame. Installs a root-owned wrapper for Valve's stock fan service.
+# install.sh runs it (with the Frame password) and uninstall.sh puts stock back; by hand:
+#   --restore-stock  Valve's fan control again (the controller's files stay)
+#   --uninstall      Valve's fan control again and the controller's files removed
 set -Eeuo pipefail
 if [[ "$(id -u)" -ne 0 || -z "${SUDO_USER:-}" || "$SUDO_USER" == root ]]; then
   echo 'Run this script with sudo from the steamos account.' >&2
@@ -16,6 +19,26 @@ if [[ ! -f "$STOCK" ]]; then
   echo 'Stock fan controller is missing.' >&2
   exit 1
 fi
+
+# Putting stock back removes only FrameWork's own override, whatever else is there.
+if [[ "${1:-}" == --restore-stock || "${1:-}" == --uninstall ]]; then
+  if [[ -f "$DROPIN" ]] && ! grep -q 'FrameWork Cooling managed override' "$DROPIN"; then
+    echo 'The Cooling override was changed; refusing to remove it.' >&2
+    exit 1
+  fi
+  rm -f -- "$DROPIN"
+  systemctl daemon-reload
+  # Stopping the controller also puts the stock clock limits back.
+  systemctl restart deckard-fan-control.service
+  systemctl is-active --quiet deckard-fan-control.service
+  if [[ "$1" == --uninstall ]]; then rm -rf -- "$ROOT_DIR"; fi
+  echo 'Stock fan control restored.'
+  exit 0
+fi
+if [[ $# -ne 0 ]]; then
+  echo 'Usage: sudo bash tools/install-cooling-root.sh [--restore-stock | --uninstall]' >&2
+  exit 1
+fi
 if [[ -d "$DROPIN_DIR" ]]; then
   for candidate in "$DROPIN_DIR"/*.conf; do
     [[ ! -e "$candidate" || "$candidate" == "$DROPIN" ]] || {
@@ -23,27 +46,7 @@ if [[ -d "$DROPIN_DIR" ]]; then
     }
   done
 fi
-
-if [[ "${1:-}" == --restore-stock ]]; then
-  if [[ -f "$DROPIN" ]] && ! grep -q 'FrameWork Cooling managed override' "$DROPIN"; then
-    echo 'The Cooling override was changed; refusing to remove it.' >&2
-    exit 1
-  fi
-  rm -f -- "$DROPIN"
-  systemctl daemon-reload
-  systemctl restart deckard-fan-control.service
-  systemctl is-active --quiet deckard-fan-control.service
-  echo 'Stock fan control restored.'
-  exit 0
-fi
-if [[ $# -ne 0 ]]; then
-  echo 'Usage: sudo bash tools/install-cooling-root.sh [--restore-stock]' >&2
-  exit 1
-fi
-if [[ ! -f "$CONFIG" ]]; then
-  echo 'FrameWork configuration is missing; open FrameWork and save a setting first.' >&2
-  exit 1
-fi
+# A missing configuration is fine: the controller runs stock until Cooling saves a profile.
 ACTIVE_DROPINS="$(systemctl show deckard-fan-control.service -p DropInPaths --value)"
 if [[ -n "$ACTIVE_DROPINS" && "$ACTIVE_DROPINS" != "$DROPIN" ]]; then
   echo "Another fan controller override is active: $ACTIVE_DROPINS" >&2

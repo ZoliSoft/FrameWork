@@ -12,7 +12,8 @@ from .common import (BACKGROUND_POLL_SECONDS, ICON_TEMPLATE,
 from .frame_link import frame_link
 from .offline import offline_frame, offline_sync
 from .saved_theme import install_icon, save_theme
-from .widgets import ACCENT_ICONS, ICON_COLOURS, OctagonButton, SeparatedTabBar, action_icon, render_icon, themed_svg
+from .widgets import (ACCENT_ICONS, ICON_COLOURS, OctagonButton, SeparatedTabBar, StatusPill, action_icon,
+                      render_icon, themed_svg)
 
 
 
@@ -188,10 +189,14 @@ class ThemeMixin:
             QPlainTextEdit, QTextBrowser { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                              border-radius: 8px; padding: 8px; }
             QLabel#filePaneTitle { font-weight: 700; color: %(text)s; }
-            QTreeWidget#fileTree, QTreeWidget#transferQueue {
+            QFrame#fileTreeFrame, QTreeWidget#transferQueue, QListWidget#dashboardFiles {
                 background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
                 border-radius: 8px; alternate-background-color: %(surface-raised)s; }
-            QTreeWidget::item:selected { background: %(selected)s; color: %(text)s; }
+            QTreeWidget#fileTree { background: %(control)s; color: %(text)s; border: 0;
+                alternate-background-color: %(surface-raised)s; }
+            QTreeWidget::item:selected, QListWidget#dashboardFiles::item:selected {
+                background: %(selected)s; color: %(text)s; }
+            QListWidget#dashboardFiles::item { padding: 4px 6px; }
             QHeaderView::section { background: %(surface-raised)s; color: %(text)s;
                                    border: 0; border-bottom: 1px solid %(border)s; padding: 6px; }
             QLabel#batteryPercent { font-weight: 700; }
@@ -207,6 +212,7 @@ class ThemeMixin:
             QLabel#conflictsStatus { color: %(text)s; background: %(control)s; border: 1px solid %(border)s;
                                      border-radius: 8px; padding: 10px 12px; }
             QFrame#card { background: %(surface-raised)s; border: 1px solid %(border)s; border-radius: 12px; }
+            QFrame#dashboardDevice { background: %(surface)s; border: 1px solid %(border)s; border-radius: 8px; }
             QLabel#cardHeading { color: %(text)s; font-size: 16px; font-weight: 700; }
             QFrame#cardDivider { background: %(border)s; border: 0; }
             QPushButton { background: %(control)s; color: %(text)s; border: 1px solid %(border)s;
@@ -269,8 +275,12 @@ class ThemeMixin:
         for item in self.overview_board.cards:
             item.resize_handle.update()
             item.set_chevron_color(colors['accent'])
+            if getattr(item, 'icon', None) is not None:
+                item.icon.set_colors(colors)
         for bar in self.findChildren(SeparatedTabBar):
             bar.set_separator_color(colors['accent-soft'])
+        for status in self.findChildren(StatusPill):
+            status.set_accent(colors['accent'])
         for button, kind in self._symbol_buttons:
             if isinstance(button, OctagonButton):
                 button.set_colors(colors)

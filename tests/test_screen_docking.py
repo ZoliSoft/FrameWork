@@ -26,6 +26,21 @@ class DockingTests(unittest.TestCase):
             self.assertEqual(validate_attachments({**base,'panel':panel})['panel'],panel)
         for panel in ({'open':1,'screen':'monitor-0'},{'open':True,'screen':'wrong'}, {'open':False}):
             with self.assertRaises(ValueError):validate_attachments({**base,'panel':panel})
+    def test_bracer_dock_points_are_validated(self):
+        from framework.screen_docking import validate_attachments, validate_bracer_spots
+        pose=[1,0,0,0, 0,1,0,0.123456, 0,0,1,0]
+        spots={'left':[{'spot':'panel','base':True,'pose':pose},{'spot':'outer','base':False,'pose':pose}]}
+        clean=validate_bracer_spots(spots)
+        self.assertEqual(clean['left'][0]['pose'][7],0.1235,'rounded for the PC')
+        base={'runtime_session_id':'runtime-session-1','space_revision':0,'attachments':[]}
+        self.assertEqual(validate_attachments({**base,'bracers':spots})['bracers'],clean)
+        self.assertEqual(validate_bracer_spots(None),{})
+        for bad in ({'hip':[]},{'left':[]},{'left':[{'spot':'panel','base':True,'pose':pose[:11]}]},
+                    {'left':[{'spot':'elbow','base':True,'pose':pose}]},{'left':[{'spot':'panel','base':1,'pose':pose}]},
+                    {'left':[{'spot':'panel','base':True,'pose':pose},{'spot':'panel','base':True,'pose':pose}]},
+                    {'left':[{'spot':'panel','base':True,'pose':[*pose[:3],float('nan'),*pose[4:]]}]}):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):validate_bracer_spots(bad)
+
     def poses(self, value, **kwargs):
         return attachment_poses(value, 'monitor-0', panel_width=0.6, bar_width=2, bar_height=0.1, **kwargs)
 

@@ -3,37 +3,13 @@ through Steam's own notification store in its shared JavaScript context."""
 import json
 import re
 
+from . import steam_modules
 from .stream_indicator import _evaluate, _shared
 
-# Steam keeps its server notification store inside its bundle (not as a global). The module that
-# defines it also defines window.NotificationStore, so it is always loaded; it is found by name
-# once and remembered for the session, since module numbers change between Steam builds.
-FIND_STORE = r'''
-const store = (() => {
-  const chunks = window.webpackChunksteamui;
-  if (!chunks || !window.NotificationStore) return null;
-  let req = null;
-  chunks.push([[Symbol('framework')], {}, r => { req = r; }]);
-  if (!req) return null;
-  const pick = id => {
-    try {
-      const exports = req(id);
-      return Object.values(exports || {}).find(v => v && typeof v === 'object' && Array.isArray(v.m_rgNotificationRollups)) || null;
-    } catch (_) { return null; }
-  };
-  const known = window.__frameworkNotificationModule;
-  let found = known != null ? pick(known) : null;
-  if (!found) {
-    for (const id of Object.keys(req.m || {})) {
-      let text = '';
-      try { text = Function.prototype.toString.call(req.m[id]); } catch (_) { continue; }
-      if (!text.includes('window.NotificationStore') || !text.includes('m_rgNotificationRollups')) continue;
-      found = pick(id);
-      if (found) { window.__frameworkNotificationModule = id; break; }
-    }
-  }
-  return found;
-})();
+# Steam keeps its server notification store inside its UI (not as a global); it is found once per
+# Steam session by what it holds (see steam_modules). Its module also defines window.NotificationStore.
+FIND_STORE = steam_modules.guard('notifications') + '''
+const store = window.NotificationStore ? fwSteam.notifications : null;
 '''
 READ_EXPRESSION = '(() => {' + FIND_STORE + r'''
   if (!store) return {available: false};
@@ -186,9 +162,13 @@ def target(kind, body, steamid):
     return {'url': url} if url and SAFE_LINK.fullmatch(url) else None
 
 
+async def _run(tab, expression):
+    return await steam_modules.run(lambda e: _evaluate(tab, e), expression, names=('notifications',))
+
+
 async def read():
     tab = await _shared()
-    return parse(await _evaluate(tab, READ_EXPRESSION)) if tab else parse(None)
+    return parse(await _run(tab, READ_EXPRESSION)) if tab else parse(None)
 
 
 async def act(name, notification_id=None):
@@ -204,7 +184,7 @@ async def act(name, notification_id=None):
     quoted = json.dumps(notification_id)
     body = ACTIONS[name] % {'id': quoted} if ACTIONS[name] else ''
     if name == 'view':
-        item = await _evaluate(tab, '(() => {' + FIND_STORE + 'if (!store) return false; ' +
+        item = await _run(tab, '(() => {' + FIND_STORE + 'if (!store) return false; ' +
                                ITEM_EXPRESSION % {'id': quoted} + '})()')
         if item is None:
             raise ValueError('That notification is no longer there')
@@ -213,5 +193,5 @@ async def act(name, notification_id=None):
         body = MARK_READ % {'id': quoted} + OPEN_EXPRESSION % {
             'target': json.dumps(target(item['type'], item.get('body'), item.get('steamid')))}
     expression = '(() => {' + FIND_STORE + 'if (!store) return false; ' + body + ' return true; })()'
-    if await _evaluate(tab, expression) is not True:
+    if await _run(tab, expression) is not True:
         raise ValueError("Steam's notifications are not available right now")

@@ -5,6 +5,13 @@ if [[ "$(id -u)" -eq 0 ]]; then
   echo 'ERROR: Run as the steamos user, WITHOUT sudo.' >&2
   exit 1
 fi
+# The Frame password, for the Cooling controller only: the PC app sends it as the first line of
+# stdin (FRAMEWORK_SUDO_STDIN=1). It is never written anywhere.
+SUDO_PASSWORD=''
+if [[ "${FRAMEWORK_SUDO_STDIN:-}" == 1 ]]; then
+  IFS= read -r SUDO_PASSWORD || true
+fi
+unset FRAMEWORK_SUDO_STDIN
 for program in python3 systemctl ss; do
   command -v "$program" >/dev/null || { echo "ERROR: Missing $program" >&2; exit 1; }
 done
@@ -22,6 +29,27 @@ fi
 if [[ -e "$ROOT/current" && ! -L "$ROOT/current" ]]; then
   echo 'ERROR: FrameWork current path is not a symlink. Refusing overwrite.' >&2
   exit 1
+fi
+# Cooling's own fan and performance profiles need the root Cooling controller
+# (tools/install-cooling-root.sh). It installs with FrameWork, and again whenever its code changes;
+# the copy it runs is root-owned, so this needs sudo once. Without a password it is left as it is.
+COOLING_DROPIN='/etc/systemd/system/deckard-fan-control.service.d/framework-cooling.conf'
+cooling_current() {
+  local pair
+  [[ -f "$COOLING_DROPIN" ]] || return 1
+  for pair in tools/cooling_controller.py:controller.py framework/cooling.py:cooling.py \
+              framework/conflicts.py:conflicts.py framework/perf_profiles.py:perf_profiles.py; do
+    cmp -s -- "$SOURCE_DIR/${pair%%:*}" "/var/lib/framework-cooling/${pair#*:}" || return 1
+  done
+}
+COOLING_NEEDED=0
+if [[ "${FRAMEWORK_COOLING:-}" != skip && -f /usr/share/deckard-fan-control/fancontrol.py ]] && ! cooling_current; then
+  COOLING_NEEDED=1
+fi
+if [[ "$COOLING_NEEDED" == 1 && -z "$SUDO_PASSWORD" && -t 0 ]] && ! sudo -n true 2>/dev/null; then
+  echo 'FrameWork installs its Cooling controller (fan and performance profiles) with sudo.'
+  IFS= read -r -s -p 'Frame password (Enter to skip): ' SUDO_PASSWORD || true
+  echo
 fi
 stage 'Checking Steam access on the Frame'
 echo 'Checking Steam UI and debugger exposure before changing files...'
@@ -143,7 +171,7 @@ for image in "$CONTENT_ROOT"/*; do
     mv -- "$image" "$CONTENT_ROOT/Splash_Images/"
   fi
 done
-VERSION='v1.1.2'
+VERSION='v1.1.4-RC.1'
 RELEASE="$RELEASES/${VERSION}-$(date -u +%Y%m%d%H%M%S)-$$"
 STAGE="$(mktemp -d "$RELEASES/.stage.XXXXXXXX")"
 TMP_LINK="$ROOT/.current-$$"
@@ -210,7 +238,7 @@ cp "$SOURCE_DIR/modules/screens/manifest.json" "$STAGE/modules/screens/"
 mkdir -p "$STAGE/modules/customization"
 cp "$SOURCE_DIR/modules/customization/manifest.json" "$SOURCE_DIR/modules/customization/system_theme.js" \
    "$SOURCE_DIR/modules/customization/keyboard_theme.js" "$SOURCE_DIR/modules/customization/framework_keyboard.js" \
-   "$SOURCE_DIR/modules/customization/keyboard_layouts.json" "$STAGE/modules/customization/"
+   "$SOURCE_DIR/modules/customization/keyboard_handle.js" "$SOURCE_DIR/modules/customization/keyboard_layouts.json" "$STAGE/modules/customization/"
 mkdir -p "$STAGE/native"
 cp "$SOURCE_DIR/native/frame_overlay.cpp" "$SOURCE_DIR/native/framework_clipboard.cpp" \
    "$SOURCE_DIR/native/framework_input.cpp" "$SOURCE_DIR/native/framework_gaze.cpp" "$SOURCE_DIR/native/gestures.hpp" "$SOURCE_DIR/native/bracer_layout.hpp" "$SOURCE_DIR/native/monitor_tracking.hpp" "$SOURCE_DIR/native/monitor_controls.hpp" "$SOURCE_DIR/native/monitor_follow.hpp" "$SOURCE_DIR/native/bar_docking.hpp" "$SOURCE_DIR/native/overlay_coordinates.hpp" \
@@ -223,7 +251,8 @@ mkdir -p "$STAGE/native/gaze"
 cp "$SOURCE_DIR/native/gaze/"*.json "$STAGE/native/gaze/"
 mkdir -p "$STAGE/tools"
 cp "$SOURCE_DIR/tools/cooling_controller.py" "$SOURCE_DIR/tools/install-cooling-root.sh" \
-   "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$STAGE/tools/"
+   "$SOURCE_DIR/tools/perf_suite.py" "$SOURCE_DIR/tools/perf_timing.cpp" "$SOURCE_DIR/tools/repair_recording.py" \
+   "$STAGE/tools/"
 if [[ "$NATIVE_REUSE" == 1 ]]; then
   stage 'Reusing the native helpers (unchanged since the installed release)'
   while read -r binary; do
@@ -320,6 +349,26 @@ DESKTOP
   command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname -- "$LAUNCHER")" || true
 fi
 COMMITTED=true
+# FrameWork itself is installed; the Cooling controller never undoes that if it fails.
+if [[ "$COOLING_NEEDED" == 1 ]]; then
+  COOLING_SCRIPT="$ROOT/current/tools/install-cooling-root.sh"
+  if [[ -n "$SUDO_PASSWORD" ]] || sudo -n true 2>/dev/null; then
+    stage 'Installing the Cooling controller'
+    if [[ -n "$SUDO_PASSWORD" ]]; then
+      cooling_install() { printf '%s\n' "$SUDO_PASSWORD" | sudo -S -p '' bash "$COOLING_SCRIPT"; }
+    else
+      cooling_install() { sudo -n bash "$COOLING_SCRIPT"; }
+    fi
+    if ! cooling_install; then
+      echo 'The Cooling controller was not installed (check the Frame password); stock fan control stays on.' >&2
+    fi
+  elif [[ -f "$COOLING_DROPIN" ]]; then
+    echo 'Cooling controller: the installed one keeps running. Install FrameWork with the Frame password to update it.'
+  else
+    echo 'Cooling controller: not installed (no Frame password). Stock fan control stays on until it is.'
+  fi
+fi
+SUDO_PASSWORD=''
 if [[ "$CLEAN_INSTALL" == 1 ]]; then
   # Only now that the new release runs: the older ones and any unfinished stages go.
   stage 'Clean install: removing older installed versions'

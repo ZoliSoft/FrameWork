@@ -153,6 +153,8 @@ install -m 644 "$here"/pc_gui/*.py "$dest/pc_gui/"
 install -m 644 "$here/frame_panel.html" "$dest/frame_panel.html"
 install -m 644 "$here/../modules/dock_folders/main_ui.js" "$dest/main_ui.js"
 install -m 644 "$here/../framework/controls.py" "$dest/controls.py"
+install -m 644 "$here/../framework/cooling.py" "$dest/cooling.py"
+install -m 644 "$here/../framework/panel_edits.py" "$dest/panel_edits.py"
 install -m 644 "$here/../framework/customization.py" "$dest/customization.py"
 install -m 644 "$here/../framework/desktop_utilities.py" "$dest/desktop_utilities.py"
 install -m 644 "$here/frame_install.py" "$dest/frame_install.py"
@@ -161,6 +163,9 @@ install -m 644 "$here/../framework/release_files.py" "$dest/release_files.py"
 tar -czf "$dest/frame-install.tar.gz" -C "$here/.." framework modules native tools frameworkd.py frameworkctl.py install.sh \
   LICENSE docs/THIRD_PARTY_NOTICES.md
 install -m 644 "$here/../native/framework.svg" "$dest/framework.svg"
+# The modules' rail icons, for the Dashboard's cards (pc_gui/common.py MODULE_ICON_DIR).
+install -d "$dest/module-icons"
+install -m 644 "$here"/../modules/dock_folders/icons/*.svg "$dest/module-icons/"
 install -m 644 "$here/../native/framework.svg" "$dest/framework-template.svg"
 install -m 644 "$here/../framework/vrsettings.py" "$dest/vrsettings.py"
 install -m 644 "$here/../framework/screen_docking.py" "$dest/screen_docking.py"

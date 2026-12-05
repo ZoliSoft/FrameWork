@@ -84,6 +84,9 @@ class LaserGate {
     sinceAim.start(); sinceEvent.start(); sinceDevices.start(); sinceCheck.start(); sinceStats.start();
   }
   bool active() const { return on; }
+  // How long since the laser last pressed on one of FrameWork's surfaces (ms).
+  int64_t lastPress() const { return pressedAt; }
+  int64_t sincePress() const { return clockMs() - pressedAt; }
   // Called with the point (in the room) of each left click the laser makes on a surface.
   std::function<void(const vr::HmdVector3_t &)> clicked;
   std::optional<bool> physicalTrigger(vr::TrackedDeviceIndex_t device)const{
@@ -100,6 +103,7 @@ class LaserGate {
         break;
       case vr::VREvent_MouseButtonDown:
         down = true;
+        if (event.data.mouse.button == vr::VRMouseButton_Left) pressedAt = clockMs() - int64_t(event.eventAgeSeconds * 1000);
         // Where the laser clicked, for whoever learns from it (the Visor's eye tracking).
         if (clicked && event.data.mouse.button == vr::VRMouseButton_Left) {
           const auto hits = hitPoints(surface, event.trackedDeviceIndex);
@@ -250,7 +254,7 @@ class LaserGate {
   static constexpr float kReach = 6.0f, kConeDegrees = 3.0f;
   vr::IVROverlay *overlay;
   Hand hands[2];
-  double physicalSequence=-1;int64_t physicalExpires=-1;bool physicalKnown[2]{},physicalPressed[2]{};
+  double physicalSequence=-1;int64_t physicalExpires=-1,pressedAt=-100000;bool physicalKnown[2]{},physicalPressed[2]{};
   bool triggerKnown[2]{},triggerHeld[2]{};
   vr::TrackedDeviceIndex_t triggerDevices[2]{vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid};
   bool looked = false, on = false, down = false, used = false, aimSeen = false;

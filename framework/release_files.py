@@ -3,8 +3,8 @@
 Shared by the Frame's own updater (frame_updates.py) and the PC app (pc/frame_install.py; installed
 beside it on the PC), with nothing but Python's standard library.
 
-A release is vX.Y.Z (stable, from `main`) or vX.Y.Z-beta.N (from `dev`, offered only on the Beta
-channel; `-test.N` is the same kind under its first name). Its files on GitHub: release.json, the
+Stable releases use vX.Y.Z. The Beta channel also offers vX.Y.Z-beta.N and vX.Y.Z-RC.N
+(`-test.N` is the original beta suffix). Its files on GitHub: release.json, the
 release notes, the packages for the Frame and the PC, and SHA256SUMS naming every one of them
 (tools/build_release.py makes them). While the repository is private, GitHub answers 404 to all of
 it: `NotPublic`, and the callers then read the release through git as before.
@@ -25,7 +25,7 @@ from pathlib import Path
 
 REPO = 'ZoliSoft/FrameWork'
 CHANNELS = ('stable', 'beta')
-PRERELEASE = r'(?:-(beta|test)\.(\d+))?'
+PRERELEASE = r'(?:-(beta|test|(?i:rc))\.(\d+))?'
 TAG = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)' + PRERELEASE + '$')
 # A section's heading: `# FrameWork v1.0.30-beta.1 (beta): title`. A colon straight after the version
 # is not part of it.
@@ -41,13 +41,13 @@ TOKEN = re.compile(r'[A-Za-z0-9_]{20,255}')
 
 # ---- the rules ------------------------------------------------------------------------------------
 def version_tuple(value):
-    """A comparable key, or None. A beta sorts before its stable release:
-    2.4.7-beta.1 < 2.4.7-beta.2 < 2.4.7 < 2.4.8-beta.1."""
+    """A comparable key, or None. Betas precede release candidates and the stable release."""
     match = TAG.fullmatch(value) if isinstance(value, str) else None
     if not match:
         return None
     major, minor, patch, kind, number = match.groups()
-    return (int(major), int(minor), int(patch), 0 if kind else 1, int(number or 0), 1 if kind == 'beta' else 0)
+    stage = 2 if not kind else 1 if kind.lower() == 'rc' else 0
+    return (int(major), int(minor), int(patch), stage, int(number or 0), int(kind == 'beta'))
 
 
 def is_prerelease(value):
@@ -56,8 +56,7 @@ def is_prerelease(value):
 
 
 def newest(tags, channel='stable'):
-    """The newest of `tags`: stable releases only, or on the Beta channel beta releases too
-    (whichever is newer)."""
+    """The newest of `tags` on the stable channel or the prerelease-inclusive Beta channel."""
     tags = [tag for tag in tags if version_tuple(tag) and (channel == 'beta' or not is_prerelease(tag))]
     return max(tags, key=version_tuple, default=None)
 
@@ -66,9 +65,8 @@ def latest_release_tag(raw, channel='stable'):
     """The newest release tag in `git ls-remote --tags` output."""
     if not isinstance(raw, bytes) or len(raw) > 128 * 1024:
         raise ValueError('Tag list is too large')
-    return newest([item.decode('ascii') for item in
-                   re.findall(rb'refs/tags/(v?\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)\s*$', raw, re.MULTILINE)],
-                  channel)
+    refs = re.findall(rb'[ \t]refs/tags/([^\s]+)[ \t\r]*$', raw, re.MULTILINE)
+    return newest((ref.decode('ascii', errors='replace') for ref in refs), channel)
 
 
 def parse_release_manifest(raw, tag):

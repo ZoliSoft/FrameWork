@@ -17,10 +17,12 @@
   function stopDeviceScan() {
     if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
   }
-  function leavePage() { if (page === 'devices') stopDeviceScan(); themePreview = ''; themeDraft = null;
-    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+  function leavePage() { if (page === 'devices') stopDeviceScan(); themeDraft = null;
+    bracerEntry = true;
+    themeModalOpen = false; themeColorKey = ''; themeDeleteConfirm = ''; movieDropdownOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     moviePreviewId = ''; movieRemoveConfirm = ''; forgetConfirm = null; stopGameConfirm = '';
-    controlsOpen = ''; controlsConfirm = ''; controlsNotice = ''; }
+    controlsOpen = ''; controlsConfirm = ''; controlsNotice = '';
+    if (page === 'cooling') { stopCoolingEdit(); coolingDraft = null; coolingPickerOpen = false; } }
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
     if (!reply.ok) { setError(reply.error || 'Action failed'); return; }
@@ -38,28 +40,54 @@
     return location === PANEL ? (dock().root_members || []) :
       (folders().find(f => f.id === location)?.members || []);
   }
+  // The state without what changes while FrameWork is simply in use: a recording's seconds and its
+  // copy's progress, where the eyes are, and the Bracers' tracking (outside the Bracer view, the one
+  // page that draws it). Counted as changes, they rebuilt the open page every second or so while
+  // recording or wearing the headset, swapping out what the pointer was over: the stutter. The
+  // recording clock, copy progress and Look line are kept up to date in place (liveLines).
+  function stateShape(state) {
+    const capture = state.capture && {...state.capture, seconds:0,
+      copy:state.capture.copy && {...state.capture.copy, progress:0}};
+    const visor = state.visor && {...state.visor, gaze:''};
+    const live = state.panel_state;
+    const panelState = live && page !== 'bracer' ? {...live, bracer:null, bracerSecondary:null} : live;
+    return {...state, capture, visor, panel_state:panelState};
+  }
+  function liveLines() {
+    const copy = captureState().copy || {};
+    if (captureCopyElement?.isConnected && copy.sending)
+      captureCopyElement.textContent = `Copying ${copy.sending} to the PC… ${Math.round((copy.progress || 0) * 100)}%`;
+    if (visorGazeElement?.isConnected) {
+      const gaze = visorGazeElement.dataset.fwLooks === 'true' ? (snapshot?.visor?.gaze || 'waiting') : 'off';
+      visorGazeElement.textContent = VISOR_GAZE[gaze] || '';
+      visorGazeElement.className = gaze === 'unavailable' ? 'fw-error' : 'fw-muted';
+    }
+  }
   function receiveState(state, force = false) {
     if (!state?.config?.modules?.dock_folders) return;
     // The same state again (a refresh, or a push for something this page does not show)
     // leaves the panel as it is.
     const native = window.frameworkPanel;
-    const changed = replyChanged('state', [state, native && [native.attached, native.stripDetached, native.stripDock,
+    const changed = replyChanged('state', [stateShape(state), native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
     snapshot = state;
+    if (!changed) liveLines();
     const controls = state.config.modules.controls;
     if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
       controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
-    if (!appsEnabled() && ['home','add','edit','folder_edit'].includes(page)) page = firstPage();
-    if (page === 'cooling' && !coolingEnabled()) page = firstPage();
-    if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
-    if (page === 'tweaks' && !tweaksEnabled()) page = firstPage();
-    if (page === 'devices' && !devicesEnabled()) page = firstPage();
-    if (page === 'controls' && !controlsEnabled()) page = firstPage();
-    if (page === 'screens' && !desktopControls && !screensEnabled()) page = firstPage();
-    if (page === 'customization' && !customizationEnabled()) page = firstPage();
-    if (page === 'capture' && !captureEnabled()) page = firstPage();
+    // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).
+    if (!appsEnabled() && ['add','edit','folder_edit'].includes(page)) page = desktopControls ? 'home' : firstPage();
+    if (!desktopControls) {
+      if (!appsEnabled() && page === 'home') page = firstPage();
+      if (page === 'cooling' && !coolingEnabled()) page = firstPage();
+      if (page === 'diagnostics' && !diagnosticsEnabled()) page = firstPage();
+      if (page === 'devices' && !devicesEnabled()) page = firstPage();
+      if (page === 'controls' && !controlsEnabled()) page = firstPage();
+      if (page === 'screens' && !screensEnabled()) page = firstPage();
+      if (page === 'capture' && !captureEnabled()) page = firstPage();
+    }
     if (addDestination !== PANEL && !folders().some(f => f.id === addDestination)) addDestination = PANEL;
     if (folderEditId && !folders().some(f => f.id === folderEditId)) {
       folderEditId = ''; folderEditName = '';
@@ -69,11 +97,13 @@
       if (changed && !deferForTyping()) render();
       if (page === 'cooling' && !coolingStatus) refreshCooling();
       if (page === 'diagnostics' && !diagnosticsStatus) refreshDiagnostics();
-      if (page === 'tweaks' && !tweaksStatus) refreshTweaks();
+      if (page === 'capture' && !controlsStatus) refreshControls();
       if (page === 'devices' && !devicesStatus) refreshDevices();
       if (page === 'controls' && !controlsStatus) refreshControls();
+      if (keyboardShown() && !controlsStatus) refreshControls();
       if (page === 'screens' && !screensStatus) refreshScreens();
-      if (page === 'customization' && !customizationStatus) refreshCustomization();
+      if (page === 'customization' && ((startupShown() && !customizationStatus) ||
+          (pageTabs.customization === 'room' && !appearance))) refreshCustomization();
     } else {
       // Hidden, the theme's colours are still kept current: the Bracer button and the arm's
       // buttons take theirs from this page.
@@ -103,7 +133,6 @@
     if (!moduleClosed) {
       if (page === 'cooling') refreshCooling();
       if (page === 'diagnostics') refreshDiagnostics();
-      if (page === 'tweaks') refreshTweaks();
       if (page === 'devices') refreshDevices();
       if (page === 'controls') refreshControls();
       if (page === 'customization') refreshCustomization();
@@ -116,10 +145,11 @@
   }
   function hide() {
     onPointerCancel();
+    bracerEntry = true;
     visible = false; layoutUnlocked = false; selected = null; edit = null; folderEditId = ''; folderEditName = '';
     removeFolderId = ''; exitConfirm = false; wristResetConfirm = false; repairConfirm = false; backupConfirm = false; backupNote = '';
-    themePreview = ''; themeDraft = null; themeDeleteConfirm = '';
-    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; movieModalOpen = false; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
+    themeDraft = null; themeDeleteConfirm = '';
+    themeModalOpen = false; themeColorKey = ''; movieDropdownOpen = false; moviePreviewId = ''; splashPreview = false; splashOpen = ''; splashRemoveConfirm = false;
     movieRemoveConfirm = ''; renderHeld = false; renderPending = false;
     stopDeviceScan(); forgetConfirm = null;
     render(); call('menu_state', {open:false});

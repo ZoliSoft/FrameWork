@@ -11,6 +11,7 @@ import json
 import logging
 import re
 
+from . import steam_modules
 from .cdp import WebSocket, pages
 
 LOG = logging.getLogger('framework')
@@ -20,26 +21,12 @@ ITEM_ID = re.compile(r'^[1-9][0-9]{0,19}$')
 ITEM_ASSET = re.compile(r'^(items/[A-Za-z0-9_./-]+|https://[a-z0-9.-]+\.steamstatic\.com/[A-Za-z0-9_./%-]+)$')
 CDN = re.compile(r'^https://[a-z0-9.-]+\.steamstatic\.com/[A-Za-z0-9_./-]*/$')
 
-# Locates Steam's customization store (and its CDN config) once per Steam session, by the
-# store's own unminified method names; only modules whose source names them are required.
-STORE_JS = '''const fwMovieStore = () => {
-  if (window.__frameworkMovieStore) return window.__frameworkMovieStore;
-  const chunks = window.webpackChunksteamui;
-  if (!chunks?.push) throw Error('Steam module registry unavailable');
-  let req; chunks.push([[Symbol('framework')], {}, r => { req = r; }]);
-  const find = (needles, test) => {
-    for (const id of Object.keys(req?.m || {})) {
-      const src = String(req.m[id]);
-      if (!needles.every(n => src.includes(n))) continue;
-      for (const value of Object.values(req(id) || {})) { try { if (value && test(value)) return value; } catch (_) {} }
-    }
-    return null;
-  };
-  const store = find(['DownloadMovie(', 'GetStartupMovies(', 'RemoveMovieFromDisk('],
-    v => ['DownloadMovie', 'GetStartupMovies', 'RemoveMovieFromDisk', 'GenerateStartupMovieData'].every(n => typeof v[n] === 'function'));
-  if (!store) throw Error('Steam owned movies unavailable');
-  const config = find(['MEDIA_CDN_COMMUNITY_URL', 'COMMUNITY_CDN_ASSET_URL'], v => typeof v.MEDIA_CDN_COMMUNITY_URL === 'string');
-  return window.__frameworkMovieStore = {store, cdn: config?.MEDIA_CDN_COMMUNITY_URL || ''};
+# Steam's customization store (and its community CDN), found once per Steam session by the store's
+# own method names (see steam_modules).
+STEAM = ('movies', 'cdn')
+STORE_JS = steam_modules.guard(*STEAM) + '''const fwMovieStore = () => {
+  if (!fwSteam.movies) throw Error('Steam owned movies unavailable');
+  return {store: fwSteam.movies, cdn: fwSteam.cdn || ''};
 };
 const fwOwnedMovies = async () => {
   const {store, cdn} = fwMovieStore();
@@ -144,6 +131,10 @@ class SteamMovieSettings:
                 raise RuntimeError('Steam rejected the startup movie request')
             return (result.get('result') or {}).get('value')
 
+    async def evaluate_store(self, expression, timeout=6):
+        """Evaluates a script that uses STORE_JS, locating Steam's stores first if needed."""
+        return await steam_modules.run(lambda e: self.evaluate(e, timeout=timeout), expression, names=STEAM)
+
     async def read(self):
         value = await self.evaluate('''(async()=>{
           const settings=window.settingsStore?.clientSettings;
@@ -168,7 +159,7 @@ class SteamMovieSettings:
 
     async def owned(self):
         """The Points Shop startup movies this account owns, as Steam's own settings list them."""
-        raw = await self.evaluate('(async()=>{' + STORE_JS + '''
+        raw = await self.evaluate_store('(async()=>{' + STORE_JS + '''
           const {cdn, movies} = await fwOwnedMovies();
           return {cdn, movies: movies.map(m => ({id:String(m.communityitemid), title:m.item_title,
             appid:m.appid, webm:m.movie_webm, image:m.image_small || m.image_large,
@@ -180,7 +171,7 @@ class SteamMovieSettings:
         """Download an owned movie through Steam into its own cache; returns its Steam URL."""
         if not isinstance(item_id, str) or not ITEM_ID.fullmatch(item_id):
             raise ValueError('Unknown startup movie')
-        local = await self.evaluate('(async()=>{' + STORE_JS + '''
+        local = await self.evaluate_store('(async()=>{' + STORE_JS + '''
           const {store, movie} = await fwOwnedMovie(%s);
           if (!await store.DownloadMovie(movie)) throw Error('download failed');
           return store.GetStartupMovies().find(m => String(m.communityitemid) === %s)?.movie_webm_local_path || '';
@@ -195,7 +186,7 @@ class SteamMovieSettings:
             raise ValueError('Unknown startup movie')
         if (await self.read())['id'] == item_id:
             await self.select('')
-        removed = await self.evaluate('(async()=>{' + STORE_JS + '''
+        removed = await self.evaluate_store('(async()=>{' + STORE_JS + '''
           const {store, movie} = await fwOwnedMovie(%s);
           return await store.RemoveMovieFromDisk(movie);
         })()''' % json.dumps(item_id), timeout=15)

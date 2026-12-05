@@ -9,7 +9,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from .bridge import FrameBridge
 from .widgets import SeparatedTabBar, action_icon
-from .common import HERE, SETTINGS_FRAMEWORK, TAB_CAPTURE, TAB_FRAME, TAB_SETTINGS, TAB_TWEAKS
+from .common import HERE, SETTINGS_FRAMEWORK, TAB_FRAME, TAB_MODULES, TAB_SETTINGS
 
 
 class FrameViewMixin:
@@ -21,6 +21,30 @@ class FrameViewMixin:
                    'bracer': ('Bracers', 'The FrameWork Bracers: their look, a preview, and tests in the headset'),
                    'visor': ('Visor', 'The Visor: its edges, modules, eye tracking and button chord, and a map of the view'),
                    'screens': ('Monitors', 'PC capture, monitor placement and Frame integration')}
+    # The Frame's modules, each its Panel page (the Modules tab; Monitors is a system, above).
+    MODULE_VIEWS = {'home': ('Apps', 'Your apps and folders on the Panel'),
+                    'cooling': ('Cooling', 'Fan and performance profiles'),
+                    'diagnostics': ('Diagnostics', 'Temperatures, load, network and incidents'),
+                    'devices': ('Devices', 'Controllers, trackers and Bluetooth'),
+                    'controls': ('Controls', 'Aux button, controller knocks and headset taps'),
+                    'customization': ('Customization', 'Themes, keyboard settings, the room and startup'),
+                    'capture': ('Capture', 'Recording what you see, and screenshots')}
+
+    def _modules_page(self):
+        """The Modules tab: its sub-tabs are on the navigation rail's second row; the page is the
+        shared Frame view, as on Systems and Settings."""
+        self.module_switch = SeparatedTabBar(objectName='moduleSwitch')
+        self.module_switch.setDrawBase(False)
+        self.module_switch.setExpanding(False)
+        for name, tip in self.MODULE_VIEWS.values():
+            self.module_switch.setTabToolTip(self.module_switch.addTab(name), tip)
+        self.module_switch.currentChanged.connect(lambda _index: self._activate_shared_page())
+        self.modules_surface = QWidget(objectName='frameSurface')
+        self.modules_surface.setMinimumHeight(360)
+        return self.modules_surface
+
+    def _module_view_name(self):
+        return list(self.MODULE_VIEWS)[max(0, self.module_switch.currentIndex())]
 
     def _frame_panel(self):
         page = QWidget(objectName='framePage')
@@ -57,10 +81,8 @@ class FrameViewMixin:
             return self.frame_surface
         if tab == TAB_SETTINGS and self.settings_tabs.currentIndex() == SETTINGS_FRAMEWORK:
             return self.settings_surface
-        if tab == TAB_TWEAKS:
-            return self.tweaks_surface
-        if tab == TAB_CAPTURE:
-            return self.capture_surface
+        if tab == TAB_MODULES:
+            return self.modules_surface
         return None
 
     def _position_frame_view(self):
@@ -74,6 +96,15 @@ class FrameViewMixin:
             self.preview_view.resize(self.preview_surface.size())
         self._place_preview_handle()
 
+    def _sync_preview_page(self):
+        if not self.preview_view:
+            return
+        shown = self._current_tab() == TAB_FRAME and not self.preview_collapsed
+        command = 'window.FrameWorkUI?.desktopVisibility?.(' + json.dumps(shown) + ')'
+        if shown:
+            command += ';window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')'
+        self.preview_view.page().runJavaScript(command)
+
     def _activate_shared_page(self):
         tab = self._current_tab()
         # Monitors' settings sit beside the PC's display arrangement (12-monitors.js), as the other
@@ -81,9 +112,9 @@ class FrameViewMixin:
         preview = tab == TAB_FRAME and not self.preview_collapsed
         if self._preview_slide is None:
             self.preview_area.setVisible(preview)
-        if self.preview_view:
-            self.preview_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
-                json.dumps(preview) + ')')
+        if preview:
+            self._create_preview_view()
+        self._sync_preview_page()
         if self.frame_view:
             self.frame_view.page().runJavaScript('window.FrameWorkUI?.desktopVisibility?.(' +
                 json.dumps(self._shared_surface() is not None) + ')')
@@ -96,16 +127,11 @@ class FrameViewMixin:
         if tab == TAB_FRAME:
             view = self._frame_view_name()
             command = 'window.FrameWorkUI?.setView?.(' + json.dumps(view) + ')'
-            # Folded away, the preview is not made (no web view to keep drawing); > makes it.
-            if preview:
-                self._create_preview_view()
             self.preview_lock.hide()   # until this view's page says what its lock is
             self.preview_title.setText('Monitors · Display Arrangement' if view == 'screens' else
                                        self.FRAME_VIEWS[view][0] + ' · VR Preview')
-            if self.preview_view:
-                self.preview_view.page().runJavaScript(command)
         else:
-            page = 'manage' if tab == TAB_SETTINGS else 'capture' if tab == TAB_CAPTURE else 'tweaks'
+            page = 'manage' if tab == TAB_SETTINGS else self._module_view_name()
             command = 'window.FrameWorkUI?.openPage?.(' + json.dumps(page) + ')'
         if self._frame_view_ready:
             self.frame_view.page().runJavaScript(command)
@@ -234,6 +260,12 @@ class FrameViewMixin:
         if self.preview_view:
             return
         self.preview_view = QWebEngineView(self.preview_surface)
+        # Laid out in its surface, so it is always exactly the surface's size: resized only with the
+        # window, it kept an older, taller size when the tab rows changed, and the surface cut off
+        # its bottom (the rail's Settings button).
+        fill = self.preview_surface.layout() or QVBoxLayout(self.preview_surface)
+        fill.setContentsMargins(0, 0, 0, 0)
+        fill.addWidget(self.preview_view)
         self.preview_view.page().setBackgroundColor(QColor(self.colors['surface']))
         channel = QWebChannel(self.preview_view.page())
         self.preview_bridge = FrameBridge(self, self.preview_view)
@@ -242,8 +274,6 @@ class FrameViewMixin:
         self.preview_channel = channel
         self._watch_web_view(self.preview_view, 'preview')
         html = self._frame_html('preview')
-        self.preview_view.loadFinished.connect(lambda ok: self.preview_view.page().runJavaScript(
-            'window.FrameWorkUI?.setView?.(' + json.dumps(self._frame_view_name()) + ')') if ok else None)
         self.preview_view.setHtml(html, QUrl.fromLocalFile(str(HERE / 'frame_panel.html')))
         self.preview_view.show()
 

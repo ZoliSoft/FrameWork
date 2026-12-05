@@ -1,9 +1,9 @@
 """Devices, Settings and Tweaks, Cooling, Diagnostics, incidents, Controls and the connection log."""
 import asyncio
+import copy
 import time
-import uuid
 from .. import vrsettings
-from ..cooling import MAX_SAVED_PROFILES, PERFORMANCE_NAMES, PROFILE_NAMES, validate_curve
+from .. import cooling as cooling_rules
 from ..desktop_utilities import transfer_folder
 from ..diagnostics import collect as diagnostic_collect
 from ..fan_probe import hottest
@@ -31,8 +31,6 @@ class SystemActions:
     @rpc_action('repair_pc_desktop', 'set_desktop_fix', 'set_vr_setting', 'settings_status', 'stop_pc_game', 'tweaks_status',
                     which=('main',))
     async def _rpc_settings_and_tweaks(self, action, arg, which):
-        if action not in ('settings_status', 'set_vr_setting') and not self.tweaks_enabled():
-            raise ValueError('Tweaks is disabled')
         if action == 'set_desktop_fix':
             enabled = arg.get('enabled')
             if not isinstance(enabled, bool):
@@ -111,7 +109,7 @@ class SystemActions:
             cooling = await self.cooling_status()
             snapshot['system']['fan'] = {
                 'rpm': cooling['rpm_estimate'], 'output_percent':
-                round(cooling['pwm'] * 100 / cooling['pwm_max']) if cooling['pwm'] is not None else None,
+                cooling_rules.fan_percent(cooling['pwm'], cooling['pwm_max']),
                 'alarm': cooling['fan_alarm'], 'source': 'Frame fan hwmon'}
             snapshot['system']['temperature_c'] = cooling['hottest']['celsius'] if cooling['hottest'] else None
             temps = cooling['temperatures_c']
@@ -178,82 +176,47 @@ class SystemActions:
         self.health.save()
         return self.health.public(limit=30)
 
+    # Cooling's changes are cooling.py's (the PC app makes the same ones while the Frame is away). Any
+    # but Stock waits until no other fan control is running.
+    async def _fan_safe(self):
+        if not (await self.conflicts_status(fresh=True))['fan_safe']:
+            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
+
     @rpc_action('set_cooling_profile', which=('main',), locked=True)
     async def _rpc_set_cooling_profile(self, action, arg, which):
         profile = arg.get('profile')
-        if profile not in PROFILE_NAMES or not isinstance(profile, str):
-            raise ValueError('Invalid Cooling profile')
-        if profile != 'stock' and not (await self.conflicts_status(fresh=True))['fan_safe']:
-            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
-        self.store.mutate(lambda c: c['modules']['cooling'].update(
-            profile=profile, **({} if profile == 'custom' else {'active_profile': ''})))
+        cooling_rules.set_profile({}, profile)
+        if profile != 'stock':
+            await self._fan_safe()
+        self.store.mutate(lambda c: cooling_rules.set_profile(c['modules']['cooling'], profile))
 
     @rpc_action('set_performance_profile', which=('main',), locked=True)
     async def _rpc_set_performance_profile(self, action, arg, which):
         name = arg.get('profile')
-        if not isinstance(name, str) or name not in PERFORMANCE_NAMES:
-            raise ValueError('Invalid performance profile')
-        self.store.mutate(lambda c: c['modules']['cooling'].update(performance=name))
+        self.store.mutate(lambda c: cooling_rules.set_performance(c['modules']['cooling'], name))
         LOG.info('Performance profile set to %s', name)
 
     @rpc_action('set_cooling_curve', which=('main',), locked=True)
     async def _rpc_set_cooling_curve(self, action, arg, which):
-        points = validate_curve(arg.get('points'))
-        if not (await self.conflicts_status(fresh=True))['fan_safe']:
-            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
-        self.store.mutate(lambda c: c['modules']['cooling'].update(
-            profile='custom', custom_curve=points, active_profile=''))
+        cooling_rules.validate_curve(arg.get('points'))
+        await self._fan_safe()
+        self.store.mutate(lambda c: cooling_rules.set_curve(c['modules']['cooling'], arg.get('points')))
 
     @rpc_action('save_cooling_profile', which=('main',), locked=True)
     async def _rpc_save_cooling_profile(self, action, arg, which):
-        ident, name = arg.get('id'), arg.get('name')
-        points = validate_curve(arg.get('points'))
-        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 30:
-            raise ValueError('Give the fan profile a name of up to 30 characters')
-        if ident is not None and not isinstance(ident, str):
-            raise ValueError('Invalid fan profile')
-        if not (await self.conflicts_status(fresh=True))['fan_safe']:
-            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
-        def save_profile(conf):
-            cooling = conf['modules']['cooling']
-            saved = cooling.setdefault('saved_profiles', [])
-            entry = next((item for item in saved if item['id'] == ident), None) if ident else None
-            if ident and not entry:
-                raise ValueError('That fan profile no longer exists')
-            if any(item is not entry and item['name'].casefold() == name.strip().casefold() for item in saved):
-                raise ValueError('Another fan profile already has that name')
-            if not entry:
-                if len(saved) >= MAX_SAVED_PROFILES:
-                    raise ValueError('Remove a saved fan profile before adding another')
-                entry = {'id': uuid.uuid4().hex[:12]}
-                saved.append(entry)
-            entry.update(name=name.strip(), curve=[point.copy() for point in points])
-            cooling.update(profile='custom', custom_curve=points, active_profile=entry['id'])
-        self.store.mutate(save_profile)
+        def save(conf):
+            cooling_rules.save_profile(conf['modules']['cooling'], arg.get('id'), arg.get('name'), arg.get('points'),
+                                       arg.get('create_id'))
+        save(copy.deepcopy(self.store.state))  # its own problems before the fan check's
+        await self._fan_safe()
+        self.store.mutate(save)
 
     @rpc_action('use_cooling_profile', which=('main',), locked=True)
     async def _rpc_use_cooling_profile(self, action, arg, which):
-        ident = arg.get('id')
-        entry = next((item for item in self.store.state['modules']['cooling'].get('saved_profiles', [])
-                      if item['id'] == ident), None)
-        if not entry:
-            raise ValueError('That fan profile no longer exists')
-        if not (await self.conflicts_status(fresh=True))['fan_safe']:
-            raise ValueError('Custom Cooling is paused until the fan-control conflict is resolved')
-        self.store.mutate(lambda c: c['modules']['cooling'].update(
-            profile='custom', custom_curve=[point.copy() for point in entry['curve']],
-            active_profile=entry['id']))
+        cooling_rules.use_profile(copy.deepcopy(self.store.state['modules']['cooling']), arg.get('id'))
+        await self._fan_safe()
+        self.store.mutate(lambda c: cooling_rules.use_profile(c['modules']['cooling'], arg.get('id')))
 
     @rpc_action('delete_cooling_profile', which=('main',), locked=True)
     async def _rpc_delete_cooling_profile(self, action, arg, which):
-        ident = arg.get('id')
-        def delete_profile(conf):
-            cooling = conf['modules']['cooling']
-            saved = cooling.get('saved_profiles', [])
-            if not any(item['id'] == ident for item in saved):
-                raise ValueError('That fan profile no longer exists')
-            cooling['saved_profiles'] = [item for item in saved if item['id'] != ident]
-            if cooling.get('active_profile') == ident:
-                # The fan never keeps running a curve that no longer has a name.
-                cooling.update(active_profile='', profile='stock')
-        self.store.mutate(delete_profile)
+        self.store.mutate(lambda c: cooling_rules.delete_profile(c['modules']['cooling'], arg.get('id')))

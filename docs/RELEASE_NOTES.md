@@ -1,3 +1,369 @@
+# FrameWork v1.1.4-RC.1 (release candidate)
+
+This release candidate brings the changes from Dev to main, including the following changes since v1.1.2.
+
+- **PC App.** Set up Frame modules from the Modules tab, including while the Frame is away. Dashboard cards resize in 8-pixel steps and keep enough space for their contents. Devices and Diagnostics are easier to scan, and the connection and readiness dots follow the theme.
+- **Keyboard and themes.** Keyboard selection, layout, size, pinning and appearance are together under **Customization → Keyboard**. The resize grip leaves the bottom-right keys accessible and keeps the saved scale when a drag begins. Themes apply immediately when selected.
+- **Capture.** Recording and screenshots have independent switches and tabs. Recordings can keep passthrough out and copy to the PC, and the Visor can show recording status.
+- **Monitors and performance.** Secondary monitors support their own frame-rate limits. Virtual monitors negotiate a supported rate. The PC App skips redundant page redraws during live updates.
+- **Settings and files.** Bracer fit can mirror from the primary arm. Startup media lists refresh on entry, and file browsers use rounded corners and show paths inside your home folder with `~/` on Linux and Windows.
+- **Updates.** The Beta channel includes release candidates. If you're on an earlier build, install this candidate from GitHub Releases so your updater can read future RC tags.
+
+# FrameWork v1.1.3-beta.19 (beta) · Dashboard sizing and module polish
+
+- Dashboard cards now resize vertically in 8-pixel steps and keep enough space for their contents. Diagnostics uses shorter labels, and Devices gives each entry its own bordered row and names controllers by hand. Existing layouts keep their sizes.
+- Apps has a Quick Access heading in the PC App. Cooling shows when Steam defaults are active, and the Bluetooth switch sits on the right of its own card.
+- Themes apply as soon as you pick them. Use the plus or pencil to add or edit one. Customization → Keyboard brings the FrameWork keyboard switch, layout, size, pin setting and appearance together.
+- The keyboard resize grip leaves the corner keys clickable and keeps the keyboard at its current scale when a resize begins.
+- The PC App skips redundant refreshes that caused mouse stutter. The Dashboard's connection dots and the Capture readiness dot in Settings → General follow your theme.
+- Files uses rounded corners and displays paths under the PC user's home folder with `~/` on Linux and Windows. Controls, Startup, Systems and Settings use the updated labels and button placement.
+
+# FrameWork v1.1.3-beta.18 (beta, superseded) · Dashboard and Modules
+
+Beta.19 includes these changes and updates the remaining Keyboard references in the PC App and User Guide.
+
+# FrameWork v1.1.3-beta.17 (beta) · Steam's keyboard handle, with a resize grip
+
+beta.16 wasn't published (GitHub's build storage was full), so its changes below come with this one.
+
+- **Steam places the keyboard again, and its own handle moves it.** FrameWork's keyboard placing,
+  its bar, Move mode and stand-in are gone, along with keyboards on a Bracer's arm. Steam takes
+  its keyboard back whenever you click something else or type in its own text boxes, and SteamVR
+  hides the controllers while its keyboard is open, so FrameWork's placing kept losing to Steam's.
+- **Resize grip.** The keyboard has a grip at its lower-right corner, drawn like the Panel's.
+  Point at it and push the thumbstick up or down, or hold it and move the laser, to grow or shrink
+  the keyboard. It follows the keyboard wherever Steam's handle puts it.
+- **The Bracer's Keyboard button closes the keyboard** when it's open, instead of flashing it off
+  and on again.
+- **Keyboard Size.** **Controls → Keyboard → Size** sets the keyboard from 50% to 200% of Steam's
+  own size, in the headset or from the PC App (with the Frame away too). The grip and the slider
+  set the same thing.
+- **Virtual monitors connect again.** beta.16 asked a new virtual monitor for exactly its frame
+  rate (120), and KDE's virtual displays only go to 60, so the desktop refused the stream. It now
+  asks for "up to" its frame rate. Restart SteamVR normally to load the fix.
+
+# FrameWork v1.1.3-beta.16 (beta, not published) · Keyboard in Controls, faster monitors
+
+- **Keyboard settings moved to Controls.** **Controls → Keyboard** (in the headset, and Modules →
+  Controls in the PC App) replaces Systems → Keyboard. **Use FrameWork Keyboard** is at the top;
+  off, the rest hides and Steam places its own keyboard. Left always comes before Right.
+- **A Bracer's Keyboard button can open in the room.** Each Bracer has **Opens: On the Bracer / In
+  the Room**. Moving that keyboard onto an arm or into the room changes it too.
+- **A drawing of the keyboard's place.** Facing the Bracer and from the side, updating as you
+  slide. Angles go in 1° steps.
+- **Smooth placing on a Bracer.** The 15° snapping and the landing outline are gone: the keyboard
+  goes on the arm exactly as you hold it.
+- **Steam's text boxes keep a Bracer keyboard on the Bracer.** When Steam takes a Bracer keyboard
+  over for its own text box, FrameWork asks SteamVR to keep it at that Bracer instead of moving the
+  overlay itself (which broke typing). It stays where the arm was when it opened, since SteamVR
+  hides the arm while its keyboard is open. Experimental: tell me if it still jumps.
+- **Touching the Bracer with a keyboard open isn't possible.** SteamVR hides controllers from every
+  other app while one of its keyboards shows. The laser works.
+- **Secondary monitors are no longer held at 15 fps.** An unmeasured link held them there. They now
+  run at the **Secondary Limit**, which goes up to 90 and 120, and the capture budget is twice as
+  big.
+- **Steadier, higher monitor frame rates.** Each monitor uploads on its own instead of waiting its
+  turn behind the others, frames are paced to a schedule instead of being dropped when they arrive
+  a little early, and copying a frame takes one pass. Restart SteamVR normally to load the new
+  Monitors helper.
+- **The Visor map's monitors stay inside the map.** Visor-docked monitors are clipped to the map,
+  and their names stay on it.
+
+# FrameWork v1.1.3-beta.15 (beta) · Keyboard as a System, tidier monitors
+
+- **Typing into Steam works again.** When Steam takes a keyboard over for its own text box, it
+  moves it to its own spot; FrameWork now leaves it there for that time, because moving it back
+  (as beta.14 did) lost Steam's text cursor.
+- **The Panel, Bracers and monitors take clicks while a keyboard is open.** The laser stayed off
+  for FrameWork while Steam's keyboard showed.
+- **Snapping onto a Bracer.** Moving a keyboard, the stand-in shrinks to that arm's keyboard size
+  around the spot you hold, and a lit outline shows exactly where it lands, with its tilt, turn and
+  roll in 15° steps relative to the arm. The reach is tighter (18 cm from the forearm, measured
+  from where you hold it), so it no longer lands on the far side of the arm.
+- **Keyboard is a System.** **Systems → Keyboard** has **Fit** (Move, and each Bracer's keyboard
+  place with 15° angle steps) and **Behavior** (Use FrameWork Keyboard, Layout, Layout on a Bracer,
+  Keep Keyboard Open). These work with the Customization module off; the keyboard's look stays in
+  Customization → Keyboard.
+- **Monitor lock position.** Each monitor's options have **Lock Position**: the button row, or
+  just inside any corner. Linked monitors share one.
+- **A locked monitor shows only its lock.** The opacity, eye, FrameWork and other header buttons
+  hide until you unlock it.
+- **Smaller monitor buttons, smaller monitors.** The buttons below a monitor are 30% smaller, and
+  monitors go down to 15 cm wide (from 30 cm).
+
+# FrameWork v1.1.3-beta.14 (beta) · The keyboard stays where you put it
+
+- **Attach anywhere along the forearm.** A keyboard let go within about 25 cm of a Bracer's
+  forearm (not just near the hand) goes on that arm, and once it's attached it stays attached while
+  you fine-tune it unless you pull it 40 cm away.
+- **Exactly where you let go.** A keyboard on a Bracer can now sit at any angle and further from
+  the cuff, so it no longer gets nudged to the nearest allowed spot. Fit → Keyboard's sliders go
+  as far.
+- **Typing in Steam's text boxes keeps it mounted.** Steam takes the keyboard over for its own text
+  boxes; FrameWork now keeps it where it was instead of moving it to Steam's place in the room.
+- **Steam is only left to place its keyboard in a real tug-of-war** (frame by frame), not when it
+  takes it back once per click or key.
+
+# FrameWork v1.1.3-beta.13 (beta) · Moving the keyboard, reworked
+
+- **Move mode.** The handle under a keyboard (or **Move Keyboard** / **Move Steam's Keyboard** in
+  Fit → Keyboard) closes it and shows a stand-in: drag it with the laser - it follows your hand and
+  turns with it - and let go. Near a Bracer it goes on that arm, where you let go; anywhere else,
+  in the room. Drag again to fine-tune, then **Done**.
+- **Each keyboard goes anywhere.** The left Bracer's, the right Bracer's and Steam's keyboard each
+  have their own place - either Bracer or the room - including Steam's keyboard on an arm.
+- **No more fighting Steam.** If Steam keeps pulling its keyboard back to its own spot, FrameWork
+  lets it for that time instead of fighting, which is what left the keyboard drawn in one place with
+  its handle in another.
+- **A Bracer's keyboard opens on its arm whenever that Bracer is on** and its controller is known;
+  before, the Bracer also had to be placed on the hand at that moment, or the keyboard went into the
+  room.
+
+# FrameWork v1.1.3-beta.12 (beta) · A keyboard place for each opener
+
+- **Each opener has its own place.** The left Bracer's Keyboard button opens the keyboard on your
+  left arm, the right one's on your right arm, and anything else (Steam's menus, games, the Panel)
+  in the room in front of you. Docking and Undock are gone.
+- **Move and turn it in VR.** Click the handle under the keyboard, and its outline follows your laser
+  and turns with your hand; click to put it down. That place is kept: on the arm, relative to the
+  arm; in the room, relative to the way you face when it opens. Fit → Keyboard still has sliders
+  for a Bracer's place.
+- **A slim bar.** The bar under the keyboard is now just a handle (plus the pin on FrameWork's own
+  keyboard), sized to the keyboard, and shows under Steam's keyboard too.
+- **No floating stand-in.** The keyboard outline an unlocked Bracer showed is gone; the handle does
+  the job.
+
+# FrameWork v1.1.3-beta.11 (beta) · A simpler keyboard bar
+
+- **Dock in one press.** The keyboard's bar now has **Dock**: the keyboard goes straight onto your
+  other arm's dock point. **Undock** puts it back in front of you.
+- **Move it by clicking.** Click the handle, and the keyboard's outline follows your laser; click
+  the outline to put it down (over a dock point, it docks). It no longer drops by itself after a
+  few seconds - after 30 seconds untouched it goes back where it was.
+- **The pin no longer fights you.** The keyboard's own hide key closes it even when pinned. The pin
+  only keeps it open when you click FrameWork's own things (the Bracer, the Panel, the bar).
+- **The keyboard stays where you put it.** Reopened, it comes back in the same place instead of
+  jumping in front of you, and Steam moving it back is undone.
+
+# FrameWork v1.1.3-beta.10 (beta) · Dock points, a steadier Bracer, and monitor fixes
+
+- **The Bracer stays out while the keyboard is open.** Opening the keyboard from the Bracer used to
+  let the Bracer retract after a while, and retracting closed the keyboard. Now neither happens.
+- **The keyboard's bar shows.** FrameWork's keyboard opens in front of you, low and tilted up, so
+  its bar (pin, handle, Undock) appears under it and you can drag it.
+- **Dock points for the keyboard.** While you carry the keyboard, a dashed outline on your other
+  arm shows where it docks. **Fit → Keyboard** sets that spot (size, place, tilt) whether or not
+  it's docked, and the outline shows on the Bracer while it's unlocked.
+- **Layout on a Bracer.** **Customization → Keyboard → Layout on a Bracer** gives FrameWork's
+  keyboard its own layout while it's docked, or **Same** for your usual one.
+- **The Bracer's handle stays put.** The four-arrow handle no longer turns to face you as you move
+  - it's fixed to its rail, so it looks the same from every side.
+- **Dock points for monitors.** Hold a monitor and dashed outlines show where it can dock on your
+  arms: standing where the module panel opens, or lying along the outside or inside of the
+  forearm. Bring it near one or point at it - it lights up and buzzes - and let go.
+- **Docked monitors hold still while you move them.** Turning the arm a monitor is docked on no
+  longer swings it while you're holding it; it rides the arm again from where you let go.
+- **Undock goes back.** Undocking puts a monitor back where it stood in the room, at its old
+  size; docking it again puts it back at its last place and size on that Visor or arm.
+- **Opacity in VR.** A new button at the left of a monitor's header steps its opacity through
+  100, 80, 60 and 40%.
+- **No more black backs.** Monitors hide when you're behind them, and a new **Viewing Angle**
+  hides one when you're too far off to the side.
+- **Portrait virtual monitors.** A virtual monitor's **Orientation** can be Landscape or Portrait.
+  On Windows, portrait sizes come with this version's virtual display driver.
+- **Visor monitors on the Visor map.** The PC App's Visor map shows monitors docked on the Visor;
+  drag one to place it in your view.
+- Restart SteamVR on the PC once to load the monitor changes.
+
+# FrameWork v1.1.3-beta.9 (beta) · Drag the keyboard and monitors onto a Bracer
+
+- **Dock the keyboard by dragging it.** FrameWork's keyboard has a small bar under it: a pin, a
+  handle and Undock. Grab the handle and carry the keyboard's outline onto a Bracer (or touch that
+  wrist with the carrying hand) to dock it; let go anywhere else and it stays there. The keyboard
+  closes while you carry it and opens again where you put it - SteamVR hides the controllers
+  while its keyboard is open, so the outline stands in for it. **Carry the Keyboard** is gone.
+- **Keep the keyboard open from the keyboard.** The bar's pin keeps it open. It's the same as
+  **Keep Keyboard Open** in the Bracer's Fit settings.
+- **Undock** on the keyboard's bar, or in **Fit → Keyboard**, puts it back in the room.
+- **Dock a monitor on a Bracer by hand.** Hold a monitor by its header, bring that hand to your
+  other wrist (it buzzes when it's close enough) and let go. **Undock**, beside the lock, leaves
+  it in the room. The Monitors page's **Carry** is now **Dock**.
+- **Docked monitors' controls fit them.** They shrink with the monitor, and on a Bracer they sit
+  above it instead of over your hand. Restart SteamVR on the PC once to load this.
+
+# FrameWork v1.1.3-beta.8 (beta) · Carry the keyboard and monitors, one spot for modules
+
+- **Modules open in one place on the Bracer.** Each arm button used to open its module beside
+  that button, so the panel jumped around depending on which one you pressed. Every module now
+  opens in the same spot - wherever you've put the module panel.
+- **The keyboard can ride on your arm.** **Fit → Keyboard → Carry the Keyboard** puts SteamVR's
+  keyboard on that Bracer whenever it opens. Place it with the sliders, or unlock the Bracer and
+  grab the keyboard's outline (SteamVR hides your controllers while its keyboard is open, so the
+  outline stands in for it). Both arms have their own.
+- **Keep Keyboard Open** stops the Bracer's Keyboard button's keyboard from closing when you click
+  away. Press the button again to put it away.
+- **Monitors can come with you.** A monitor's new **Carry** setting puts it on the **Visor** (it
+  follows your head) or the **Left** or **Right Bracer** (it follows that arm). Grab it in VR to
+  move it, or step it **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** from the
+  Monitors page in the headset or the PC App. **Lock placement** holds it there. Restart SteamVR
+  on the PC once to load it.
+- **Monitor opacity.** Each monitor has an **Opacity** slider, from 10% to fully solid.
+
+# FrameWork v1.1.3-beta.7 (beta) · Wi-Fi, airplane mode and Bluetooth work again
+
+- **Wi-Fi, Airplane Mode and Bluetooth work again** on the Command Bar, after the latest Steam
+  update broke them. Steam rebuilt its interface in a way that hid the settings FrameWork reads
+  and changes. FrameWork now finds them a different way, once each time Steam starts. The same
+  fix brings back Devices' Bluetooth list and pairing, Steam's notifications, owned startup
+  movies, and choosing a launched app's tab from the Command Bar.
+- **Hide while Recording is gone.** Hiding the Panel, Bracers or Visor while recording also took
+  them away from you, so you couldn't use them mid-recording, and it didn't work reliably. They
+  now stay up while you record. **Block Passthrough while Recording** still keeps your room out.
+
+# FrameWork v1.1.3-beta.6 (beta) · No more pointer stutter, polish before release
+
+- **The pointer doesn't stutter any more.** While you recorded, copied a recording to the PC or
+  wore the headset, the open page was rebuilt every second or so - in the headset's Panel and in
+  the PC App alike - because the recording's seconds, the copy's progress, where your eyes were
+  and whether a controller was tracked all counted as changes. Whatever the pointer was over got
+  swapped out under it. Pages now stay as drawn: the recording clock, the copy percentage and
+  the Visor's Look line update in place, and the Bracer view alone redraws for tracking.
+- **The VR Preview shows the whole rail.** Its bottom was cut off under the Settings button when
+  the tab rows changed height; the preview now always fits its frame.
+- **Locks fit their buttons.** The lock beside Modules (and Command Bar Items) is drawn to the
+  edges of its button, not past them onto the list below.
+- **The primary monitor's star fills in**, so choosing it shows on the star itself.
+- **Monitors has no Docking section.** You dock the Panel and Command Bar to a monitor in the
+  headset, by dragging them onto it.
+
+# FrameWork v1.1.3-beta.5 (beta) · Bracer preview keeps Top on top, plainer Hide while Recording
+
+- **The PC's Bracer preview marks the rail you're actually looking at.** Turn the model over and the
+  outline used to stay on the rail it was first aimed at, now on the far side, drawn right where
+  the near rail is - so Top looked like it had jumped to the bottom and back. The outline, the
+  highlighted name and **Facing:** now follow whichever rail faces you, the far side's edges are
+  dashed, and **‹ ›** step on from the rail you're facing.
+- **Hide while Recording has no icons.** Panel & Command Bar, Bracers and Visor were borrowing the
+  icons of other buttons, so they're plain switches now.
+
+# FrameWork v1.1.3-beta.4 (beta) · Dashboard cards rebuilt, Cooling installs with FrameWork
+
+- **Dashboard cards have their module's icon** beside the title, and every card's switches sit at
+  the top, right under it, with the label on the left and no On/Off text.
+- **Files on the Dashboard is the Utilities file browser** - both sides, the transfer arrows and
+  everything else, in a full-width card. Switch to Utilities and it's there as usual.
+- **Cooling's card** shows the temperature beside the fan meter and percentage, then the
+  **Cooling Profile** and **Performance Profile** pickers.
+- **Devices lists your devices** (headset, controllers and paired Bluetooth devices) with whether
+  they're connected and their battery, under its Bluetooth switch.
+- **Clipboard text wraps** inside its card, and **Customization** puts **Use FrameWork Keyboard**
+  last, after the theme switches. The **Apps** widget is gone.
+- **Switches don't bounce any more.** Flipping a switch (most noticeably in Capture) could show it
+  on, then off, then on again while the Frame caught up. A switch now stays where you put it until
+  the Frame confirms, and only moves back if the change is refused. Capture's replies also carry
+  the new settings straight away.
+- **Cooling installs with FrameWork.** Give the installer your Frame password (an optional field in
+  the PC App, or a prompt in Konsole) and the Cooling controller is installed with it - no separate
+  script. The password is used once and never stored. Updates that change the controller keep the
+  one you have running, and Cooling tells you to install again with the password to refresh it.
+  Uninstalling FrameWork puts Valve's fan control (and stock clock limits) back first.
+- **Knocks say why they can't hear you.** If the Controls helper gets no controller poses, it now
+  falls back to SteamVR's standing poses, and Controls → Knocks says what's missing (no controllers,
+  no right or left hand, no poses) instead of staying silent.
+
+# FrameWork v1.1.3-beta.3 (beta) · Dashboard quick controls, Cooling profile editing
+
+- **The Dashboard is for doing things now, not just looking.** Widgets carry their module's
+  everyday controls: **Apps** has a button for each Panel app and a menu for each folder, **Capture**
+  has Record/Stop with the time so far and its switches, **Customization** has a theme picker and the
+  FrameWork Keyboard, System-Wide and Match Tint switches, **Controls** switches the aux button,
+  knocks and taps, and **Cooling** has fan and performance profile pickers. **Capture** is a new
+  widget.
+- **Files is a small transfer.** The Files widget lists the newest files in the Frame's Transfer
+  folder: **Get from Frame** (or a double-click) brings them over, and **Send to Frame…** or dropping
+  files on the list sends them. It uses the same checked, resumable transfers as Utilities, and they
+  show in Utilities' queue too.
+- **Cooling shows what's running.** The banner names the profile the fan controller is running
+  ("Quiet cooling is active", or your own profile's name), and the fan curve sits right under it.
+- **Edit a profile with the pencil.** A pencil beside the profile list edits the picked profile's
+  curve and name. The name box only shows while you're editing. Editing a built-in curve makes a
+  copy of it. **+ New Profile** in the list starts a new one.
+- **75% fan is back.** The fan has 69 steps for 31-100%, so one percent is always skipped. Readings
+  now round up, so the gap is at 51% instead of 75%. The Dashboard, Diagnostics and Cooling all show
+  the same number.
+- **Screenshots' Save Folder is last.** On Capture's Screenshots tab, **Save Folder** is now at the
+  bottom in its own group, the same as on the Recording tab.
+
+# FrameWork v1.1.3-beta.2 (beta) · Modules in the PC App, Capture tabs, no room in recordings
+
+- **Block Passthrough means blocked.** With **Block Passthrough while Recording** on, passthrough
+  can't come on at all until you stop: the passthrough button, knocks, taps, the Command Bar and
+  SteamVR's own Room View button are all refused, so nothing flips it on and then off again. The
+  recording also holds its newest frames for a moment, so if the room ever shows, those frames are
+  blacked out before they're written. With the switch off, passthrough works normally while you
+  record.
+- **FrameWork Keyboard types the right thing.** Delete, End, Home, Num Lock and the other editing
+  keys used to type junk like `[3~` (and Delete closed the keyboard). Games and apps only take
+  characters and arrows from a headset keyboard, so the keys that can't be sent there do nothing.
+  In Steam's own text boxes (the library search, chat, the browser) Delete, Home, End, Page Up and
+  Down, Shift and Ctrl selection, and Ctrl+A, Z, Y, C and X really edit. Num Lock now switches the
+  numpad between numbers and arrows.
+- **No more big black box behind the keyboard.** The background is now a panel that fits snugly
+  around the keys. **Background Opacity** at 0% makes it fully clear.
+- **Capture has Recording and Screenshots tabs.** Capture's one switch is now two:
+  **Recording Capture** and **Screenshot Capture**, each with its own tab. With only one on, its tab
+  is open straight away. Turning Recording off also stops a recording that's running.
+- **Hide while Recording.** "Leave Out" is now **Hide while Recording**, and each switch says
+  "Enable to hide this feature while recording."
+- **Recordings folder on the PC.** The PC App now makes the **Recordings** folder in FrameWork's
+  folder (beside Screenshots) and lists it under **Settings → PC App → Folders**.
+- **Look zones are even.** A module's look zone now reaches out the same on every side. Dragging any
+  side on the Visor map sets all four, and zones saved lopsided (the clock's was) are evened out to
+  their widest side.
+- **Modules tab in the PC App.** The PC App's Tweaks tab is now **Modules**: Apps, Cooling,
+  Diagnostics, Devices, Controls, Customization and Capture, each the same page as in the headset
+  and each with its own on/off switch at the top. Set up folders, fan profiles, Controls,
+  Customization and Capture with the Frame away or not streaming; the changes are kept on the PC
+  and sent when it's back. Diagnostics and Devices need the Frame there, since they're live.
+- **Tweaks is gone; its settings moved.** **Send tracking over OSC**, **SteamVR Compatibility** and
+  **Desktop Capture** are in **Settings → General**. VRChat's OSC address is in **Controls →
+  Preferences**, next to the mute action that uses it. A Bracer button that opened Tweaks now opens
+  Settings, and Settings gets the attention mark when the PC Desktop capture is stuck.
+- **Fix:** Capture's Screenshots settings sometimes stayed on "Reading screenshot settings…" until
+  Controls had been opened.
+
+# FrameWork v1.1.3-beta.1 (beta) · Recording card, quick Stop, arrange the Bar
+
+- **Recording card on the Visor.** While you record, a card shows a red dot and how long it's been
+  going (top-left by default). Move it, hide it or change its opacity in **Systems → Visor** like any
+  other card.
+- **Stop stops straight away.** Stop used to take about 15 seconds to land, because the sound never
+  ended by itself. Now the buttons show stopped at once, the file is finished in a second or two,
+  and the sound and picture come out the same length.
+- **Recordings play again.** Recordings made with v1.1.2 wouldn't open ("Invalid data"): the file's
+  header was written before the Frame's encoder had described the video. New recordings are fine,
+  and still playable if they're cut off part way. To fix older ones, run
+  `python3 tools/repair_recording.py FILE.mp4` on the Frame; it writes `FILE_repaired.mp4` beside it
+  and leaves the original alone.
+- **Block Passthrough can't leak the room.** If SteamVR won't turn Room View off (it ignored the
+  request with Steam's library open), the recording gets black frames instead of your room until
+  passthrough is really gone. It checks a few times a second and starts black until it's sure.
+- **FrameWork Keyboard: every key works.** F1–F12, Print Screen, Delete, Home, End, Page Up and
+  Down, the numpad, Alt and Super were greyed out in text boxes. They all send now. The grab handle
+  sits below the keys again, clear of Space, Fn and Hide.
+- **Command Bar Items: Cards and Buttons.** **Systems → Bar** lists **Cards** (Clock and Battery,
+  which sit on top of the bar) and **Buttons** (in the order they sit on the bar), each with its
+  icon. The lock beside **Command Bar Items** lets you drag them into a new order. The bell now sits
+  with the other buttons.
+- **Reorder Panel modules.** **Systems → Panel → Buttons** has a lock beside **Modules** to drag
+  them into order. **Icons and Order** is now just **Icons**.
+- **Capture is in Systems.** In the PC App, Capture moves from its own tab into **Systems**, the same
+  as in the headset.
+- **Desktop Capture lives in Capture.** The PC Desktop capture settings move from Tweaks to Capture
+  (they stay in Tweaks if Capture is off).
+- **Files opens at your FrameWork folder:** `~/Documents/FrameWork` on the Frame and on Linux, and
+  `Documents\FrameWork` on Windows, not a fixed path.
+
 # FrameWork v1.1.2 (stable): FrameWork Keyboard, Capture and recording
 
 The third stable release, cut from `main`. It carries everything in the v1.1.1 betas below, plus
@@ -19,8 +385,7 @@ confirmed on hardware.
 - **Record what you see.** **Record** in Capture, on the Command Bar or on a Bracer button starts
   recording what's in the headset, with the Frame's sound and, if you like, your microphone. It
   records on the Frame's own video encoder (HEVC or H.264, 30 or 60 fps, three quality steps) into
-  the `Recordings` folder, and the button turns into **Stop** while it runs. A recording cut off
-  part way is still playable. Recording stops by itself when the Frame runs low on space.
+  the `Recordings` folder, and the button turns into **Stop** while it runs. Recording stops by itself when the Frame runs low on space.
 - **Block Passthrough while Recording** (on by default) keeps your room out of recordings: Room
   View goes off when recording starts and comes back when it stops.
 - **Leave Out** the Panel and Command Bar, the Bracers or the Visor. They're hidden from you too

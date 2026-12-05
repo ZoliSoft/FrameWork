@@ -1,5 +1,7 @@
 # FrameWork User Guide
 
+For **FrameWork 1.1.4-RC.1**. See the [release notes](RELEASE_NOTES.md) for changes since v1.1.2.
+
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
 The screenshots come from the PC App connected to a real Frame. Personal details like user names and certificate fingerprints have been swapped for placeholders.
@@ -16,7 +18,7 @@ The screenshots come from the PC App connected to a real Frame. Personal details
 **Using FrameWork**
 
 - [Getting around the PC App](#getting-around-the-pc-app)
-- [The Panel and Apps](#the-panel-and-apps) · [Command Bar](#command-bar) · [Bracers](#bracers) · [Visor](#visor)
+- [The Panel and Apps](#the-panel-and-apps) · [Command Bar](#command-bar) · [Bracers](#bracers) · [Keyboard](#keyboard) · [Visor](#visor)
 - [Modules](#modules) · [Settings](#settings) · [Utilities](#utilities) · [Monitors](#monitors)
 
 **Keeping it running**
@@ -101,7 +103,7 @@ FrameWork PC installs to `%LOCALAPPDATA%\Programs\FrameWork PC`. Your settings, 
 4. Choose **Pair** on the PC, then approve the request in the headset.
 5. The PC App shows the Frame's identity. If you want to be sure it's really your Frame, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` in Konsole on the Frame and compare. Choose **Trust This Frame**.
 6. Then one of these:
-   - FrameWork isn't on the Frame yet: choose **Install FrameWork**. Keep the Steam dashboard open on the Frame, tick **Developer Mode is enabled on the Frame**, then **Check readiness** and **Install on Frame**. It takes a minute or two.
+   - FrameWork isn't on the Frame yet: choose **Install FrameWork**. Keep the Steam dashboard open on the Frame, tick **Developer Mode is enabled on the Frame**, then **Check readiness** and **Install on Frame**. It takes a minute or two. If you want Cooling's own fan and performance profiles, type your Frame password in the optional field first - it's used once for the Cooling controller and not kept.
    - FrameWork is there already: choose **Pair With This PC**. If the Frame was paired with another PC, this one replaces it.
 7. Choose **Done**. The badge at the top right of the window should say **Connected**, with the Frame's battery beside it.
 
@@ -121,6 +123,8 @@ The pairing is encrypted: the Frame only accepts requests from this PC's certifi
    bash FrameWork-Frame.run
    ```
 
+The installer asks for your Frame password once for the Cooling controller, which runs as root - press Enter to skip it and keep Valve's fan control.
+
 The first install builds a few native helpers on the Frame, using the compiler and Qt libraries SteamOS already has. If anything is missing, the installer tells you what. It also checks that Steam's debugger is only reachable from the Frame itself - see [Troubleshooting](#troubleshooting) if it isn't. FrameWork then starts by itself with your SteamOS session from now on.
 
 ## Your first few minutes in the headset
@@ -128,7 +132,7 @@ The first install builds a few native helpers on the Frame, using the compiler a
 1. Look for the **FrameWork Portal Button** (the octagon) in Steam's bar and select it. The **navigation rail** opens - a column of module buttons.
 2. Select **Apps** (the grid icon at the top). The Panel slides out beside the rail. Select the same button again, or the **×** in the corner, to fold it back.
 3. In Apps, choose **+** to add your first app or folder.
-4. Select the gear at the bottom of the rail to open **Settings**. Under **Systems** you'll find the Panel, Bar, Bracers, Visor and Monitors - turn on whichever you want to try.
+4. Select the gear at the bottom of the rail to open **Settings**. Under **Systems** you'll find the Panel, Bar, Bracers, Visor, Keyboard and Monitors - turn on whichever you want to try.
 5. Want buttons on your wrist? Turn on a Bracer under **Settings → Systems → Bracers**, then turn your wrist toward you. See [Bracers](#bracers).
 
 Controller trigger selects things, the thumbstick scrolls, and text fields open the keyboard (Steam's, or FrameWork's own once you turn it on in [Customization](#customization)).
@@ -137,15 +141,27 @@ Controller trigger selects things, the thumbstick scrolls, and text fields open 
 
 ![The PC App's Dashboard](images/dashboard.png)
 
-The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Tweaks**, **Settings**, **Updates** and **About**. Systems and Settings show their own sub-tabs on the second row. The badge at the top right shows whether the Frame is connected, and its battery.
+The tabs run along the top: **Dashboard**, **Utilities**, **Systems**, **Modules**, **Settings**, **Updates** and **About**. Systems, Modules and Settings show their own sub-tabs on the second row. The badge at the top right shows whether the Frame is connected, and its battery.
 
 - **Rearranging tabs.** Open the padlock at the right end of the tab row (or right-click a tab), drag the tabs into the order you like, then lock it again. It starts locked so you don't drag tabs by accident.
 - **The VR Preview.** On the Systems tabs, the right side shows what the headset shows, live. It's a real copy of the headset's view - you can click around in it. To give the settings the whole window, click the slim handle halfway down the preview's left edge. Click it again to bring the preview back. The app remembers which way you left it.
 - **The preview's padlock.** Anything you can rearrange - the Panel's modules, a Bracer, the Visor's cards, your display arrangement - has a padlock in the VR Preview's header. Open it to move things, close it when you're done.
+- **Modules.** Every module's page from the headset - Apps, Cooling, Diagnostics, Devices, Controls, Customization and Capture - with its own on/off switch at the top. You can set them up with the Frame away or not streaming: the PC App keeps your changes and sends them when the Frame is back. Diagnostics and Devices are live readings, so they need the Frame there.
 - **Right-click** works on Dashboard cards, the Bracer's button graph, the VR Preview's Bracer buttons, file lists and the tab row, with short menus of what you can do there.
 - **Tooltips.** Hover over a button or setting to see what it does.
 
-**Dashboard.** **Add Widget** adds cards for the things you check most: Connections, Desktop Capture, Apps, Cooling, Diagnostics, Devices, Controls, Customization, Clipboard, Files and Compatibility. Drag a card by the grip at its top, resize it from its lower corner, and right-click it to refresh, collapse or remove it. On the **Connections** card, the **>_** button opens your PC's own terminal already signed in to the Frame over SSH. That's a full shell with your Frame user's rights, so take care with `sudo` there.
+**Dashboard.** **Add Widget** adds cards for the things you use most, and each one lets you do the everyday stuff right there instead of opening the module. Each card's switches sit at the top, right under its title:
+
+- **Capture** - the **Recording Capture**, **Screenshot Capture**, **Block Passthrough while Recording** and **Copy Recordings to PC** switches, then **Record** and **Stop** with the time so far.
+- **Cooling** - the hottest temperature beside the fan's speed, then pickers for the cooling profile and the performance profile.
+- **Customization** - pick the theme, switch **Apply System-Wide** and **Match Tint to Theme**, and **Use FrameWork Keyboard**.
+- **Controls** - switch the aux button, knocks and headset taps on or off, and see the last action.
+- **Devices** - the Bluetooth switch and a separate row for each headset, controller and paired device. Left and right controllers are named by hand, and rows show connection and battery status when available.
+- **Files** - the same file browser as **Utilities**, with both sides and the transfer arrows. While it's on the Dashboard, Utilities shows it again as soon as you switch tabs.
+- **Clipboard** - the Frame's clipboard text, wrapped to the card, with **To Frame** and **From Frame**.
+- **Diagnostics** shows compact readings for battery, CPU and GPU load and temperature, RAM, disks and fan speed. **Connections**, **Desktop Capture** and **Compatibility** show connection and troubleshooting status.
+
+Drag a card by the grip at its top, resize it from its lower corner, and right-click it to refresh, collapse or remove it. Heights snap in 8-pixel steps, and cards keep the space their contents need at the current width. On the **Connections** card, the **>_** button opens your PC's own terminal already signed in to the Frame over SSH. That's a full shell with your Frame user's rights, so take care with `sudo` there.
 
 **When the Frame is away.** The PC App keeps the Frame's last theme and settings, so you can keep setting things up with the headset off or out of range. Changes you make are queued and sent when the Frame reconnects. Live readings, transfers and actions need the connection.
 
@@ -169,11 +185,11 @@ The **Panel** is FrameWork's main window in VR: the navigation rail, the module 
 | Tidy up Steam's bar | **Panel → Behavior → Hide Original Icons** hides Steam bar icons for apps you've already placed on the Panel or in a folder. Turn it off to bring them back. |
 | Bring back an ignored app | **Panel → Behavior → Ignored Apps**, then **Restore** beside it. |
 
-Selecting an app that's already open brings it forward. Apps from Steam's launch menu can still be launched after you close them. A tile for a window that only exists while it's open may be unavailable once it's closed.
+In **Modules → Apps** on the PC, apps outside folders appear under **Quick Access**, below the padlock and **+**. Selecting an app that's already open brings it forward. Apps from Steam's launch menu can still be launched after you close them. A tile for a window that only exists while it's open may be unavailable once it's closed.
 
 Panel settings are under **Settings → Systems → Panel** in the headset, or **Systems → Panel** in the PC App. Like the Bar, Bracers and Visor, they're split into three tabs:
 
-- **Buttons** - which modules appear on the rail, and the icon size.
+- **Buttons** - which modules appear on the rail and in what order (open the lock beside **Modules** and drag them), and the icon size.
 - **Fit** - text size, the gap when docked, and **Reset Panel**.
 - **Behavior** - **Hide Over PC Tabs** (the Panel steps aside on the PC's Desktop, Library and Settings tabs while you stream), **Hide Original Icons** and **Ignored Apps**.
 
@@ -189,11 +205,11 @@ Open **Settings → Systems → Bar** in the headset or **Systems → Bar** in t
 
 The **Command Bar** switch at the top turns it on or off. Under it:
 
-- **Buttons** - which items the Bar shows.
+- **Buttons** - which items the Bar shows, with their icons. **Cards** are the clock and battery that sit on top of the Bar, and **Buttons** are listed in the order they sit on it. Open the lock beside **Command Bar Items** and drag either into a new order.
 - **Fit** - the clock and battery sizes, the gap when it's docked, and whether it spans the Panel or the whole window.
 - **Behavior** - **Hide Migrated System Tools** hides the icons on Steam's own bar that the Command Bar already gives you.
 
-You can detach the Bar and move or resize it on its own. While it's detached, **Return Command Bar** (under **Fit**) puts it back on the Panel.
+You can detach the Bar and move or resize it on its own. While it's detached, **Reset Bar Position** (under **Fit**) puts it back on the Panel.
 
 ## Bracers
 
@@ -204,10 +220,10 @@ You can detach the Bar and move or resize it on its own. While it's detached, **
 **Set one up**
 
 1. Under **Enable Bracers**, turn on the **Left Bracer**, the **Right Bracer**, or both. Select an arm's tile to choose which one you're editing - it's highlighted and says **Editing**.
-2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm** and **Movement Handle**. Once it's where you like it, **Set Default Location** saves it, and **Return to Default Location** brings it back later.
-3. Set up both arms? **Easy Setup → Copy Primary to Secondary** mirrors this arm's fit onto the other. Its buttons and behavior stay as they are.
+2. Open **Fit** to get it sitting right on your arm: **Size and Spacing**, **Body**, **Position on the Arm** and **Movement Handle** (where its keyboard opens is in [Keyboard](#keyboard)). Once it's where you like it, the save icon beside **Default Location** saves it.
+3. Select the star on the Bracer whose fit you want to copy. Under **Fit → Mirror Configuration**, **Copy Primary to Secondary** mirrors its fit onto the other arm.
 4. Open **Buttons** to lay out the buttons (see below).
-5. In the headset, turn your wrist toward you and press the **FrameWork button** to bring the buttons out. A module button opens that module right above your arm, and an action button runs straight away.
+5. In the headset, turn your wrist toward you and press the **FrameWork button** to bring the buttons out. A module button opens its module above your arm, and an action button runs straight away. Every module opens in the same spot - wherever you've put the module panel - no matter which button you pressed.
 
 **Laying out buttons**
 
@@ -232,11 +248,31 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 **Moving it by hand in the headset:** open the lock on **Edit Bracer** and grab the Bracer's handle. On the PC, use the padlock in the VR Preview's header. Above the 3D preview, the arrows turn it to face each rail, and **Reset View** puts it back.
 
+## Keyboard
+
+Open **Customization → Keyboard** in the headset or **Modules → Customization → Keyboard** in the PC App. When Customization is off, its PC module still shows the keyboard controls. An active FrameWork keyboard also keeps its Keyboard entry on the headset rail.
+
+**Use FrameWork Keyboard** is at the top. **Off: Steam Defaults** leaves Steam in charge of the keyboard. Turn it on for:
+
+- **Layout** - **40%**, **60%**, **75%**, **TKL**, **1800** or **100%**.
+- **Size** - how big the keyboard is, from 50% to 200% of Steam's own.
+- **Keep Keyboard Open** keeps a Bracer keyboard available while you click FrameWork controls. Use the keyboard’s hide key or the Bracer button to dismiss it. SteamUI’s **Show/Hide Keyboard** controls Steam’s keyboard.
+
+**Keyboard Appearance** on the same tab sets the key style and colours and lets you theme Steam's keyboard.
+
+**In the headset**
+
+- Steam places the keyboard. Grab the handle underneath to move it. It scales with the keyboard.
+- **Resize it** with the grip just outside its lower-right corner (two diagonal lines, like the Panel's). Point at it and push the thumbstick up to grow it or down to shrink it, or hold the trigger on it and move the laser - out and down to grow it, in and up to shrink it - then let go. The new size is saved in **Size**.
+- The Bracer's **Keyboard** button opens the keyboard, and closes it if it's already open.
+- **No touching while a keyboard is open.** SteamVR hides your controllers from every other app while one of its keyboards is open, so the Bracer can't feel your finger. Use the laser - the Panel, Bracers and monitors still take laser clicks while a keyboard is open.
+- The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
+
 ## Visor
 
 ![The Visor's modules beside a map of your view](images/visor.png)
 
-The **Visor** holds cards that stay in your field of view wherever you look - the clock, battery, controller levels, frame timing, system load, network and more. Open **Settings → Systems → Visor** in the headset or **Systems → Visor** in the PC App, and turn on **Visor**.
+The **Visor** holds cards that stay in your field of view wherever you look - the clock, battery, a recording timer, controller levels, frame timing, system load, network and more. Open **Settings → Systems → Visor** in the headset or **Systems → Visor** in the PC App, and turn on **Visor**.
 
 **Modules** - pick the cards you want. Each one starts folded: select the chevron beside its name to open its options (placement, opacity and when it shows), and it stays open or folded as you left it. Its **Visible** setting is **Always**, **Interacting** (only while you hold the button chord), or **Look**.
 
@@ -246,6 +282,7 @@ The **Visor** holds cards that stay in your field of view wherever you look - th
 - The dashed lines through the middle mark straight ahead, and the faint grid is every 10°.
 - The tags on the edges show how far each edge of the Visor is from the middle of your view, in degrees.
 - Drag the side of a Look card's shaded zone to resize the area that triggers it.
+- Monitors docked on the Visor show as blue boxes. Drag one to move it in your view.
 
 **Fit** - the Visor's distance and its top, bottom and side edges.
 
@@ -270,7 +307,6 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
 | **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
 | **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |
-| **Tweaks** | Desktop capture, OSC and SteamVR fixes. |
 
 ### Customization
 
@@ -278,10 +314,10 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 
 Customization has four tabs:
 
-- **Theme** - select a theme to preview it, then the save button to apply it. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. **Edit Theme** lets you change a theme's colours, grouped by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - **Use FrameWork Keyboard** swaps Steam's keyboard for FrameWork's everywhere in the headset. Pick a **Layout**: **40%**, **60%**, **75%**, **TKL**, **1800** or **100%** - the preview shows it. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both.
+- **Themes** - select a theme to apply and save it immediately. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. Use **+** to add a theme or the **pencil** to edit the selected theme. The editor groups colours by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
+- **Keyboard** - choose the keyboard, its layout, size and appearance here. The preview shows the layout you picked. Shift locks if you tap it twice, Ctrl, Alt and Super stay held for the next key, and on the PC Desktop keys and shortcuts go to your PC as real keys. If a Steam update stops FrameWork's keyboard from loading, you get Steam's keyboard and a note, and FrameWork keeps trying until it's back. **Theme Steam's Keyboard** restyles Steam's keyboard for those times (or on its own, with FrameWork's keyboard off). Key style, roundness, opacity and colours apply to both. The keys sit on a panel that fits around them; set **Background Opacity** to 0% to make it fully clear. Games and apps only take letters, numbers, symbols and the arrows from a headset keyboard, so keys like Delete, Home and End do nothing there - in Steam's own text boxes they edit as you'd expect, along with Shift and Ctrl selection and Ctrl+A, Z, Y, C and X. Num Lock switches the numpad between numbers and arrows.
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
-- **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then preview and select them here.
+- **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then open Startup to refresh the lists. Use the buttons beneath each picker to preview or save your choice.
 
 While the Frame is away, the PC App keeps your theme changes and sends them when it reconnects.
 
@@ -291,27 +327,23 @@ While the Frame is away, the PC App keeps your theme changes and sends them when
 
 Controls turns the Frame's extra inputs into shortcuts.
 
-- **Aux button** - turn on **Use the aux button**, then pick what one to five presses and a hold do: mute the mic, take a screenshot, show SteamVR's performance graph, passthrough while held, and more. **Timing** sets how long a hold is and the gap between presses. With it off, the aux button does what SteamVR normally does.
-- **Knocks & taps** - knock on a controller or tap the headset to trigger an action. **Calibrate** your knocks before relying on them, and add games to **Games without knocks** if a game's own motions set them off.
-- **Preferences** - feedback (a buzz or a sound), the **Brightness Steps** a brightness action cycles through, your own **Commands**, and **Motion recording** for when a knock isn't being picked up the way you'd like.
+- **Aux button** - turn on **Use the aux button**, then pick what one to five presses and a hold do: mute the mic, take a screenshot, show SteamVR's performance graph, passthrough while held, and more. **Timing** sets how long a hold is and the gap between presses. **Off: Steam Defaults** leaves the aux button to SteamVR. When the aux button is acting as SteamVR's head pointer, Controls shows this under its title.
+- **Knocks** - knock on a controller or tap the headset to trigger an action. **Calibrate** your knocks before relying on them, and add games to **Games without knocks** if a game's own motions set them off.
+- **Preferences** - feedback (a buzz or a sound), the **Brightness Steps** a brightness action cycles through, your own **Commands**, **VRChat OSC** (where VRChat's mute action is sent - **Auto** uses the paired PC; turn on OSC in VRChat too), and **Motion recording** for when a knock isn't being picked up the way you'd like.
 
 Test one binding at a time while you set things up. If you used other aux or knock apps before FrameWork, Controls offers to **Take over** - it copies their settings across, stops them and keeps them from starting. Nothing is deleted.
 
 ### Cooling
 
-Pick a fan profile: **Stock** (Valve's own fan control), **Quiet**, **Balanced**, **Performance** or **Full**, or make your own curve with **New Profile**. There are also performance profiles that limit CPU and GPU clocks - **Responsive**, **Balanced Battery** and **Battery Saver** - if you'd rather trade a little headroom for battery life.
+The top of the page says which cooling is running right now - **Stock** or the name of the profile - with that profile's fan curve right under it, then the live fan and temperature readings. On the PC, turning Cooling off shows **Steam Defaults Active** under its title.
 
-Everything other than **Stock** needs the optional **Cooling controller**, which runs as root, so it's installed separately with sudo. On the Frame:
+Pick a fan profile from the list: **Stock** (Valve's own fan control), **Quiet**, **Balanced**, **Performance** or **Full**, or one of your own. The pencil beside the list edits the profile you've picked: drag the points on the curve, rename it, then **Save** (or **Cancel**). Editing a built-in curve makes your own copy of it, and **+ New Profile** in the list starts a fresh one. The trash button deletes a profile you made. There are also performance profiles that limit CPU and GPU clocks - **Responsive**, **Balanced Battery** and **Battery Saver** - if you'd rather trade a little headroom for battery life.
 
-```sh
-sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh
-```
+The fan has 69 speed steps for 31-100%, so one whole percent can't be hit exactly. FrameWork rounds so that it's 51% that never shows up, rather than 75%.
 
-If you ever see a fan conflict, switch back to **Stock** first. Before uninstalling FrameWork, choose **Stock** and put Valve's fan service back:
+Everything other than **Stock** runs through the **Cooling controller**, which needs root, so it installs with FrameWork when you give the installer your Frame password. Updates that change it leave the one you have running, and Cooling says so - install FrameWork again with your password to bring it up to date. Uninstalling FrameWork puts Valve's fan control back.
 
-```sh
-sudo bash ~/.local/share/framework/current/tools/install-cooling-root.sh --restore-stock
-```
+If you ever see a fan conflict, switch back to **Stock** first.
 
 ### Diagnostics
 
@@ -319,45 +351,39 @@ Live readings from SteamVR and the Frame: CPU and GPU load and temperature, memo
 
 ### Devices
 
-Shows your controllers, trackers and other devices and whether they're connected. Under **Bluetooth Devices**, **Search for devices** to pair something new, and connect, disconnect or forget the ones you have.
+Shows your controllers, trackers and other devices and whether they're connected. Use the switch at the right of the **Bluetooth** card to turn Bluetooth on or off. **Search for devices** starts pairing, and the **Bluetooth Devices** list lets you connect, disconnect or forget paired devices.
 
 ### Capture
 
-Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved.
+Capture records what you see in the headset - the same view you get, games and overlays included - on the Frame's own video encoder, so your PC isn't involved. It has two switches at the top, **Recording Capture** and **Screenshot Capture**, and a tab for each one that's on. With only one on, its tab is open straight away.
 
 - **Recording** - **Record** starts and **Stop** ends it. You can also put **Record** on the Command Bar (**Systems → Bar → Buttons**), on a Bracer button, or on a Controls binding. Pick the **Frame Rate** (30 or 60), **Quality** and **Format** (HEVC is smaller, H.264 plays almost anywhere), and whether to **Record Sound** and **Record Microphone**. **Copy to PC** sends each finished recording to your PC's `Recordings` folder, and picks up where it left off if the connection drops.
-- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record, so your room stays out of it, and back on afterwards.
-- **Leave Out** - leave the **Panel & Command Bar**, **Bracers** or **Visor** out of a recording. They're hidden from you too while you record. The FrameWork button still opens the Panel if you need it.
+- **Privacy** - **Block Passthrough while Recording** (on by default) turns Room View off while you record and keeps it off until you stop: the passthrough button, knocks, taps and SteamVR's own Room View button can't turn it on. If the room ever shows, those frames are blacked out before they're saved. Turn the switch off if you want passthrough while you record.
+- **Recording card** - while you record, the Visor shows a red dot and the time so far. Move or hide it in **Systems → Visor**.
 - **Save Folder** - where recordings go on the Frame. Blank means the `Recordings` folder in FrameWork's root. Recording stops by itself if the Frame runs low on space, and a recording that gets cut off still plays.
-- **Screenshots** - where the screenshot action saves on the Frame, and whether to add them to Steam's library or copy them to the PC.
+- **Screenshots** (its own tab) - whether to add screenshots to Steam's library or copy them to the PC, and at the bottom the **Save Folder** where the screenshot action saves them on the Frame.
 
-### Tweaks
-
-![The PC App's Tweaks tab](images/tweaks.png)
-
-- **Desktop Capture** (PC App) - **Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture. The Dashboard's Desktop Capture card has the same switch, plus **Auto-Restart When Stuck** and **Restart Steam and SteamVR**.
-- **SteamVR Compatibility** - **Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears. It fully applies after SteamVR restarts.
-- **OSC** - where VRChat's mute action is sent (**Auto** uses the paired PC - turn on OSC in VRChat too), and whether to share tracking and face tracking with OSC apps on the PC.
+Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/framework/current/tools/repair_recording.py FILE.mp4` on the Frame - it writes `FILE_repaired.mp4` beside it and leaves the original alone.
 
 ## Settings
 
 **In the headset**, Settings has four tabs:
 
-- **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
-- **Systems** - the Panel, Bar, Bracers, Visor and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
+- **General** - **Interface Sounds**; **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **OSC** (sharing tracking and face tracking with OSC apps on the PC); **SteamVR Compatibility** (**Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears - it fully applies after SteamVR restarts); **Desktop Capture** (**Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture, plus a fix when it's stuck); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
+- **Systems** - the Panel, Bar, Bracers, Visor, Keyboard and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
 - **Updates** - see [Updates](#updates).
 - **About** - the installed version, **Exit FrameWork**, the license, third-party notices and where to find the source.
 
 **In the PC App**, the Systems tab has the same five systems, and Settings has two tabs:
 
-- **General** - the same Interface, Streaming and Eye Tracking settings as the headset's General tab.
+- **General** - the same settings as the headset's General tab.
 - **PC App** - everything about this PC (below).
 
 ![Settings → PC App](images/pc-settings.png)
 
 - **Frame Connection** - the Frame's SSH address, **Connect…** to run the connection wizard again, and **Pair Again**.
 - **This App** - **Start on Login**, **Start Minimized** and **Keep Running in the Tray**.
-- **Folders** - the root folder on this PC and on the Frame. Transfer, Logs, Boot Videos, Splash Images, Screenshots and Recordings are kept inside them. **Apply Folders** saves changes.
+- **Folders** - the root folder on this PC and on the Frame. Transfer, Logs, Boot Videos, Splash Images, Screenshots and Recordings are kept inside them. The save icon saves changes.
 - **Backup** - **Back Up Configuration** and **Restore Backup…**. See [Backups and where things live](#backups-and-where-things-live).
 - **Compatibility** - **Check Conflicts** looks for other tools that clash with FrameWork.
 
@@ -369,7 +395,7 @@ Capture records what you see in the headset - the same view you get, games and o
 
 - **Clipboard** - **Send to Frame** and **Get from Frame** copy text between the PC's clipboard and the Frame's.
 - **Logs** - **Pull Logs** collects the PC and Frame logs into one ZIP in your Logs folder, and **Open Folder** shows it. Have a look through it before you share it with anyone.
-- **Files** - This PC on the left, the Frame on the right. Each side opens on its Transfer folder.
+- **Files** - This PC on the left, the Frame on the right. Each side opens on its FrameWork folder.
   - Select files and use the arrows in the middle to copy them across. **Cancel** keeps the partial transfer, and **Resume** picks it up again. Every file is checked with SHA-256 before it replaces anything.
   - If a file with the same name is already there, choose **Replace**, **Keep Both** or **Skip**.
   - Type any folder into the path bar and press **Go** (or Enter), use the up arrow for the folder above, or the house to go back to that side's FrameWork folder. Double-click a folder to open it.
@@ -401,15 +427,32 @@ Where the other Systems tabs show the VR Preview, Monitors shows your PC's displ
 Every monitor gets one line: its resolution (and refresh rate, for a real display) and the frame rate it's sent at in VR.
 
 - The **star** marks the primary monitor, which gets first share of the capture budget. Select another monitor's star to make it primary.
+- **Frame rates:** the primary runs at its own frame rate (up to your display's refresh, 144 at most). Every other monitor runs at up to the **Secondary Limit** - 15, 30, 60, 90 or 120 - and they share what's left of the capture budget evenly. A new Monitors helper loads when SteamVR next starts; until then the 90 and 120 limits stay hidden.
 - The **trash can** removes a monitor (press it twice to confirm).
-- Select a line to set everything else about that monitor under the list: whether it shows, resolution, frame rate, size, curve, tilt and linking.
+- Select a line to set everything else about that monitor under the list: whether it shows, orientation (virtual monitors), resolution, frame rate, size, curve, tilt, opacity, viewing angle, where it's docked, and linking.
 - **Add Virtual Monitor** makes another one. **Choose Monitors…** (**Restore Removed Monitors** on Windows) picks your PC's displays again.
 
 With SteamVR closed, the list also shows your PC's own displays, virtual monitors that will be made when SteamVR starts, and displays you've removed (with **Restore**). Changes apply when SteamVR next starts - a virtual monitor's resolution is kept for when it's made, and a real display's changes straight away. Linking needs the monitors in view, but you can still unlink. All of this works from the PC App with the Frame away or not streaming.
 
 **In VR**
 
-Use each monitor's handles and header controls to move, lock, hide, link or curve it. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
+Use each monitor's handles and header controls to move, lock, hide, link or curve it. A locked monitor shows only its lock. **Lock Position** on the Monitors page puts that lock in the button row or just inside one of the monitor's corners (linked monitors share one). Monitors go down to 15 cm wide. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
+
+**Docking a monitor**
+
+A monitor normally stays where you put it in the room. Docked, it comes with you:
+
+- **On a Bracer:** grab the monitor by its header. Dashed outlines show where it can dock on your arms: standing where the Bracer's module panel opens, or lying along the back of your wrist or the inside of your forearm. Bring it near one (or point the laser that's holding it at one) - it lights up and buzzes - and let go. It moves with that arm from then on.
+- **On the Visor:** choose **Dock → Visor** on the Monitors page. It moves with your head. On the PC, the Visor's map (**Systems → Visor**) shows Visor-docked monitors too: open the padlock and drag one to place it - it keeps its distance and turns to face you.
+
+A docked monitor's controls shrink to fit it, and on a Bracer they sit above it, clear of your hand. Move it with its header as usual - while you hold it, it stays put in the room, so turning the arm it's on doesn't swing it around, and it rides the arm again from where you let go. The **Across**, **Up**, **Distance**, **Turn**, **Tilt** and **Roll** steps place it too. The lock works the same, and **Undock** (the arrow beside the lock, or **Dock → None**) puts it back where it stood in the room, at the size it was. Dock it again and it goes back to its last place and size on that Visor or arm. A linked monitor has to be unlinked first.
+
+**Seeing through and around monitors**
+
+- **Opacity** lets you see through any monitor. The half-filled circle at the left of a monitor's header steps it through 100, 80, 60 and 40% in VR.
+- **Viewing Angle** hides a monitor when you look at it from too far to the side. Every monitor hides from behind, so you never see its back.
+- The eye in the header hides a monitor (or its linked group) until you show it again from the Monitors page.
+- A virtual monitor can stand on end: **Orientation → Portrait**. On Windows, portrait sizes need the virtual display driver from this version's installer.
 
 **On Linux**, virtual displays and controller input depend on your compositor, desktop portal and input setup. I test on KDE Plasma. **Choose Monitors…** opens the sharing dialog the next time SteamVR starts.
 
@@ -422,11 +465,13 @@ Use each monitor's handles and header controls to move, lock, hide, link or curv
 **In the PC App**, open **Updates**:
 
 - **Check for Updates** checks the Frame and this PC separately. **Status** then says **Fully up to date**, or what's available, and **What's New** shows the changes.
-- **Update Channel** - **Stable** gets finished releases. **Beta** gets beta releases as well, which come first but may be rough around the edges. The Frame and the PC both follow it.
+- **Update Channel** - **Stable** gets finished releases. **Beta** also offers betas and release candidates. Both the Frame and the PC follow this setting.
 - **Versions** shows what the Frame and this PC are running. **Reinstall** puts FrameWork on the Frame again with your settings kept - handy for repairing it. Tick **Clean install** to rebuild everything from scratch and remove older versions. **Exit on Frame** stops FrameWork on the Frame.
 - A PC update installs beside the running version, which keeps working until you choose **Restart FrameWork**. If an update fails partway, you keep the version you had.
 
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
+
+To try 1.1.4-RC.1 from an earlier build, download its installer from GitHub Releases. Earlier updaters cannot discover the new RC suffix.
 
 If the Frame can't download an update itself, update from the PC App, or download the installer from the releases page and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
 
@@ -438,7 +483,7 @@ If the Frame can't download an update itself, update from the PC App, or downloa
 | --- | --- |
 | Your Frame setup: layout, modules, theme | `~/.config/framework/` on the Frame. If the file is ever damaged, FrameWork falls back to the last good copy. |
 | PC App settings and pairing | `~/.config/framework-pc/` on Linux, `%LOCALAPPDATA%\framework-pc` on Windows. |
-| Your files | `~/Documents/FrameWork` on each device (`Documents\FrameWork` on Windows), with `Transfer`, `Logs`, `Backups`, `Boot_Videos`, `Splash_Images`, `Screenshots` and `Recordings` inside. Change the roots under **Settings → PC App → Folders**. |
+| Your files | `~/Documents/FrameWork` on each device. The PC App also uses this shortcut for your home folder on Windows, such as `C:\Users\User\Documents\FrameWork`. The root contains `Transfer`, `Logs`, `Backups`, `Boot_Videos`, `Splash_Images`, `Screenshots` and `Recordings`. Change the roots under **Settings → PC App → Folders**. |
 
 Keep your pairing files and backups private - they hold what lets your PC talk to your Frame.
 
@@ -477,9 +522,8 @@ If you're reporting a problem, the ZIP from **Pull Logs** is the most useful thi
 
 **From the Frame**
 
-1. If you installed the Cooling controller, choose **Stock** in Cooling and restore Valve's fan service first (see [Cooling](#cooling)).
-2. Download `uninstall.sh` and `SHA256SUMS` from the same release, and check it with `sha256sum --ignore-missing -c SHA256SUMS`.
-3. Run `bash uninstall.sh` as `steamos`.
+1. Download `uninstall.sh` and `SHA256SUMS` from the same release, and check it with `sha256sum --ignore-missing -c SHA256SUMS`.
+2. Run `bash uninstall.sh` as `steamos` in Konsole. If the Cooling controller is installed, it asks for your Frame password and puts Valve's fan control back first.
 
 This removes FrameWork's service and files, and keeps your layout and pairing in case you come back.
 

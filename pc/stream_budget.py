@@ -80,4 +80,4 @@ def describe(capacity, links, sampled_at, now=None):
             'mode': 'multi-link' if len(active) > 1 else 'single-link' if active else 'unavailable',
             'sampled_at': sampled_at if fresh else 0,
             'note': '20% headroom below Steam’s measured transport capacity; link rates are not added.' if measured else
-                    'No fresh measured transport capacity. A live stream uses Steam automatic bandwidth and secondary monitors are capped at 15 FPS until measurement is available.'}
+                    'No fresh measured transport capacity. A live stream uses Steam automatic bandwidth; monitors keep their own frame-rate limits.'}

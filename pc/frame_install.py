@@ -10,6 +10,7 @@ enough). It is for testing while the repository is private; the GUI does not men
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from release_files import (CHANNELS, MAX_NOTES, PC_APPIMAGE, PC_WINDOWS_SETUP, T
                            version_tuple)
 
 GITHUB_REPO = 'https://github.com/ZoliSoft/FrameWork.git'
-SOURCE_VERSION = '1.1.2'
+SOURCE_VERSION = '1.1.4-RC.1'
 
 # ~/.config/framework-pc/github-token (Windows: %LOCALAPPDATA%\framework-pc\github-token): kept with the
 # app's settings, so an update (which replaces the app's own folder) leaves it.
@@ -199,16 +200,26 @@ echo 'Reinstall check passed.'
 '''
 
 
-def installation_script(archive, clean=False):
+def installation_script(archive, clean=False, password=''):
     """`clean`: the native helpers are built afresh (never reused) and, once the new release runs,
-    the older ones on the Frame are removed. Settings are kept either way."""
+    the older ones on the Frame are removed. Settings are kept either way. `password`: the Frame's,
+    for the Cooling controller's sudo; it travels inside this script (ssh's stdin), never in a
+    command line, and install.sh reads it as its first line of stdin."""
     if not re.fullmatch(r'/home/steamos/Downloads/framework-oneclick-[0-9a-f]{32}\.tar\.gz', archive):
         raise ValueError('Invalid archive path')
+    if any(character in password for character in '\r\n\0'):
+        raise ValueError('The Frame password cannot contain line breaks')
+    command = f'{"FRAMEWORK_CLEAN_INSTALL=1 " if clean else ""}bash "$stage/install.sh"'
+    if password:
+        end = 'FRAMEWORK_PASSWORD_' + secrets.token_hex(8)
+        command = f"FRAMEWORK_SUDO_STDIN=1 {command} <<'{end}'\n{password}\n{end}"
+    else:
+        command += ' </dev/null'
     return f'''set -euo pipefail
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"; rm -f -- "{archive}"' EXIT
 tar -xzf {archive} -C "$stage"
-{'FRAMEWORK_CLEAN_INSTALL=1 ' if clean else ''}bash "$stage/install.sh"
+{command}
 '''
 
 

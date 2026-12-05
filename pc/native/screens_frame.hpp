@@ -25,13 +25,23 @@ inline bool copyFrame(const uint8_t *data, uint32_t allocation, uint32_t offset,
     error = "invalid SHM chunk bounds or stride"; return false;
   }
   bgra.resize(size_t(row) * height);
+  // One pass per row on whole pixels (little-endian: B, G, R, A from the low byte), which the
+  // compiler vectorizes: opaque alpha, and red and blue swapped for RGB sources.
   for (uint32_t y = 0; y < height; ++y) {
     const uint8_t *src = data + offset + size_t(y) * stride;
     uint8_t *dst = bgra.data() + size_t(y) * row;
-    std::memcpy(dst, src, size_t(row));
-    for (uint32_t x = 0; x < width; ++x) {
-      if (redFirst) { dst[4*x] = src[4*x+2]; dst[4*x+2] = src[4*x]; }
-      dst[4*x+3] = 255;
+    if (redFirst) {
+      for (uint32_t x = 0; x < width; ++x) {
+        uint32_t p; std::memcpy(&p, src + 4 * size_t(x), 4);
+        p = (p & 0x0000ff00u) | ((p & 0xffu) << 16) | ((p >> 16) & 0xffu) | 0xff000000u;
+        std::memcpy(dst + 4 * size_t(x), &p, 4);
+      }
+    } else {
+      for (uint32_t x = 0; x < width; ++x) {
+        uint32_t p; std::memcpy(&p, src + 4 * size_t(x), 4);
+        p |= 0xff000000u;
+        std::memcpy(dst + 4 * size_t(x), &p, 4);
+      }
     }
   }
   return true;

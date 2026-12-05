@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Moves every copy of the release version to a new one: tools/bump_version.py 1.0.29
-(a stable release, tagged on `main`) or 1.0.30-beta.1 (a beta release, tagged on `dev`).
+(stable), 1.0.30-beta.1 (beta), or 1.0.30-RC.1 (release candidate).
 
 The version is written in several places because the Frame service, its installer, the module
 manifests and the PC companion (installed without the `framework` package) each carry their own.
@@ -13,17 +13,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = sorted((ROOT / 'modules').glob('*/manifest.json'))
+VERSION = r'\d+\.\d+\.\d+(?:-(?:beta|test|(?i:rc))\.\d+)?'
+
 # (file, pattern with one group around the version). Each must match exactly once.
 PLACES = [
-    ('framework/__init__.py', r"^__version__ = '(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)'$"),
-    ('install.sh', r"^VERSION='v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)'$"),
-    ('pc/frame_install.py', r"^SOURCE_VERSION = '(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)'$"),
-    ('pc/framework_pc.py', r"^VERSION = '(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)'$"),
-    ('release.json', r'"tag": "v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
-    ('release.json', r'"frame_version": "(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
-    ('release.json', r'"pc_version": "(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"'),
-    ('docs/README.md', r'^\*\*(?:This|Current) branch\*\* · v(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)$'),
-    *[(path.relative_to(ROOT).as_posix(), r'"version": ?"(\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?)"') for path in MODULES],
+    ('framework/__init__.py', rf"^__version__ = '({VERSION})'$"),
+    ('install.sh', rf"^VERSION='v({VERSION})'$"),
+    ('pc/frame_install.py', rf"^SOURCE_VERSION = '({VERSION})'$"),
+    ('pc/framework_pc.py', rf"^VERSION = '({VERSION})'$"),
+    ('release.json', rf'"tag": "v({VERSION})"'),
+    ('release.json', rf'"frame_version": "({VERSION})"'),
+    ('release.json', rf'"pc_version": "({VERSION})"'),
+    ('docs/README.md', rf'^\*\*(?:This|Current) branch\*\* · v({VERSION})$'),
+    *[(path.relative_to(ROOT).as_posix(), rf'"version": ?"({VERSION})"') for path in MODULES],
 ]
 
 
@@ -41,8 +43,8 @@ def versions():
 def bump(new):
     # -test.N was the Beta channel's first name; v1.0.30-test.1 is the bridge that v1.0.29 installs
     # on its Test channel can see. Every later beta is -beta.N.
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-(?:beta|test)\.\d+)?', new):
-        raise ValueError('Give the version as X.Y.Z, or X.Y.Z-beta.N for a beta release')
+    if not re.fullmatch(VERSION, new):
+        raise ValueError('Give the version as X.Y.Z, X.Y.Z-beta.N or X.Y.Z-RC.N')
     versions()  # every place is where it should be before anything changes
     for path, pattern in PLACES:
         file = ROOT / path

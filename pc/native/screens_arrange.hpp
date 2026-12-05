@@ -1,4 +1,5 @@
 #pragma once
+#include "../../native/monitor_controls.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -129,7 +130,7 @@ class ArrangeDrag {
 
 inline bool resize(Layout &layout, float delta) {
   if (!std::isfinite(delta)) return false;
-  const float width = std::clamp(layout.width * std::exp(std::clamp(delta, -10.0f, 10.0f)*0.10f), 0.3f, 8.0f);
+  const float width = std::clamp(layout.width * std::exp(std::clamp(delta, -10.0f, 10.0f)*0.10f), monitor_controls::minWidth, 8.0f);
   if (std::abs(width-layout.width) < 0.0001f) return false;
   layout.width = width; return true;
 }
@@ -154,7 +155,7 @@ class SizeSnap {
       held=0;
     }
     float nearest=0,distance=100;
-    for(float target:choices)if(std::isfinite(target) && target>=0.3f && target<=8 &&
+    for(float target:choices)if(std::isfinite(target) && target>=monitor_controls::minWidth && target<=8 &&
         std::abs(raw-target)<std::max(0.018f,target*0.02f) && std::abs(raw-target)<distance) {
       nearest=target;distance=std::abs(raw-target);
     }
@@ -185,7 +186,7 @@ class ResizeDrag {
     if(!held || !valid(controller) || now<since || now-since>30000){held=false;return false;}
     const auto at=apply(controller,local);const Point d{at.x-anchor.x,at.y-anchor.y,at.z-anchor.z};
     const float dx=d.x*right.x+d.y*right.y+d.z*right.z,dy=-(d.x*up.x+d.y*up.y+d.z*up.z);
-    const float width=snap.apply(std::clamp((factor*dx+aspect*dy)/(factor*factor+aspect*aspect),0.3f,8.0f));
+    const float width=snap.apply(std::clamp((factor*dx+aspect*dy)/(factor*factor+aspect*aspect),monitor_controls::minWidth,8.0f));
     layout.width=width;
     layout.x=std::clamp(anchor.x+right.x*width*factor/2-up.x*width*aspect/2-forward.x*width*depth,-10.0f,10.0f);
     layout.y=std::clamp(anchor.y+right.y*width*factor/2-up.y*width*aspect/2-forward.y*width*depth,0.0f,5.0f);

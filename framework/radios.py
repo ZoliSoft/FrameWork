@@ -3,35 +3,16 @@
 Steam on the Frame owns both radios: its network store knows whether Wi-Fi is on, its
 system store whether airplane mode is on, and SteamClient sets them exactly as the Quick
 Access toggles do. FrameWork finds those stores by what their code does, not by
-build-specific module ids, through the SharedJSContext page like Devices does.
+build-specific names (see steam_modules), through the SharedJSContext page like Devices does.
 """
 import json
+from functools import partial
 
-LOCATE = r"""
-  const radios = window.__fwRadios || (() => {
-    let req = null;
-    try { window.webpackChunksteamui.push([[Symbol('framework')], {}, r => { req = r; }]); } catch (e) {}
-    if (!req || !req.m) return null;
-    const found = {};
-    for (const id of Object.keys(req.m)) {
-      let src;
-      try { src = Function.prototype.toString.call(req.m[id]); } catch (e) { continue; }
-      const network = src.includes('SteamClient.System.Network.SetWifiEnabled(');
-      const system = src.includes('get AirplaneModeEnabled()');
-      if (!network && !system) continue;
-      let exports;
-      try { exports = req(id); } catch (e) { continue; }
-      for (const value of Object.values(exports || {})) {
-        try {
-          const store = value && typeof value.Get === 'function' ? value.Get() : null;
-          if (!store) continue;
-          if (network && typeof store.SetWifiEnabled === 'function' && 'm_bWifiEnabled' in store) found.network = store;
-          if (system && store.AirplaneModeEnabled && typeof store.SetAirplaneMode === 'function') found.system = store;
-        } catch (e) {}
-      }
-    }
-    return found.network || found.system ? (window.__fwRadios = found) : null;
-  })();
+from . import steam_modules
+
+STEAM = ('network', 'system')
+LOCATE = steam_modules.guard(*STEAM) + """
+  const radios = fwSteam.network || fwSteam.system ? {network: fwSteam.network, system: fwSteam.system} : null;
 """
 
 STATE = """(() => {
@@ -39,7 +20,8 @@ STATE = """(() => {
   if (!radios) return JSON.stringify({});
   const out = {};
   if (radios.network) out.wifi = !!radios.network.m_bWifiEnabled;
-  if (radios.system) out.airplane = !!radios.system.AirplaneModeEnabled.Value;
+  if (radios.system) out.airplane = !!(radios.system.AirplaneModeEnabled ? radios.system.AirplaneModeEnabled.Value
+    : radios.system.m_bAirplaneMode);
   return JSON.stringify(out);
 })()""" % LOCATE
 
@@ -59,7 +41,8 @@ SET = """(() => {
 
 class Radios:
     def __init__(self, evaluate):
-        self._evaluate = evaluate  # async (expression) -> value, in Steam's SharedJSContext
+        # async (expression) -> value, in Steam's SharedJSContext; Steam's stores located first.
+        self._evaluate = partial(steam_modules.run, evaluate, names=STEAM)
 
     async def state(self):
         """{'wifi': bool, 'airplane': bool}, each only when Steam reports it."""

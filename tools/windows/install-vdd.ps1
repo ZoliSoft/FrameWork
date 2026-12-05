@@ -19,7 +19,7 @@ param([Parameter(Mandatory)][string]$Driver, [Parameter(Mandatory)][string]$NefC
 $ErrorActionPreference = 'Stop'
 $marker = 'HKLM:\SOFTWARE\FrameWork PC\VirtualMonitors'
 $settings = 'C:\VirtualDisplayDriver'
-$modes = @(@(1280, 720), @(1600, 900), @(1920, 1080), @(2560, 1440), @(3440, 1440), @(3840, 2160))
+$modes = @(@(1280, 720), @(1600, 900), @(1920, 1080), @(2560, 1440), @(3440, 1440), @(3840, 2160), @(720, 1280), @(900, 1600), @(1080, 1920), @(1440, 2560), @(1440, 3440), @(2160, 3840))
 $rates = @(60, 90, 120)
 $work = Join-Path $env:TEMP ('framework-vdd-' + [guid]::NewGuid())
 $store = $null

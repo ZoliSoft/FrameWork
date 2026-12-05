@@ -1,9 +1,9 @@
   async function refreshControls() {
-    if (controlsLoading || !visible || !['controls','tweaks'].includes(page)) return;
+    if (controlsLoading || !visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsLoading = true;
     const reply = await call('controls_status');
     controlsLoading = false;
-    if (!visible || !['controls','tweaks'].includes(page)) return;
+    if (!visible || (!['controls','capture'].includes(page) && !keyboardShown())) return;
     controlsStatus = reply.ok ? reply.value : {error:reply.error || 'Controls unavailable'};
     if (replyChanged('controls', controlsStatus)) renderSoon();
   }
@@ -37,10 +37,15 @@
       if (result) { controlsNotice = `${name}: ${result.result}`; render(); }
     }));
   }
+  function controlsHeadPointerHint() {
+    return controlsStatus?.status?.aux?.head_pointer
+      ? "No controllers: the aux button is SteamVR's head pointer for now." : '';
+  }
   function renderControls() {
     const status = controlsStatus;
-    if (!status) { block(node('p', 'Reading Controls…', 'fw-muted')); return; }
-    if (status.error) { block(node('p', status.error, 'fw-error')); return; }
+    if (!status?.settings) {
+      block(node('p', status?.error || 'Reading Controls…', status?.error ? 'fw-error' : 'fw-muted')); return;
+    }
     const conf = status.settings, live = status.status || {}, replaced = status.replaced || {};
     const auxApp = replaced.aux_shortcuts || {}, knockApp = replaced.knockthru || {};
     const others = [auxApp.running || auxApp.enabled ? 'Frame Aux Shortcuts' : '',
@@ -53,8 +58,11 @@
     else if (auxLive.conflict) statusBanner('warn', 'Frame Aux Shortcuts has the aux button',
       'Controls leaves the button alone while that app runs.');
     else if (auxLive.available === false && conf.aux.enabled) statusBanner('warn', 'The aux button is unavailable', auxLive.problem || '');
-    else statusBanner('good', 'Controls is on', auxLive.head_pointer ? "No controllers: the aux button is SteamVR's head pointer for now." :
-      live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '');
+    else {
+      const detail = live.scene_blocked ? `Knocks and taps are ignored in ${live.scene.name || 'this game'}.` : '';
+      if (!desktopControls) statusBanner('good', 'Controls is on', detail);
+      else if (detail) block(node('p', detail, 'fw-muted'));
+    }
     if (controlsNotice) content.appendChild(node('p', controlsNotice, 'fw-muted'));
     if (others.length) group('Replace the other apps', () => {
       setting(`${others.join(' and ')} ${others.length > 1 ? 'are' : 'is'} still running`, null,
@@ -69,11 +77,11 @@
           (result.done.join('. ') || 'Nothing needed stopping.'); render(); }
       }, armed ? 'fw-danger' : ''));
     });
-    const tab = subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks & taps'], ['more', 'Preferences']]);
+    const tab = controlsTabs();
     if (tab === 'aux') {
       group('Aux button', () => {
         switchSetting('Use the aux button', conf.aux.enabled, on => controlsChange(['aux', 'enabled'], on),
-          {hint:'Off: it does what SteamVR does with it.'});
+          {hint:'Off: Steam Defaults'});
         if (conf.aux.enabled) for (const [slot, label] of CONTROL_SLOTS.aux) controlsActionPicker(conf, live, 'aux', slot, label);
       });
       if (conf.aux.enabled) group('Timing', () => {
@@ -102,12 +110,20 @@
       }
     });
   }
+  function controlsTabs() {
+    return subnav('controls', 'Controls sections', [['aux', 'Aux button'], ['knocks', 'Knocks'], ['more', 'Preferences']]);
+  }
   function renderControlsKnocks(conf, live) {
     const calibrating = live.calibration;
     group('Knocks', () => {
       switchSetting('Knocks', conf.knocks.enabled, on => controlsChange(['knocks', 'enabled'], on),
         {hint:'Knock a controller on something, twice or three times.'});
       if (!conf.knocks.enabled) return;
+      // The helper's own check, when knocks can't hear a controller (framework_input checkKnockSense).
+      const deaf = {no_controllers:'No controllers are connected.', no_roles:'SteamVR hasn’t given the controllers a hand yet.',
+        no_poses:'SteamVR isn’t sending the controllers’ positions, so knocks can’t be heard.',
+        no_right:'SteamVR isn’t sending the right controller’s position.', no_left:'SteamVR isn’t sending the left controller’s position.'}[live.knock_sense];
+      if (deaf) content.appendChild(node('p', deaf, 'fw-error'));
       switchGrid(KNOCK_KINDS.map(([kind, label]) => [label, conf.knocks.kinds[kind],
         on => controlsChange(['knocks', 'kinds', kind], on), {aria:`Listen for knocks ${label.toLowerCase()}`}]));
       for (const [slot, label] of CONTROL_SLOTS.knocks) controlsActionPicker(conf, live, 'knocks', slot, label);
@@ -224,7 +240,7 @@
         setting('Step '+(index+1),stepControl('Brightness step '+(index+1),value+'%',()=>set(value-5),()=>set(value+5),
           {canLess:value>40,canMore:value<125}),index===0?'The first brightness level in the cycle.':'');
       });
-      actions(action('Restore 100 / 60 / 40%',()=>controlsChange(['brightness_levels'],[100,60,40])));
+      actions(node('span', null, 'fw-spacer'), action('Restore Defaults',()=>controlsChange(['brightness_levels'],[100,60,40])));
     });
     group('Commands', () => {
       for (const command of conf.commands) setting(command.name, trashButton('Remove ' + command.name, () =>
@@ -238,6 +254,7 @@
         rec?.state === 'saved' ? `Saved to ${rec.path.split('/').pop()} in Logs` : rec?.state === 'failed' ? 'The recording failed.' :
           'If knocks are missed or heard when they should not be, record yourself knocking for a report.');
     });
+    if (conf.osc) group('VRChat OSC', () => renderControlIntegration('integrations'));
   }
   function vrContext() {
     const status=tweaksStatus||{},pcVr=status.status?.vr;
@@ -287,7 +304,7 @@
         vrToggle('Track dominant eye only','dominant_eye_only',frame,'','Ignore the other eye.',frameLocked);
       }
       vrToggle('Share with PC apps','share_eye_tracking',pc,'',
-        'Allow PC apps to read eye tracking during streaming. OSC integrations are in Tweaks.',pcLocked);
+        'Allow PC apps to read eye tracking during streaming.',pcLocked);
     },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
   }
   function renderControlIntegration(section) {
@@ -296,18 +313,21 @@
     if(controlsStatus.error){if(section==='screenshots')statusBanner('off',controlsStatus.error);return;}
     const conf=controlsStatus.settings;
     if(!conf?.screenshots)return;
-    if(section==='screenshots')group('Screenshots',()=>{
-      // Empty: the Screenshots folder in FrameWork's root folder (Settings → General → Storage).
-      const inRoot=contentRoot()+'/Screenshots';
-      const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
-      setting('Save Folder',null,'Where the screenshot action saves images on the Frame. Leave it empty for '+inRoot+'.');
-      block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
-      switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
-        {hint:'Add captured screenshots to Steam’s screenshot library.'});
-      if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
-        {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
-    });
-    // The OSC group's destination (renderTweaks): the address and port, inside the group it is called in.
+    if(section==='screenshots'){
+      group('Screenshots',()=>{
+        switchSetting('Save to Steam',conf.screenshots.to_steam,on=>controlsChange(['screenshots','to_steam'],on),
+          {hint:'Add captured screenshots to Steam’s screenshot library.'});
+        if(typeof conf.screenshots.to_pc==='boolean')switchSetting('Copy to PC',conf.screenshots.to_pc,on=>controlsChange(['screenshots','to_pc'],on),
+          {hint:'Copy each screenshot to the Screenshots folder in FrameWork’s folder on the paired PC, once it can be reached.'});
+      });
+      // Last, as on the Recording tab. Empty: the Screenshots folder in FrameWork's root folder.
+      group('Save Folder',()=>{
+        const inRoot=contentRoot()+'/Screenshots';
+        const input=field(inRoot,conf.screenshots.folder||'','controls-screenshots');input.setAttribute('aria-label','Screenshot folder');
+        block(fieldRow(input,saveButton('Save screenshot folder',()=>controlsChange(['screenshots','folder'],input.value.trim().replace(/\/+$/,'')))));
+      });
+    }
+    // Controls → Preferences: where VRChat's mute action sends (inside the group it is called in).
     if(section==='integrations'&&conf.osc){
       const host=field('auto',conf.osc.host,'controls-osc-host');host.setAttribute('aria-label','VRChat PC address');
       const port=field('9000',String(conf.osc.port),'controls-osc-port');port.type='number';port.min=1;port.max=65535;port.setAttribute('aria-label','VRChat OSC port');
@@ -324,25 +344,37 @@
     const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
     return (h?h+':'+String(m).padStart(2,'0'):String(m))+':'+String(s).padStart(2,'0');
   }
-  let captureTimerElement=null;
+  let captureTimerElement=null,captureCopyElement=null;
   function setRecording(changes){return request('set_recording',{changes});}
   function toggleRecording(){return request('capture_toggle',{});}
+  function setCaptureParts(parts){return request('set_capture_parts',{parts});}
+  // Capture: two parts, each switched on its own and with its own tab (one on: its tab opens).
   function renderCapture(){
-    const state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
-      block_passthrough:true,hide_panel:false,hide_bracers:false,hide_visor:false,folder:'',
+    const parts=captureParts(),state=captureState(),rec={fps:30,quality:'high',codec:'hevc',audio:true,microphone:false,to_pc:false,
+      block_passthrough:true,folder:'',
       ...(snapshot?.config?.modules?.capture?.recording||{})};
-    captureTimerElement=null;
+    captureTimerElement=null;captureCopyElement=null;
+    leadGroup('Capture',()=>{
+      switchSetting(desktopControls ? 'Recording' : 'Recording Capture',parts.record,record=>setCaptureParts({record}),
+        {aria:'Enable Recording Capture',icon:desktopControls ? '' : 'record',indicator:desktopControls});
+      switchSetting(desktopControls ? 'Screenshots' : 'Screenshot Capture',parts.screenshots,screenshots=>setCaptureParts({screenshots}),
+        {aria:'Enable Screenshot Capture',icon:desktopControls ? '' : 'camera',indicator:desktopControls});
+    });
+    const tabs=[...(parts.record?[['recording','Recording']]:[]),...(parts.screenshots?[['screenshots','Screenshots']]:[])];
+    if(!tabs.length)return;
+    const tab=subnav('capture','Capture sections',tabs);
+    if(tab==='screenshots'){renderControlIntegration('screenshots');return;}
     group('Recording',()=>{
       const button=action(null,toggleRecording,state.recording?'fw-danger fw-record-button':'fw-record-button');
       append(button,glyph(state.recording?'record_stop':'record'),node('span',state.recording?'Stop':'Record'));
       button.setAttribute('aria-label',state.recording?'Stop recording':'Start recording');
-      const line=state.recording?'Recording '+recordingTime(state):state.error?state.error:state.last?'Saved '+state.last:'Ready';
+      const line=state.recording?'Recording '+recordingTime(state):state.stopping?'Saving the recording…':state.error?state.error:state.last?'Saved '+state.last:'Ready';
       const row=setting(state.recording?'Recording':'Not Recording',button,line,{cls:state.recording?'fw-recording':''});
       const text=row.children[0];
       if(state.recording)captureTimerElement=text.children[text.children.length-1];
       const copy=state.copy||{};
-      if(rec.to_pc&&(copy.sending||copy.error))block(node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
-        'Copy to PC waiting: '+copy.error,'fw-muted'));
+      if(rec.to_pc&&(copy.sending||copy.error)){const line=node('p',copy.sending?`Copying ${copy.sending} to the PC… ${Math.round((copy.progress||0)*100)}%`:
+        'Copy to PC waiting: '+copy.error,'fw-muted');block(line);if(copy.sending)captureCopyElement=line;}
       setting('Frame Rate',segmented('Frame rate',[[30,'30 fps'],[60,'60 fps']],rec.fps,fps=>setRecording({fps}),state.recording));
       setting('Quality',segmented('Quality',CAPTURE_QUALITY,rec.quality,quality=>setRecording({quality}),state.recording));
       setting('Format',segmented('Video format',[['hevc','H.265'],['h264','H.264']],rec.codec,codec=>setRecording({codec}),state.recording),
@@ -354,40 +386,26 @@
     });
     group('Privacy',()=>{
       switchSetting('Block Passthrough while Recording',rec.block_passthrough,block_passthrough=>setRecording({block_passthrough}),
-        {hint:'Your room stays out of recordings: passthrough is off until you stop.'});
-    });
-    // SteamVR's view has every layer: what is left out is hidden from the wearer too while recording.
-    group('Leave Out',()=>{
-      switchSetting('Panel & Command Bar',rec.hide_panel,hide_panel=>setRecording({hide_panel}),{icon:'module:home',
-        hint:'Hidden while recording. The FrameWork button brings them back.'});
-      switchSetting('Bracers',rec.hide_bracers,hide_bracers=>setRecording({hide_bracers}),{icon:'module:accessibility',hint:'Hidden while recording.'});
-      switchSetting('Visor',rec.hide_visor,hide_visor=>setRecording({hide_visor}),{icon:'eye',hint:'Hidden while recording.'});
+        {hint:'Passthrough stays off until you stop, and your room never shows in a recording.'});
     });
     group('Save Folder',()=>{
       const inRoot=contentRoot()+'/Recordings';
       const input=field(inRoot,rec.folder||'','capture-folder');input.setAttribute('aria-label','Recording folder');
       block(fieldRow(input,saveButton('Save recording folder',()=>setRecording({folder:input.value.trim().replace(/\/+$/,'')}))));
     });
-    renderControlIntegration('screenshots');
   }
-  // Tweaks is one pane: the PC Desktop and SteamVR compatibility, screenshots, and OSC (VRChat's mute and tracking).
-  function renderTweaks() {
-    if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Checking the PC…');}
-    else{
-      renderPcDesktop(tweaksStatus);
-      const {pc,pcReason,pcLocked}=vrContext();
-      group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',pc,pcReason,
-        'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',pcLocked,true));
-    }
-    // Screenshots live in Capture; here only while Capture is switched off.
-    if(!captureEnabled())renderControlIntegration('screenshots');
-    // OSC in one group: where it is sent (VRChat's mute action uses it) and the tracking sent over it.
-    const vr=tweaksStatus?vrContext():null;
+  // Settings → General, after streaming and eye tracking (once Tweaks): the tracking sent over OSC,
+  // SteamVR compatibility, and the PC Desktop's capture. renderVrSettings shows the notice while loading.
+  function renderPcSettings() {
+    if(!tweaksStatus)return;
+    const vr=vrContext();
     group('OSC',()=>{
-      renderControlIntegration('integrations');
-      if(!vr)return;
       vrToggle('Send tracking over OSC','osc',vr.pc,vr.pcReason,'Share tracking with OSC-compatible PC apps.'+
         (vr.pcLocked?' Available while streaming.':''),vr.pcLocked);
       if(vr.pc?.osc)vrToggle('Include face tracking over OSC','osc_face',vr.pc,vr.pcReason,'',vr.pcLocked);
     });
+    group('SteamVR Compatibility',()=>vrToggle('Disable floor reflections','floor_reflections',vr.pc,vr.pcReason,
+      'Avoid a Linux SteamVR crash when the dashboard or laser appears. Fully applies after SteamVR restarts.',vr.pcLocked,true));
+    renderPcDesktop(tweaksStatus);
   }
+

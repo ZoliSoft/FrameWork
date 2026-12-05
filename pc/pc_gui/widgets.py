@@ -1,11 +1,13 @@
 """The PC app's own widgets and small UI helpers, drawn in the Frame's theme."""
 import re
+from math import ceil
 from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 from customization import CLASSIC_COLORS
+from .common import DASHBOARD_GRID_PITCH
 
 
 ICON_COLOURS = ('blue', 'accent', 'surface-raised', 'text', 'surface')
@@ -101,8 +103,16 @@ OCTAGON_FRAME = 'M20 3H44L61 20V44L44 61H20L3 44V20Z'
 OCTAGON_GLYPHS = {
     'refresh': 'M45 26a14 14 0 1 0 1 10 M46 15v11H35',
     'close': 'M23 23l18 18 M41 23L23 41',
+    'save': 'M18 17h22l7 7v23H18z M25 17v9h13v-9 M25 47V37h14v10',
     'terminal': 'M20 22l11 10-11 10 M34 42h11',  # a prompt: >_
+    'folder': 'M18 23h11l4 4h13v15H18Z',
+    # The Dashboard's Clipboard and Files cards (Utilities has no rail icon of its own).
+    'clipboard': 'M26 17h12v6H26z M23 20h-4v27h26V20h-4',
+    'transfer': 'M18 26h27 M38 19l7 7-7 7 M46 40H19 M26 33l-7 7 7 7',
 }
+# A module icon file's role colours (framework/icon_artwork.py ROLE_COLOURS), in the theme's.
+ARTWORK_ROLES = {'#30b9ff': 'blue', '#9d66ff': 'accent', '#17283b': 'surface', '#dfcaff': 'accent',
+                 '#101c2b': 'surface-raised'}
 
 
 def octagon_svg(kind, colors, face, edge=None):
@@ -117,6 +127,53 @@ def octagon_svg(kind, colors, face, edge=None):
             f'<path d="{OCTAGON_FRAME}" fill="{face}" stroke="{edge}" stroke-width="3"/>'
             f'<path d="{OCTAGON_GLYPHS[kind]}" fill="none" stroke="url(#shade)" stroke-width="4" '
             'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def module_icon_svgs(source, colors):
+    """A module's rail icon as the shared UI draws it (ui/03-widgets.js glyph()): (the octagon frame,
+    the artwork drawn over it). `source` is a module icon file (modules/dock_folders/icons) or
+    '@kind' for an OCTAGON_GLYPHS drawing."""
+    if source.startswith('@'):
+        return octagon_svg(source[1:], colors, colors['surface']), None
+    frame = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>'
+             '<linearGradient id="shade" x1="0%" y1="0%" x2="100%" y2="100%">'
+             f'<stop offset="0%" stop-color="{colors["blue"]}"/><stop offset="100%" stop-color="{colors["accent"]}"/>'
+             f'</linearGradient></defs><path d="{OCTAGON_FRAME}" fill="{colors["surface"]}" stroke="url(#shade)" '
+             'stroke-width="3"/></svg>')
+    with open(source, encoding='utf-8') as handle:
+        art = handle.read(200_000)
+    art = re.sub('|'.join(ARTWORK_ROLES), lambda match: colors[ARTWORK_ROLES[match[0].lower()]], art,
+                 flags=re.IGNORECASE)
+    return frame, art
+
+
+class ModuleIcon(QWidget):
+    """A Dashboard card's module icon, left of its title. set_colors on a theme change."""
+    SIZE = 30
+
+    def __init__(self, source, colors):
+        super().__init__()
+        self.source = source
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.renderers = []
+        self.set_colors(colors)
+
+    def set_colors(self, colors):
+        try:
+            self.renderers = [QSvgRenderer(QByteArray(svg.encode('utf-8')))
+                              for svg in module_icon_svgs(self.source, colors) if svg]
+        except (OSError, ValueError, KeyError):
+            self.renderers = []  # no icon rather than no card
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for renderer in self.renderers:
+            if renderer.isValid():
+                renderer.render(painter, QRectF(0, 0, self.width(), self.height()))
+        painter.end()
 
 
 class OctagonButton(QPushButton):
@@ -163,6 +220,8 @@ class SegmentedBattery(QWidget):
         self.colors = dict(CLASSIC_COLORS)
 
     def set_reading(self, percent, colors):
+        if self.percent == percent and self.colors == colors:
+            return
         self.percent = percent
         self.colors = colors
         self.update()
@@ -403,13 +462,9 @@ class ResizeGrip(QWidget):
         super().leaveEvent(event)
 
 
-GRID_COLUMNS, GRID_ROW, GRID_GAP = 12, 40, 16
-
-
-GRID_PITCH = GRID_ROW + GRID_GAP
-
-
-GRID_MIN_WIDTH, GRID_MIN_HEIGHT, GRID_COLLAPSED = 3, 3, 2
+GRID_COLUMNS, GRID_GAP = 12, 16
+GRID_PITCH = DASHBOARD_GRID_PITCH
+GRID_MIN_WIDTH, GRID_MIN_HEIGHT, GRID_MAX_HEIGHT, GRID_MAX_Y = 3, 8, 280, 14000
 
 
 def grid_overlap(a, b):
@@ -480,11 +535,11 @@ class MovableCard(QFrame):
         self.chevron.setAccessibleName('Collapse ' + title)
         self.chevron.clicked.connect(self.toggle_collapse)
         header_row.addWidget(self.chevron)
+        self.header_row = header_row
+        self.icon = None
         heading = QLabel(title, objectName='cardHeading')
         heading.setWordWrap(False)
         heading.setToolTip(title)
-        heading.setMinimumWidth(40)
-        heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.heading = heading
         heading.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header_row.addWidget(heading, 1)
@@ -521,13 +576,16 @@ class MovableCard(QFrame):
         if not self.body.findChildren(QAbstractScrollArea):
             self.column.addStretch(1)
 
-    def min_units(self):
+    def min_units(self, width=None):
         """Rows needed to show the whole card without clipping its content."""
-        return max(GRID_MIN_HEIGHT, min(40, -(-(self.minimumSizeHint().height() + GRID_GAP) // GRID_PITCH)))
+        minimum = self.minimumSizeHint().height()
+        if width is not None and self.layout().hasHeightForWidth():
+            minimum = max(minimum, self.layout().heightForWidth(width))
+        return max(GRID_MIN_HEIGHT, ceil((minimum + GRID_GAP) / GRID_PITCH))
 
     def natural_units(self):
         return max(self.default_units or 0, self.min_units(),
-                   min(20, -(-(self.sizeHint().height() + GRID_GAP) // GRID_PITCH)))
+                   ceil((self.sizeHint().height() + GRID_GAP) / GRID_PITCH))
 
     def set_collapsed(self, collapsed, save=True):
         self.collapsed = bool(collapsed)
@@ -553,14 +611,23 @@ class MovableCard(QFrame):
     def set_header_action(self, button):
         self.header.addWidget(button)
 
+    def set_icon(self, icon):
+        """The module's icon, between the chevron and the title."""
+        self.icon = icon
+        self.header_row.insertWidget(1, icon, 0, Qt.AlignmentFlag.AlignVCenter)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.handle.move((self.width() - self.handle.width()) // 2, 3)
         self.handle.raise_()
-        self.heading.setText(self.heading.fontMetrics().elidedText(
-            self.title, Qt.TextElideMode.ElideRight, max(40, self.heading.width())))
         self.resize_handle.move(self.width() - 29, self.height() - 29)
         self.resize_handle.raise_()
+
+    def event(self, event):
+        result = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and self.overview_board:
+            self.overview_board.reflow()
+        return result
 
     def eventFilter(self, watched, event):
         board = self.overview_board
@@ -641,13 +708,13 @@ class OverviewBoard(QWidget):
                 any(type(number) is not int for number in value)):
             return None
         x, y, w, h = value
-        if not (0 <= x < GRID_COLUMNS and 0 <= y <= 2000 and GRID_MIN_WIDTH <= w <= GRID_COLUMNS and
-                x + w <= GRID_COLUMNS and GRID_MIN_HEIGHT <= h <= 40):
+        if not (0 <= x < GRID_COLUMNS and 0 <= y <= GRID_MAX_Y and GRID_MIN_WIDTH <= w <= GRID_COLUMNS and
+                x + w <= GRID_COLUMNS and GRID_MIN_HEIGHT <= h <= GRID_MAX_HEIGHT):
             return None
         return [x, y, w, h]
 
     def _free_spot(self, w, h):
-        for y in range(0, 4000):
+        for y in sorted({0, *(rect[1] + rect[3] for rect in self.rects.values())}):
             for x in range(0, GRID_COLUMNS - w + 1):
                 if not any(grid_overlap([x, y, w, h], other) for other in self.rects.values()):
                     return [x, y, w, h]
@@ -659,7 +726,9 @@ class OverviewBoard(QWidget):
         item.finish()
         rect = self.valid_rect(rect)
         if rect is None or any(grid_overlap(rect, other) for other in self.rects.values()):
-            rect = self._free_spot(self.default_span, item.natural_units())
+            # A card can ask for its own width (the Files card's two panes want the whole row).
+            span = max(GRID_MIN_WIDTH, min(GRID_COLUMNS, getattr(item, 'default_span', None) or self.default_span))
+            rect = self._free_spot(span, item.natural_units())
         self.cards.append(item)
         self.rects[item] = rect
         item.show()
@@ -684,20 +753,32 @@ class OverviewBoard(QWidget):
     def _narrow(self):
         return self.width() < 640
 
+    def _column_pitch(self):
+        return (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+
+    def _minimum_span(self, item):
+        return min(GRID_COLUMNS, ceil((item.minimumSizeHint().width() + GRID_GAP) / self._column_pitch()))
+
     def _shown(self, rects):
-        """Grid rectangles as displayed: collapsed cards are short, narrow windows stack."""
-        shown = {item: [rect[0], rect[1], rect[2], GRID_COLLAPSED if item.collapsed else rect[3]]
-                 for item, rect in rects.items()}
-        if self._narrow():
+        """Fit content at the current width without overwriting the saved layout."""
+        narrow = self._narrow()
+        shown = {}
+        for item, (x, y, w, h) in rects.items():
+            w = GRID_COLUMNS if narrow else max(w, self._minimum_span(item))
+            rect = [min(x, GRID_COLUMNS - w), y, w, h]
+            minimum = item.min_units(self._pixels(rect)[2])
+            rect[3] = minimum if item.collapsed else max(h, minimum)
+            shown[item] = rect
+        if narrow:
             y = 0
             for item in sorted(shown, key=lambda card: (shown[card][1], shown[card][0])):
                 shown[item] = [0, y, GRID_COLUMNS, shown[item][3]]
                 y += shown[item][3]
             return shown
-        return settle_grid(shown) if any(item.collapsed for item in shown) else shown
+        return settle_grid(shown) if shown != rects else shown
 
     def _pixels(self, rect):
-        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        unit = self._column_pitch()
         left = round(rect[0] * unit)
         return (left, rect[1] * GRID_PITCH, round((rect[0] + rect[2]) * unit) - GRID_GAP - left,
                 rect[3] * GRID_PITCH - GRID_GAP)
@@ -706,13 +787,6 @@ class OverviewBoard(QWidget):
         if self._laying_out:
             return
         self._laying_out = True
-        if self.pending is None:
-            # Fonts and themes can change after a layout was saved; never clip a card's content.
-            short = [item for item in self.cards if not item.collapsed and self.rects[item][3] < item.min_units()]
-            for item in short:
-                self.rects[item][3] = item.min_units()
-            if short:
-                self.rects = settle_grid(self.rects)
         shown = self._shown(self.pending or self.rects)
         bottom = 0
         for item, rect in shown.items():
@@ -725,7 +799,6 @@ class OverviewBoard(QWidget):
         if self.height() != total:
             self.setFixedHeight(total)
         self._laying_out = False
-        self.updateGeometry()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -747,7 +820,7 @@ class OverviewBoard(QWidget):
         if item not in self.rects or self._narrow():
             return
         corner = self.mapFromGlobal(global_position) - offset
-        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
+        unit = self._column_pitch()
         _x, _y, w, h = self.rects[item]
         x = max(0, min(GRID_COLUMNS - w, round(corner.x() / unit)))
         y = max(0, round(corner.y() / GRID_PITCH))
@@ -762,11 +835,15 @@ class OverviewBoard(QWidget):
     def resize_preview(self, item, width, height):
         if item not in self.rects:
             return
-        unit = (max(320, self.width()) + GRID_GAP) / GRID_COLUMNS
         x, y, w, h = self.rects[item]
-        if not self._narrow():
-            w = max(GRID_MIN_WIDTH, min(GRID_COLUMNS - x, round((width + GRID_GAP) / unit)))
-        h = max(item.min_units(), min(40, round((height + GRID_GAP) / GRID_PITCH)))
+        narrow = self._narrow()
+        if not narrow:
+            minimum = max(GRID_MIN_WIDTH, self._minimum_span(item))
+            x = min(x, GRID_COLUMNS - minimum)
+            w = max(minimum, min(GRID_COLUMNS - x, round((width + GRID_GAP) / self._column_pitch())))
+        pixels = self._pixels([x, y, GRID_COLUMNS if narrow else w, h])[2]
+        h = max(min(item.min_units(pixels), GRID_MAX_HEIGHT),
+                min(GRID_MAX_HEIGHT, round((height + GRID_GAP) / GRID_PITCH)))
         proposed = dict(self.rects)
         proposed[item] = [x, y, w, h]
         self.pending = settle_grid(proposed, item)
@@ -823,7 +900,7 @@ FRAME_GLYPHS = {
 }
 
 
-STATE_COLORS = {'good': '#4fd18b', 'warn': '#ffb35c', 'bad': '#ff7d7a'}
+STATE_COLORS = {'warn': '#ffb35c', 'bad': '#ff7d7a'}
 
 
 def frame_glyph(name, colors, size):
@@ -869,15 +946,24 @@ class PowerMark(QLabel):
 
 def set_pill(label, state, text):
     """A status pill like the Frame's: a coloured dot (good, warn, bad, or off) and a few words."""
-    color = STATE_COLORS.get(state)
+    color = label.accent if state == 'good' else STATE_COLORS.get(state)
     dot = f'<span style="color:{color}">●</span>' if color else '<span>○</span>'
     label.setText(dot + '&nbsp;&nbsp;' + text.replace('&', '&amp;').replace('<', '&lt;'))
     label.setAccessibleName(text)
     label.setProperty('state', state)
 
 
+class StatusPill(QLabel):
+    accent = CLASSIC_COLORS['accent']
+
+    def set_accent(self, accent):
+        self.accent = accent
+        if self.property('state') == 'good':
+            set_pill(self, 'good', self.accessibleName())
+
+
 def pill(state='off', text='Checking'):
-    label = QLabel(objectName='pill')
+    label = StatusPill(objectName='pill')
     label.setTextFormat(Qt.TextFormat.RichText)
     set_pill(label, state, text)
     return label

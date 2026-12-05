@@ -65,7 +65,6 @@ class Visor {
     bool revealed = false; qint64 lookingSince = -1, lookedAt = -1;
   };
   bool enabled = false, armed = false, unlocked = false;
-  bool veiled = false;  // left out of a recording (Capture): hidden from the wearer too
   bool armedByUnlock = false;  // interaction was turned on by unlocking (and goes off with it)
   // The id of the Visor's own set_visor requests (a dropped module), below the Bracers' range.
   static constexpr int kRpcId = 599999999;
@@ -76,7 +75,8 @@ class Visor {
   Item bar, panel, clock, battery;
   // The other cards (see framework/visor.py CARDS): SteamVR's frame timing, the Frame's load and
   // temperatures, the controllers' batteries, the Wi-Fi link, Steam's latest notification.
-  Item diagnostics, system, controllers, network, notifications;
+  // The Recording card: shown only while Capture records (setRecording), with how long it has.
+  Item diagnostics, system, controllers, network, notifications, recording;
   // The open Panel itself, once moved away from its button: `free` with `atX`, `atY` its corner on
   // the rail's side (top, or bottom when it opens up), degrees. Not a module of its own.
   Item panelBody;
@@ -108,7 +108,8 @@ class Visor {
              {&system, "system", "System", 0.17f, 0.075f, 340, 150},
              {&controllers, "controllers", "Controllers", 0.15f, 0.048f, 300, 96},
              {&network, "network", "Network", 0.17f, 0.06f, 340, 120},
-             {&notifications, "notifications", "Notifications", 0.24f, 0.06f, 480, 120}};
+             {&notifications, "notifications", "Notifications", 0.24f, 0.06f, 480, 120},
+             {&recording, "recording", "Recording", 0.12f, 0.048f, 240, 96}};
     for (Card &c : cards) {
       const QByteArray key = QByteArray("com.framework.visor.") + c.name, name = "FrameWork Visor " + c.title.toUtf8();
       c.handle = make(key.constData(), name.constData(), 11);
@@ -203,6 +204,7 @@ class Visor {
     item(controllers, "controllers", false, "bottom-right", 90);
     item(network, "network", false, "bottom-right", 90);
     item(notifications, "notifications", false, "top", 90);
+    item(recording, "recording", true, "top-left", 90);
     if (zonesMoved) { guideFor.start(); guideDirty = true; }
     guideDirty = guideDirty || unlocked;  // (what the frame shows may have changed)
     const QJsonObject look = v.value("look").toObject();
@@ -253,6 +255,13 @@ class Visor {
       noteKnown = true;
       if (notes != noteInfo) { noteInfo = notes; if (card(notifications).shown) drawCard(card(notifications)); }
     }
+  }
+  // Capture started or stopped recording (the owner's recorder): the Recording card comes or goes.
+  void setRecording(bool on) {
+    if (on == recordingOn) return;
+    recordingOn = on;
+    if (on) recordingClock.start(); else recordingClock.invalidate();
+    drawnRecording = -1; redraw = true;
   }
   // The button chord was completed: interaction on, or off again.
   void chord() { if (enabled) setArmed(!armed); }
@@ -505,7 +514,7 @@ class Visor {
   void update(vr::IVRSystem *system) {
     const qint64 dt = std::clamp<qint64>(sinceStep.restart(), 1, 100);
     vrSystem = system;
-    if (!enabled || veiled) { hideAll(); return; }
+    if (!enabled) { hideAll(); return; }
     if (armed && !unlocked && idleSeconds > 0 && !panelOpen && sinceUsed.elapsed() > idleSeconds * 1000LL) {
       log(QString("Visor interaction off after %1 s unused").arg(idleSeconds));
       setArmed(false);
@@ -542,6 +551,8 @@ class Visor {
       if (now.size() != hands.size() || !std::equal(now.begin(), now.end(), hands.begin(), same)) { hands = now; redraw = true; }
     }
     if (noteFresh && noteSince.elapsed() > kNoteMs) { noteFresh = false; redraw = true; }
+    // The Recording card's time, each second.
+    if (recordingOn && recordingClock.elapsed() / 1000 != drawnRecording && wanted(card(recording))) drawCard(card(recording));
     place();
     updateMarkers();
   }
@@ -593,6 +604,9 @@ class Visor {
   bool noteKnown = false, noteFresh = false;
   QElapsedTimer noteSince;
   static constexpr qint64 kNoteMs = 10000;
+  bool recordingOn = false;
+  QElapsedTimer recordingClock;
+  qint64 drawnRecording = -1;
   bool guideShown = false, guideDirty = false;
   QElapsedTimer guideFor;
   float barW = 0, barH = 0, barAlpha = -1;
@@ -883,6 +897,7 @@ class Visor {
     if (i == &battery) return !barThere && batteryPercent >= 0;
     if (i == &controllers) return !hands.empty();
     if (i == &notifications) return !noteId.isEmpty() && (noteFresh || i->lookOnly || armed || unlocked);
+    if (i == &recording) return recordingOn || unlocked;  // (unlocked: shown so it can be moved)
     return true;
   }
   bool wanted(const Card &c) const { return c.item->on && cardHas(c, barWanted()) && showing(*c.item); }
@@ -1740,6 +1755,16 @@ class Visor {
                                : QString("Not streaming");
       p.drawText(QRectF(24, 72, 308, 40), Qt::AlignVCenter | Qt::AlignLeft,
                  (rate > 0 ? QString("%1 Mb/s").arg(qRound(rate)) + QString::fromUtf8(" · ") : QString()) + stream);
+    } else if (i == &recording) {
+      // A red dot and the time recorded (m:ss, or h:mm:ss); unlocked and not recording, a sample.
+      const qint64 s = recordingClock.isValid() ? recordingClock.elapsed() / 1000 : 0;
+      drawnRecording = s;
+      p.setPen(Qt::NoPen); p.setBrush(bad);
+      p.drawEllipse(QRectF(28, 30, 36, 36));
+      const QString time = s >= 3600 ? QString("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'))
+                                     : QString("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
+      font(s >= 3600 ? 32 : 40, true); p.setPen(text);
+      p.drawText(QRectF(78, 0, c.pw - 92, 96), Qt::AlignVCenter | Qt::AlignLeft, recordingOn ? time : QString("REC"));
     } else if (i == &notifications) {
       const QJsonObject latest = noteInfo.value("latest").toObject();
       const int unread = noteInfo.value("unread").toInt(0);

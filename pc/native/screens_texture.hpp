@@ -28,11 +28,21 @@ class ScreensUploader {
     VkDeviceMemory imageMemory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     vr::VRVulkanTextureData_t textureData[2]{};
     vr::Texture_t textures[2]{};
+    // Its own staging buffer, commands and fence, so monitors upload side by side; only the
+    // queue is shared (queueMutex).
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    VkDeviceSize stagingSize = 0;
+    void *mapped = nullptr;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
   };
  public:
   static constexpr const char *kind = "vulkan-shm";
   // One context per OpenVR client. SteamVR's Vulkan bridge caches the submitting
   // device for the process; alternating devices rebuilds its renderer each frame.
+  // `mutex` guards init only; each monitor's thread uploads its own surface.
   std::mutex mutex;
   bool attempted=false;
   ~ScreensUploader() { release(); }
@@ -102,44 +112,31 @@ class ScreensUploader {
     if (vkCreateDevice(physical, &deviceInfo, nullptr, &device) != VK_SUCCESS) return fail("device");
     vkGetDeviceQueue(device, family, 0, &queue);
 
-    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; poolInfo.queueFamilyIndex = family;
-    if (vkCreateCommandPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS) return fail("pool");
-    VkCommandBufferAllocateInfo allocInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    allocInfo.commandPool = pool; allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocInfo.commandBufferCount = 1;
-    if (vkAllocateCommandBuffers(device, &allocInfo, &command) != VK_SUCCESS) return fail("command buffer");
-    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    if (vkCreateFence(device, &fenceInfo, nullptr, &fence) != VK_SUCCESS) return fail("fence");
-
-    const VkDeviceSize size = VkDeviceSize(capacity) * 4;
-    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bufferInfo.size = size; bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(device, &bufferInfo, nullptr, &staging) != VK_SUCCESS) return fail("buffer");
-    VkMemoryRequirements requirements;
-    vkGetBufferMemoryRequirements(device, staging, &requirements);
-    if (!allocate(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                  stagingMemory)) return fail("staging memory");
-    if (vkBindBufferMemory(device, staging, stagingMemory, 0) != VK_SUCCESS) return fail("bind staging memory");
-    if (vkMapMemory(device, stagingMemory, 0, size, 0, &mapped) != VK_SUCCESS) return fail("map");
-
     ready = true;
     return true;
   }
-  bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph) {
+  // `quit`/`wanted`: this monitor's; `deferred` set when a hidden or quitting frame is dropped
+  // (not a failure).
+  bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph,
+              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred) {
     deferred = false;
     if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH || size_t(pw) * ph > capacity) return false;
-    Surface &t = surfaces[handle];
-    collect();
+    Surface *found = nullptr;
+    { std::lock_guard<std::mutex> guard(surfacesMutex); found = &surfaces[handle]; }
+    Surface &t = *found;
+    { std::lock_guard<std::mutex> guard(retiredMutex); collect(); }
+    if (!prepare(t)) { ready = false; return fail("monitor commands"); }
     if (pw != t.w || ph != t.h) {
       if (!resizeImages(t, pw, ph)) { ready = false; return fail("image resize"); }
     }
-    std::memcpy(mapped, rgba, size_t(pw) * ph * 4);
+    const VkDeviceSize bytes = VkDeviceSize(pw) * ph * 4;
+    if (bytes > t.stagingSize && !resizeStaging(t, bytes)) { ready = false; return fail("staging memory"); }
+    std::memcpy(t.mapped, rgba, size_t(bytes));
     const int index = t.next;
-    if (vkResetCommandBuffer(command, 0) != VK_SUCCESS) return fail("reset commands");
+    if (vkResetCommandBuffer(t.command, 0) != VK_SUCCESS) return fail("reset commands");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(command, &begin) != VK_SUCCESS) return fail("begin commands");
+    if (vkBeginCommandBuffer(t.command, &begin) != VK_SUCCESS) return fail("begin commands");
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = t.images[index];
@@ -147,25 +144,27 @@ class ScreensUploader {
     barrier.oldLayout = t.written[index] ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.srcAccessMask = 0; barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    vkCmdPipelineBarrier(t.command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &barrier);
     VkBufferImageCopy region{};
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {uint32_t(pw), uint32_t(ph), 1};
-    vkCmdCopyBufferToImage(command, staging, t.images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vkCmdCopyBufferToImage(t.command, t.staging, t.images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+    vkCmdPipelineBarrier(t.command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &barrier);
-    if (vkEndCommandBuffer(command) != VK_SUCCESS) return fail("end commands");
+    if (vkEndCommandBuffer(t.command) != VK_SUCCESS) return fail("end commands");
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1; submit.pCommandBuffers = &command;
-    if (vkQueueSubmit(queue, 1, &submit, fence) != VK_SUCCESS) return false;
-    const bool done = vkWaitForFences(device, 1, &fence, VK_TRUE, 1000000000ull) == VK_SUCCESS;
+    submit.commandBufferCount = 1; submit.pCommandBuffers = &t.command;
+    { std::lock_guard<std::mutex> guard(queueMutex);
+      if (vkQueueSubmit(queue, 1, &submit, t.fence) != VK_SUCCESS) return false; }
+    // Waited for here, on this monitor's thread alone: the others keep uploading meanwhile.
+    const bool done = vkWaitForFences(device, 1, &t.fence, VK_TRUE, 1000000000ull) == VK_SUCCESS;
     if (!done) return false;
-    if (vkResetFences(device, 1, &fence) != VK_SUCCESS) return fail("reset copy fence");
+    if (vkResetFences(device, 1, &t.fence) != VK_SUCCESS) return fail("reset copy fence");
     t.written[index] = true;
     // Keep the descriptor and Texture_t alive for as long as SteamVR may sample
     // this image. A stack descriptor is unsafe when an unchanged page skips uploads.
@@ -188,6 +187,8 @@ class ScreensUploader {
       // Quit is handled while holding this same lock. A GPU copy may have been in
       // flight then; never publish it after AcknowledgeQuit_Exiting.
       if ((quit && quit->load()) || (wanted && !wanted->load())) { deferred = true; return false; }
+      // SteamVR copies the image on the queue named in it: no other submit meanwhile.
+      std::lock_guard<std::mutex> queued(queueMutex);
       error = overlay->SetOverlayTexture(handle, &t.textures[index]);
     }
     if (error != vr::VROverlayError_None) {
@@ -198,11 +199,46 @@ class ScreensUploader {
     t.next = 1 - index;
     return true;
   }
+  // This surface's command pool, command buffer and fence, made once.
+  bool prepare(Surface &t) {
+    if (t.command) return true;
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; poolInfo.queueFamilyIndex = family;
+    if (vkCreateCommandPool(device, &poolInfo, nullptr, &t.pool) != VK_SUCCESS) return false;
+    VkCommandBufferAllocateInfo allocInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocInfo.commandPool = t.pool; allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocInfo.commandBufferCount = 1;
+    if (vkAllocateCommandBuffers(device, &allocInfo, &t.command) != VK_SUCCESS) { t.command = VK_NULL_HANDLE; return false; }
+    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    return vkCreateFence(device, &fenceInfo, nullptr, &t.fence) == VK_SUCCESS;
+  }
+  // A staging buffer at least `bytes` long, mapped for as long as the surface lives (its last
+  // copy has finished: uploads wait for their fence).
+  bool resizeStaging(Surface &t, VkDeviceSize bytes) {
+    dropStaging(t);
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = bytes; bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(device, &bufferInfo, nullptr, &t.staging) != VK_SUCCESS) { t.staging = VK_NULL_HANDLE; return false; }
+    VkMemoryRequirements requirements;
+    vkGetBufferMemoryRequirements(device, t.staging, &requirements);
+    if (!allocate(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, t.stagingMemory) ||
+        vkBindBufferMemory(device, t.staging, t.stagingMemory, 0) != VK_SUCCESS ||
+        vkMapMemory(device, t.stagingMemory, 0, bytes, 0, &t.mapped) != VK_SUCCESS) { dropStaging(t); return false; }
+    t.stagingSize = bytes;
+    return true;
+  }
+  void dropStaging(Surface &t) {
+    if (t.mapped) vkUnmapMemory(device, t.stagingMemory);
+    if (t.staging) vkDestroyBuffer(device, t.staging, nullptr);
+    if (t.stagingMemory) vkFreeMemory(device, t.stagingMemory, nullptr);
+    t.mapped = nullptr; t.staging = VK_NULL_HANDLE; t.stagingMemory = VK_NULL_HANDLE; t.stagingSize = 0;
+  }
   // New images for a new size. The old pair may still be on screen in SteamVR, so it
   // is destroyed a little later (collect), never immediately.
   bool resizeImages(Surface &t, int pw, int ph) {
     for (int i = 0; i < 2; ++i) {
-      if (t.images[i]) retired.push_back({t.images[i], t.imageMemory[i], QDateTime::currentMSecsSinceEpoch()});
+      if (t.images[i]) { std::lock_guard<std::mutex> guard(retiredMutex);
+        retired.push_back({t.images[i], t.imageMemory[i], QDateTime::currentMSecsSinceEpoch()}); }
       t.images[i] = VK_NULL_HANDLE; t.imageMemory[i] = VK_NULL_HANDLE; t.written[i] = false;
     }
     t.next = 0;
@@ -236,30 +272,26 @@ class ScreensUploader {
     if (device) {
       vkDeviceWaitIdle(device);
       collect(true);
-      for (auto &entry : surfaces) for (int i = 0; i < 2; ++i) {
+      for (auto &entry : surfaces) {
         Surface &t=entry.second;
-        if (t.images[i]) vkDestroyImage(device, t.images[i], nullptr);
-        if (t.imageMemory[i]) vkFreeMemory(device, t.imageMemory[i], nullptr);
+        for (int i = 0; i < 2; ++i) {
+          if (t.images[i]) vkDestroyImage(device, t.images[i], nullptr);
+          if (t.imageMemory[i]) vkFreeMemory(device, t.imageMemory[i], nullptr);
+        }
+        dropStaging(t);
+        if (t.fence) vkDestroyFence(device, t.fence, nullptr);
+        if (t.pool) vkDestroyCommandPool(device, t.pool, nullptr);
       }
-      if (mapped) vkUnmapMemory(device, stagingMemory);
-      if (staging) vkDestroyBuffer(device, staging, nullptr);
-      if (stagingMemory) vkFreeMemory(device, stagingMemory, nullptr);
-      if (fence) vkDestroyFence(device, fence, nullptr);
-      if (pool) vkDestroyCommandPool(device, pool, nullptr);
       vkDestroyDevice(device, nullptr);
     }
     if (instance) vkDestroyInstance(instance, nullptr);
-    ready = false; mapped = nullptr;
+    ready = false;
     surfaces.clear();
-    staging = VK_NULL_HANDLE; stagingMemory = VK_NULL_HANDLE; fence = VK_NULL_HANDLE;
-    pool = VK_NULL_HANDLE; command = VK_NULL_HANDLE; queue = VK_NULL_HANDLE;
+    queue = VK_NULL_HANDLE;
     device = VK_NULL_HANDLE; physical = VK_NULL_HANDLE; instance = VK_NULL_HANDLE;
   }
-  bool ready = false;
-  bool deferred = false; // A hidden/quit frame is discarded without selecting raw fallback.
+  std::atomic<bool> ready{false};
   std::mutex *vrLock = nullptr;
-  const std::atomic<bool> *quit = nullptr;
-  const std::atomic<bool> *wanted = nullptr;
 
  private:
   bool fail(const char *what) {
@@ -281,6 +313,7 @@ class ScreensUploader {
   struct Retired { VkImage image; VkDeviceMemory memory; qint64 since; };
   std::vector<Retired> retired;
   std::map<vr::VROverlayHandle_t,Surface> surfaces;
+  std::mutex surfacesMutex, retiredMutex, queueMutex;
   size_t capacity=0;
   int maxW = 0, maxH = 0;
   VkInstance instance = VK_NULL_HANDLE;
@@ -288,11 +321,5 @@ class ScreensUploader {
   VkDevice device = VK_NULL_HANDLE;
   VkQueue queue = VK_NULL_HANDLE;
   uint32_t family = 0;
-  VkCommandPool pool = VK_NULL_HANDLE;
-  VkCommandBuffer command = VK_NULL_HANDLE;
-  VkFence fence = VK_NULL_HANDLE;
-  VkBuffer staging = VK_NULL_HANDLE;
-  VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
-  void *mapped = nullptr;
 };
 

@@ -68,6 +68,29 @@ class BracerSettingsTests(unittest.TestCase):
             self.assertEqual(worker.load_placement()['wristSecondary']['handleFace'],-1)
         with tempfile.TemporaryDirectory() as folder:asyncio.run(exercise(folder))
 
+    def test_keyboard_carry_settings_are_validated_per_arm(self):
+        value={'keyboardKeep':True,'keyboardWidth':.5,'keyboardX':.1,'keyboardY':-.2,
+               'keyboardZ':.1,'keyboardTilt':-45,'keyboardTurn':30,'keyboardRoll':170}
+        self.assertEqual(valid_wrist(value),value)
+        # The old dock switch: each Bracer's button now opens the keyboard on its own arm.
+        self.assertEqual(valid_wrist({**value,'keyboardMount':True}),value)
+        self.assertNotIn('keyboardMount',DEFAULT_WRIST)
+        self.assertFalse(DEFAULT_WRIST['keyboardKeep'])
+        for invalid in ({'keyboardKeep':'yes'},{'keyboardWidth':.1},{'keyboardWidth':.9},
+                        {'keyboardX':.7},{'keyboardY':-.7},{'keyboardZ':.6},{'keyboardTilt':181},{'keyboardRoll':181}):
+            self.assertIsNone(valid_wrist(invalid),invalid)
+
+    def test_keyboard_room_place_is_validated(self):
+        # Where a keyboard not opened from a Bracer goes: relative to the head (native KeyboardRoomPlace).
+        from framework.overlay import valid_placement,DEFAULT_PLACEMENT
+        room={'ahead':.6,'right':-.1,'up':-.4,'tilt':-35,'turn':10,'roll':0,
+              'openers':{'left':'left','right':'left','steam':'right'},'rooms':{'left':{'ahead':.4,'up':-.3}}}
+        self.assertEqual(valid_placement({**DEFAULT_PLACEMENT,'keyboard':room})['keyboard'],room)
+        for invalid in ({'ahead':.1},{'up':.7},{'tilt':91},{'roll':'0'},{'height':.1},[],
+                        {'openers':{'left':'wrist'}},{'openers':{'panel':'room'}},{'openers':[]},
+                        {'rooms':{'steam':{'ahead':.5}}},{'rooms':{'left':{'ahead':2}}}):
+            self.assertIsNone(valid_placement({**DEFAULT_PLACEMENT,'keyboard':invalid}),invalid)
+
     def test_button_rotation_is_upright_at_zero_after_one_migration(self):
         # Saved before rotationKnown, the buttons stood upright at -180: that becomes 0, and any other
         # angle chosen by hand keeps its look (half a turn less, as the helper now adds one).

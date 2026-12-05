@@ -18,7 +18,7 @@ from .fan_probe import sample as fan_sample
 from .icons import Icons
 from . import windows as window_owners
 from .pc_companion import Companion
-from .cooling import MAX_PWM, controller_state
+from .cooling import MAX_PWM, PROFILES, controller_current, controller_state
 from . import audio
 from .conflicts import scan as scan_conflicts
 from .incidents import Recorder as IncidentRecorder
@@ -43,7 +43,7 @@ from .customization import (theme_catalog, theme_colors, passthrough_hue, movie_
 from .steam_movies import SteamMovieSettings
 from .system_theme import SystemTheme, theme_config
 from .keyboard_theme import KeyboardTheme, keyboard_config
-from .framework_keyboard import FrameworkKeyboard, layout_catalog
+from .framework_keyboard import FrameworkKeyboard, KeyboardHandle, layout_catalog
 from .visor import BUTTONS as VISOR_BUTTONS, ChordDetector, pressed_buttons, visor_settings
 from .screen_docking import validate_snapshot as validate_screen_docking
 from .screen_docking import (validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target,
@@ -154,7 +154,9 @@ class FrameWork(*MIXINS):
         self.radios = Radios(self.programs._evaluate)
         self.system_theme = SystemTheme()
         self.keyboard_theme = KeyboardTheme()
-        self.framework_keyboard = FrameworkKeyboard()
+        self.framework_keyboard = FrameworkKeyboard(on_corner=self.overlay.send)
+        self.keyboard_handle = KeyboardHandle()
+        self.keyboard_handle.base_width = ((self.overlay.load_placement() or {}).get('keyboard') or {}).get('steamWidth')
         self.update_system_theme()
         self.visor_chord = ChordDetector()
         self.visor_wake = asyncio.Event()
@@ -349,8 +351,10 @@ class FrameWork(*MIXINS):
         self.system_theme.want(theme_config(theme_colors(conf)) if wanted else None)
         # The keyboard theme has its own switch, and follows the theme's colours too.
         self.keyboard_theme.want(keyboard_config(conf, theme_colors(conf), self.module_enabled('customization')))
-        # FrameWork's own keyboard in place of Steam's (its own switch), in the keyboard theme's look.
-        self.framework_keyboard.configure(conf, theme_colors(conf), self.module_enabled('customization'))
+        # FrameWork's own keyboard in place of Steam's (its own switch, Systems → Keyboard: no module
+        # needed), in the keyboard theme's look.
+        self.framework_keyboard.configure(conf, theme_colors(conf), True)
+        self.keyboard_handle.configure(bool(self.framework_keyboard.wanted), self.keyboard_handle.base_width)
 
     def theme_tint(self):
         """The passthrough hue the applied theme sets while Match Tint to Theme is on, else None."""
@@ -447,12 +451,16 @@ class FrameWork(*MIXINS):
             'framework_controller': framework_controller,
             'controller_mode': controller.get('mode') if framework_controller else None,
             'controller_detail': controller.get('detail') if framework_controller else '',
+            # False: it runs an older release's code until FrameWork is installed with the Frame password.
+            'controller_current': await asyncio.to_thread(controller_current) if framework_controller else None,
             # The standalone performance profile the root controller has applied (None: not installed).
             'performance': controller.get('performance') if framework_controller else None,
             'override_present': override,
             'rpm_estimate': data['rpm_estimate'],
             'pwm': data['pwm_raw'],
             'pwm_max': MAX_PWM,
+            # The built-in profiles' curves, for Cooling's graph.
+            'profile_curves': PROFILES,
             'fan_alarm': data['fan_alarm'],
             'hottest': {'sensor': hottest[0], 'celsius': hottest[1]} if hottest else None,
             'temperatures_c': data['temperatures_c'],
@@ -571,6 +579,7 @@ class FrameWork(*MIXINS):
 
     async def controls_status(self, extra=None):
         return {'settings': self.controls_conf(), 'status': self.controls.public(),
+                'framework_keyboard': self.framework_keyboard.status(),
                 'replaced': await asyncio.to_thread(controls_settings.replaced_apps), **(extra or {})}
 
     async def controls_rpc(self, action, arg):
@@ -714,8 +723,7 @@ class FrameWork(*MIXINS):
                     self._notes = (time.monotonic(), notifications.parse(None))
             out['notifications'] = self._notes[1]
         out['items'] = items
-        if self.module_enabled('tweaks'):
-            out['pc_stuck'] = self.pc_stuck
+        out['pc_stuck'] = self.pc_stuck
         self._strip = (time.monotonic(), out)
         return out
 
@@ -796,13 +804,15 @@ class FrameWork(*MIXINS):
             await self.pause(10, 60)
 
     def tweaks_enabled(self):
-        return self.store.state['modules'].get('tweaks', {}).get('enabled', True)
+        # Tweaks' settings are in Settings → General and Controls now: always there. A saved
+        # 'tweaks' switch is kept (older apps read it) but no longer turns anything off.
+        return True
 
     def incident_capture_on(self):
         return self.store.state['modules'].get('diagnostics', {}).get('incident_capture', False) is True
 
     async def pc_status(self):
-        """The PC companion's view of Steam's desktop capture, for the Tweaks page."""
+        """The PC companion's view of Steam's desktop capture, for Settings → General."""
         if not self.pc.paired():
             result = {'paired': False}
         else:
@@ -1232,6 +1242,8 @@ class FrameWork(*MIXINS):
                                   'attachments':local.get('attachments',[]) if transform is not None and external else []}
                         if reply.get('features',{}).get('framework_feedback') is True:
                             controls['panel']={'open':self.overlay.open,'screen':dock['screen']}
+                        if reply.get('features',{}).get('bracer_mounts') is True:
+                            controls['bracers']=getattr(self.overlay,'bracer_mounts',{}) or {}
                         if relay:
                             controls['controller_input']={'frame_session':local['session'],'pc_clock_ms':reply.get('input_clock_ms'),**grip.snapshot(local, pointer=reply.get('features',{}).get('headset_pointer') is True, distances=local.get('pointer_distances',{}) if reply.get('features',{}).get('headset_occlusion') else None)}
                         control_request=validate_attachments(controls) if relay or (external and transform is not None) else None
@@ -1310,6 +1322,7 @@ class FrameWork(*MIXINS):
         tasks.append(asyncio.create_task(self.system_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.keyboard_theme.watch(self.stop)))
         tasks.append(asyncio.create_task(self.framework_keyboard.watch(self.stop)))
+        tasks.append(asyncio.create_task(self.keyboard_handle.watch(self.stop)))
         tasks.append(asyncio.create_task(self.watch_visor()))
         tasks.append(asyncio.create_task(self.watch_visor_cards()))
         tasks.append(asyncio.create_task(self.screenshots.run(self.stop)))
@@ -1330,6 +1343,7 @@ class FrameWork(*MIXINS):
             await self.system_theme.restore()  # leave Steam with its own colors
             await self.keyboard_theme.restore()  # and its own keyboard
             await self.framework_keyboard.restore()
+            await self.keyboard_handle.restore()
             self.health.save()
             LOG.info('Stopped; browser watchdog also restores orphaned controls')
 

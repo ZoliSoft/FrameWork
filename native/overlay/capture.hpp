@@ -5,6 +5,11 @@
 // the used area to the recording size, and writes RGBA frames at a steady rate into a FIFO that
 // ffmpeg encodes on the Frame's hardware encoder (framework/recorder.py). A frame that comes late is
 // covered by repeating the last one, so the video keeps time with its sound.
+// Blanked (Block Passthrough, while the room still shows): black frames instead of the view, so
+// the room never reaches the file even when SteamVR will not turn passthrough off. With Block
+// Passthrough the frames also wait a moment (`delay`) before they go to the encoder, and blanking
+// blacks out the ones waiting too: the room is covered from the moment it appeared, not from the
+// moment FrameWork noticed.
 //
 // It shares frame_overlay's one OpenVR connection: a separate OpenVR client would tear down VR Link's
 // swap textures when it disconnected.
@@ -12,11 +17,13 @@
 
 class HeadsetRecorder {
  public:
-  struct Settings { int fps = 30, width = 1920, height = 1056; std::string fifo; };
+  struct Settings { int fps = 30, width = 1920, height = 1056; std::string fifo; bool blank = false; int delay = 0; };
   ~HeadsetRecorder() { stop(); }
   bool running() const { return worker.joinable() && !done.load(); }
   long frames() const { return written.load(); }
   long repeated() const { return repeats.load(); }
+  void setBlank(bool on) { if (on) wipe = true; blank = on; }
+  bool blanked() const { return blank.load(); }
   std::string error() const { std::lock_guard<std::mutex> lock(errorLock); return problem; }
 
   // `instance` and `physical`: the panel uploader's (the HMD's GPU); the recorder makes its own device.
@@ -37,7 +44,8 @@ class HeadsetRecorder {
     extensions.clear();
     for (std::istringstream words(text.c_str()); words;) { std::string word; words >> word; if (!word.empty()) extensions.push_back(word); }
     this->instance = instance; this->physical = physical; settings = wanted;
-    stopping = false; done = false; written = 0; repeats = 0;
+    if (wanted.delay < 0 || wanted.delay > 40) return setError("Invalid recording settings"), false;
+    stopping = false; done = false; written = 0; repeats = 0; blank = wanted.blank; wipe = false;
     worker = std::thread([this] { run(); done = true; });
     return true;
   }
@@ -123,8 +131,28 @@ class HeadsetRecorder {
     setError("The encoder did not start");
     return -1;
   }
+  // The image in the staging buffer, after `settings.delay` frames (straight away without a delay).
   bool writeFrame(int fd) {
-    const char *data = static_cast<const char *>(mapped);
+    if (!settings.delay) return writeData(fd, static_cast<const char *>(mapped));
+    if (wipe.exchange(false))
+      for (size_t i = 0; i < waiting; ++i) std::memset(held[(first + i) % held.size()].data(), 0, size_t(size));
+    std::vector<char> &slot = held[(first + waiting) % held.size()];
+    if (slot.size() != size_t(size)) slot.resize(size_t(size));
+    std::memcpy(slot.data(), mapped, size_t(size));
+    if (++waiting <= size_t(settings.delay)) return true;
+    const bool ok = writeData(fd, held[first].data());
+    first = (first + 1) % held.size(); --waiting;
+    return ok;
+  }
+  // The frames still waiting, at the end.
+  bool flush(int fd) {
+    if (wipe.exchange(false))
+      for (size_t i = 0; i < waiting; ++i) std::memset(held[(first + i) % held.size()].data(), 0, size_t(size));
+    for (; waiting; --waiting, first = (first + 1) % held.size())
+      if (!writeData(fd, held[first].data())) return false;
+    return true;
+  }
+  bool writeData(int fd, const char *data) {
     for (size_t sent = 0; sent < size_t(size);) {
       const ssize_t n = ::write(fd, data + sent, size_t(size) - sent);
       if (n > 0) { sent += size_t(n); continue; }
@@ -186,22 +214,30 @@ class HeadsetRecorder {
     vr::VRNativeDevice_t native{&vulkan, vr::DeviceType_Vulkan};
     vr::VROverlayView_t current{};
     std::memset(mapped, 0, size_t(size));  // black until the first image
+    held.assign(size_t(settings.delay) + 1, {});
+    first = waiting = 0;
     using clock = std::chrono::steady_clock;
     const auto period = std::chrono::nanoseconds(1'000'000'000LL / settings.fps);
     const auto began = clock::now();
     long frame = 0;
     bool ok = true;
     while (!stopping && ok) {
-      copyView(native, current);  // keeps the last image when there is no new one
+      if (blank) std::memset(mapped, 0, size_t(size));
+      else copyView(native, current);  // keeps the last image when there is no new one
+      // (Blanked while copyView ran: the image just read is not written either.)
+      if (blank) std::memset(mapped, 0, size_t(size));
       ok = writeFrame(fd);
       if (!ok) break;
       written = ++frame;
       // Behind by more than a frame (a slow read): repeat this image to keep time.
       for (int catchUp = 0; ok && catchUp < 8 && clock::now() - began > period * (frame + 1); ++catchUp) {
+        if (blank) std::memset(mapped, 0, size_t(size));
         ok = writeFrame(fd); written = ++frame; ++repeats;
       }
       std::this_thread::sleep_until(began + period * frame);
     }
+    if (ok) flush(fd);
+    held.clear();
     if (acquired) vr::VROverlayView()->ReleaseOverlayView(&current);
     acquired = false;
     ::close(fd);
@@ -225,7 +261,9 @@ class HeadsetRecorder {
   void *mapped = nullptr;
   bool acquired = false;
   std::thread worker;
-  std::atomic<bool> stopping{false}, done{true};
+  std::vector<std::vector<char>> held;  // frames waiting (a ring: `waiting` of them from `first`)
+  size_t first = 0, waiting = 0;
+  std::atomic<bool> stopping{false}, done{true}, blank{false}, wipe{false};
   std::atomic<long> written{0}, repeats{0};
   mutable std::mutex errorLock;
   std::string problem;

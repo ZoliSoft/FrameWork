@@ -28,10 +28,14 @@
   function themeDraftOf(theme) {
     return {id:theme.id, name:theme.name, builtin:!!theme.builtin, colors:{...THEME_DEFAULTS, ...theme.colors}};
   }
+  function newThemeDraft() {
+    const base = (snapshot?.themes || []).find(item => item.id === currentTheme());
+    return {id:null, name:'My theme', builtin:false, colors:{...THEME_DEFAULTS, ...base?.colors}};
+  }
   function openThemeEditor(id, key = '') {
     const theme = (snapshot?.themes || []).find(item => item.id === id);
     themeModalOpen = true; themeModalScroll = 0; themeDeleteConfirm = ''; themeResetConfirm = '';
-    themeDraft = theme ? themeDraftOf(theme) : null; themeColorKey = theme ? key : '';
+    themeDraft = id === null ? newThemeDraft() : theme ? themeDraftOf(theme) : null; themeColorKey = theme ? key : '';
     render();
   }
   function renderThemeModal() {
@@ -61,8 +65,7 @@
     // "New theme" is the last card in the grid rather than a row of its own.
     const custom = themes.filter(theme => theme.builtin === false).length;
     const create = action('+ New theme', () => {
-      const base = themes.find(theme => theme.id === (themePreview || currentTheme()));
-      themeDraft = {id:null,name:'My theme',builtin:false,colors:{...THEME_DEFAULTS,...(base?.colors || {})}};
+      themeDraft = newThemeDraft();
       themeColorKey = ''; themeDeleteConfirm = ''; themeResetConfirm = ''; render();
     }, 'fw-theme-card fw-theme-new', custom >= 20);
     create.setAttribute('aria-label', 'New theme');
@@ -181,14 +184,13 @@
           const id = themeDraft.id;
           const deleted = await request('delete_theme', {id});
           if (!deleted) return;
-          themePreview = ''; themeDraft = null; themeColorKey = ''; themeModalOpen = false;
+          themeDraft = null; themeColorKey = ''; themeModalOpen = false;
           themeDeleteConfirm = ''; render(); refreshAppearance();
         }, !themeDraft.id, deleting);
       dialog.appendChild(append(line(themeSave = saveButton('Save theme', async () => {
         const draft = themeDraft;
         const reply = await request('save_theme', {id:draft.id,name:draft.name.trim(),colors:draft.colors});
         if (!reply) return;
-        themePreview = draft.id || reply.themes?.find(theme => theme.name === draft.name.trim())?.id || '';
         themeDraft = null; themeColorKey = ''; themeModalOpen = false; themeResetConfirm = ''; render();
         refreshAppearance();
       }, !themeDraft.name.trim())), ...[remove].filter(Boolean)));
@@ -235,6 +237,20 @@
     showDialog(append(backdrop, dialog));
     if (fresh && !window.frameworkPreview) video.play?.()?.catch?.(() => { message.textContent = 'Press play to preview this video.'; });
   }
+  async function useMovie(movie, preview) {
+    if (movie?.source === 'Folder') {
+      movieBusy = 'import'; render();
+      const reply = await call('import_startup_movie', {path:movie.path}, 30000);
+      movieBusy = '';
+      if (!reply.ok) { setError(reply.error || 'Video import failed'); return; }
+      customizationStatus = reply.value;
+      movie = reply.value.movies?.find(item => item.filename === reply.value.imported_movie);
+      if (!movie) { setError('The imported video is unavailable'); return; }
+      movieChoice = movie.id;
+    }
+    if (preview) await previewMovie(movie);
+    else await setStartupMovie(movie?.id || 'default');
+  }
   async function previewMovie(movie) {
     if (movie.source === 'Owned' && !movie.downloaded) {
       movieBusy = 'download'; render();
@@ -262,96 +278,25 @@
     if (movie.source === 'Custom') movieChoice = 'default';
     render();
   }
-  function renderMovieModal() {
-    const backdrop = node('div', null, 'fw-confirm-backdrop');
-    const dialog = node('div', null, 'fw-confirm fw-movie-dialog');
-    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Custom Boot Videos');
-    dialog.addEventListener('scroll', () => { movieModalScroll = dialog.scrollTop; });
-    dialog.appendChild(dialogHead('Custom Boot Videos', () => { movieModalOpen = false; movieImportChoice = ''; render(); },
-      'Close Custom Boot Videos'));
-    dialog.appendChild(node('p', 'Choose a folder on this Frame. Add its WebM videos to the startup list.', 'fw-muted'));
-    if (error) dialog.appendChild(node('p', error, 'fw-error'));
-    const folder = field('Folder under your home directory', movieFolderDraft, 'custom-boot-video-folder');
-    folder.maxLength = 512;
-    folder.addEventListener('input', () => { movieFolderDraft = folder.value; saveFolder.disabled = !folder.value.trim(); });
-    let saveFolder = saveButton('Save folder', async () => {
-      movieBusy = 'folder'; render();
-      const reply = await call('set_movie_folder', {path:movieFolderDraft.trim()}, 20000);
-      movieBusy = '';
-      if (!reply.ok) { setError(reply.error || 'Could not save video folder'); return; }
-      error = ''; customizationStatus = reply.value; movieFolderDraft = reply.value.movie_folder; movieImportChoice = ''; render();
-    }, !movieFolderDraft.trim() || !!movieBusy);
-    const rescan = iconAction('refresh', 'Refresh videos', () => refreshCustomization());
-    rescan.disabled = !!movieBusy;
-    dialog.appendChild(append(node('label', 'Video folder', 'fw-form'), fieldRow(folder, saveFolder, rescan)));
-    const status = customizationStatus || {};
-    if (status.folder_error) dialog.appendChild(node('p', status.folder_error, 'fw-error'));
-    if (movieFolderDraft !== status.movie_folder) {
-      dialog.appendChild(node('p', 'Save the folder to see its videos.', 'fw-muted'));
-    } else {
-      dialog.appendChild(node('div', 'Videos in Folder', 'fw-section fw-section-break'));
-      const found = status.importable || [];
-      if (!found.length) dialog.appendChild(node('p', 'No WebM videos found in this folder yet.', 'fw-muted'));
-      else {
-        const list = node('div', null, 'fw-movie-options');
-        list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Videos in custom folder');
-        for (const item of found) {
-          const choice = action(item.name + ' · ' + movieSize(item.bytes), () => {
-            movieImportChoice = item.path; render();
-          });
-          choice.setAttribute('role', 'option');
-          choice.setAttribute('aria-selected', String(movieImportChoice === item.path));
-          list.appendChild(choice);
-        }
-        dialog.appendChild(list);
-        const chosen = found.find(item => item.path === movieImportChoice);
-        dialog.appendChild(line(action('Add and Preview', async () => {
-          movieBusy = 'import'; render();
-          const reply = await call('import_startup_movie', {path:chosen.path}, 30000);
-          movieBusy = '';
-          if (!reply.ok) { setError(reply.error || 'Video import failed'); return; }
-          error = ''; customizationStatus = reply.value;
-          const added = reply.value.movies?.find(movie => movie.filename === reply.value.imported_movie);
-          if (added) { movieChoice = added.id; moviePreviewId = added.id; }
-          render();
-        }, 'fw-primary', !chosen || !!movieBusy)));
-      }
-    }
-    const installed = (status.movies || []).filter(movie => movie.source === 'Custom');
-    if (installed.length) {
-      dialog.appendChild(node('div', 'Added Videos', 'fw-section fw-section-break'));
-      for (const movie of installed) {
-        const item = node('div', null, 'fw-movie-item');
-        item.appendChild(node('strong', movie.name));
-        const selected = !status.selection?.shuffle && status.selection?.id === '0' &&
-          status.selection?.path === movie.steam_url;
-        item.appendChild(line(eyeButton('Preview ' + movie.name, () => previewMovie(movie), !!movieBusy),
-          saveButton('Use ' + movie.name + ' at startup', () => setStartupMovie(movie.id),
-            !!movieBusy || selected || !status.selection_available),
-          ...(movie.managed ? [trashButton('Remove ' + movie.name,
-            () => removeStartupMovie(movie), !!movieBusy, movieRemoveConfirm === movie.id)] : [])));
-        dialog.appendChild(item);
-      }
-    }
-    dialog.appendChild(node('p', 'WebM (VP8, VP9 or AV1), up to 2 minutes, 1920 × 1200 and 80 MB. Longer clips extend the startup presentation.', 'fw-muted'));
-    showDialog(append(backdrop, dialog));
-    dialog.scrollTop = movieModalScroll;
-  }
   let splashRefreshing = false;
   async function refreshSplash() {
     if (splashRefreshing) return;
     splashRefreshing = true;
+    const previous = splashStatus;
     const reply = await call('splash_status');
     splashRefreshing = false;
-    if (!reply.ok) { splashStatus = splashStatus || {error:reply.error || 'Could not read splash images'}; render(); return; }
-    const changed = JSON.stringify(splashStatus) !== JSON.stringify(reply.value);
-    splashStatus = reply.value;
-    if (changed && visible && page === 'customization') renderSoon();
+    if (splashStatus !== previous) return;
+    if (!reply.ok && previous && !previous.error) return;
+    const status = reply.ok ? reply.value : {error:reply.error || 'Could not read splash images'};
+    const changed = JSON.stringify(status) !== JSON.stringify(splashStatus);
+    splashStatus = status;
+    if (reply.ok) for (const [slot] of SPLASH_SLOTS) {
+      const pick = splashPick[slot];
+      if (pick && pick !== '@stock' && pick !== '@other' && !status.images?.some(image => image.path === pick))
+        splashPick[slot] = null;
+    }
+    if (changed && startupShown()) renderSoon();
   }
-  const splashPoll = setInterval(() => {
-    if (visible && page === 'customization' && !splashBusy && !renderHeld && !collapsedCards.has('framework.customization.splash')) refreshSplash();
-  }, 5000);
   const SPLASH_SLOTS = [['logo', 'Logo'], ['background', 'Background']];
   // What a slot shows now: an image from the folder, '@stock', or '@other' (a custom image
   // that did not come from this folder).
@@ -394,11 +339,11 @@
     error = ''; splashPick = {logo:null, background:null}; render();
   }
   // A setting whose value is picked from a list that opens under its row.
-  function dropdownSetting(label, aria, shown, open, toggle, fill) {
+  function dropdownSetting(label, aria, shown, open, toggle, fill, leading = null) {
     const button = action(null, toggle, 'fw-movie-toggle fw-dropdown');
     append(button, node('span', shown, 'fw-picker-name'), chevron(open));
     button.setAttribute('aria-label', aria); button.setAttribute('aria-expanded', String(open));
-    setting(label, button, '', {cls:'fw-dropdown-row'});
+    setting(label, leading ? [leading, button] : button, '', {cls:'fw-dropdown-row'});
     if (open) {
       const options = node('div', null, 'fw-movie-options'); options.setAttribute('role', 'listbox');
       fill(options);
@@ -433,29 +378,12 @@
     const previewButton = eyeButton(splashPreview ? 'Hide splash screen preview' : 'Preview splash screen',
       () => { splashPreview = !splashPreview; render(); }, splashBusy);
     previewButton.setAttribute('aria-pressed', String(splashPreview));
-    let importButton = null;
-    if (window.FrameWorkDesktop && window.frameworkSplashImport) {
-      const busy = splashImport.busy;
-      importButton = action(busy ? 'Copying…' : 'Copy PNGs from PC', () => {
-        splashImport = {busy:true, note:''}; render();
-        window.frameworkSplashImport(splashStatus.folder, result => {
-          splashImport = {busy:false, note:result?.error ? result.error : result?.copied ?
-            `Copied ${result.copied} image${result.copied === 1 ? '' : 's'} to the Frame.` +
-            (result.skipped ? ` ${result.skipped} already there or not valid.` : '') :
-            'No new 2048 × 2048 PNG images in the PC folder.', error:!!result?.error};
-          refreshSplash(); render();
-        }, (splashStatus.images || []).map(item => item.path.split('/').pop()));
-      }, '', busy || splashBusy);
-      importButton.setAttribute('aria-label', 'Copy splash images from this PC to the Frame');
-    }
-    actions(previewButton,
+    actions(node('span', null, 'fw-spacer'), previewButton,
       saveButton('Save splash screen', saveSplash, splashBusy || !pending),
-      trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm),
-      node('span', null, 'fw-spacer'), importButton, iconAction('refresh', 'Refresh images', refreshSplash));
+      trashButton('Remove custom splash images', removeSplash, splashBusy || !managed, splashRemoveConfirm));
     // The preview sits in the section, under the pickers and buttons, as wide as the section.
     if (splashPreview) { const outer = content; content = block(); try { renderSplashPreview(); } finally { content = outer; } }
-    block(splashImport.note ? node('p', splashImport.note, splashImport.error ? 'fw-error' : 'fw-muted') : null,
-      node('p', (images.length ? '' : `No 2048 × 2048 PNG images in ${splashStatus.folder}. `) +
+    block(node('p', (images.length ? '' : `No 2048 × 2048 PNG images in ${splashStatus.folder}. `) +
       'Shows before the startup video, from the next boot or the one after.', 'fw-muted'));
   }
   // Where a splash image can be shown: in the headset its own file; on the PC a copy fetched
@@ -499,7 +427,6 @@
     content.appendChild(stage);
     for (const note of notes) content.appendChild(node('p', note, 'fw-muted'));
   }
-  function movieSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
   function currentMovieLabel(status) {
     const selection = status.selection;
     if (!status.selection_available || !selection) return '';
@@ -509,19 +436,26 @@
     if (selection.path) return status.movies?.find(movie => movie.steam_url === selection.path)?.name || 'Custom video';
     return 'Steam default';
   }
+  async function applyThemeChoice(id) {
+    if (applyingTheme || id === currentTheme()) return;
+    applyingTheme = id;
+    themeResetConfirm = '';
+    render();
+    const saved = await request('set_theme', {theme:id});
+    applyingTheme = '';
+    render();
+    if (saved) refreshAppearance();
+  }
   function renderThemes() {
     const systemWide = snapshot.config.modules.customization?.system_wide === true;
-    const selected = themePreview || currentTheme();
-    const previewing = !!themePreview && themePreview !== currentTheme();
+    const selected = applyingTheme || currentTheme();
     const themes = snapshot.themes || [];
-    group('Theme', () => {
+    group('Themes', () => {
       const cards = node('div', null, 'fw-theme-grid');
       for (const theme of themes) {
-        const pick = action(null, () => {
-          themeDraft = null; themeDeleteConfirm = ''; themeResetConfirm = ''; themePreview = theme.id; render();
-        }, 'fw-theme-card');
+        const pick = action(null, () => applyThemeChoice(theme.id), 'fw-theme-card', !!applyingTheme);
         pick.setAttribute('aria-pressed', String(theme.id === selected));
-        pick.setAttribute('aria-label', 'Preview ' + theme.name + ' theme');
+        pick.setAttribute('aria-label', 'Apply ' + theme.name + ' theme');
         themeCardFace(pick, theme);
         if (theme.id === currentTheme()) pick.appendChild(node('span', 'In use', 'fw-theme-current'));
         cards.appendChild(pick);
@@ -529,26 +463,20 @@
       block(cards);
       const shown = themes.find(theme => theme.id === selected);
       const resetting = !!shown?.edited && themeResetConfirm === shown.id;
-      actions(action('Edit Theme', () => openThemeEditor(selected), '', !shown),
-        shown?.edited ? action(resetting ? 'Confirm Reset' : 'Reset to Default', async () => {
+      const add = iconAction('plus', 'Add theme', () => openThemeEditor(null));
+      add.disabled = !!applyingTheme || themes.filter(theme => theme.builtin === false).length >= 20;
+      const edit = iconAction('pencil', 'Edit selected theme', () => openThemeEditor(selected));
+      edit.disabled = !shown || !!applyingTheme;
+      actions(shown?.edited ? action(resetting ? 'Confirm Reset' : 'Reset to Default', async () => {
           if (!resetting) { themeResetConfirm = shown.id; render(); return; }
           themeResetConfirm = '';
           if (await request('reset_theme', {id:shown.id})) refreshAppearance();
         }, resetting ? 'fw-danger' : '') : null,
-        node('span', null, 'fw-spacer'),
-        action('Cancel', () => { themePreview = ''; themeDraft = null; themeDeleteConfirm = ''; render(); }, '', !themePreview && !themeDraft),
-        saveButton('Save theme choice', async () => {
-          const theme = themePreview;
-          if (!theme) return;
-          if (await request('set_theme', {theme})) {
-            if (themePreview === theme) themePreview = '';
-            render(); refreshAppearance();
-          }
-        }, !previewing || !!themeDraft));
-    }, previewing ? 'Previewing ' + (themes.find(theme => theme.id === themePreview)?.name || '') + ' · save to keep' : '');
+        node('span', null, 'fw-spacer'), add, edit);
+    });
     group('', () => {
       switchSetting('Apply System-Wide', systemWide, async enabled => {
-        if (await request('set_system_theme', {enabled})) setTimeout(refreshCustomization, 2500);
+        await request('set_system_theme', {enabled});
       }, {hint:"Use the theme in Steam's own menus too."});
     });
   }
@@ -557,10 +485,11 @@
     if (!customizationStatus) { block(node('p', 'Finding local videos…', 'fw-muted')); return; }
     const status = customizationStatus;
     const movies = status.movies || [];
+    const folderMovies = (status.importable || []).map(item => ({...item, id:'folder:' + item.path, source:'Folder', selectable:true}));
     const current = currentMovieLabel(status);
     setting('Playing at Startup', node('span', current || 'Unknown', 'fw-set-value'),
       current ? '' : status.selection_error || 'Steam startup settings are unavailable.');
-    const chosen = movies.find(movie => movie.id === movieChoice);
+    const chosen = [...movies, ...folderMovies].find(movie => movie.id === movieChoice);
     dropdownSetting('Video', 'Startup video picker', chosen?.name || 'Steam default', movieDropdownOpen,
       () => { movieDropdownOpen = !movieDropdownOpen; render(); }, options => {
         const option = item => {
@@ -576,6 +505,10 @@
         };
         option({id:'default', name:'Steam default'});
         movies.filter(movie => movie.source === 'Custom').forEach(option);
+        if (folderMovies.length) {
+          options.appendChild(node('div', 'Videos in Folder', 'fw-movie-group'));
+          folderMovies.forEach(option);
+        }
         const owned = movies.filter(movie => movie.source === 'Owned');
         if (owned.length) {
           options.appendChild(node('div', 'Owned on Steam', 'fw-movie-group'));
@@ -589,24 +522,21 @@
       });
     const owned = chosen?.source === 'Owned';
     const selection = status.selection || {};
-    const inUse = !selection.shuffle && (owned ? selection.id === chosen.item_id :
+    const inUse = chosen?.source !== 'Folder' && !selection.shuffle && (owned ? selection.id === chosen.item_id :
       selection.id === '0' && selection.path === (chosen?.steam_url || ''));
     const removable = !!chosen?.managed || owned && chosen.downloaded;
     const removing = removable && movieRemoveConfirm === chosen.id;
     const busy = !!movieBusy;
-    actions(
+    actions(node('span', null, 'fw-spacer'),
       eyeButton(movieBusy === 'download' ? 'Downloading…' : owned && !chosen.downloaded ? 'Download and preview' : 'Preview video',
-        () => previewMovie(chosen), !chosen || busy),
-      saveButton('Use this video at startup', () => setStartupMovie(movieChoice),
+        () => useMovie(chosen, true), !chosen || busy),
+      saveButton('Use this video at startup', () => useMovie(chosen, false),
         busy || !status.selection_available || (!!chosen && (!chosen.selectable || owned && !chosen.downloaded)) || inUse),
       removable ? trashButton(owned ? 'Remove download' : 'Remove video', async () => {
         await removeStartupMovie(chosen);
-      }, busy, removing) : null, node('span', null, 'fw-spacer'),
-      action('Custom Boot Videos', () => {
-        movieFolderDraft = status.movie_folder || '~/Documents/FrameWork/Boot_Videos'; movieImportChoice = '';
-        movieModalScroll = 0; movieModalOpen = true; render();
-      }));
-    block(status.owned_error ? node('p', status.owned_error, 'fw-muted') : null,
+      }, busy, removing) : null);
+    block(status.folder_error ? node('p', status.folder_error, 'fw-error') : null,
+      status.owned_error ? node('p', status.owned_error, 'fw-muted') : null,
       movieBusy === 'download' ? node('p', 'Downloading from Steam…', 'fw-muted') : null,
       owned ? node('p', chosen.downloaded ? 'Downloaded from your Steam Points Shop items.' :
         'Owned on Steam. Preview downloads it; then save it for startup.', 'fw-muted') : null,
@@ -622,7 +552,7 @@
   const KEYBOARD_STYLES = [['glow','Glow'],['flat','Flat'],['outline','Outline'],['raised','Raised']];
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
-    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75',
+    return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'', size:100,
       ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
@@ -708,20 +638,38 @@
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
-  function setKeyboard(changes) { return request('set_keyboard_theme', {changes}); }
+  async function setKeyboard(changes) {
+    const result = await request('set_keyboard_theme', {changes});
+    if (result && Object.hasOwn(changes, 'takeover')) refreshControls();
+    return result;
+  }
+  function renderKeyboardControls(keyboard = keyboardSettings()) {
+    const catalog = snapshot.keyboard_layouts, status = controlsStatus?.framework_keyboard || customizationStatus?.framework_keyboard;
+    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
+    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
+    group('', () => {
+      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
+        {hint:'Off: Steam Defaults', indicator:true});
+      if (!keyboard.takeover) return;
+      if (status?.wanted && !status.active && status.error && status.error !== 'waiting')
+        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+      if (catalog)
+        setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
+          layout => setKeyboard({layout}), false, true), '', {stack:true});
+      const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
+      setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
+        value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
+      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
+      if (native && arms.length)
+        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
+          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
+    });
+  }
   function renderKeyboard() {
     const keyboard = keyboardSettings(), off = !keyboard.enabled;
-    const catalog = snapshot.keyboard_layouts;
-    const status = customizationStatus?.framework_keyboard;
     let preview = null;
-    group('Keyboard', () => {
-      switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
-        {hint:"FrameWork's keyboard in place of Steam's, everywhere in the headset. Off gives Steam's back.", icon:'keyboard'});
-      if (keyboard.takeover && catalog)
-        setting('Layout', segmented('Keyboard layout', catalog.order.map(id => [id, catalog.names[id]]), keyboard.layout,
-          layout => setKeyboard({layout}), false, true), '', {stack:true});
-      if (keyboard.takeover && status?.wanted && !status.active && status.error && status.error !== 'waiting')
-        block(node('p', "Using Steam's keyboard for now: " + status.error + '. FrameWork tries again by itself.', 'fw-muted'));
+    renderKeyboardControls(keyboard);
+    group('Keyboard Appearance', () => {
       switchSetting(keyboard.takeover ? "Theme Steam's Keyboard" : 'Theme the Keyboard', keyboard.enabled, enabled => setKeyboard({enabled}),
         {hint:keyboard.takeover ? "Shown when FrameWork's keyboard can't be." : "Steam's headset keyboard in FrameWork's style and colors."});
       preview = keyboard.takeover ? layoutPreview(keyboard) : keyboardPreview(keyboard);
@@ -798,8 +746,9 @@
     });
   }
   function renderCustomization() {
+    if (!customizationEnabled()) { renderKeyboardControls(); return; }
     const tab = subnav('customization', 'Customization sections',
-      [['theme', 'Theme'], ['keyboard', 'Keyboard'], ['room', 'Room'], ['startup', 'Startup']]);
+      [['theme', 'Themes'], ['keyboard', 'Keyboard'], ['room', 'Room'], ['startup', 'Startup']], refreshCustomization);
     if (tab === 'theme') renderThemes();
     else if (tab === 'keyboard') renderKeyboard();
     else if (tab === 'room') renderAppearance();
