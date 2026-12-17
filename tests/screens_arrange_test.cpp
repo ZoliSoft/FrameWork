@@ -88,6 +88,47 @@ int main() {
   drag.adjust(1,1,0.5f);assert(drag.update(hand,40010,layout));
   assert(layout.z < -3 && layout.yaw==0 && layout.x>0.7f);
   drag.adjust(-1,-1,0.5f);assert(drag.update(hand,40020,layout));assert(layout.z>=-0.31f && layout.yaw==0);
+  // With the wearer's head known it goes round them on the laser, as Steam's windows do: the point the
+  // laser met stays on it, as far along it, wherever the hand points. Carried half round the head it ends
+  // up behind them, facing them, however many frames that took; one at an angle to them keeps that angle.
+  for(const float angle:{0.f,30.f})for(const int steps:{3,12}){
+    layout=screens::Layout{};layout.z=-2;layout.yaw=angle;
+    const screens::Point viewer{0,1.6f,0};const screens::Point hit{0,1.4f,-2};
+    hand=screens::Matrix{};hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f;
+    assert(drag.begin(hand,layout,60000,&hit,&viewer));
+    for(int step=1;step<=steps;++step){
+      const float a=3.14159265f*step/steps;
+      screens::Layout aim;aim.yaw=a*57.29578f;hand=screens::frame(aim);   // pointing out from the head
+      hand.m[0][3]=-0.4f*std::sin(a);hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f*std::cos(a);
+      assert(drag.update(hand,60000+step*10,layout,false,&viewer));
+      assert(std::abs(layout.x+2*std::sin(a))<0.01f && std::abs(layout.z+2*std::cos(a))<0.01f);  // on the laser
+    }
+    assert(std::abs(layout.x)<0.01f && std::abs(layout.z-2)<0.01f && std::abs(layout.y-1.4f)<0.001f);
+    assert(std::abs(std::remainder(layout.yaw-(180+angle),360.f))<0.1f && std::abs(layout.pitch)<0.01f && layout.roll==0);
+    drag.end();
+  }
+  // The wrist alone swings it along the laser (the hand still), and the stick pushes it out along it.
+  {
+    layout=screens::Layout{};layout.z=-2;
+    const screens::Point viewer{0,1.6f,0};const screens::Point hit{0,1.4f,-2};
+    hand=screens::Matrix{};hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f;
+    assert(drag.begin(hand,layout,61000,&hit,&viewer));
+    screens::Layout aim;aim.yaw=30;hand=screens::frame(aim);hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f;
+    assert(drag.update(hand,61010,layout,false,&viewer));
+    const auto ray=screens::rotate(hand,{0,0,-1});
+    assert(std::abs(layout.x-1.6f*ray.x)<0.01f && std::abs(layout.z-(-0.4f+1.6f*ray.z))<0.01f);
+    drag.push(1);assert(drag.update(hand,61020,layout,false,&viewer));
+    assert(std::abs(layout.x-2.6f*ray.x)<0.01f && std::abs(layout.z-(-0.4f+2.6f*ray.z))<0.01f);
+    drag.end();
+  }
+  // Turned with Grip, a roll a few degrees off level settles level; a deliberate one stays.
+  for(const float roll:{3.f,10.f}){
+    layout=screens::Layout{};hand=screens::Matrix{};assert(drag.begin(hand,layout,70000));
+    screens::Layout tipped;tipped.roll=roll;
+    assert(drag.update(screens::frame(tipped),70010,layout,true));
+    assert(roll<screens::ArrangeDrag::kLevelSnap ? layout.roll==0 : std::abs(layout.roll-roll)<0.01f);
+    drag.end();
+  }
   screens::BendDrag bend;
   layout=screens::Layout{};assert(bend.begin(hand,layout,50000));
   hand.m[2][3]=0.3f;assert(bend.update(hand,50010,layout));assert(layout.curvature>0.2f);
@@ -108,16 +149,50 @@ int main() {
   screens::Layout turn;turn.yaw=20;auto yawed=screens::frame(turn);
   assert(drag.update(yawed,91030,layout,false));assert(std::abs(layout.pitch-90)<0.001f);
   assert(drag.update(hand,91040,layout,true)); // Grip measures the latest delta, never the entire nongrip interval
-  // Head tracking and wrist motion cannot turn the screen during placement.
+  // Without Grip, carrying it (the hand's moves, the wrist's turns) never rolls it, and it keeps the angle it
+  // had to the wearer across and up and down: raised, it tips to go on aiming at them as it did.
   layout={0,1.4f,-1.5f,25,2,0.1f,35,12};hand=screens::Matrix{};screens::Point wearer{0,1.4f,0};
+  const auto toWearer=[&](const screens::Layout &l){
+    return std::remainder(l.yaw-std::atan2(wearer.x-l.x,wearer.z-l.z)*57.29577951308232f,360.f);};
+  const auto tipToWearer=[&](const screens::Layout &l){
+    return l.pitch-std::atan2(l.y-wearer.y,std::hypot(wearer.x-l.x,wearer.z-l.z))*57.29577951308232f;};
+  const float angle=toWearer(layout),tip=tipToWearer(layout);
+  hand.m[2][3]=-0.3f;   // in front of the wearer
   assert(drag.begin(hand,layout,92000,nullptr,&wearer));
   hand.m[0][3]=0.5f;hand.m[1][3]=0.4f;
   assert(drag.update(hand,92010,layout,false,&wearer));
-  assert(layout.yaw==25 && layout.pitch==35 && layout.roll==12);
+  assert(std::abs(toWearer(layout)-angle)<0.01f && std::abs(tipToWearer(layout)-tip)<0.01f && layout.roll==12 && layout.x>1);
+  assert(std::abs(layout.pitch-35)>5);   // raised well above the eyes: it tipped down to them
   screens::Layout wrist;wrist.yaw=20;wrist.pitch=15;auto bent=screens::frame(wrist);
-  bent.m[0][3]=hand.m[0][3];bent.m[1][3]=hand.m[1][3];
-  assert(drag.update(bent,92020,layout,false,&wearer));assert(layout.yaw==25 && layout.pitch==35 && layout.roll==12);
-  assert(drag.update(hand,92030,layout,true,&wearer));assert(std::abs(layout.yaw-25)>1 || std::abs(layout.pitch-35)>1);
+  bent.m[0][3]=hand.m[0][3];bent.m[1][3]=hand.m[1][3];bent.m[2][3]=hand.m[2][3];
+  const auto before=layout;
+  assert(drag.update(bent,92020,layout,false,&wearer));
+  assert(std::abs(layout.yaw-before.yaw)<0.01f && std::abs(layout.pitch-before.pitch)<0.01f && layout.roll==12);
+  assert(drag.update(hand,92030,layout,true,&wearer));assert(std::abs(layout.pitch-before.pitch)>1);
+  drag.end();
+  // One facing the wearer goes on facing them square on, raised or lowered: aimed at their eyes.
+  for(const float lift:{0.3f,-0.3f}){
+    layout={0,1.4f,-2,0,2,0,0,0};hand=screens::Matrix{};hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f;
+    assert(drag.begin(hand,layout,93500,nullptr,&wearer));
+    hand.m[1][3]+=lift;assert(drag.update(hand,93510,layout,false,&wearer));
+    assert(std::abs(toWearer(layout))<0.01f && std::abs(tipToWearer(layout))<0.01f && layout.pitch*lift>0 && layout.roll==0);
+    drag.end();
+  }
+  // With Grip it clicks into place: level, upright and square on to the wearer, each within kLevelSnap
+  // degrees; turning on past that lets it go (the click never holds it there).
+  for(const int axis:{0,1,2}){
+    layout={0,1.4f,-2,0,2,0,0,0};hand=screens::Matrix{};hand.m[1][3]=1.4f;hand.m[2][3]=-0.4f;
+    assert(drag.begin(hand,layout,95000,nullptr,&wearer));
+    for(int degrees=1;degrees<=10;++degrees){
+      screens::Layout turn;(axis==0?turn.roll:axis==1?turn.pitch:turn.yaw)=float(degrees);
+      auto turnedHand=screens::frame(turn);turnedHand.m[1][3]=1.4f;turnedHand.m[2][3]=-0.4f;
+      assert(drag.update(turnedHand,95000+degrees,layout,true,&wearer));
+      const float got=axis==0?layout.roll:axis==1?layout.pitch:layout.yaw;
+      if(std::abs(degrees-screens::ArrangeDrag::kLevelSnap)>0.5f)   // not right on the edge
+        assert(degrees<screens::ArrangeDrag::kLevelSnap ? std::abs(got)<0.01f : std::abs(got-degrees)<0.05f);
+    }
+    drag.end();
+  }
   // Physical push/pull retains 6x at normal reach; lateral placement now uses 4x.
   layout=screens::Layout{};hand=screens::Matrix{};hand.m[1][3]=layout.y;assert(drag.begin(hand,layout,93000));
   hand.m[2][3]=-0.1f;assert(drag.update(hand,93010,layout));assert(std::abs(layout.z+2.1f)<0.001f);
@@ -282,6 +357,10 @@ int main() {
   const screens::Space home{7,0.1f,-0.2f,10};
   assert(screens::sameSpace(home,{7,0.3f,0,25}) && !screens::sameSpace(home,{8,0.1f,-0.2f,10}));
   assert(!screens::sameSpace(home,{7,0.7f,-0.2f,10}) && !screens::sameSpace(home,{7,0.1f,-0.2f,35}) && screens::sameSpace({7,0,0,179},{7,0,0,-179}));
+  // FrameWork's playspaces: a Seated one and the room's own share SteamVR's room and origin, yet differ.
+  const screens::Space desk{7,0.1f,-0.2f,10,"c7f165cbb7de"},room{7,0.1f,-0.2f,10,"b4b97612daec"};
+  assert(!screens::sameSpace(desk,room) && screens::sameSpace(desk,{7,0.2f,-0.1f,12,"c7f165cbb7de"}));
+  assert(screens::stillIn(home,desk) && !screens::stillIn(desk,room) && !screens::stillIn(desk,home));
   {
     // Each playspace keeps its own placement; the newest left first, one entry per playspace, 16 at most.
     std::vector<screens::KnownSpace> known;

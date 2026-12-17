@@ -14,7 +14,8 @@ gone, or its parent exits. A helper that ends while the same SteamVR keeps runni
 replaced for RETRY_AFTER_FAULT, so a fault can never turn into a connect/disconnect loop.
 read_saved() answers routine reads from SteamVR's own settings files with no connection at all.
 
-Standalone: standard library only, no package imports, so it can run as `python3 -I file`.
+Runs as `python3 -I file` (the helper): `-I` leaves its own folder off the import path, so the one
+sibling it needs (storage.py, beside it in both the package and the PC app) is found from __file__.
 A fault inside SteamVR's library ends the helper process, never the caller.
 """
 import ctypes
@@ -28,14 +29,15 @@ import subprocess
 import sys
 import threading
 import time
+_here = os.path.dirname(os.path.abspath(__file__))
 try:
     from . import storage
-except ImportError:  # installed on its own beside the PC app (pc/app-files.txt)
+except ImportError:  # the --session helper (run under -I), or the PC app's copy (pc/app-files.txt)
+    sys.path.insert(0, _here)
     import storage
 
 WINDOWS = os.name == 'nt'
 if WINDOWS:  # the PC companion's copy, beside winproc.py (pc/winproc.py in the source tree)
-    _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:0] = [_here, os.path.join(os.path.dirname(_here), 'pc')]
     import winproc
 
@@ -531,7 +533,7 @@ APPEARANCE_SETTINGS = {
 }
 # Settings the PC companion owns (VR Link on the PC); the Frame only forwards these names.
 PC_SETTING_NAMES = ('multilink', 'foveated_angle', 'encode_sharpening', 'encode_sharpening_strength',
-                    'share_eye_tracking', 'osc', 'osc_face', 'floor_reflections')
+                    'share_eye_tracking', 'osc', 'osc_face', 'floor_reflections', 'play_area_floor')
 # Settings that only act on a PC stream: shown as configured at all times, changeable only while
 # streaming. The Frame's own eye-tracking settings (eye_tracking, dominant_eye...) are not here.
 STREAMING_SETTINGS = frozenset(('multilink', 'foveated_angle', 'foveated_sharpening', 'encode_sharpening',
@@ -543,9 +545,20 @@ class Refused(RuntimeError):
     """SteamVR answered, and would not take the setting."""
 
 
+# A "#RRGGBBAA" colour setting shown as a switch: off is see-through, on is SteamVR's own colour
+# (an empty value). SteamVR has no on/off for some things it draws, only their colour.
+HIDDEN_COLOUR = '#00000000'
+
+
+def colour_shown(value):
+    """A colour setting's switch: on unless its alpha is zero."""
+    return not (isinstance(value, str) and len(value) == 9 and value.startswith('#') and value[7:].lower() == '00')
+
+
 class Catalog:
     """An allowlist {name: (section, key, kind, default, low, high)} of settings one side owns; kind is
-    bool, int, float (low..high) or string (at most `high` characters).
+    bool, int, float (low..high), string (at most `high` characters) or colour_shown (a switch on a
+    "#RRGGBBAA" string setting: see HIDDEN_COLOUR).
 
     `saved`, when given, reads values without connecting (read_saved); writes always go to SteamVR."""
 
@@ -554,11 +567,22 @@ class Catalog:
         self.call = call
         self.saved = saved
 
+    def _op(self, name):
+        """[section, key, kind] as SteamVR stores it."""
+        section, key, kind = self.entries[name][:3]
+        return [section, key, 'string' if kind == 'colour_shown' else kind]
+
+    def _value(self, name, got):
+        """What SteamVR gave back, as this catalog shows it (None stays None)."""
+        if got is None or self.entries[name][2] != 'colour_shown':
+            return got
+        return colour_shown(got)
+
     def validate(self, name, value):
         if name not in self.entries:
             raise ValueError('Unknown setting')
         _, _, kind, _, low, high = self.entries[name]
-        if kind == 'bool':
+        if kind in ('bool', 'colour_shown'):
             if not isinstance(value, bool):
                 raise ValueError('Setting must be on or off')
             return value
@@ -578,18 +602,21 @@ class Catalog:
         """{name: value}; raises RuntimeError when SteamVR is not running."""
         names = list(self.entries)
         if self.saved is not None:
-            got = self.saved([list(self.entries[n][:3]) for n in names])
+            got = self.saved([self._op(n) for n in names])
         else:
-            replies = self.call([[*self.entries[n][:3], None] for n in names])
+            replies = self.call([[*self._op(n), None] for n in names])
             got = [reply.get('value') if isinstance(reply, dict) else None for reply in replies]
+        got = [self._value(name, value) for name, value in zip(names, got)]
         return {name: self.entries[name][3] if value is None else value for name, value in zip(names, got)}
 
     def write(self, name, value):
         value = self.validate(name, value)
-        reply = self.call([[*self.entries[name][:3], value]])[0]
+        if self.entries[name][2] == 'colour_shown':
+            value = '' if value else HIDDEN_COLOUR
+        reply = self.call([[*self._op(name), value]])[0]
         if 'error' in reply:
             raise Refused(reply['error'])
-        return reply.get('value')
+        return self._value(name, reply.get('value'))
 
 
 class Held:

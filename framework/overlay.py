@@ -853,6 +853,8 @@ class OverlayWorker:
                 keyboard = getattr(self.app, 'framework_keyboard', None)
                 if keyboard and keyboard.corner:
                     await self.send({'type': 'keyboard_corner', 'corner': keyboard.corner})
+                if keyboard:
+                    keyboard.own_reset()   # its keyboard panel learns the keyboard again
                 await self.send_state(self.app.state())
                 # A helper started again (SteamVR restarted) learns the window and tab already known.
                 keys = getattr(self.app, 'active_window_keys', None)
@@ -910,6 +912,24 @@ class OverlayWorker:
                     if keyboard is not None:
                         keyboard.set_mode('desktop' if message.get('on') is True else 'text')
                     continue
+                if kind == 'own_keyboard':
+                    # FrameWork's keyboard panel opened ('desktop', 'field') or closed, or its script answered.
+                    keyboard = getattr(self.app, 'framework_keyboard', None)
+                    if keyboard is not None and 'result' in message:
+                        reply = keyboard.own_result(message['result'])
+                        if reply:
+                            asyncio.create_task(self.send(reply))
+                    elif keyboard is not None:
+                        keyboard.set_own(message.get('mode'))
+                    continue
+                if kind in ('steam_key', 'steam_keyboard'):
+                    # FrameWork's keyboard panel typing into one of Steam's fields (framework/steam_keys.py).
+                    steam_keys = getattr(self.app, 'steam_keys', None)
+                    if steam_keys is not None and kind == 'steam_key':
+                        steam_keys.key(message.get('text'))
+                    elif steam_keys is not None:
+                        asyncio.create_task(steam_keys.native(message))
+                    continue
                 if kind == 'keyboard_docked':
                     keyboard = getattr(self.app, 'framework_keyboard', None)
                     if keyboard is not None:
@@ -919,6 +939,11 @@ class OverlayWorker:
                     waiter = self.playspace_waiters.pop(message.get('id'), None)
                     if waiter is not None and not waiter.done():
                         waiter.set_result(message)
+                    continue
+                if kind == 'monitor_press':
+                    presses = getattr(self.app, 'frame_presses', None)
+                    if presses is not None:
+                        presses.add(message)
                     continue
                 if kind == 'monitor_snap':
                     asyncio.create_task(self._monitor_snap(message.get('arg')))

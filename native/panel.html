@@ -181,7 +181,9 @@
           root.setProperty('--fw-rail-width', rail.width + 'px');
         }
         if (strip > 0) document.documentElement.style.setProperty('--fw-strip-bottom', (strip / (window.devicePixelRatio || 1)) + 'px');
-        console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body, rail:collapsed ? rail : null}));
+        // The page's size beside the rail: how far a collapsed panel reaches beside a monitor.
+        console.log('FW_PANEL:' + JSON.stringify({action:'layout', sparse:!!sparse, strip, body, rail:collapsed ? rail : null,
+          page:[window.innerWidth, window.innerHeight]}));
       },
       attached: false,
       stripDetached: false,

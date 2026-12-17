@@ -66,7 +66,9 @@ ACTIONS = {
 # builds what they did in itself. Saved settings that used them get the nearest of its own.
 RETIRED = {'perf_overlay_toggle': 'perf_graph_toggle', 'eye_recenter': 'none', 'eye_fit': 'none', 'eye_relearn': 'none'}
 HOLD_ONLY = {'passthrough_peek'}  # needs the button held: the long press only
-SHOWN_ON_BAR = {'mic_mute_toggle', 'audio_mirror_toggle'}  # the Command Bar rereads its readings after these
+# The views reread after these (strip_changed). Steam's tray (passthrough, playspaces), the PC's status
+# (Mirror Audio, Keyboard to Frame) and the keyboard (Type on PC) say so themselves when they change.
+SHOWN_ON_BAR = {'mic_mute_toggle'}
 AUX_ONLY = {'original_aux'}
 COMMAND_ID = re.compile(r'^[a-z0-9_-]{1,32}$')
 

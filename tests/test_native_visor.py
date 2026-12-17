@@ -52,6 +52,18 @@ static vr::EVROverlayError flag(void*, vr::VROverlayHandle_t h, vr::VROverlayFla
   if (f == vr::VROverlayFlags_VisibleInDashboard) inDashboard[keys[h]] = on;
   return vr::VROverlayError_None; }
 static bool poll(void*, vr::VROverlayHandle_t, vr::VREvent_t*, uint32_t) { return false; }
+// Steam's window, square in front of the eyes `steamAt` metres out (0: none), seen right of the
+// direction whose tangent is `steamFrom` (the head looks down -z).
+static float steamAt = 0, steamFrom = -1e9f;
+static vr::VROverlayHandle_t steamWindow = 0;
+static vr::EVROverlayError find(void*, const char *key, vr::VROverlayHandle_t *out) {
+  if (std::string(key) != "system.systemui") return vr::VROverlayError_UnknownOverlay;
+  *out = steamWindow; return vr::VROverlayError_None; }
+static bool isVisible(void*, vr::VROverlayHandle_t h) { return h == steamWindow ? steamAt > 0 : visible[keys[h]]; }
+static bool intersect(void*, vr::VROverlayHandle_t h, vr::VROverlayIntersectionParams_t *p, vr::VROverlayIntersectionResults_t *r) {
+  if (h != steamWindow || steamAt <= 0 || p->vDirection.v[2] >= 0 || p->vDirection.v[0] / -p->vDirection.v[2] < steamFrom) return false;
+  *r = {}; r->fDistance = (-steamAt - p->vSource.v[2]) / p->vDirection.v[2]; r->vUVs = {{0.5f, 0.5f}};
+  return true; }
 static vr::HmdMatrix34_t wand;          // a controller (device 1), and whether its trigger is down
 static bool trigger = false;
 static void poses(void*, vr::ETrackingUniverseOrigin, float, vr::TrackedDevicePose_t *out, uint32_t count) {
@@ -106,6 +118,9 @@ int main(int argc, char **argv) {
   table[ABS] = reinterpret_cast<void*>(abs_); table[POLL] = reinterpret_cast<void*>(poll);
   table[WIDTH] = reinterpret_cast<void*>(width);
   table[ORDER] = reinterpret_cast<void*>(sortOrder); table[FLAG] = reinterpret_cast<void*>(flag);
+  table[FIND] = reinterpret_cast<void*>(find); table[VISIBLE] = reinterpret_cast<void*>(isVisible);
+  table[INTERSECT] = reinterpret_cast<void*>(intersect);
+  steamWindow = 9000;  // not one of the Visor's own
   struct Fake { void **table; } fake{table};
   auto *overlay = reinterpret_cast<vr::IVROverlay*>(&fake);
   void *systemTable[256]; for (auto &p : systemTable) p = reinterpret_cast<void*>(noop);
@@ -364,6 +379,19 @@ int main(int argc, char **argv) {
     visor.setGaze(true, 20, 5); visor.update(system);
     assert(near(gazeYaw(), 20, 0.05f));
     visor.gazeSmoothing(0);
+    // Looking at something nearer than the Visor's plane (Steam's window 0.6 m out): the ring goes
+    // just in front of it, as large in view and where the eyes are; further away, it stays on the
+    // Visor's plane.
+    const auto ringAhead = [&] { return -at(relative["com.framework.visor.gaze"]).z; };
+    assert(near(ringAhead(), 1, 0.01f));
+    steamAt = 0.6f; QThread::msleep(120); visor.update(system);
+    assert(near(ringAhead(), 0.6f * 0.97f, 0.01f) && ringAhead() < 0.6f);
+    assert(near(widths["com.framework.visor.gaze"], 2 * std::tan(3 * 3.14159265f / 180) * ringAhead(), 1e-4f));
+    assert(near(gazeYaw(), 20, 0.05f));
+    steamAt = 3; QThread::msleep(120); visor.update(system); visor.update(system);
+    assert(near(ringAhead(), 1, 0.01f));
+    steamAt = 0; QThread::msleep(120); visor.update(system);
+    assert(near(ringAhead(), 1, 0.01f));
     visor.load(QJsonObject{{"enabled", true}, {"items", lookItems}, {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0},
       {"ring", 3}, {"ring_show", "never"}}}});
     visor.update(system);
@@ -378,6 +406,28 @@ int main(int argc, char **argv) {
   visor.update(system); visor.update(system);
   V3 freeClock = at(relative["com.framework.visor.clock"]);
   assert(near(degrees(freeClock.x), -10, 0.01f) && near(degrees(freeClock.y), 5, 0.01f));
+  // Steam's window nearer than the Visor's plane (0.6 m): the Visor stands just in front of it, its
+  // modules as large and where they were in view; gone again, back on its plane.
+  {
+    const float clockWidth = widths["com.framework.visor.clock"];
+    steamAt = 0.6f; QThread::msleep(120); visor.update(system);
+    const V3 c = at(relative["com.framework.visor.clock"]);
+    assert(near(-c.z, 0.6f * 0.97f, 0.005f));
+    assert(near(degrees(c.x / -c.z), -10, 0.01f) && near(degrees(c.y / -c.z), 5, 0.01f));
+    assert(near(widths["com.framework.visor.clock"], clockWidth * 0.6f * 0.97f, 1e-4f));
+    steamAt = 0; QThread::msleep(120); visor.update(system);
+    assert(near(at(relative["com.framework.visor.clock"]).z, freeClock.z, 1e-4f));
+    assert(near(widths["com.framework.visor.clock"], clockWidth, 1e-5f));
+    // Coming in at the right edge, far from the clock (left of the middle): inside the edges is
+    // enough (a module met at its edge looked behind it until its middle got there).
+    steamFrom = 0.25f; steamAt = 0.6f; QThread::msleep(120); visor.update(system);
+    assert(near(-at(relative["com.framework.visor.clock"]).z, 0.6f * 0.97f, 0.005f));
+    // Outside the edges: the Visor stays on its plane.
+    steamAt = 0; QThread::msleep(120); visor.update(system);
+    steamFrom = 3; steamAt = 0.6f; QThread::msleep(120); visor.update(system);
+    assert(near(at(relative["com.framework.visor.clock"]).z, freeClock.z, 1e-4f));
+    steamAt = 0; steamFrom = -1e9f; QThread::msleep(120); visor.update(system);
+  }
   // Kept inside the edges for its size.
   visor.load(QJsonObject{{"enabled", true}, {"items", QJsonObject{
     {"bar", QJsonObject{{"on", false}}}, {"clock", QJsonObject{{"place", "free"}, {"at", QJsonObject{{"x", -60}, {"y", 0}}}}}}}});
@@ -545,6 +595,18 @@ int main(int argc, char **argv) {
                            {"look", QJsonObject{{"dwell_ms", 0}, {"linger_ms", 0}, {"ring", 0}}}});
     visor.update(system);
     visor.calibrationTiming(0, 40, 0);
+    // Steam's window nearer still, toward the target: the target stands in front of it.
+    {
+      const float savedAt = steamAt, savedFrom = steamFrom;
+      steamAt = 0.3f; steamFrom = -1e9f;
+      visor.calibrate(true);
+      for (int frame = 0; frame < 30; ++frame) { visor.update(system); QThread::msleep(2); }
+      const float depth = -relative["com.framework.visor.target"].m[2][3];
+      assert(depth < 0.3f && depth >= 0.2f);
+      visor.calibrate(false);
+      steamAt = savedAt; steamFrom = savedFrom;
+      visor.update(system);
+    }
     visor.calibrate(true);
     assert(visor.calibrating() && visor.gazeWanted());
     std::vector<std::pair<float, float>> seenTargets;
@@ -555,6 +617,7 @@ int main(int argc, char **argv) {
       if (seenTargets.empty() || std::abs(seenTargets.back().first - yaw) > 0.1f || std::abs(seenTargets.back().second - pitch) > 0.1f)
         seenTargets.push_back({yaw, pitch});
       assert(visible["com.framework.visor.target"] && visible["com.framework.visor.edges"]);   // the target, in the frame
+      assert(-relative["com.framework.visor.target"].m[2][3] <= 0.451f);   // near: in front of what is around
       visor.setGaze(true, 0.8f * yaw - 4, 0.8f * pitch);
       QThread::msleep(2);
     }
@@ -860,6 +923,9 @@ class NativeVisorTest(unittest.TestCase):
                                ('WIDTH', 'IVROverlay', 'SetOverlayWidthInMeters'),
                                ('ORDER', 'IVROverlay', 'SetOverlaySortOrder'),
                                ('FLAG', 'IVROverlay', 'SetOverlayFlag'),
+                               ('FIND', 'IVROverlay', 'FindOverlay'),
+                               ('VISIBLE', 'IVROverlay', 'IsOverlayVisible'),
+                               ('INTERSECT', 'IVROverlay', 'ComputeOverlayIntersection'),
                                ('POSES', 'IVRSystem', 'GetDeviceToAbsoluteTrackingPose'),
                                ('CLASS', 'IVRSystem', 'GetTrackedDeviceClass'),
                                ('STATE', 'IVRSystem', 'GetControllerState')):

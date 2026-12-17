@@ -1,3 +1,94 @@
+# FrameWork v1.3.0-beta.1 (beta) · Playspaces, a keyboard of its own, and your PC's audio and keys
+
+This one started life as 1.2.2, but by the time I'd added Playspaces, a whole new keyboard and the PC audio and keyboard features, it had grown into a proper feature release - so it's 1.3.0. Restart SteamVR on the PC once after updating so Monitors picks up its new helper.
+
+## TL;DR
+
+- **Playspaces** - save named Room-scale and Seated playspaces and swap between them from the Panel, a Bracer or the Command Bar. Seated ones can use **Travel Mode** (Valve's hidden vehicle tracking) and hide the room's walls.
+- **FrameWork's keyboard has its own panel** - you can click monitors, move the Panel and use the Bracers while you type. Steam's text boxes open it too.
+- **Swipe Typing** - slide across the letters to type a word, with a strip of guesses above the keys.
+- **Type on PC or Frame** - one key switches where the keyboard types.
+- **PC Keyboard to Frame** - your PC's real keyboard types on the Frame, and clicking a text box on the PC opens the keyboard typing on the PC.
+- **Mirror Audio** - hear the PC in the headset and on your speakers at the same time, and pick which speakers.
+- **Monitors** - moving them feels like Steam's, clicks work while typing, header buttons stopped flashing, and each playspace remembers where your monitors go.
+- **Eye tracking** - a better calibration fit, and the gaze ring and Visor sit at the right depth.
+- **The Panel keeps a size for each place** you dock it, and docking no longer shrinks it.
+- **Everything stays in step** - switch something on the Frame or in the PC App and the other side shows it within a second.
+
+## Playspaces
+
+I built Playspaces after someone asked for a travel mode they could use on planes, trains and in the car, and it turned into a proper way to keep more than one setup.
+
+- **Saved playspaces.** The new **Playspaces** module keeps a list of named playspaces. Tap one to use it. The floppy saves, the pencil edits, and a second (red) tap on the trash removes one. Unlock the padlock on **Saved Playspaces** to drag them into the order you want - that's also the order **Next Playspace** and the Command Bar card go through.
+- **Room-scale playspaces** each belong to one room. The Frame keeps that room's home and boundary and recognises the room by itself, so FrameWork shows it by name as soon as it knows where you are - no restart needed. A room it hasn't seen shows as **New room** until you save it. If you rescan a room and the Frame gives it a new id, **This Room** (the pin in the editor) ties your playspace to the room you're standing in now.
+- **Seated playspaces** work anywhere. Picking one recenters you and sets Travel Mode the way you saved it.
+- **Travel Mode** is Valve's own vehicle tracking, hidden in the Frame's tracking driver. It tracks the cabin around you instead of the world, so when the car, train or plane turns, your view doesn't - and you still keep full movement, so leaning works (handy for sim racing). Switching it takes a few seconds while the Frame rebuilds its tracking, so FrameWork spaces switches 20 seconds apart - switching it five times in a row was enough to hang the tracking service in testing.
+- **Hide the boundary while seated** (on by default) hides the room's walls while a Seated playspace is in use, and puts them back the way you had them when you switch back.
+- **Recenter** is SteamVR's own, the same thing its menu does.
+- **Command Bar card.** The Playspace button on the Command Bar now opens FrameWork's own card instead of Steam's pop-up: Recenter, Travel Mode, floor height, New Boundary, and the playspaces you can use where you are.
+- **Bracer and Controls.** There's a Playspaces page for the Bracer, and **Next Playspace** and **Travel Mode** actions for Bracer buttons and Controls.
+- **Monitors remember their place per playspace.** Each playspace keeps where every monitor was, so switching from your desk to the couch and back puts them back where they belong. A playspace you haven't arranged yet starts with the monitors where they are.
+- **Room backups.** **Back Up Configuration** in the PC App now also saves the Frame's rooms - its boundaries, its tracking map and its reference cache. Restoring sends them back to the Frame and puts them in place at the next SteamVR restart, and keeps the files it replaced in case you want them back.
+- **Show the play area floor.** While streaming, the PC's SteamVR draws a grey box on the floor for the play area it syncs from the Frame. This switch turns it off (it's a PC SteamVR setting, so it waits until SteamVR is running on the PC if it isn't).
+- I never let FrameWork write the playspace itself - on the Frame, SteamVR's own "save this playspace" call moves your home and adds stray rooms, so FrameWork only reads it and uses SteamVR's own Recenter.
+
+## Keyboards
+
+- **FrameWork's keyboard has its own panel.** This was the big one. While SteamVR's keyboard is up, SteamVR hides your controllers from every other app (for privacy), so monitor clicks, moving the Panel and the Bracers all stopped working while you typed. FrameWork's keyboard now shows on its own panel instead, so all of that keeps working.
+  - Drag the strip under the keys to move it - it follows your controller and stays level, and the thumbstick pushes it away or pulls it in. It opens next time where you left it.
+  - The grip at the strip's right end resizes it (the same as **Size**).
+  - It stays open until you press **Hide**, its Bracer button, or Enter in a text box, so **Keep Keyboard Open** is gone.
+  - Steam's text boxes and SteamUI's own keyboard button open FrameWork's keyboard too. Games and web views still get Steam's (themed) keyboard, since there's no way to reach those.
+  - If FrameWork's keyboard can't show for any reason, Steam's takes over, so you're never left without one.
+- **Type on PC or Frame.** A key next to Space shows where the keyboard types - **PC** while you're streaming, **Frame** otherwise - and pressing it switches. Pressing on one of your monitors switches typing to the PC too. When it types on the Frame, it types like a real keyboard plugged into the Frame, so it works in Steam, apps and games (US layout for now).
+- **Swipe Typing.** Turn it on in **Customization → Keyboard → Swipe Typing** (it's off by default). Slide from letter to letter and the word types when you let go, with a strip of four other guesses above the keys - tap one to swap. Backspace straight after a swiped word takes the whole word back, and the next word gets its space for you. Keys still type the moment you press them, so tapping feels the same with Swipe on. It knows about 87,000 words, ranked by how common they are, and it learns which guesses you pick.
+- **Extra keys.** The keyboard has buttons for where it types (**PC**/**Frame**), whether your PC keyboard is on the Frame, Swipe on/off, and **Hide**. On the full-size layout they sit above the numpad, on the others in a column on the right.
+- **PC Keyboard to Frame.** Your PC's own keyboard types on the Frame. Switch it from **Customization → Keyboard → Your PC**, or put **PC Keyboard** on a Bracer button or a Controls action. The PC only takes the keyboard once every key is up, and the **Give-Back Hotkey** in the PC App (Ctrl+Alt+K by default) hands it back. It also comes back by itself after a few seconds if the headset sleeps or the stream pauses - unless you turn on **Keep on Frame**, which keeps it with the Frame until you give it back (keys you type while the Frame is away are dropped, not sent later).
+- **PC text boxes open the keyboard.** While your PC keyboard is with the Frame, clicking into a text box on the PC opens FrameWork's keyboard, typing on the PC. On Linux this listens to the desktop's accessibility events - Chromium-based apps like VS Code and Steam need you to log out and back in once after the first time, and the PC App tells you when that's needed.
+
+## Mirror Audio
+
+- **Hear the PC in the headset and on your speakers together.** Turn on **Mirror Audio** on the Command Bar's Audio card or in **Settings → General**, and the PC's sound plays through the headset and a device on the PC at the same time - handy when someone else wants to hear what's going on.
+- **Mirror Device.** Pick which device it copies to. **Automatic** is the speakers you were using before VR Link took over. If the device you chose is unplugged, it says it's not connected instead of quietly picking something else.
+- **How it works.** On Linux, FrameWork links each app's sound to both outputs through PipeWire, so tools like EasyEffects don't move it around. On Windows it uses SteamVR's own mirror setting and device.
+- **The switch can't end up inverted.** Switching quickly could leave the Frame showing the opposite of what the PC was doing. Changes now go to the PC one at a time, in order, and the switch holds the value it's sending until the PC answers.
+
+## Everything stays in step
+
+After Mirror Audio showed off on the Frame while it was on in the PC App, I went through every page that shows something that can be changed somewhere else, so it wasn't just a one-off fix.
+
+- Change something in the PC App - Mirror Audio, PC Keyboard to Frame, PC SteamVR settings, Capture Protection, capture or repair - and the Frame shows it within about a second, instead of at its next check up to 30 seconds later.
+- Steam's tray (passthrough, playspace, streaming), Type on PC and the Frame's own SteamVR settings do the same.
+- When the Command Bar is shown away from the Panel, it now shows switches correctly too - before, its copy of a switch stayed however it was first drawn.
+- Pressing a button or switch and then changing the same thing elsewhere no longer leaves the page showing your old value.
+
+## Monitors
+
+- **Moving monitors feels like Steam's.** The spot you grab stays on your laser, and the monitor swings around you rather than around your hand, tilting to face you as you raise or lower it. The thumbstick pushes it away or pulls it in. Hold Grip to turn it freely - it settles level and square-on to you when you get close, and lets go once you turn past that.
+- **Monitor clicks work while you're typing** on FrameWork's keyboard. When Steam's keyboard is the one up (in a game, say), SteamVR hides your controllers from the PC, so FrameWork catches your presses on the monitors itself and passes them on.
+- **No more flashing header buttons,** and only the button you're aiming at lights up.
+- **The header has a keyboard button** that opens Type on PC.
+- **The FrameWork button on a monitor** brings the Panel and Command Bar to that monitor, or hides them if they're already there - one press either way. The one in SteamUI does the same the other way round, and the Command Bar follows the Panel between Steam and your monitors.
+- **A collapsed Panel docked on a monitor** keeps the monitor's handles next to the rail instead of out where the Panel would be.
+
+## Visor and eye tracking
+
+- **Better eye tracking calibration.** With wide Visor edges, calibration targets used to land past where the eye tracker is reliable, and the fit stretched the whole view to suit them. Targets now stay within its reach, readings past it are left out, samples are only taken while your head is steady, and the simplest fit wins unless a curved one is clearly better. Older calibrations are refitted when they load, but calibrating again gives the best result.
+- **The gaze ring sits at the depth of what you're looking at,** and calibration dots show in front of anything nearer than the Visor.
+- **The Visor stays in front.** It steps in front of Steam's UI as soon as it comes inside the Visor's edges, and now draws over the Panel, Command Bar and Bracers too.
+
+## The Panel
+
+- **A size for each place.** The Panel keeps its own size for being on its own, beside Steam, beside a monitor and above one. Docking used to shrink your free Panel a little every time - that's gone, and docked text is now the same size as free.
+- **Beside a window** it keeps its own size, lined up with the top, and the corner resizes it both ways.
+
+## Everything else
+
+- **The Bracer's Record button turns red** while recording, like the Command Bar's.
+- **Every feature has its own icon,** so similar buttons are easier to tell apart.
+- **PC App update checks** now run the first time you open a window that started minimized, and repeat every 6 hours while it's open.
+- **Windows:** PC Keyboard to Frame, PC text boxes and the Mirror Device picker are new on Windows, and I haven't had them on Windows hardware yet - let me know if anything's off there.
+
 # FrameWork v1.2.1 (stable): Lighter recording, steadier Monitors
 
 A fix-up release on top of v1.2.0: the recording work from 1.2.1-beta.1, plus three fixes.

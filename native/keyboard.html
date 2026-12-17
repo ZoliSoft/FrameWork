@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FrameWork Keyboard</title>
+<style>html,body{margin:0;background:transparent;overflow:hidden}</style>
+<script>
+// FrameWork's keyboard panel (native/overlay/own_keyboard.hpp): an empty page the keyboard
+// (modules/customization/framework_keyboard.js, config.host) draws itself into. What it sends goes to
+// the panel as console lines (FW_KEYBOARD:{...}), and so does every change to the page (dirty), so the
+// panel copies its picture only while it changes.
+window.frameworkKeyboardHost = message => console.log('FW_KEYBOARD:' + JSON.stringify(message));
+let dirtyQueued = false;
+const dirty = () => {
+  if (dirtyQueued) return;
+  dirtyQueued = true;
+  requestAnimationFrame(() => { dirtyQueued = false; console.log('FW_KEYBOARD:{"type":"dirty"}'); });
+};
+addEventListener('DOMContentLoaded', () => new MutationObserver(dirty).observe(document.documentElement,
+  {subtree:true, childList:true, attributes:true, characterData:true}));
+</script>
+</head>
+<body></body>
+</html>

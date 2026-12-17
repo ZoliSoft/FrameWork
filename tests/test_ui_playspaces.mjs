@@ -33,7 +33,9 @@ test('Playspaces page: use, save, rename, remove, and the tools', async () => {
     if (req.action === 'playspace_edit') Object.assign(playspaces.items.find(x => x.id === req.arg.id), req.arg.changes);
     if (req.action === 'playspace_remove') playspaces.items = playspaces.items.filter(x => x.id !== req.arg.id);
     if (req.action === 'playspace_reorder') playspaces.items = req.arg.ids.map(id => playspaces.items.find(x => x.id === id));
-    const value = req.action.startsWith('playspace_') ? status() : state;
+    // The PC's SteamVR settings (Playspaces shows the play area floor's switch).
+    const settings = {paired:true, streaming:{active:false}, status:{vr:{values:{play_area_floor:true}}}};
+    const value = req.action.startsWith('playspace_') ? status() : req.action === 'settings_status' ? settings : state;
     queueMicrotask(() => {
       window.FrameWorkUI.receive(req.id, {ok:true, value});
       // The service publishes its state after each change.
@@ -70,6 +72,10 @@ test('Playspaces page: use, save, rename, remove, and the tools', async () => {
   await click('Travel Mode: off');
   assert.ok(calls.some(([a, arg]) => a === 'playspace_travel' && arg.enabled === true));
   assert.ok(byLabel('Hide the boundary while seated'), 'the Seated boundary switch');
+  const floor = byLabel('Show the play area floor');
+  assert.ok(floor.checked && !floor.disabled, 'the PC\'s play area floor: on, and changeable without a stream');
+  floor.checked = false; floor.fire('change'); await flush();
+  assert.ok(calls.some(([a, arg]) => a === 'set_vr_setting' && arg.name === 'play_area_floor' && arg.value === false));
   await click('Floor height (SteamVR)');
   assert.ok(calls.some(([a, arg]) => a === 'playspace_setup' && arg.step === 'floor'));
 

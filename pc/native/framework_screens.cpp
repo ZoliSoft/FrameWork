@@ -246,14 +246,22 @@ int main(int argc,char **argv) {
   std::set<Shared *> adopted;
   screens::Links links;ScreensTheme theme;theme.read();
   ControlAttachments controlAttachments;DockOutlines dockOutlines;
+  // The monitor controls and dock outlines repaint through the monitors' uploader once a monitor
+  // has started it (no flash on hover); they are drawn from the event loop, which holds vrLock.
+  const ControlUpload controlUpload=[&](vr::VROverlayHandle_t handle,const unsigned char *bgra,int w,int h){
+    bool deferred=false;
+    return uploader.ready && uploader.upload(overlay,handle,bgra,w,h,nullptr,nullptr,deferred,true);
+  };
+  dockOutlines.upload=controlUpload;
   try{links=readLinks();}catch(const std::exception &e){std::fprintf(stderr,"%s; links ignored\n",e.what());}
-  int sessionFps=144;
+  int sessionFps=144;float dragPredict=0;
   const int selectionRevision=config.selectionRevision;
   const QString runtimeSession=QUuid::createUuid().toString(QUuid::Id128);
   qint64 sequence=0, spaceRevision=0;bool capturePaused=false;
   // The playspace is checked once the headset is tracked: at start, and after SteamVR reports a
   // reset or a changed universe (screens_space.hpp).
   bool spacePending=true;qint64 placementCarries=0,placementRestores=0;
+  std::string playspaceNow=readPlayspace();  // FrameWork's playspace in use (screens_space.hpp)
   QJsonObject tracking;int64_t trackingAt=0;
   auto passive=[&](vr::VROverlayHandle_t h) {
     if (overlay->SetOverlayInputMethod(h,vr::VROverlayInputMethod_None)!=vr::VROverlayError_None ||
@@ -289,6 +297,8 @@ int main(int argc,char **argv) {
   } catch(const std::exception &e) {session.fail(QString::fromUtf8(e.what()));}
   catch(...) {session.fail("Screens startup failed; waiting for SteamVR quit");}
   QString frameworkScreen;quint64 frameworkRequest=0;int64_t frameworkAt=0;
+  QString keyboardScreen;quint64 keyboardRequest=0;int64_t keyboardAt=0;  // its keyboard button, likewise
+  QString pointerScreen;quint64 pointerRequest=0;int64_t pointerAt=0;     // a press on its picture, likewise
   auto allStreams=[&] {
     auto states=session.list();
     for(auto &extra:extraCaptures){auto added=extra->group.list();states.insert(states.end(),added.begin(),added.end());}
@@ -376,7 +386,7 @@ int main(int argc,char **argv) {
   };
   auto spaceNow=[&]{
     const auto raw=system->GetRawZeroPoseToStandingAbsoluteTrackingPose();screens::Matrix m;std::memcpy(m.m,raw.m,sizeof(m.m));
-    return screens::space(m,system->GetUint64TrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd,vr::Prop_CurrentUniverseId_Uint64));
+    return screens::space(m,system->GetUint64TrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd,vr::Prop_CurrentUniverseId_Uint64),playspaceNow);
   };
   // What an arrangement is built around: the primary monitor (else monitor-0, else the first), or
   // the middle of its linked row.
@@ -448,7 +458,7 @@ int main(int argc,char **argv) {
     try{
       const auto saved=readSpace();
       SavedSpace next{*current,saved?saved->viewer:std::nullopt,saved?saved->others:std::vector<screens::KnownSpace>{}};
-      if(saved && !screens::sameSpace(saved->space,*current)){
+      if(saved && !screens::stillIn(saved->space,*current)){
         const screens::KnownSpace left{saved->space,saved->viewer,placementsNow()};
         const int known=screens::findSpace(next.others,*current);
         if(known>=0){
@@ -539,6 +549,7 @@ int main(int argc,char **argv) {
           throw std::runtime_error("could not prepare monitor laser input");
         const vr::HmdVector2_t mouseScale{{1,1}};
         overlay->SetOverlayMouseScale(m->handle,&mouseScale);
+        m->chrome.upload=controlUpload;
         m->chrome.setTheme(theme.rest,theme.active,theme.blue);if(!reused)m->chrome.create(overlay,key.constData());
         m->arranger=std::make_unique<ScreensArrange>(system,overlay,m->handle,m->chrome.handles,&controllerInput);
         m->pointer.input=&controllerInput;
@@ -667,7 +678,7 @@ int main(int argc,char **argv) {
     QJsonArray inputHands;for(const auto &hand:controllerInput.hands)inputHands.append(QJsonObject{{"device",int(hand.device)},{"active",hand.active},{"grip",hand.grip},{"bumper",hand.bumper},{"squeeze",hand.state.rAxis[2].x},
         {"headset_trigger_known",hand.physical.triggerKnown},{"headset_stick",hand.physical.stickKnown?QJsonValue(QJsonArray{hand.physical.stickX,hand.physical.stickY}):QJsonValue()},{"headset_known",hand.headsetKnown},{"headset_grip",hand.headsetGrip},{"rotate_click",hand.rotateClick},{"rotate_active",hand.rotateActive},{"squeeze_active",hand.squeezeActive},{"bumper_active",hand.bumperActive},
         {"trigger_pressed",bool(hand.state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger))}});
-    return QJsonObject{{"compositor_guard",QJsonObject{{"active",compositorGuard.active},{"changed",compositorGuard.changed},{"error",compositorGuard.error},{"floor_reflections_disabled",compositorGuard.active}}},{"screen_ids",screenIds},{"framework_request",QJsonObject{{"id",qint64(frameworkRequest)},{"screen",frameworkScreen},{"at_ms",qint64(frameworkAt)}}},{"controller_input",QJsonObject{{"clock_ms",qint64(reportNow)},{"mode",controllerInput.modern()?"actions":"legacy"},{"error",controllerInput.lastError()},{"hands",inputHands}}},{"ok",true},{"milestone","M2-physical"},{"helper_revision",28},{"platform",platformName},{"pid",int(QCoreApplication::applicationPid())},{"tracking",trackingReport},
+    return QJsonObject{{"compositor_guard",QJsonObject{{"active",compositorGuard.active},{"changed",compositorGuard.changed},{"error",compositorGuard.error},{"floor_reflections_disabled",compositorGuard.active}}},{"screen_ids",screenIds},{"framework_request",QJsonObject{{"id",qint64(frameworkRequest)},{"screen",frameworkScreen},{"at_ms",qint64(frameworkAt)}}},{"keyboard_request",QJsonObject{{"id",qint64(keyboardRequest)},{"screen",keyboardScreen},{"at_ms",qint64(keyboardAt)}}},{"pointer_request",QJsonObject{{"id",qint64(pointerRequest)},{"screen",pointerScreen},{"at_ms",qint64(pointerAt)}}},{"controller_input",QJsonObject{{"clock_ms",qint64(reportNow)},{"mode",controllerInput.modern()?"actions":"legacy"},{"error",controllerInput.lastError()},{"hands",inputHands}}},{"ok",true},{"milestone","M2-physical"},{"helper_revision",28},{"platform",platformName},{"pid",int(QCoreApplication::applicationPid())},{"tracking",trackingReport},
         {"connected",true},{"enabled",config.enabled},{"streaming",config.enabled&&!capturePaused},{"phase",phase},{"error",sessionError},
         {"wanted",anyWanted},{"frame_ready",anyReady},{"capture",captureKind},{"texture",texture},
         {"width",width},{"height",height},{"fps_cap",std::min(config.fps,sessionFps)},{"headset_refresh_cap",sessionFps},
@@ -676,7 +687,7 @@ int main(int argc,char **argv) {
         {"virtual_sessions",virtualSessions},{"virtual_count",config.virtualCount},
         {"selection_pending",config.selectionRevision!=selectionRevision},
         {"rate_budget",QJsonObject{{"stream_limit_mbps",networkBudget.limit()},{"network_guard_ready",networkBudgetReady},{"primary",config.primaryScreen},{"pixel_budget_mpps",config.pixelBudget},{"secondary_fps_cap",ratePolicy.degraded?std::min(30,config.secondaryFps):config.secondaryFps},{"transport",transportBudget}}},
-        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"lock_place",true},{"secondary_fps_max",144},{"min_width",double(monitor_controls::minWidth)},{"opacity_button",true},{"bracer_mounts",true}}},
+        {"features",QJsonObject{{"framework_feedback",true},{"workspace_visibility",true},{"monitor_budget",true},{"per_monitor_fps",true},{"max_monitor_fps",144},{"headset_grip",true},{"headset_pointer",true},{"headset_occlusion",true},{"resolution",true},{"external_controls",true},{"stream_pause",true},{"monitor_linking",true},{"vertical_linking",true},{"chrome_theme",true},{"chrome_palette",true},{"quick_hide",true},{"monitor_remove",true},{"multi_monitor",true},{"per_monitor_controls",true},{"scaling",true},{"placement_lock",true},{"portal_virtual_capture",true},{"curvature",true},{"grab_handles",true},{"bend_handles",true},{"multiple_virtual",true},{"shared_vulkan_device",true},{"ray_pointer",true},{"orientation",true},{"persistent_visibility",true},{"center_view",true},{"bottom_controls",true},{"mounting",true},{"view_angle",true},{"lock_place",true},{"secondary_fps_max",144},{"min_width",double(monitor_controls::minWidth)},{"opacity_button",true},{"bracer_mounts",true},{"playspaces",true},{"keyboard_button",true},{"frame_press",true}}},
         {"placement",QJsonObject{{"playspace_checked",!spacePending},{"carried",placementCarries},{"restored",placementRestores}}},
         {"input",QJsonObject{{"controller_arrangement",true},{"arrange_enabled",config.arrange},
             {"requested_mode",laser.active()?"laser":"none"},{"laser_requested",laser.active()},{"dragging",anyDragging},
@@ -740,6 +751,20 @@ int main(int argc,char **argv) {
             for(uint symbol:symbols){press(symbol,true);press(symbol,false);}
             for(auto m=held.rbegin();m!=held.rend();++m)press(*m,false);
             reply={{"ok",true}};
+          }catch(const std::exception &e){reply={{"ok",false},{"error",QString::fromUtf8(e.what())}};}
+        }else if(doc.isObject() && action=="frame_press"){
+          // A press, drag, release or hover from the Frame's laser on a monitor (Pointer::remote).
+          try{const auto id=request.value("screen").toString(),phase=request.value("phase").toString();
+            const double x=request.value("x").toDouble(NAN),y=request.value("y").toDouble(NAN);
+            if(!(x>=0 && x<=1 && y>=0 && y<=1) || (phase!="down" && phase!="move" && phase!="up" && phase!="hover"))throw std::runtime_error("Invalid monitor press");
+            const auto found=std::find_if(monitors.begin(),monitors.end(),[&](const auto &m){return !m->state->retired && m->settings.id==id;});
+            if(found==monitors.end() || !(*found)->shown)throw std::runtime_error("Monitor is unavailable");
+            auto &m=**found;
+            if(capturePaused || !m.state->inputReady)throw std::runtime_error("Approve desktop control in the sharing dialog");
+            if(!desktopArbiter.allows(&m))throw std::runtime_error("Another monitor holds the pointer");
+            vr::VREvent_Mouse_t at{};at.x=float(x);at.y=float(y);at.button=vr::VRMouseButton_Left;
+            const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+            reply={{"ok",true},{"taken",m.pointer.remote(phase.at(0).toLatin1(),at,now)}};
           }catch(const std::exception &e){reply={{"ok",false},{"error",QString::fromUtf8(e.what())}};}
         }else if(doc.isObject() && action=="center_view"){
           // Bring the arrangement in front of the wearer, as after a playspace change.
@@ -963,6 +988,7 @@ int main(int argc,char **argv) {
             m->arranger->resizeTargets(snapWidths);
             {std::lock_guard<std::mutex> guard(state.mutex);m->pointer.geometry(state.logicalWidth>0?state.logicalWidth:state.width.load(),state.logicalHeight>0?state.logicalHeight:state.height.load());}
             const bool moving=m->arranger->moving();
+            m->arranger->predict(dragPredict);
             if(m->arranger->update(eligible,layout,now)) {
               auto nodes=linkedNodes();const int driven=screens::index(nodes,id);const float scale=layout.width/m->settings.width;
               // A bend changes only the curvature: bend around the group's middle, not the held end.
@@ -1042,6 +1068,8 @@ int main(int argc,char **argv) {
             if(m->arranger->takeAddRequest() && allStreams().size()<kMaxActiveScreens){auto fresh=readConfig();int current=0;for(const auto &state:allStreams())if(state->kind=="virtual")++current;fresh.virtualCount=std::min(8,std::max(fresh.virtualCount,current)+1);writeConfig(fresh);config=fresh;}
             if(m->arranger->takeRemoveRequest()){removeMonitor(*m);continue;}
             if(m->arranger->takeFrameworkRequest()){frameworkScreen=m->settings.id;frameworkAt=now;++frameworkRequest;}
+            if(m->arranger->takeKeyboardRequest()){keyboardScreen=m->settings.id;keyboardAt=now;++keyboardRequest;}
+            if(m->arranger->takePointerRequest()){pointerScreen=m->settings.id;pointerAt=now;++pointerRequest;}
             if(m->arranger->takeUndockRequest() && !m->settings.mount.isEmpty())setMount(*m,"",now);
             if(m->arranger->takeLockRequest()) {
               if(m->dirty)persist(*m);
@@ -1099,6 +1127,8 @@ int main(int argc,char **argv) {
       }
       if(!dockShown)dockOutlines.hide(overlay);
       const bool desktopBusy=std::any_of(monitors.begin(),monitors.end(),[](const auto &m){return m->arranger && m->arranger->dragging();});
+      // A held monitor moves at the headset's pace; at rest every 20 ms is plenty.
+      if(const int pace=desktopBusy?8:20;poll.interval()!=pace)poll.setInterval(pace);
       auto active=desktopLaser.device();
       if(active==vr::k_unTrackedDeviceIndexInvalid)for(auto &m:monitors)if(m->shown && m->arranger && m->arranger->surfaceAimed()){
         const auto candidate=m->arranger->surfaceDevice();if(desktopLaser.accept(candidate)){active=candidate;break;}
@@ -1110,11 +1140,21 @@ int main(int argc,char **argv) {
         const bool eligible=m->shown && m->state->inputReady && !desktopBusy;
         const bool aimed=m->arranger->surfaceAimedBy(active);
         m->pointer.update(eligible && desktopArbiter.allows(m.get()) &&
-            (!m->pointer.held() || m->arranger->controllerTracked(m->pointer.device())),
+            (!m->pointer.held() || m->pointer.remoteHolding() || m->arranger->controllerTracked(m->pointer.device())),
             aimed && laser.active() && desktopArbiter.allows(m.get()),now,system,active);
         if(m->pointer.held())owner=m.get();
       }
-      if(owner)active=owner->pointer.device();
+      // A trigger press on a picture that SteamVR's laser gave no press for (Pointer::triggerPress).
+      if(!desktopBusy && !owner)for(const auto &hand:controllerInput.hands){
+        for(auto &m:monitors)if(m->shown && m->state->inputReady && m->arranger && desktopArbiter.allows(m.get()) &&
+                                 m->arranger->surfacePressedBy(hand.device)){
+          vr::VREvent_Mouse_t at{};
+          if(m->arranger->surfacePoint(hand.device,at) && m->pointer.triggerPress(at,hand.device,now) && desktopLaser.accept(hand.device,true)){
+            owner=m.get();active=hand.device;}
+          break;
+        }
+        if(owner)break;
+      }
       Monitor *target=nullptr;float nearest=8;
       if(!desktopBusy && laser.active())for(auto &m:monitors)if(m->shown && m->state->inputReady && m->arranger){
         const float distance=m->arranger->surfaceDistance(active);
@@ -1137,6 +1177,9 @@ int main(int argc,char **argv) {
       Config fresh=readConfig();
       const float currentRefresh=system->GetFloatTrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd,vr::Prop_DisplayFrequency_Float);
       if(std::isfinite(currentRefresh) && currentRefresh>=1)sessionFps=std::clamp(int(currentRefresh),1,144);
+      // A held monitor is placed for when the frame shows: about a frame and a half, plus the display's own delay.
+      const float photons=system->GetFloatTrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd,vr::Prop_SecondsFromVsyncToPhotons_Float);
+      dragPredict=1.5f/float(sessionFps)+(std::isfinite(photons) && photons>0 && photons<0.05f?photons:0);
       QFile info(stateDir()+"/screens_transport.json");transportBudget={};
       if(!QFileInfo(info).isSymLink() && info.open(QIODevice::ReadOnly) && info.size()<=8192){transportBudget=QJsonDocument::fromJson(info.readAll()).object();}
       const double stamp=transportBudget.value("sampled_at").toDouble(),now=QDateTime::currentMSecsSinceEpoch()/1000.;
@@ -1148,6 +1191,11 @@ int main(int argc,char **argv) {
       networkBudgetReady=ratePolicy.measured?networkBudget.apply(vr::VRSettings(),safeMbps*(ratePolicy.degraded?.7f:1.f),protecting):networkBudget.automatic(vr::VRSettings(),protecting);
       if(!networkBudgetReady)ratePolicy.degraded=true;
       theme.read();
+      if(auto named=readPlayspace();named!=playspaceNow){
+        // Another FrameWork playspace (a Seated one in the same room, say): its own placement.
+        std::fprintf(stderr,"Monitor playspace: FrameWork's playspace is now %s\n",named.empty()?"none":named.c_str());
+        playspaceNow=std::move(named);spacePending=true;
+      }
       const auto beforeNodes=linkedNodes();std::string changedId;
       for(auto &m:monitors) {
         if(m->state->retired)continue;
@@ -1186,7 +1234,7 @@ int main(int argc,char **argv) {
       }
     }catch(...){failAll("invalid settings; monitors hidden, connection retained");}
   });
-  settings.start(500);poll.start(20);app.exec();
+  settings.start(500);poll.setTimerType(Qt::PreciseTimer);poll.start(20);app.exec();
   networkBudget.restore(vr::VRSettings());
 #ifndef _WIN32
   // SteamVR is closing: the virtual displays kept since their monitors were removed go now, and

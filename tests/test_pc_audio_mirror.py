@@ -1,8 +1,9 @@
 """Mirror Audio on a Linux PC (pc/audio_mirror.py): the headset and the speakers play together.
-Direct PipeWire links copy the default output (VR Link's, or the speakers that were the default
-before it) to the other, channel by channel: made only while wanted and while VR Link's output is
-there, found again after a restart, never doubled, one direction only, and always to a real device
-(an effects app's virtual sink is never taken for the speakers)."""
+Every app playing to one of them is linked to the other too, from its own output ports, channel by
+channel: made only while wanted and while VR Link's output is there, whatever the default output
+is, never doubled, taken back exactly (by port id: two windows of one app share a name), and only
+between the headset and a real device (an effects app's virtual sink is never taken for the
+speakers, and apps on it are left alone)."""
 import contextlib
 import io
 import json
@@ -22,16 +23,44 @@ PRIORITY = {FIIO: 1109, SPDIF: 736}  # WirePlumber's priority.session, as on the
 
 
 class FakePipeWire:
-    """pactl and pw-link over a few sinks: (name, description, a device or virtual, channels)."""
+    """pactl and pw-link over a few sinks (name: description, a device or virtual, channels) and apps
+    playing to them. Ports and links have ids, as PipeWire's do, and two apps' ports may share a name."""
 
     def __init__(self):
         self.sinks = {EFFECTS: ('Easy Effects Sink', False, ('FL', 'FR')), SPDIF: ('Digital Stereo (IEC958)', True, ('FL', 'FR')),
                       FIIO: ('FiiO K5 Pro', True, ('FL', 'FR'))}
         self.default = FIIO
-        self.links = {(f'{EFFECTS}:monitor_FL', 'ee_soe_spectrum:input_FL')}  # someone else's
-        self.modules = {}  # index: argument
+        self.ports = {}      # id -> name
+        self.links = {}      # link id -> (output port id, input port id)
+        self.next = 100
+        self.modules = {}    # index: argument
         self.calls = []
         self.missing = ''
+        self.link(self.new(f'{EFFECTS}:monitor_FL'), self.sink_port('ee_soe_spectrum:input_FL'))  # someone else's
+
+    def new(self, name):
+        self.ports[self.next], self.next = name, self.next + 1
+        return self.next - 1
+
+    def sink_port(self, name):
+        return next((i for i, n in self.ports.items() if n == name), None) or self.new(name)
+
+    def link(self, output, port):
+        assert (output, port) not in self.links.values(), 'linked twice'
+        self.links[self.next], self.next = (output, port), self.next + 1
+
+    def play(self, app, sink, channels=('FL', 'FR')):
+        """An app (a new stream, even if one of that name plays already) playing to `sink`."""
+        for channel in channels:
+            self.link(self.new(f'{app}:output_{channel}'), self.sink_port(f'{sink}:playback_{channel}'))
+
+    def stop(self, app):
+        gone = {i for i, n in self.ports.items() if n.startswith(app + ':')}
+        self.links = {k: v for k, v in self.links.items() if v[0] not in gone}
+        self.ports = {i: n for i, n in self.ports.items() if i not in gone}
+
+    def named_links(self):
+        return {(self.ports[o], self.ports[i]) for o, i in self.links.values()}
 
     def __call__(self, args, **kwargs):
         assert kwargs.get('timeout') and kwargs.get('capture_output')
@@ -41,23 +70,28 @@ class FakePipeWire:
         out = ''
         if args[0] == 'pactl':
             out = self.pactl(args[1:])
-        elif args[1:] == ['-l']:
-            for output in sorted({output for output, _ in self.links}):
-                out += output + '\n' + ''.join(f'  |-> {port}\n' for o, port in sorted(self.links) if o == output)
-            for port in sorted({port for _, port in self.links}):
-                out += port + '\n' + ''.join(f'  |<- {o}\n' for o, p in sorted(self.links) if p == port)
-        elif args[1:] in (['-o'], ['-i']):
-            kind = 'monitor' if args[1] == '-o' else 'playback'
-            out = ''.join(f'{name}:{kind}_{channel}\n' for name, (_, _, channels) in self.sinks.items() for channel in channels)
+        elif args[1:] == ['-lI']:
+            linked = sorted({end for link in self.links.values() for end in link})
+            for port in linked:
+                out += f'{port:4d} {self.ports[port]}\n'
+                for link, (o, i) in sorted(self.links.items()):
+                    if o == port:
+                        out += f'{link:4d}   |-> {i:4d} {self.ports[i]}\n'
+                    if i == port:
+                        out += f'{link:4d}   |<- {o:4d} {self.ports[o]}\n'
+        elif args[1:] == ['-iI']:
+            out = ''.join(f'{i:4d} {n}\n' for i, n in sorted(self.ports.items()) if ':playback_' in n or ':input_' in n)
         elif args[1] == '-d':
-            self.links.remove((args[2], args[3]))
+            del self.links[int(args[2])]
         else:
-            assert (args[1], args[2]) not in self.links, 'linked twice'
-            self.links.add((args[1], args[2]))
+            self.link(int(args[1]), int(args[2]))
         return subprocess.CompletedProcess(args, 0, out, '')
 
     def pactl(self, args):
         if args == ['--format=json', 'list', 'sinks']:
+            for sink, (_, _, channels) in self.sinks.items():
+                for channel in channels:
+                    self.sink_port(f'{sink}:playback_{channel}')
             return json.dumps([{'name': name, 'description': description,
                                 'properties': {'device.api': 'alsa', 'priority.session': PRIORITY[name]} if device else
                                 {'node.virtual': 'true', 'priority.session': 0}}
@@ -77,15 +111,22 @@ class FakePipeWire:
             self.default = HEADSET
         else:
             self.sinks.pop(HEADSET, None)
-            self.links = {link for link in self.links if HEADSET not in link[0] + link[1]}
+            gone = {i for i, n in self.ports.items() if n.startswith(HEADSET + ':')}
+            self.links = {k: v for k, v in self.links.items() if not gone & set(v)}
+            self.ports = {i: n for i, n in self.ports.items() if i not in gone}
             self.default = FIIO
 
-    def mirror_links(self):
-        return {link for link in self.links if HEADSET in link[0] + link[1]}
+    def heard(self, app):
+        """Where `app` plays: {sink: channels}."""
+        out = {}
+        for o, i in self.named_links():
+            if o.startswith(app + ':'):
+                sink, _, port = i.rpartition(':')
+                out.setdefault(sink, set()).add(port.replace('playback_', ''))
+        return out
 
 
-def links(source, target):
-    return {(f'{source}:monitor_{c}', f'{target}:playback_{c}') for c in ('FL', 'FR')}
+STEREO = {'FL', 'FR'}
 
 
 class AudioMirrorTests(unittest.TestCase):
@@ -95,82 +136,112 @@ class AudioMirrorTests(unittest.TestCase):
         self.path = Path(tmp.name) / 'audio_mirror.json'
         self.pw = FakePipeWire()
 
-    def test_vr_link_is_copied_to_the_speakers_only_while_streaming(self):
+    def test_apps_play_in_the_headset_and_on_the_speakers_only_while_streaming(self):
         pw = self.pw
+        pw.play('Zen', FIIO)
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
         # Off, and not streaming: the speakers are remembered, nothing is made.
         self.assertEqual(mirror.sync(now=0), {
             'on': False, 'active': False, 'speakers': 'FiiO K5 Pro', 'device': '',
             'devices': [{'name': FIIO, 'label': 'FiiO K5 Pro'}, {'name': SPDIF, 'label': 'Digital Stereo (IEC958)'}],
-            'reason': 'Plays while the Frame streams from this PC'})
+            'reason': ''})
         # On before streaming: waits for VR Link's output.
-        self.assertFalse(mirror.set(True)['active'])
-        self.assertEqual(pw.mirror_links(), set())
-        # Streaming (VR Link's output is now the default): to the speakers, channel by channel.
+        self.assertEqual(mirror.set(True)['reason'], 'Plays while the Frame streams from this PC')
+        self.assertFalse(mirror.public()['active'])
+        self.assertEqual(pw.heard('Zen'), {FIIO: STEREO})
+        # Streaming, VR Link's output the default, the browser still on the speakers (WirePlumber put
+        # it back there): it plays in the headset too; an app on the headset plays on the speakers too.
         pw.stream(True)
+        pw.play('plasmashell', HEADSET)
         status = mirror.sync()
         self.assertEqual((status['active'], status['speakers'], status['reason']), (True, 'FiiO K5 Pro', ''))
-        self.assertEqual(pw.mirror_links(), links(HEADSET, FIIO))
+        self.assertEqual(pw.heard('Zen'), {FIIO: STEREO, HEADSET: STEREO})
+        self.assertEqual(pw.heard('plasmashell'), {HEADSET: STEREO, FIIO: STEREO})
         # Checked again: kept, not doubled (FakePipeWire refuses a second identical link).
         mirror.sync()
-        # A restart finds them again by their ports.
+        # A new app is found at the next check; one that stopped leaves nothing behind.
+        pw.play('game', HEADSET)
+        pw.stop('plasmashell')
+        mirror.sync()
+        self.assertEqual(pw.heard('game'), {HEADSET: STEREO, FIIO: STEREO})
+        # A restart knows its links again (they are kept with the choice).
         again = audio_mirror.AudioMirror(self.path, run=pw)
         self.assertTrue(again.on)
         again.sync()
-        self.assertEqual(pw.mirror_links(), links(HEADSET, FIIO))
-        # Off: removed; other people's links are left alone.
+        # Off: exactly its own links go; the apps' own links and other people's stay.
         self.assertFalse(again.set(False)['active'])
-        self.assertEqual(pw.links, {(f'{EFFECTS}:monitor_FL', 'ee_soe_spectrum:input_FL')})
+        self.assertEqual((pw.heard('Zen'), pw.heard('game')), ({FIIO: STEREO}, {HEADSET: STEREO}))
+        self.assertIn((f'{EFFECTS}:monitor_FL', 'ee_soe_spectrum:input_FL'), pw.named_links())
 
-    def test_each_change_of_the_copy_is_one_journal_line(self):
+    def test_two_windows_of_one_app_are_told_apart(self):
+        # Two streams named alike: links by port id, so each is mirrored and taken back on its own.
+        pw = self.pw
+        pw.stream(True)
+        pw.play('Zen', HEADSET)
+        mirror = audio_mirror.AudioMirror(self.path, run=pw)
+        pw.play('Zen', HEADSET)
+        mirror.set(True)
+        to_fiio = lambda: sorted(o for o, i in pw.links.values() if pw.ports[o].startswith('Zen:') and FIIO in pw.ports[i])
+        self.assertEqual(len(to_fiio()), 4, 'both windows, both channels')
+        pw.stop('Zen')
+        pw.play('Zen', HEADSET)
+        mirror.sync()
+        self.assertEqual(len(to_fiio()), 2, "the closed window's links went with it; the new one has its own")
+        mirror.set(False)
+        self.assertEqual((to_fiio(), pw.heard('Zen')), ([], {HEADSET: STEREO}))
+
+    def test_each_change_of_what_is_mirrored_is_one_journal_line(self):
         # A device stayed silent in a headset test with nothing to say which links were made.
         pw, err = self.pw, io.StringIO()
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
+        mirror.sync(now=0)
         pw.stream(True)
+        pw.play('Zen', HEADSET)
         with contextlib.redirect_stderr(err):
             mirror.set(True)
             mirror.sync()  # nothing changed: no line
+            pw.play('chime', HEADSET)
+            mirror.sync()  # an app joins: a line
+            pw.stop('chime')
+            mirror.sync()  # one going is no news (system sounds come and go): no line
+            pw.play('chime', HEADSET)
+            mirror.sync()  # nor its coming back
             mirror.set_device(SPDIF)
             mirror.set(False)
         self.assertEqual(err.getvalue().splitlines(), [
-            'FrameWork PC: Mirror Audio copying Steam Frame (Steam Link) to FiiO K5 Pro; Mirror Device Automatic: FiiO K5 Pro',
-            'FrameWork PC: Mirror Audio copying Steam Frame (Steam Link) to Digital Stereo (IEC958); '
+            'FrameWork PC: Mirror Audio Steam Frame (Steam Link) and FiiO K5 Pro play together (Zen); '
+            'Mirror Device Automatic: FiiO K5 Pro',
+            'FrameWork PC: Mirror Audio Steam Frame (Steam Link) and FiiO K5 Pro play together (Zen, chime); '
+            'Mirror Device Automatic: FiiO K5 Pro',
+            'FrameWork PC: Mirror Audio Steam Frame (Steam Link) and Digital Stereo (IEC958) play together (Zen, chime); '
             'Mirror Device Digital Stereo (IEC958)',
-            'FrameWork PC: Mirror Audio no copy (Plays while the Frame streams from this PC); '
-            'Mirror Device Digital Stereo (IEC958)'])
+            'FrameWork PC: Mirror Audio off; Mirror Device Digital Stereo (IEC958)'])
+        self.assertEqual(pw.heard('Zen'), {HEADSET: STEREO})
 
-    def test_an_effects_apps_sink_is_never_the_speakers(self):
+    def test_an_effects_apps_sink_is_never_the_speakers_and_its_apps_are_left_alone(self):
         """EasyEffects' sink (listed first, the default at times) was taken for the speakers: the
         copy went into the effects app, which played it back into VR Link's output, over and over."""
         pw = self.pw
         pw.stream(True)  # first run while streaming: the real device WirePlumber ranks highest
+        pw.play('music', EFFECTS)
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
         self.assertEqual(mirror.set(True)['speakers'], 'FiiO K5 Pro')
-        self.assertEqual(pw.mirror_links(), links(HEADSET, FIIO))
-        pw.default = EFFECTS  # not remembered as the speakers, nor copied (it plays on a device of its own)
-        status = mirror.sync()
+        pw.default = EFFECTS  # not remembered as the speakers
+        mirror.sync()
         self.assertNotEqual(json.loads(self.path.read_text())['speakers'], EFFECTS)
-        self.assertEqual((status['speakers'], pw.mirror_links()), ('FiiO K5 Pro', set()))
+        self.assertEqual(pw.heard('music'), {EFFECTS: STEREO}, 'it plays on a device of its own')
 
-    def test_the_speakers_as_the_default_are_copied_to_the_headset_instead(self):
-        pw = self.pw
-        mirror = audio_mirror.AudioMirror(self.path, run=pw)
-        mirror.set(True)
-        pw.stream(True)
-        mirror.sync()
-        pw.default = FIIO  # the wearer picked the speakers on the PC
-        mirror.sync()
-        self.assertEqual(pw.mirror_links(), links(FIIO, HEADSET), 'one direction only: the old one is gone')
-        pw.stream(False)
-        self.assertFalse(mirror.sync()['active'])
-
-    def test_an_old_loopback_is_removed_and_off_is_cheap(self):
+    def test_an_old_copy_and_loopback_are_removed_and_off_is_cheap(self):
         pw = self.pw
         pw.modules['536870916'] = f'source=vrlink-sink.monitor sink={FIIO} sink_input_properties=media.name={audio_mirror.TAG}'
         pw.modules['9'] = 'source=mic sink=x'
+        pw.stream(True)
+        for channel in ('FL', 'FR'):  # 1.2.1's copy: the headset's monitor to the speakers
+            pw.link(pw.new(f'{HEADSET}:monitor_{channel}'), pw.sink_port(f'{FIIO}:playback_{channel}'))
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
         mirror.sync(now=100)
         self.assertEqual(pw.modules, {'9': 'source=mic sink=x'})
+        self.assertFalse([link for link in pw.named_links() if link[0].startswith(HEADSET + ':monitor')])
         # Off: looked at again only every OFF_CHECK_SECONDS (to keep knowing the speakers).
         pw.calls.clear()
         mirror.sync(now=110)
@@ -183,47 +254,46 @@ class AudioMirrorTests(unittest.TestCase):
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
         mirror.set(True)
         pw.stream(True)
+        pw.play('Zen', HEADSET)
         status = mirror.set_device(SPDIF)
         self.assertEqual((status['device'], status['speakers'], status['active']), (SPDIF, 'Digital Stereo (IEC958)', True))
-        self.assertEqual(pw.mirror_links(), links(HEADSET, SPDIF))
+        self.assertEqual(pw.heard('Zen'), {HEADSET: STEREO, SPDIF: STEREO})
         self.assertEqual([d['name'] for d in status['devices']], [FIIO, SPDIF], 'real devices only, best ranked first')
         # Its device gone (switched off): nothing plays there, and it says so; never another device.
         del pw.sinks[SPDIF]
-        pw.links = {link for link in pw.links if SPDIF not in link[1]}
+        pw.links = {k: v for k, v in pw.links.items() if SPDIF not in pw.ports[v[1]]}
         status = mirror.sync()
         self.assertEqual((status['active'], status['reason']), (False, 'Digital Stereo (IEC958) is not connected'))
-        self.assertEqual(pw.mirror_links(), set())
+        self.assertEqual(pw.heard('Zen'), {HEADSET: STEREO})
         self.assertEqual(status['devices'][-1], {'name': SPDIF, 'label': 'Digital Stereo (IEC958) (not connected)'})
         # Remembered, with its name, after a restart.
         again = audio_mirror.AudioMirror(self.path, run=pw)
         self.assertEqual(again.sync()['reason'], 'Digital Stereo (IEC958) is not connected')
         # Automatic again: the speakers.
         self.assertEqual(again.set_device('')['speakers'], 'FiiO K5 Pro')
-        self.assertEqual(pw.mirror_links(), links(HEADSET, FIIO))
+        self.assertEqual(pw.heard('Zen'), {HEADSET: STEREO, FIIO: STEREO})
         for bad in (7, 'bad name;rm', 'x' * 300):
             with self.assertRaises(ValueError):
                 again.set_device(bad)
 
-    def test_another_default_device_is_copied_to_both_and_a_virtual_one_to_none(self):
+    def test_apps_on_another_device_are_left_alone(self):
         pw = self.pw
         mirror = audio_mirror.AudioMirror(self.path, run=pw)
         mirror.set_device(FIIO)
         mirror.set(True)
         pw.stream(True)
-        pw.default = SPDIF  # apps play to the S/PDIF output: it plays, and so do the headset and the FiiO
+        pw.play('game', SPDIF)
         mirror.sync()
-        self.assertEqual(pw.mirror_links(), links(SPDIF, HEADSET))
-        self.assertEqual({link for link in pw.links if FIIO in link[1]}, links(SPDIF, FIIO))
-        pw.default = EFFECTS  # an effects app's output already plays on a device of its own
-        status = mirror.sync()
-        self.assertFalse(status['active'])
-        self.assertIn('Easy Effects Sink, a virtual output', status['reason'])
-        self.assertEqual({link for link in pw.links if 'playback' in link[1] and 'ee_' not in link[1]}, set())
+        self.assertEqual(pw.heard('game'), {SPDIF: STEREO})
 
     def test_channels_mono_and_missing_tools(self):
-        self.assertEqual(audio_mirror.channel_links('a', 'b', {'a:monitor_FL', 'a:monitor_FR'}, {'b:playback_MONO'}),
-                         [('a:monitor_FL', 'b:playback_MONO'), ('a:monitor_FR', 'b:playback_MONO')])
-        self.assertEqual(audio_mirror.channel_links('a', 'b', {'a:monitor_FL'}, {'b:playback_RL'}), [])
+        inputs = {'b:playback_FL', 'b:playback_FR', 'm:playback_MONO'}
+        self.assertEqual(audio_mirror.mirror_channels('FL', 'b', inputs), ['b:playback_FL'])
+        self.assertEqual(audio_mirror.mirror_channels('MONO', 'b', inputs), ['b:playback_FL', 'b:playback_FR'])
+        self.assertEqual(audio_mirror.mirror_channels('FR', 'm', inputs), ['m:playback_MONO'])
+        self.assertEqual(audio_mirror.mirror_channels('RL', 'b', inputs), [])
+        self.assertEqual(audio_mirror.parse_graph(' 76 Zen:output_FL\n 140   |->  190 fiio:playback_FL\n'),
+                         ({76: 'Zen:output_FL', 190: 'fiio:playback_FL'}, {140: (76, 190)}))
         for tool in ('pw-link', 'pactl'):
             self.pw.missing = tool
             mirror = audio_mirror.AudioMirror(self.path, run=self.pw)

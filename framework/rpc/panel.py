@@ -74,6 +74,10 @@ class PanelActions:
         if native_open is not None:
             # Never leave the dashboard fallback panel open beside the native one.
             await self.send_js('main', 'window.FrameWorkUI&&FrameWorkUI.close&&FrameWorkUI.close()')
+            if native_open:
+                # Steam's FrameWork button brings the Panel under Steam's dashboard (summonDashboard):
+                # a Command Bar left on a monitor comes too, as a monitor's FrameWork button takes it there.
+                await self._bar_follows(None)
             return {'ok': True, 'open': native_open}
         session = self.sessions.get('main')
         if not session:

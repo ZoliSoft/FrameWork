@@ -1326,11 +1326,13 @@ class Visor {
     if (before >= 0) { o["before"] = std::round(before * 10) / 10; o["after"] = std::round(after * 10) / 10; }
     sendLine(QJsonObject{{"type", "visor"}, {"calibration", o}});
   }
-  // The calibration's target and the gaze's dot: small surfaces on the Visor's plane, facing the eye.
-  void placeMarker(vr::VROverlayHandle_t h, float x, float y, float width) {
+  // The calibration's target and the gaze's dot: small surfaces facing the eye, on the Visor's
+  // plane or `depth` metres ahead, as large in view either way.
+  void placeMarker(vr::VROverlayHandle_t h, float x, float y, float width, float depth = 0) {
     if (h == vr::k_ulOverlayHandleInvalid) return;
-    const vr::HmdMatrix34_t pose = faceEye(V3{x * distance, y * distance, -distance});
-    overlay->SetOverlayWidthInMeters(h, width * distance);
+    const float d = depth > 0 ? depth : distance;
+    const vr::HmdMatrix34_t pose = faceEye(V3{x * d, y * d, -d});
+    overlay->SetOverlayWidthInMeters(h, width * d);
     overlay->SetOverlayTransformTrackedDeviceRelative(h, vr::k_unTrackedDeviceIndex_Hmd, &pose);
   }
   void drawTarget() {
@@ -1377,7 +1379,8 @@ class Visor {
     const bool wantTarget = cal.active && cal.step < int(cal.targets.size());
     if (wantTarget) {
       if (targetDirty) { targetDirty = false; drawTarget(); }
-      placeMarker(target, cal.targets[cal.step][0], cal.targets[cal.step][1], 0.05f);
+      placeMarker(target, cal.targets[cal.step][0], cal.targets[cal.step][1], 0.05f,
+                  targetDepth(cal.targets[cal.step][0], cal.targets[cal.step][1]));
     }
     show(target, wantTarget, targetShown);
     // Where the Visor sees the wearer look, with their calibration: always, or while unlocked
@@ -1387,9 +1390,101 @@ class Visor {
     const bool wantCursor = (ringShow == 2 || (ringShow == 1 && unlocked) || checking) && !cal.active && gazeSeen;
     if (wantCursor) {
       if (cursorDirty) { cursorDirty = false; drawCursor(); }
-      placeMarker(cursor, gazeX, gazeY, cursorWidth());
+      placeMarker(cursor, gazeX, gazeY, cursorWidth(), ringDepth());
     }
     show(cursor, wantCursor, cursorShown);
+  }
+ public:
+  // FrameWork's other surfaces in view (the Panel, the Command Bar, the Bracers...), for the ring.
+  void setOtherSurfaces(const std::vector<LaserGate::Surface> &surfaces) {
+    others.clear();
+    for (const auto &s : surfaces) others.push_back(s.handle);
+  }
+ private:
+  // Surfaces nearer than the Visor's plane cover it to the eyes, whatever the sort order: drawn over a
+  // nearer surface but further away, the eyes put the Visor behind it. So the Visor stands just in
+  // front of the nearest one where its modules show (depthScale), and the gaze ring just in front of
+  // what the gaze meets (ringDepth); as large and where they were in view either way. The surfaces:
+  // FrameWork's others (setOtherSurfaces) and Steam's, found by key (kSteamKeys).
+  static constexpr qint64 kRingDepthMs = 33, kDepthScaleMs = 100, kSteamFindMs = 2000;
+  static constexpr float kFront = 0.97f, kNearest = 0.2f;
+  static constexpr const char *kSteamKeys[] = {"system.systemui", "valve.steam.gamepadui.main",
+      "valve.steam.gamepadui.bar", "valve.steam.gamepadui.floatingfooter", "valve.steam.gamepadui.keyboard"};
+  std::vector<vr::VROverlayHandle_t> others, steam;
+  QElapsedTimer sinceRingDepth, sinceDepthScale, sinceSteamFind;
+  float ringAt = 0, depthScale = 1;
+  bool own(vr::VROverlayHandle_t h) const {
+    if (h == button || h == barSurface || h == panelView || h == guide || h == ring || h == cursor || h == target) return true;
+    return std::any_of(cards.begin(), cards.end(), [h](const Card &c) { return c.handle == h; });
+  }
+  // The others and Steam's surfaces showing now (not the Visor's own).
+  std::vector<vr::VROverlayHandle_t> coverSurfaces() {
+    if (!sinceSteamFind.isValid() || sinceSteamFind.elapsed() >= kSteamFindMs) {
+      sinceSteamFind.start();
+      steam.clear();
+      for (const char *key : kSteamKeys) {
+        vr::VROverlayHandle_t h = vr::k_ulOverlayHandleInvalid;
+        if (overlay->FindOverlay(key, &h) == vr::VROverlayError_None && h != vr::k_ulOverlayHandleInvalid) steam.push_back(h);
+      }
+    }
+    std::vector<vr::VROverlayHandle_t> out;
+    for (const auto *list : {&others, &steam})
+      for (vr::VROverlayHandle_t h : *list)
+        if (h != vr::k_ulOverlayHandleInvalid && !own(h) && std::find(out.begin(), out.end(), h) == out.end() &&
+            overlay->IsOverlayVisible(h)) out.push_back(h);
+    return out;
+  }
+  // How far ahead (metres, straight ahead) the nearest of `surfaces` is toward `local` (headset
+  // coordinates), or `limit` when none is nearer.
+  float aheadToward(V3 local, const std::vector<vr::VROverlayHandle_t> &surfaces, float limit) const {
+    const float along = length(local) / std::max(1e-4f, -local.z);  // per metre straight ahead
+    const V3 right = unit(cross(viewForward, viewUp));
+    const V3 ray = unit(right * local.x + viewUp * local.y + viewForward * -local.z);
+    vr::VROverlayIntersectionParams_t p{};
+    p.eOrigin = vr::TrackingUniverseStanding;
+    p.vSource = {{viewAt.x, viewAt.y, viewAt.z}};
+    p.vDirection = {{ray.x, ray.y, ray.z}};
+    float nearest = limit;
+    for (vr::VROverlayHandle_t h : surfaces) {
+      vr::VROverlayIntersectionResults_t hit{};
+      if (overlay->ComputeOverlayIntersection(h, &p, &hit) && hit.vUVs.v[0] >= 0 && hit.vUVs.v[0] <= 1 &&
+          hit.vUVs.v[1] >= 0 && hit.vUVs.v[1] <= 1 && hit.fDistance > 0)
+        nearest = std::min(nearest, hit.fDistance / along);
+    }
+    return nearest;
+  }
+  float plane() const { return distance * depthScale; }
+  // The calibration target: in front of whatever lies toward it (Steam's UI, FrameWork's surfaces, the
+  // Visor's own), and never further than kTargetAt, so it shows whatever is around (a target further
+  // than a nearer surface is covered by it to the eyes; the streamed monitors, not surfaces here to
+  // measure, are seldom nearer than this). As large in view at any depth (placeMarker).
+  static constexpr float kTargetAt = 0.45f;
+  float targetAt = kTargetAt;
+  QElapsedTimer sinceTargetDepth;
+  float targetDepth(float x, float y) {
+    if (sinceTargetDepth.isValid() && sinceTargetDepth.elapsed() < kRingDepthMs) return targetAt;
+    sinceTargetDepth.start();
+    std::vector<vr::VROverlayHandle_t> surfaces = coverSurfaces();
+    for (const Card &c : cards) if (c.shown) surfaces.push_back(c.handle);
+    if (buttonShown) surfaces.push_back(button);
+    if (barShown) surfaces.push_back(barSurface);
+    if (panelShown) surfaces.push_back(panelView);
+    if (guideShown) surfaces.push_back(guide);
+    targetAt = std::max(kNearest, aheadToward(V3{x, y, -1}, surfaces, kTargetAt / kFront) * kFront);
+    return targetAt;
+  }
+  float ringDepth() {
+    if (!haveFrame) return 0;
+    if (sinceRingDepth.isValid() && sinceRingDepth.elapsed() < kRingDepthMs) return ringAt;
+    sinceRingDepth.start();
+    std::vector<vr::VROverlayHandle_t> surfaces = coverSurfaces();
+    for (const Card &c : cards) if (c.shown) surfaces.push_back(c.handle);
+    if (buttonShown) surfaces.push_back(button);
+    if (barShown) surfaces.push_back(barSurface);
+    if (panelShown) surfaces.push_back(panelView);
+    const float ahead = aheadToward(V3{gazeX, gazeY, -1}, surfaces, plane() / kFront);
+    ringAt = std::max(kNearest, ahead * kFront);
+    return ringAt;
   }
   // How far from the middle (metres, on the Visor's plane `distance` out) a surface `size` metres
   // across stands for its outer edge to be on the edge whose direction is `edgeTan`. Surfaces turn
@@ -1483,10 +1578,10 @@ class Visor {
     const V3 toward = column(pose.mDeviceToAbsoluteTracking, 2) * -1.0f;
     const V3 o{dot(from, vx), dot(from, vy), dot(from, vz)}, d{dot(toward, vx), dot(toward, vy), dot(toward, vz)};
     if (d.z > -0.05f) return false;  // pointing away from the Visor
-    const float t = (-distance - o.z) / d.z;
+    const float t = (-plane() - o.z) / d.z;
     if (t <= 0) return false;
-    x = std::atan2(o.x + d.x * t, distance) / kDegree;
-    y = std::atan2(o.y + d.y * t, distance) / kDegree;
+    x = std::atan2(o.x + d.x * t, plane()) / kDegree;
+    y = std::atan2(o.y + d.y * t, plane()) / kDegree;
     return true;
   }
   // Each frame while a module is held: it follows the laser; letting the trigger go (or 4 s with
@@ -1646,10 +1741,57 @@ class Visor {
     }
     return out;
   }
+  // The Visor's depth: just in front of the nearest other surface seen anywhere inside its edges (the
+  // frame the edges guide shows: around it and across it, kEdgeColumns x kEdgeRows) or through a module
+  // (its middle or a corner), as a share of `distance`. Inside the edges, not only behind a module: a
+  // module meeting a nearer surface at its edge already looked behind it until its middle got there.
+  static constexpr int kEdgeColumns = 6, kEdgeRows = 5;
+  void updateDepthScale(const std::vector<Slot> &parts) {
+    if (!haveFrame || (sinceDepthScale.isValid() && sinceDepthScale.elapsed() < kDepthScaleMs)) return;
+    sinceDepthScale.start();
+    const std::vector<vr::VROverlayHandle_t> surfaces = coverSurfaces();
+    float nearest = distance / kFront;
+    const auto probe = [&](V3 c, V3 ax, V3 ay, float w, float h) {
+      for (V3 at : {c, c + ax * (w / 2) + ay * (h / 2), c - ax * (w / 2) + ay * (h / 2),
+                    c + ax * (w / 2) - ay * (h / 2), c - ax * (w / 2) - ay * (h / 2)})
+        nearest = aheadToward(at, surfaces, nearest);
+    };
+    if (!surfaces.empty()) {
+      for (int col = 0; col < kEdgeColumns; ++col)
+        for (int row = 0; row < kEdgeRows; ++row) {
+          const float x = -sideTan + 2 * sideTan * col / (kEdgeColumns - 1);
+          const float y = topTan - (topTan + bottomTan) * row / (kEdgeRows - 1);
+          nearest = aheadToward(V3{x, y, -1}, surfaces, nearest);
+        }
+      for (const Slot &s : parts) {
+        const bool metres = s.handle == barSurface;
+        probe(column(s.pose, 3), column(s.pose, 0), column(s.pose, 1), metres ? s.width : s.width * distance,
+              metres ? s.height : s.height * distance);
+      }
+      V3 local{}; float w = 0, h = 0; bool right = true;
+      if (panelShown && panelPlace(parts, local, w, h, right)) {
+        const vr::HmdMatrix34_t m = faceEye(local);
+        probe(local, column(m, 0), column(m, 1), w, h * 1.0f);
+      }
+    }
+    const float scale = std::clamp(nearest * kFront / distance, kNearest / distance, 1.0f);
+    if (std::abs(scale - depthScale) > 0.02f || (scale == 1.0f && depthScale != 1.0f)) {
+      if ((scale < 1.0f) != (depthScale < 1.0f))
+        log(scale < 1.0f ? QString("Visor in front of a nearer surface: %1 m").arg(scale * distance, 0, 'f', 2)
+                         : QString("Visor back at %1 m").arg(distance, 0, 'f', 2));
+      depthScale = scale;
+    }
+  }
+  // `pose` (on the Visor's plane) as it stands at the Visor's depth now.
+  vr::HmdMatrix34_t nearer(vr::HmdMatrix34_t pose) const {
+    for (int r = 0; r < 3; ++r) pose.m[r][3] *= depthScale;
+    return pose;
+  }
   // Set once, relative to the headset: SteamVR keeps them there without lag.
   void place() {
     const std::vector<Slot> parts = layout();
-    QString key = QString("%1 %2 %3 %4").arg(distance).arg(sideTan).arg(topTan).arg(bottomTan);
+    updateDepthScale(parts);
+    QString key = QString("%1 %2 %3 %4 %5").arg(distance).arg(sideTan).arg(topTan).arg(bottomTan).arg(depthScale);
     for (const Slot &s : parts)
       key += QString(" %1:%2:%3:%4").arg(quintptr(s.handle)).arg(s.item->place).arg(s.pose.m[0][3], 0, 'f', 4).arg(s.pose.m[1][3], 0, 'f', 4);
     if (panelOpen)
@@ -1659,22 +1801,23 @@ class Visor {
     layoutKey = key;
     for (const Slot &s : parts) {
       if (!changed) break;
-      overlay->SetOverlayWidthInMeters(s.handle, s.handle == barSurface ? s.width : s.width * distance);
-      overlay->SetOverlayTransformTrackedDeviceRelative(s.handle, vr::k_unTrackedDeviceIndex_Hmd, &s.pose);
+      const vr::HmdMatrix34_t pose = nearer(s.pose);
+      overlay->SetOverlayWidthInMeters(s.handle, (s.handle == barSurface ? s.width : s.width * distance) * depthScale);
+      overlay->SetOverlayTransformTrackedDeviceRelative(s.handle, vr::k_unTrackedDeviceIndex_Hmd, &pose);
     }
     placePanel(parts, changed);
     // The edges' frame: flat across the view, so its sides are where the edges are.
     if (guideShown && changed) {
       const vr::HmdMatrix34_t pose = fromAxes(V3{1, 0, 0}, V3{0, 1, 0}, V3{0, 0, 1},
-                                              V3{0, (topTan - bottomTan) / 2 * distance, -distance});
-      overlay->SetOverlayWidthInMeters(guide, 2 * sideTan * distance);
+                                              V3{0, (topTan - bottomTan) / 2 * plane(), -plane()});
+      overlay->SetOverlayWidthInMeters(guide, 2 * sideTan * plane());
       overlay->SetOverlayTransformTrackedDeviceRelative(guide, vr::k_unTrackedDeviceIndex_Hmd, &pose);
     }
     // The hold's ring, just below the middle of the view.
     if (ringShown && changed) {
-      const vr::HmdMatrix34_t pose = faceEye(V3{0, -0.12f * distance, -distance});
+      const vr::HmdMatrix34_t pose = faceEye(V3{0, -0.12f * plane(), -plane()});
       overlay->SetOverlayTransformTrackedDeviceRelative(ring, vr::k_unTrackedDeviceIndex_Hmd, &pose);
-      overlay->SetOverlayWidthInMeters(ring, 0.06f * distance);
+      overlay->SetOverlayWidthInMeters(ring, 0.06f * plane());
     }
   }
   // Where the Visor's Panel stands (headset coordinates) and how wide (metres), from its button's
@@ -1727,10 +1870,10 @@ class Visor {
     const bool want = enabled && panelOpen && buttonShown && panelPlace(parts, local, w, h, right);
     if (want) {
       if (right != panelRight) panelRight = right;
-      const vr::HmdMatrix34_t pose = faceEye(local);
+      const vr::HmdMatrix34_t pose = nearer(faceEye(local));
       if (std::abs(panelAlpha - panel.opacity) > 0.001f) { panelAlpha = panel.opacity; overlay->SetOverlayAlpha(panelView, panelAlpha); }
       if (changed || !panelShown) {
-        overlay->SetOverlayWidthInMeters(panelView, w);
+        overlay->SetOverlayWidthInMeters(panelView, w * depthScale);
         overlay->SetOverlayTransformTrackedDeviceRelative(panelView, vr::k_unTrackedDeviceIndex_Hmd, &pose);
       }
     }

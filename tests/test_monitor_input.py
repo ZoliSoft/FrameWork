@@ -339,7 +339,7 @@ class GripBridgeTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
                 app.overlay.open = opened
-                app.monitor_header_request = ('pc-session', 0)
+                app.monitor_presses['framework_request'] = ('pc-session', 0)
                 matrix = [[1, 0, 0, 0], [0, 1, 0, 1.5], [0, 0, 1, -1]]
                 local = {'session': 'frame-session', 'revision': 0, 'head': matrix, 'right': matrix}
                 remote = {'session': 'pc-session', 'revision': 0, 'head': matrix, 'right': matrix, 'age_ms': 0}
@@ -395,16 +395,63 @@ class GripBridgeTests(unittest.IsolatedAsyncioTestCase):
                 same = docked == 'monitor-0' or (linked and docked == 'monitor-1')
                 toggle.assert_awaited_once_with(opened=not opened if same else True)
                 sent.assert_any_await({'type': 'cue', 'kind': 'tab' if (not opened if same else True) else 'close'})
-                if same:
+                now_open = not opened if same else True
+                # The freely placed bar goes with the Panel: centred on the monitor, or under Steam's dashboard.
+                bar = {'action': 'screens_snap', 'arg': {'component': 'bar', 'screen': 'monitor-0' if now_open else None,
+                                                         'bar': 'center' if now_open else 'steam-center'}}
+                panel = {'action': 'screens_snap', 'arg': {'component': 'panel', 'screen': 'monitor-0', 'side': 'right'}}
+                self.assertEqual([c.args for c in rpc.await_args_list],
+                                 [('main', bar)] if same else [('main', panel), ('main', bar)])
+
+    async def test_a_monitors_framework_button_hides_the_panel_and_bar_in_one_press(self):
+        # Shown on that monitor: one press closes the Panel and sends the Command Bar back under
+        # Steam's dashboard. Moving the bar must not open the Panel again (through the real rpc).
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            app.store.mutate(lambda c: c['modules']['screens'].update(
+                dock={'screen': 'monitor-0', 'side': 'right', 'bar': 'center', 'bar_screen': 'monitor-0'}))
+            app.overlay.open = True
+
+            async def scene(opened=None, page=None):
+                if opened is not None:
+                    app.overlay.open = opened
+                return {'open': app.overlay.open}
+
+            snapshot = {'runtime_session_id': 'session', 'targets': [{'id': 'monitor-0'}]}
+            reply = {'framework_request': {'id': 1, 'screen': 'monitor-0', 'at_ms': 1000}, 'input_clock_ms': 1000}
+            with (
+                patch.object(app.overlay, 'scene', side_effect=scene) as toggle,
+                patch.object(app.overlay, 'send', new=AsyncMock()),
+                patch.object(app, 'publish', new=AsyncMock()),
+            ):
+                self.assertTrue(await app._monitor_header_pressed(reply, snapshot, app.current_dock()))
+            self.assertFalse(app.overlay.open)
+            toggle.assert_awaited_once_with(opened=False)
+            dock = app.current_dock()
+            self.assertEqual((dock['screen'], dock['bar'], dock['bar_screen']), ('monitor-0', 'steam-center', None))
+
+    async def test_the_command_bar_follows_the_framework_button(self):
+        # It goes to the same place on the monitor the Panel went to, and back under Steam's dashboard.
+        for bar, bar_screen, screen, expected in (
+            ('steam-center', None, 'monitor-1', ('center', 'monitor-1')),
+            ('across', 'monitor-1', None, ('steam-across', None)),
+            ('left', 'monitor-0', 'monitor-1', ('left', 'monitor-1')),
+            ('center', 'monitor-1', 'monitor-1', None),   # there already
+            ('free', None, 'monitor-1', ('center', 'monitor-1')),  # placed freely: centred on it
+            ('free', None, None, ('steam-center', None)),          # and under Steam's dashboard
+            ('panel', None, 'monitor-1', None),           # on the Panel: goes with it anyway
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                app = FrameWork(Store(Path(tmp) / 'layout.json'))
+                app.store.mutate(lambda c: c['modules']['screens'].update(
+                    dock={'screen': 'monitor-0', 'side': 'right', 'bar': bar, 'bar_screen': bar_screen}))
+                with patch.object(app, 'rpc', new=AsyncMock()) as rpc:
+                    await app._bar_follows(screen)
+                if expected is None:
                     rpc.assert_not_awaited()
                 else:
-                    rpc.assert_awaited_once_with(
-                        'main',
-                        {
-                            'action': 'screens_snap',
-                            'arg': {'component': 'panel', 'screen': 'monitor-0', 'side': 'right'},
-                        },
-                    )
+                    rpc.assert_awaited_once_with('main', {'action': 'screens_snap', 'arg': {
+                        'component': 'bar', 'screen': expected[1], 'bar': expected[0]}})
 
     async def test_fixed_loopback_websocket_handshake_validates_signature(self):
         for valid in (True, False):

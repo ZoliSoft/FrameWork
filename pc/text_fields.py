@@ -21,8 +21,10 @@ the bus into its screen reader mode on Linux.
 
 The listener is its own process under the system Python (`python3 -I text_fields.py --listen`), which
 has GObject's AT-SPI bindings when the companion's runtime may not: one line `field <role>` per text
-field focused, or `missing` without the bindings (its warnings go nowhere: the bus logs plenty). It quits
-when its standard input closes (the companion gone).
+field focused, `missing` without the bindings, or `no bus` when the accessibility bus does not answer
+(libatspi aborts the process rather than say so: its broker can die while its launcher lives on, until
+the next login). Its warnings go nowhere: the bus logs plenty. It quits when its standard input closes
+(the companion gone).
 
 Standard library only (the listener: GObject's Atspi)."""
 import os
@@ -42,6 +44,7 @@ ENVIRONMENT_TEXT = '''# FrameWork PC: Chromium-based apps (Steam, VS Code, other
 ACCESSIBILITY_ENABLED=1
 '''
 LOGIN_NOTE = 'Log out and back in once so Steam, VS Code and other Chromium apps open the keyboard too'
+NO_BUS_NOTE = "The desktop's accessibility bus is not answering: log out and back in to restart it"
 SHELLS = ('plasmashell', 'gnome-shell')   # the desktop shell: what apps launched from it start with
 VARIABLE = 'ACCESSIBILITY_ENABLED'
 WAKE_SECONDS = 5        # how often the listener looks for Chromium apps to wake
@@ -109,16 +112,18 @@ class TextFields:
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
-        missing = False
+        said = ''
         for line in proc.stdout:
             if line.startswith('field'):
                 self.on_field()
-            missing = missing or line.startswith('missing')
+            elif line.startswith(('missing', 'no bus')):
+                said = line.strip()
         with self.lock:
             if self.proc is proc:  # it ended by itself: not started again until the keyboard comes back
                 self.proc = None
                 self.reason = ('Opening the keyboard from a text field needs python-gobject and at-spi2-core'
-                               if missing else 'The text field watcher stopped')
+                               if said == 'missing' else NO_BUS_NOTE if said == 'no bus'
+                               else 'The text field watcher stopped')
                 self._restore()
 
     def _stop(self):
@@ -170,13 +175,30 @@ def is_text_field(states, state_type):
     return states.contains(state_type.EDITABLE) and not states.contains(state_type.READ_ONLY)
 
 
+def bus_answers(Gio, GLib):
+    """Whether the accessibility bus takes a connection (libatspi aborts the process when it does not)."""
+    try:
+        session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        address = session.call_sync('org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', None,
+                                    GLib.VariantType.new('(s)'), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        Gio.DBusConnection.new_for_address_sync(
+            address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            None, None).close_sync(None)
+        return True
+    except GLib.Error:
+        return False
+
+
 def listen():
     try:
         import gi
         gi.require_version('Atspi', '2.0')
-        from gi.repository import Atspi, GLib
+        from gi.repository import Atspi, Gio, GLib
     except (ImportError, ValueError):
         print('missing', flush=True)
+        return
+    if not bus_answers(Gio, GLib):
+        print('no bus', flush=True)
         return
 
     def focused(event):

@@ -58,13 +58,16 @@
     return visible && !moduleClosed && page === 'manage' && !desktopPanelSetup &&
       (desktopControls || (pageTabs.manage || 'general') === 'general');
   }
+  // The pages that show SteamVR settings: Settings → General, and Playspaces' play area floor.
+  function vrSettingsPage() { return page === 'manage' || page === 'playspaces'; }
+  function vrSettingsShown() { return generalSettingsShown() || (visible && !moduleClosed && page === 'playspaces'); }
   async function refreshTweaks() {
-    if (tweaksLoading || !generalSettingsShown()) return;
+    if (tweaksLoading || !vrSettingsShown()) return;
     tweaksLoading = true;
     let reply = await call('settings_status');
     if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!generalSettingsShown()) return;
+    if (!vrSettingsShown()) return;
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
@@ -111,23 +114,23 @@
   // A strip control uses the same validated action as its page, then rereads the strip and,
   // when that page is open, the page too.
   async function stripAction(name, act, arg) {
-    stripBusy = name; updateStrip();
+    stripBusy.add(name); updateStrip();
     const reply = await call(act, arg);
     if (!reply.ok) setError(reply.error || 'Action failed');
-    stripBusy = '';
+    stripBusy.delete(name);
     if (reply.ok && act === 'strip_action' && reply.value) {
-      stripStatus = reply.value;
+      stripStatus = reply.value; replyTaken('strip');
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'manage') refreshTweaks();
+    if (vrSettingsPage()) refreshTweaks();
   }
   function openPage(target, setup = false) {
     if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
     if (!PANEL_MODULE_INFO[target] && target !== 'manage' && target !== 'accessibility') return;
     desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
-    if (target === 'manage') refreshTweaks();
+    if (vrSettingsPage()) refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     PANEL_MODULE_INFO[target]?.refresh?.();

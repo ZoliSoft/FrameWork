@@ -28,6 +28,13 @@ class SystemActions:
         except (OSError, ConnectionError, RuntimeError, TimeoutError) as exc:
             raise ValueError('Steam Bluetooth is not reachable') from exc
 
+    @rpc_action('pc_changed', which=('main',))
+    async def _rpc_pc_changed(self, action, arg, which):
+        """The PC app changed this PC's settings itself (its companion): read its status now, so every
+        view here shows it (pc_shown) rather than at the next read, up to half a minute later."""
+        await self.pc_status()
+        return {'ok': True}
+
     @rpc_action('repair_pc_desktop', 'set_desktop_fix', 'set_pc_audio_mirror', 'set_vr_setting', 'settings_status',
                 'stop_pc_game', 'tweaks_status', which=('main',))
     async def _rpc_settings_and_tweaks(self, action, arg, which):
@@ -36,8 +43,7 @@ class SystemActions:
             if 'device' in arg:
                 await self.set_pc_audio_mirror_device(arg.get('device'))
             else:
-                await self.set_pc_audio_mirror(arg.get('enabled'))
-            await self.strip_changed()  # the Audio card shows them too
+                await self.set_pc_audio_mirror(arg.get('enabled'))  # every switch for it rereads (strip_changed)
         elif action == 'set_desktop_fix':
             enabled = arg.get('enabled')
             if not isinstance(enabled, bool):
@@ -56,6 +62,7 @@ class SystemActions:
                         self.frame_vr_held.forget(name)
                 except RuntimeError as exc:
                     raise ValueError(str(exc)) from exc
+                await self.strip_changed()  # the Frame's own: set from the PC app too (the PC's: pc_shown)
             elif name in vrsettings.PC_SETTING_NAMES:
                 await asyncio.to_thread(self.pc.call, 'POST', '/vr-setting', {'name': name, 'value': value})
             else:

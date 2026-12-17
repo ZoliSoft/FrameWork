@@ -57,25 +57,35 @@ class ScreensUploader {
     return true;
   }
 
-  // As on Linux: `deferred` when a hidden or quitting frame is dropped. One immediate context,
-  // which is not thread-safe, so uploads take turns here.
+  // As on Linux: `deferred` when a hidden or quitting frame is dropped; `vrHeld` when the caller
+  // already holds vrLock. One immediate context, which is not thread-safe, so uploads take turns
+  // on it. Lock order, wherever both are held: vrLock, then contextMutex (the monitor controls
+  // upload from the event loop, which holds vrLock).
   bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *bgra, int pw, int ph,
-              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred) {
-    std::lock_guard<std::mutex> turn(contextMutex);
+              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred, bool vrHeld = false) {
     deferred = false;
-    if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH || size_t(pw) * ph > capacity) return false;
-    Surface &t = surfaces[handle];
-    collect();
-    if ((pw != t.w || ph != t.h) && !resize(t, pw, ph)) { ready = false; return fail("texture resize"); }
-    const int index = t.next;
-    context->UpdateSubresource(t.textures[index], 0, nullptr, bgra, UINT(pw) * 4, 0);
-    context->Flush();
+    Surface *found = nullptr;
+    int index = 0;
+    {
+      std::lock_guard<std::mutex> turn(contextMutex);
+      if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH || size_t(pw) * ph > capacity) return false;
+      Surface &t = surfaces[handle];
+      found = &t;
+      collect();
+      if ((pw != t.w || ph != t.h) && !resize(t, pw, ph)) { ready = false; return fail("texture resize"); }
+      index = t.next;
+      context->UpdateSubresource(t.textures[index], 0, nullptr, bgra, UINT(pw) * 4, 0);
+      context->Flush();
+    }
+    Surface &t = *found;
     vr::EVROverlayError error;
     {
       std::unique_lock<std::mutex> guard;
-      if (vrLock) guard = std::unique_lock<std::mutex>(*vrLock);
+      if (vrLock && !vrHeld) guard = std::unique_lock<std::mutex>(*vrLock);
       // As on Linux: never publish a frame after AcknowledgeQuit_Exiting or once hidden.
       if ((quit && quit->load()) || (wanted && !wanted->load())) { deferred = true; return false; }
+      // SteamVR copies the texture on its device's immediate context: no other upload meanwhile.
+      std::lock_guard<std::mutex> turn(contextMutex);
       error = overlay->SetOverlayTexture(handle, &t.handles[index]);
     }
     if (error != vr::VROverlayError_None) {

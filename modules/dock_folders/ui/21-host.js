@@ -53,7 +53,9 @@
   }
   function barState() {
     if (!stripElement?.isConnected) return null;
-    const values = Array.from(stripElement.querySelectorAll?.('input') || [], input => [barPath(input), input.value]);
+    // What the markup leaves out: a slider's position and a switch's on/off (properties, not attributes).
+    // Without `checked`, the bar's page kept each switch as first drawn, whatever changed since.
+    const values = Array.from(stripElement.querySelectorAll?.('input') || [], input => [barPath(input), input.value, input.checked]);
     // The page's classes that shape a detached bar (its width handle and the end it sits at).
     const body = String(document.body?.className || '').split(/\s+/)
       .filter(name => ['fw-strip-loose', 'fw-strip-across', 'fw-strip-dock-right'].includes(name)).join(' ');
@@ -108,6 +110,7 @@
     }
     if (el.tagName !== 'INPUT' || !['pointerdown', 'input', 'change'].includes(event.type)) return false;
     if (typeof event.value === 'number' && Number.isFinite(event.value)) el.value = String(event.value);
+    if (el.type === 'checkbox' && typeof event.checked === 'boolean') el.checked = event.checked;
     el.dispatchEvent(new Event(event.type, {bubbles:true}));
     return true;
   }
@@ -115,7 +118,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'manage') refreshTweaks();
+    if (visible && vrSettingsPage()) refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -143,12 +146,17 @@
       return {page:target, enabled:bracerInstant(target)||!WRIST_ENABLED[target]?true:WRIST_ENABLED[target](), svg};
     }));
   }
-  // A Steam field's keyboard hands typing to the PC (its Type on key: modules/customization/
-  // framework_keyboard.js). FrameWork's own keyboard opens in its place, typing on the PC.
+  // The keyboard's buttons (modules/customization/framework_keyboard.js), switched as the Panel's own
+  // switches switch them: a Steam field's keyboard hands typing to the PC (VKB; FrameWork's own keyboard
+  // opens in its place, typing on the PC), PCKB switches Keyboard to Frame, and Swipe, Swipe Typing.
   const keyboardChannel = !window.FrameWorkDesktop && typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('framework-keyboard') : null;
   if (keyboardChannel) keyboardChannel.onmessage = event => {
-    if (event.data?.type === 'type_on_pc' && !stopped) request('desktop_keyboard', {on:true});
+    const {type, on} = event.data || {};
+    if (stopped) return;
+    if (type === 'type_on_pc') request('desktop_keyboard', {on:true});
+    else if (type === 'pc_keyboard' && typeof on === 'boolean') request('pc_keyboard_switch', {on});
+    else if (type === 'swipe' && typeof on === 'boolean') request('set_keyboard_theme', {changes:{swipe:on}});
   };
   const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
     selectBracer:which => selectBracer(which,false),

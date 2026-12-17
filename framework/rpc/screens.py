@@ -16,6 +16,11 @@ class ScreensActions:
             return await asyncio.to_thread(self.pc.call, 'POST', '/screens/service', arg)
         return await asyncio.to_thread(self.pc.call, 'GET', '/screens/service')
 
+    @rpc_action('steam_keyboard', which=('main',))
+    async def _rpc_steam_keyboard(self, action, arg, which):
+        """Steam asked for its keyboard, or let it go (modules/customization/steam_keyboard.js)."""
+        return await self.steam_keys.opened(arg)
+
     @rpc_action('desktop_keyboard', which=('main',))
     async def _rpc_desktop_keyboard(self, action, arg, which):
         if not isinstance(arg, dict) or set(arg) != {'on'} or type(arg['on']) is not bool:
@@ -43,7 +48,7 @@ class ScreensActions:
             if not self.pc.paired():
                 raise ValueError('Pair your PC first')
             try:
-                self.keep_pc_keyboard(await asyncio.to_thread(self.pc.call, 'POST', '/keyboard/settings', arg))
+                await self.keep_pc_answer('keyboard', await asyncio.to_thread(self.pc.call, 'POST', '/keyboard/settings', arg))
             except (ConnectionError, LookupError) as exc:
                 raise ValueError('The PC is not reachable') from exc
         return await self.pc_keyboards_status()
@@ -110,11 +115,14 @@ class ScreensActions:
         if not self.store.state['modules'].get('screens', {'enabled': True})['enabled']:
             raise ValueError('Monitors is turned off')
         dock = validate_dock(arg)
+        before = validate_dock(self.store.state['modules'].get('screens', {}).get('dock', {}))
         self.store.mutate(lambda conf: conf['modules'].setdefault('screens', {'enabled': True}).update(dock=dock))
         # A drag changes selection without invalidating the session's measured alignment.
         self.monitor_dock_status = {'ready': False, 'reason': 'Aligning monitors…' if dock['screen'] else ''}
         # The watcher sends fresh, calibrated targets without blanking an existing attachment.
-        if dock['screen']:
+        # Docking the Panel somewhere new opens it. Moving only the Command Bar leaves the Panel as
+        # it is: a monitor's FrameWork button closing the Panel sends the bar back under Steam.
+        if dock['screen'] and (dock['screen'], dock['side']) != (before['screen'], before['side']):
             await self.overlay.scene(opened=True)
         await self.publish()
         return {'dock': dock, 'dock_status': self.monitor_dock_status}

@@ -37,6 +37,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   const stream = {active:true, links:2};
   const frameVr = {values:{foveated_sharpening:true,highlight_foveated:0,eye_tracking:true,dominant_eye:1,dominant_eye_only:false}};
   const btCalls = [], stripCalls = [];
+  let pcKeyboardReads = 0;
   const strip = {battery:{percent:98,state:'Plugged in · not charging (full)',charging:false,plugged:true},
     health:{state:'degraded',issues:['Wi-Fi Connection packet loss']},
     bluetooth:{available:true,enabled:true,connected:1}, radios:{wifi:true,airplane:false},
@@ -110,6 +111,7 @@ test('global add, themed controls, long press edit, drag placement, and consolid
     }
     else if (action === 'set_strip_collapsed') (state.config.modules.control_strip ||= {enabled:true}).collapsed = arg.collapsed;
     if (['strip_status','set_strip_collapsed'].includes(action)) stripCalls.push([action, arg]);
+    if (action === 'pc_keyboard_status') pcKeyboardReads++;
     if (action === 'set_bluetooth') strip.bluetooth.enabled = arg.enabled;
     if (action === 'strip_action') { stripCalls.push([action, arg]);
       if (arg.name === 'wifi') strip.radios.wifi = arg.enabled;
@@ -495,6 +497,11 @@ test('global add, themed controls, long press edit, drag placement, and consolid
   assert.equal(state.config.modules.customization.system_wide, false);
   // Keyboard: Steam's keyboard in FrameWork colours, off until switched on, with a live preview.
   openTab(panel, 'customization:keyboard'); await flush();
+  // Changed away from here (a monitor press opened Type on PC, the PC app switched Keyboard to Frame):
+  // the service moves strip_serial and the Your PC group reads its switches again.
+  const keyboardReads = pcKeyboardReads;
+  window.FrameWorkUI.receiveState({...state, strip_serial:1}); state.strip_serial = 1; await flush();
+  assert.equal(pcKeyboardReads, keyboardReads + 1);
   const keyboardPreview = find(panel, el => el.attributes.get('aria-label') === 'Keyboard preview');
   assert.ok(keyboardPreview, 'a preview');
   assert.equal(keyboardPreview.style['--kb-hi'], '#ffae70', 'the highlight follows the Ember accent');
@@ -1477,6 +1484,13 @@ test('a Steam field keyboard\'s Type on key asks the Panel page for Type on PC',
   channel.onmessage({data:{type:'type_on_pc'}});
   await flush();
   assert.deepEqual(calls.filter(([action]) => action === 'desktop_keyboard'), [['desktop_keyboard', {on:true}]]);
+  // The keyboard's PCKB and Swipe buttons switch what the Panel's own switches do.
+  channel.onmessage({data:{type:'pc_keyboard', on:true}});
+  channel.onmessage({data:{type:'swipe', on:false}});
+  channel.onmessage({data:{type:'swipe', on:'yes'}});
+  await flush();
+  assert.deepEqual(calls.filter(([action]) => action === 'pc_keyboard_switch' || action === 'set_keyboard_theme'),
+    [['pc_keyboard_switch', {on:true}], ['set_keyboard_theme', {changes:{swipe:false}}]]);
   window.FrameWorkUI.dispose();
   assert.equal(channel.closed, true, 'a replaced page stops listening');
 });

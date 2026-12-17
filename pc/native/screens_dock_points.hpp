@@ -13,6 +13,7 @@ class DockOutlines {
  public:
   struct Outline { vr::HmdMatrix34_t pose{}; float width=0.35f,height=0.2f; bool lit=false; };
   static constexpr int kCount=6;
+  ControlUpload upload;   // as ScreensChrome's: no flash when an outline lights up
   void colors(uint32_t rest,uint32_t active){if(rest==restColor && active==activeColor)return;restColor=rest;activeColor=active;for(auto &t:tinted)t=-1;}
   // Shows these (at most kCount) and hides the rest.
   void show(vr::IVROverlay *overlay,const std::vector<Outline> &outlines){
@@ -59,11 +60,11 @@ class DockOutlines {
     c.shape([=](float u,float v){return std::min({screens_paint::segment(u,v,x-s,y+s,x+s,y+s,3),screens_paint::segment(u,v,x,y-s,x,y+s*0.55f,3),
       screens_paint::segment(u,v,x-s*0.5f,y+s*0.05f,x,y+s*0.55f,3),screens_paint::segment(u,v,x+s*0.5f,y+s*0.05f,x,y+s*0.55f,3)});},2.f);
     pixels=c.pixels();
-    overlay->SetOverlayRaw(handles[i],pixels.data(),uint32_t(w),uint32_t(h),4);
+    drawControl(overlay,upload,handles[i],pixels,w,h,swizzled);
   }
   std::array<vr::VROverlayHandle_t,kCount> handles{};
   std::array<bool,kCount> shown{};
   std::array<int,kCount> drawn{-1,-1,-1,-1,-1,-1},tinted{-1,-1,-1,-1,-1,-1};
-  std::vector<unsigned char> pixels;
+  std::vector<unsigned char> pixels,swizzled;
   uint32_t restColor=0x30b9ff,activeColor=0xa675ff;
 };

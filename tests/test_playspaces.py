@@ -229,6 +229,24 @@ class ServiceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not in Living Room'):
             self.run_(self.spaces.use(ident))
 
+    def test_the_playspace_in_use_for_the_pcs_monitors(self):
+        self.overlay.playspaces = True
+        self.assertEqual(self.run_(self.spaces.in_use_now()), '', 'none saved')
+        room = add_saved(self.spaces, ROOM, 'Living Room', 'room')
+        desk = add_saved(self.spaces, ROOM, 'Desk', 'seated')
+        self.assertEqual(self.run_(self.spaces.in_use_now()), room, "the room's own")
+        self.run_(self.spaces.use(desk))
+        self.assertEqual(self.run_(self.spaces.in_use_now()), desk, 'the same room, another playspace')
+        reads = self.overlay.ops.count('read')
+        self.overlay.state['activity'] = 3  # standby
+        self.spaces.in_use_read = -10
+        self.assertEqual(self.run_(self.spaces.in_use_now()), desk, 'asleep: the room last recognised')
+        self.assertEqual(self.overlay.ops.count('read'), reads + 1)
+        self.run_(self.spaces.in_use_now())
+        self.assertEqual(self.overlay.ops.count('read'), reads + 1, 'SteamVR read at most every few seconds')
+        fresh = Playspaces(self.app)
+        self.assertIsNone(self.run_(fresh.in_use_now()), 'not known before a room is recognised')
+
     def test_a_seated_playspace_recenters_and_turns_travel_on(self):
         ident = self.run_(self.spaces.save_new('Car', 'seated', True))['active']
         self.overlay.state['universe'] = BEDROOM

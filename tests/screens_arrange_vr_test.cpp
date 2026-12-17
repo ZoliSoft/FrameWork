@@ -43,6 +43,24 @@ static void arrange() {
   screens::Layout layout;arrange.settings(false,0.5625f,0);
   arrange.update(false,layout,0);assert(reads==0 && !arrange.aimed());
   arrange.update(true,layout,1000);assert(arrange.aimed() && arrange.highlighted()==ScreensArrange::Move);
+  // The header button the laser is on stays lit between SteamVR's moves (it flashed: lit on each move,
+  // the header's own highlight on the frames between), and goes out when the laser leaves the header.
+  {ScreensArrange hover(reinterpret_cast<vr::IVRSystem *>(&systemObject),reinterpret_cast<vr::IVROverlay *>(&overlayObject),1,{10,11,12,13,14});
+   hover.settings(false,0.5625f,0);hover.update(true,layout,1000);
+   vr::VREvent_t over{};over.eventType=vr::VREvent_MouseMove;over.trackedDeviceIndex=vr::k_unTrackedDeviceIndexInvalid;
+   over.data.mouse.x=monitor_controls::headerPixelsWidth*(0.5f+monitor_controls::lockOffset/monitor_controls::width(0));
+   over.data.mouse.y=monitor_controls::headerPixelsHeight/2;events[10].push_back(over);
+   hover.update(true,layout,1001);assert(hover.highlighted()==ScreensArrange::Lock);
+   hover.update(true,layout,1002);hover.update(true,layout,1003);assert(hover.highlighted()==ScreensArrange::Lock);
+   // On to the gap before the next button: still aimed, nothing lit (the whole header lit there: a flash).
+   over.data.mouse.x=monitor_controls::headerPixelsWidth*(0.5f+(monitor_controls::lockOffset-0.07f)/monitor_controls::width(0));
+   assert(monitor_controls::headerPart(over.data.mouse.x,over.data.mouse.y,false)<0);
+   events[10].push_back(over);hover.update(true,layout,1003);hover.update(true,layout,1003);
+   assert(hover.aimed() && hover.highlighted()==-1);
+   over.data.mouse.x=monitor_controls::headerPixelsWidth*(0.5f+monitor_controls::lockOffset/monitor_controls::width(0));
+   events[10].push_back(over);hover.update(true,layout,1003);assert(hover.highlighted()==ScreensArrange::Lock);
+   hit=false;hover.update(true,layout,1004);assert(hover.highlighted()==-1);
+   hit=true;hover.update(true,layout,1005);assert(hover.highlighted()==ScreensArrange::Move);}
   // The right hand grabs: the monitor follows the right hand, not the left.
   pressed[1]=pressed[2]=true;button(10,2,true);arrange.update(true,layout,1010);assert(arrange.dragging() && arrange.busy());
   hands[2].m[0][3]=1;hands[1].m[0][3]=-2;

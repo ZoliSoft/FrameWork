@@ -597,6 +597,22 @@ def set_theme(value):
     return {'ok': True}
 
 
+def set_playspace(value):
+    """The FrameWork playspace in use on the Frame (its id, or '' for none), from the Frame. The
+    monitor helper keeps the monitors' places per playspace, so a Seated one and the Room-scale one
+    in the same room each get their own (SteamVR's room id alone can't tell them apart)."""
+    import re
+
+    ident = value.get('id') if isinstance(value, dict) and set(value) == {'id'} else None
+    if not isinstance(ident, str) or not re.fullmatch(r'(?:[a-z0-9]{8,32})?', ident):
+        raise ValueError('Invalid playspace')
+    path = state_dir() / 'screens_playspace.json'
+    clean = {'schema_version': 1, 'id': ident}
+    if not path.is_file() or path.is_symlink() or read_object(path) != clean:
+        atomic_json(path, clean)
+    return {'ok': True}
+
+
 VIRTUAL_MODES = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160)]
 # Turned on end: a virtual monitor stood up (Portrait), where its driver offers the size.
 VIRTUAL_MODES += [(h, w) for w, h in VIRTUAL_MODES]

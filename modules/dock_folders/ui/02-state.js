@@ -168,7 +168,9 @@
     surface:'Background','surface-raised':'Cards',control:'Buttons',
     'control-hover':'Button hover',border:'Borders',focus:'Focus outline',
     selected:'Selected', 'scroll-thumb':'Scrollbar',text:'Text',inactive:'Muted text',passthrough:'Passthrough'};
-  let stripStatus = null, stripLoading = false, stripBusy = '', stripElement = null;
+  // stripBusy: the Command Bar's actions on their way, each control locked until its own answers (one
+  // name for all once let a second action unlock the first's control early, showing the old value).
+  let stripStatus = null, stripLoading = false, stripBusy = new Set(), stripElement = null;
   // Playspaces (10-playspaces.js): the Frame's answer, a request in flight, the playspace whose editor is
   // open (and its name being typed), and a remove waiting for its second tap.
   let playspacesStatus = null, playspacesLoading = false, playspacesBusy = '';
@@ -192,6 +194,11 @@
   }
   // Remembers the last reply of each kind; true when this one differs.
   const lastReplies = new Map();
+  // An action's own reply was drawn in place of a poll's (its view's data set from it): the next poll
+  // is drawn whatever it says. Compared with the poll before the action instead, a poll that matched
+  // it was taken as unchanged and the action's value stayed on screen (Mirror Audio switched off on
+  // the Frame, then on in the PC app, kept showing off).
+  function replyTaken(kind) { lastReplies.delete(kind); }
   function replyChanged(kind, value) {
     let text;
     try { text = JSON.stringify(value); } catch (_) { return true; }
@@ -208,7 +215,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && page === 'manage') refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && vrSettingsPage()) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The playspace in use and Travel Mode, on the Playspaces page and while the bar's Playspace card is open.
   const playspacesPoll = setInterval(() => { if (playspacesShown()) refreshPlayspaces(); }, 3500);

@@ -7,21 +7,20 @@ copy: 'show' opens the window, 'quit' ends FrameWork PC. The window has a socket
 same name plus '-window') through which the tray brings it forward or asks it to quit.
 """
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from PySide6.QtCore import QFileSystemWatcher, QObject, QProcess, QTimer, QUrl
+from PySide6.QtCore import QFileSystemWatcher, QObject, QProcess, QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtNetwork import (QLocalServer, QLocalSocket, QNetworkAccessManager, QNetworkReply,
-                               QNetworkRequest)
+from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 import hostos
 from . import common
-from .common import ICON, PORT, take_reopen
+from .common import ICON, take_reopen
+from .companion_http import companion_request
 from .saved_theme import install_icon, saved_theme
 
 GUI = Path(__file__).resolve().parent.parent / 'framework_gui.py'
@@ -238,37 +237,12 @@ class Tray(QObject):
             self.icon.setToolTip('FrameWork PC App · ' + label)
 
     def _request(self, method, path, payload=None, callback=None):
-        try:
-            token = common.TOKEN_FILE.read_text('utf-8').strip()
-            if len(token) < 20:
-                raise ValueError
-        except (OSError, ValueError):
-            self._set_status('service unavailable')
-            return False
-        request = QNetworkRequest(QUrl(f'http://127.0.0.1:{PORT}{path}'))
-        request.setRawHeader(b'Authorization', ('Bearer ' + token).encode())
-        request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, 'application/json')
-        request.setTransferTimeout(5000)
-        reply = (self.network.get(request) if method == 'GET'
-                 else self.network.post(request, json.dumps(payload).encode()))
-        reply.finished.connect(lambda: self._reply(reply, callback))
-        return True
-
-    def _reply(self, reply, callback):
-        try:
-            if reply.error() != QNetworkReply.NetworkError.NoError:
-                raise ValueError
-            data = json.loads(bytes(reply.readAll()))
-            if not isinstance(data, dict) or data.get('error'):
-                raise ValueError
-            self._set_status(status_label(data))
-            if callback:
-                callback(data)
-        except ValueError:
-            self._set_status('service unavailable')
-        finally:
+        def done(data, error):
             self.busy = False
-            reply.deleteLater()
+            self._set_status('service unavailable' if error else status_label(data))
+            if callback and not error:
+                callback(data)
+        return companion_request(self.network, method, path, payload, done)
 
     def refresh_status(self):
         if not self.busy:

@@ -196,6 +196,20 @@ class SessionTests(unittest.TestCase):
         (self.tmp / 'devices.json').write_text(json.dumps(RAW_DEVICES))
         self.now = 1000.0
 
+    def test_the_real_helper_starts_under_isolated_python(self):
+        # The parent runs `python3 -I vrsettings.py --session`, which leaves the script's own folder
+        # off the import path: on 2026-12-11 an `import storage` made every helper die at start, so
+        # every PC setting stayed held. In the source tree and as the PC app's copy (beside storage.py).
+        source = Path(vrsettings.__file__).resolve()
+        app = self.tmp / 'app'
+        app.mkdir()
+        for name in ('vrsettings.py', 'storage.py'):
+            (app / name).write_bytes((source.parent / name).read_bytes())
+        for script in (source, app / 'vrsettings.py'):
+            run = subprocess.run([sys.executable, '-I', str(script), '--no-session'], capture_output=True,
+                                 text=True, cwd=self.tmp, timeout=20)
+            self.assertEqual((run.returncode, run.stderr), (0, ''), script)
+
     def session(self, *modes, server=None):
         modes = list(modes)
 
@@ -330,6 +344,17 @@ class SavedSettingsTests(unittest.TestCase):
                                      call=no_connection, saved=lambda ops: vrsettings.read_saved(
                                          ops, str(self.user), str(self.runtime)))
         self.assertEqual(catalog.read(), {'osc_face': False, 'strength': 0.2})
+
+    def test_a_colour_switch_is_off_only_when_see_through(self):
+        catalog = vrsettings.Catalog({'floor': ('steamvr', 'playAreaColor', 'colour_shown', True, None, None)},
+                                     call=None, saved=lambda ops: vrsettings.read_saved(
+                                         ops, str(self.user), str(self.runtime)))
+        self.assertEqual(catalog.read(), {'floor': True}, 'unset: SteamVR draws its own colour')
+        for colour, shown in (('#80808033', True), ('#80808000', False), ('#00000000', False), ('', True)):
+            self.user.write_text(json.dumps({'steamvr': {'playAreaColor': colour}}))
+            self.assertEqual(catalog.read(), {'floor': shown}, colour)
+        with self.assertRaisesRegex(ValueError, 'on or off'):
+            catalog.validate('floor', '#00000000')
 
 
 class RoutingTests(unittest.IsolatedAsyncioTestCase):

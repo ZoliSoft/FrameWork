@@ -87,6 +87,13 @@ inline Canvas grip(bool locked=false,bool carried=false) {
   if(carried){const float x=px(monitor_controls::undockOffset);
     c.shape([x](float u,float v){return std::min({segment(u,v,x-16,80,x+16,80,3),segment(u,v,x,70,x,44,3),
       segment(u,v,x,44,x-10,54,3),segment(u,v,x,44,x+10,54,3)});});}
+  // Keyboard (FrameWork's keyboard, typing on the PC): a key cap outline with two rows of keys and
+  // a space bar.
+  {const float x=px(monitor_controls::keyboardOffset);
+    c.shape([x](float u,float v){
+      float d=std::abs(roundedBox(u,v,x,64,27,18,5))-2.5f;
+      for(int row=0;row<2;++row)for(int k=0;k<4;++k)d=std::min(d,std::hypot(u-(x-15+10*k),v-(56+9*row))-2.6f);
+      return std::min(d,segment(u,v,x-10,73,x+10,73,2.4f));});}
   // FrameWork's icon (this PC's framework.svg, screens_icon.hpp), kept distinct from monitor
   // actions by a gap: its octagon as wide as the marks beside it.
   const IconMark &icon=frameworkIcon();
@@ -140,9 +147,25 @@ inline Canvas chain() {
 }
 
 // Small persistent control overlays; painted once (the lock again only when it changes).
+// Draws RGBA pixels into a monitor control. SetOverlayRaw replaces the overlay's texture, and
+// SteamVR shows nothing there until the new upload lands: every hover repaint flashed. `upload`
+// (the monitors' uploader: two persistent textures in turn, BGRA) is used once it works; raw
+// upload only before then, or if it fails.
+using ControlUpload=std::function<bool(vr::VROverlayHandle_t,const unsigned char *bgra,int w,int h)>;
+inline bool drawControl(vr::IVROverlay *overlay,const ControlUpload &upload,vr::VROverlayHandle_t handle,
+                        const std::vector<unsigned char> &rgba,int w,int h,std::vector<unsigned char> &scratch) {
+  if(upload){
+    scratch.resize(rgba.size());
+    for(size_t i=0;i+3<rgba.size();i+=4){scratch[i]=rgba[i+2];scratch[i+1]=rgba[i+1];scratch[i+2]=rgba[i];scratch[i+3]=rgba[i+3];}
+    if(upload(handle,scratch.data(),w,h))return true;
+  }
+  return overlay->SetOverlayRaw(handle,const_cast<unsigned char *>(rgba.data()),uint32_t(w),uint32_t(h),4)==vr::VROverlayError_None;
+}
+
 class ScreensChrome {
  public:
   static bool inputSurface(int part){return part!=2 && part!=5 && part!=6;}
+  ControlUpload upload;   // set by the helper once its uploader exists (see drawControl)
   // The device a carried monitor rides on (none: in the room), and the room-to-device transform.
   void carriedBy(vr::TrackedDeviceIndex_t device,const screens::Matrix &toDevice){
     carrier=device;std::memcpy(toCarrier.m,toDevice.m,sizeof(toCarrier.m));
@@ -220,6 +243,7 @@ class ScreensChrome {
       const float scale=monitor_controls::headerPixelsWidth/monitor_controls::width(0);
       m.m_Primitive.m_Rectangle={(0.5f+x/monitor_controls::width(0))*monitor_controls::headerPixelsWidth-half*scale,20,2*half*scale,88};masks.push_back(m);};
     add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);add(-monitor_controls::opacityOffset,0.05f);
+    add(monitor_controls::keyboardOffset,0.05f);
     if(drawnCarried)add(monitor_controls::undockOffset,0.045f);
     if(!locked){add(0,0.055f);add(-0.13f,0.045f);add(-monitor_controls::lockOffset,0.06f);add(monitor_controls::lockOffset+0.12f,0.06f);}
     overlay->SetOverlayIntersectionMask(handles[0],masks.data(),uint32_t(masks.size()));
@@ -235,20 +259,22 @@ class ScreensChrome {
     if(kind==0)for(int y=0;y<canvas.h;++y)for(int x=0;x<canvas.w;++x){
       const size_t pixel=size_t(y*canvas.w+x)*4;
       const float local=(float(x)/canvas.w-0.5f)*monitor_controls::width(0);
-      const bool framework=local>0.5f,add=std::abs(local+0.13f)<0.05f;
+      // Lit only where the laser aims: the button this pixel belongs to, found as the laser's
+      // hits are (headerPart), so Move lights its grip alone and no icon is lit at rest.
+      const bool framework=local>0.57f,lit=headerHighlight>=0 && monitor_controls::headerPart(float(x),64,false,drawnCarried)==headerHighlight;
       const float t=std::clamp(float(y)/canvas.h,0.f,1.f);
       for(int channel=0;channel<3;++channel){const int shift=16-8*channel;
-        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((add || headerHighlight==0 || (headerHighlight==10 && std::abs(local+0.37f)<0.05f) || (headerHighlight==12 && std::abs(local+monitor_controls::opacityOffset)<0.05f) || (headerHighlight==11 && std::abs(local-monitor_controls::undockOffset)<0.045f))?activeColor:restColor)>>shift)&255;
+        const float color=framework?(frameworkOn?((blueColor>>shift)&255)*(1-t)+((activeColor>>shift)&255)*t:float((restColor>>shift)&255)*.55f):(((lit?activeColor:restColor)>>shift)&255);
         pixels[pixel+channel]=uint8_t(std::lround(pixels[pixel+channel]*color/255));}
     }
     // The explicit intersection mask supplies the button hit areas. Keep the
     // texture transparent outside its grip; no background card is drawn.
-    if(overlay->SetOverlayRaw(handles[kind],pixels.data(),uint32_t(canvas.w),uint32_t(canvas.h),4)!=vr::VROverlayError_None)
+    if(!drawControl(overlay,upload,handles[kind],pixels,canvas.w,canvas.h,swizzled))
       throw std::runtime_error("could not draw monitor controls");
   }
   uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false,drawnCarried=false;int headerHighlight=-1;
   float drawnScale=1;
-  std::array<std::vector<unsigned char>,7> images;
+  std::array<std::vector<unsigned char>,7> images;std::vector<unsigned char> swizzled;
   bool visibleState[7]{};int lastLock=-1,tinted[7]={-1,-1,-1,-1,-1,-1,-1};
   std::array<vr::HmdMatrix34_t,7> lastAt{};bool haveTransform=false;
   std::array<vr::TrackedDeviceIndex_t,7> placedBy{vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,vr::k_unTrackedDeviceIndexInvalid,

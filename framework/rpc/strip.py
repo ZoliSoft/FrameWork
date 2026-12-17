@@ -22,7 +22,9 @@ class StripActions:
         clock = arg.get('clock') if isinstance(arg, dict) else None
         hour24 = clock.get('hour24') if isinstance(clock, dict) and isinstance(clock.get('hour24'), bool) else None
         if tray != self.tray or hour24 != self.clock_hour24:
-            self.tray, self.clock_hour24, self._strip = tray, hour24, None
+            # Passthrough, the playspace or streaming changed (a button, Steam itself): views reread.
+            self.tray, self.clock_hour24 = tray, hour24
+            await self.strip_changed()
         return {'ok': True}
 
     @rpc_action('tray_drift', which=('bar',))

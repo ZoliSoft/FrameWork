@@ -50,6 +50,33 @@ class AlignmentTests(unittest.TestCase):
         self.assertIsNone(align.update(local, remote))
         self.assertIsNone(align.transform)
 
+    def test_a_quick_turn_of_the_head_keeps_the_monitors_where_they_are(self):
+        # The headsets' poses arrive a stream's latency apart: a turn reads as a moved origin for a
+        # moment. The mapping holds through DRIFT_HOLD of that (and of a head pose missing), then goes.
+        now = [0.0]
+        local, remote, expected = spaces()
+        align = RuntimeAlignment(clock=lambda: now[0])
+        for _ in range(3):
+            align.update(local, remote)
+        self.assertEqual(align.transform, expected)
+        turned = copy.deepcopy(local)
+        turned['head'][0][3] += 0.3
+        turned['still'] = False
+        now[0] += 0.1
+        self.assertEqual(align.update(turned, remote), expected)
+        now[0] += 0.5
+        self.assertEqual(align.update(turned, remote), expected)
+        now[0] += 0.1
+        self.assertEqual(align.update(local, remote), expected, 'agreeing again: the hold starts over')
+        headless = {k: v for k, v in local.items() if k != 'head'}
+        now[0] += 0.1
+        self.assertEqual(align.update(headless, remote), expected)
+        now[0] += 0.5
+        self.assertEqual(align.update(turned, remote), expected)
+        now[0] += 0.6
+        self.assertIsNone(align.update(turned, remote), 'over a second of disagreement: measured again')
+        self.assertIsNone(align.transform)
+
     def test_disagreement_missing_tracking_and_invalid_identity_cannot_calibrate(self):
         local, remote, _ = spaces()
         align = RuntimeAlignment()
@@ -487,3 +514,21 @@ class DragDockTests(unittest.IsolatedAsyncioTestCase):
                 view['stream_session'] = 'pc-next-session'
                 await app.refresh_active_frame()
                 self.assertEqual(send.await_count, 2)
+
+
+class PlayspaceReportTest(unittest.TestCase):
+    def test_the_pc_is_told_the_playspace_in_use_once_per_change(self):
+        from types import SimpleNamespace
+        from framework.monitor_dock import MonitorDockMixin, MonitorPoll
+        calls = []
+
+        def call(method, path, body=None):
+            calls.append((method, path, body))
+            return {'snapshot': {'runtime_session_id': 's1'}, 'features': {'playspaces': True}}
+        app, poll = SimpleNamespace(pc=SimpleNamespace(call=call)), MonitorPoll()
+        ask = MonitorDockMixin._ask_monitors
+        for playspace in (None, 'c7f165cbb7de', 'c7f165cbb7de', 'b4b97612daec', ''):
+            ask(app, poll, {}, playspace, None)
+        self.assertEqual([body for method, path, body in calls if path == '/screens/playspace'],
+                         [{'id': 'c7f165cbb7de'}, {'id': 'b4b97612daec'}, {'id': ''}],
+                         'not while unknown; once per change')

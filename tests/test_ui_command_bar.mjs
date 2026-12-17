@@ -15,6 +15,11 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
     wifi_signal:-70, audio:{available:true,volume:40,muted:false}, stream_links:0, tray:{}};
   const calls = [];
   const layouts = [];
+  // Strip replies share `strip` (the bar is redrawn from it) until `copied`: a real service's reply is
+  // its own object, which a later change on the PC doesn't touch.
+  let copied = false;
+  const stripReply = () => copied ? structuredClone(strip) : strip;
+  let holdMirror = false, releaseMirror = null;   // holds the PC's answer to a Mirror Audio change
   const native = {attached:false, stripDetached:false, attach() {}, zoom() {}, reset() {}, strip() {},
     layout: (...values) => layouts.push(values)};
   const window = {frameworkPanel:native, devicePixelRatio:1, handlers:{}, addEventListener(name, fn) { this.handlers[name] = fn; }, removeEventListener() {},
@@ -29,13 +34,18 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
       if (req.action === 'set_battery_size') state.config.modules.control_strip.battery_size = req.arg.size;
       if (req.action === 'strip_action' && req.arg.name === 'volume') strip.audio.volume = req.arg.value;
       if (req.action === 'strip_action' && req.arg.name === 'mute') strip.audio.muted = req.arg.enabled;
-      if (req.action === 'strip_action' && req.arg.name === 'pc_audio_mirror') Object.assign(strip.pc_audio_mirror, {on:req.arg.enabled, active:req.arg.enabled});
+      if (req.action === 'strip_action' && req.arg.name === 'pc_audio_mirror') {
+        const answer = () => { Object.assign(strip.pc_audio_mirror, {on:req.arg.enabled, active:req.arg.enabled});
+          window.FrameWorkUI?.receive(req.id, {ok:true, value:stripReply()}); };
+        if (holdMirror) { releaseMirror = answer; return; }
+        queueMicrotask(answer); return;
+      }
       if (req.action === 'strip_action' && req.arg.name === 'pc_audio_mirror_device') strip.pc_audio_mirror.device = req.arg.device;
       queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
-        {ok:true,value:['strip_status', 'strip_action'].includes(req.action) ? strip : state}));
+        {ok:true,value:['strip_status', 'strip_action'].includes(req.action) ? stripReply() : state}));
     }};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
-    setTimeout:() => 1,clearTimeout:() => {},Date,Math});
+    setTimeout:() => 1,clearTimeout:() => {},Date,Math,Event:class { constructor(type) { this.type = type; } }});
   await flush();
   const panel = body.children.find(child => child.id === 'framework-main');
   window.FrameWorkUI.toggleMenu(); await flush(); await flush();
@@ -98,7 +108,11 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.deepEqual(rows.slice(-3), ['fw-strip-row', 'fw-strip-row fw-mirror-row', 'fw-strip-row fw-mirror-device'],
     'the microphone, then Mirror Audio and its device last');
   assert.match(find(bar(), el => el.className === 'fw-strip-row fw-mirror-row').textContent, /Mirror Audio.*Headset \+ FiiO K5 Pro/);
-  mirror().checked = true; mirror().fire('change'); await flush(); await flush();
+  mirror().checked = true; mirror().fire('change');
+  // On its way, the switch shows the value sent (a rebuild from the old status showed off again, and
+  // the next press sent off a second time), and takes no second press.
+  assert.deepEqual([mirror().checked, mirror().disabled], [true, true]);
+  await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['strip_action', {name:'pc_audio_mirror', enabled:true}]);
   assert.equal(mirror().checked, true);
   const deviceToggle = () => byLabel('Choose the Mirror Device');
@@ -108,6 +122,49 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   assert.deepEqual(calls.at(-1), ['strip_action', {name:'pc_audio_mirror_device', device:'alsa_output.spdif'}]);
   assert.equal(deviceToggle().textContent, 'Mirror Device: Digital Stereo (IEC958)');
   assert.ok(!find(bar(), el => el.className === 'fw-picker-list'), 'closed once chosen');
+  // Another action while a change is on its way (here the mute button) once unlocked the switch with
+  // the old value; a second change then raced the first to the PC and could land first, leaving the
+  // switch the opposite of the PC. It stays on the value sent, and takes no second change.
+  holdMirror = true;
+  mirror().checked = false; mirror().fire('change'); await flush();
+  byLabel('Unmute').fire('click'); await flush(); await flush();
+  assert.deepEqual([mirror().checked, mirror().disabled], [false, true]);
+  mirror().checked = true; mirror().fire('change'); await flush();
+  assert.deepEqual(calls.filter(c => c[1]?.name === 'pc_audio_mirror').map(c => c[1].enabled), [true, false]);
+  holdMirror = false; releaseMirror(); await flush(); await flush();
+  assert.deepEqual([mirror().checked, mirror().disabled], [false, false]);
+  mirror().checked = true; mirror().fire('change'); await flush(); await flush();
+  byLabel('Mute').fire('click'); await flush(); await flush();
+  // Shown on by a read; switched off here; switched on again in the PC app. The next read matched the
+  // one before the switch, was taken as unchanged, and the Frame kept showing off (headset test).
+  copied = true;
+  window.FrameWorkUI.receiveState({...state}); await flush();   // its own copy of the state, as the service sends
+  let serial = 0;
+  const announced = async () => { state.strip_serial = ++serial; window.FrameWorkUI.receiveState({...state}); await flush(); await flush(); };
+  await announced();
+  assert.equal(mirror().checked, true);
+  mirror().checked = false; mirror().fire('change'); await flush(); await flush();
+  assert.equal(mirror().checked, false);
+  Object.assign(strip.pc_audio_mirror, {on:true, active:true});   // the PC app's switch
+  await announced();
+  assert.equal(mirror().checked, true, 'the PC app switched it on');
+  // Across the window the bar is drawn by a page of its own from a copy (native/bar.html): the copy
+  // carries each switch's on/off, which the markup leaves out (it showed on whatever the PC did).
+  native.barView = true;
+  const pathTo = el => { const path = []; while (el !== bar()) { path.unshift(el.parentNode.children.indexOf(el)); el = el.parentNode; } return path; };
+  const copiedSwitch = () => JSON.parse(window.FrameWorkUI.barPayload(true)).values
+    .find(([path]) => String(path) === String(pathTo(mirror())))?.[2];
+  assert.equal(copiedSwitch(), true, "the bar's page shows it on");
+  Object.assign(strip.pc_audio_mirror, {on:false, active:false});   // off in the PC app
+  await announced();
+  assert.equal(copiedSwitch(), false, "and off once the PC app switched it off");
+  // A tap on the copy hands its on/off back to this page's switch, which acts on it.
+  assert.equal(window.FrameWorkUI.barEvent({type:'change', path:pathTo(mirror()), value:NaN, checked:true}), true);
+  await flush(); await flush();
+  assert.deepEqual(calls.filter(c => c[1]?.name === 'pc_audio_mirror').at(-1)[1], {name:'pc_audio_mirror', enabled:true});
+  assert.equal(copiedSwitch(), true);
+  native.barView = false;
+  copied = false;
   // Not playing while on: the PC's reason (a chosen device switched off is never swapped for another).
   Object.assign(strip.pc_audio_mirror, {active:false, reason:'Digital Stereo (IEC958) is not connected'});
   delete strip.microphone;

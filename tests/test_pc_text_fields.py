@@ -138,6 +138,10 @@ class TextFieldsTests(unittest.TestCase):
         self.assertEqual(len(self.listeners), 1, 'not started over and over')
         watch.want(False)  # the keyboard back on the PC: tried again next time
         watch.want(True)
+        self.listeners[1].stdout.put('no bus\n')
+        self.listeners[1].stdout.close()
+        self.settle(watch)
+        self.assertEqual(watch.public()['reason'], text_fields.NO_BUS_NOTE, 'a dead accessibility bus is named')
         self.assertEqual(len(self.listeners), 2)
         watch.close()
 

@@ -5,20 +5,24 @@ PC's monitor helper where its monitors are (the companion's /screens/docking), l
 tracking space up with the Frame's (screen_docking.RuntimeAlignment) and tells the native overlay
 where the Panel and the Command Bar dock (a `monitor_dock` message). Each request also carries what
 the PC needs from the Frame: the controllers' grip and pointer for moving monitors
-(monitor_input.MonitorGripInput), and the Panel's and the Bracers' places. A press on a monitor's
-header button opens or closes the Panel there.
+(monitor_input.MonitorGripInput), the Panel's and the Bracers' places, and the FrameWork playspace
+in use (each keeps its own monitor places). A press on a monitor's FrameWork button opens or closes
+the Panel there; its keyboard button opens or closes FrameWork's keyboard, typing on the PC.
 
 Requests are paced: never more than one in flight (a request running in a thread cannot be
 stopped, and starting others would use up the thread pool), once a second while the PC has no
 monitors to offer, every frame while a monitor is being dragged, and none while the headset rests.
 """
 import asyncio
+import logging
 import time
 from .customization import theme_colors
 from .monitor_input import MonitorGripInput
 from .screen_docking import validate_snapshot as validate_screen_docking
 from .screen_docking import (validate_dock, RuntimeAlignment, compose as compose_monitor_pose, panel_target,
                              validate_attachments, detach_removed)
+
+LOG = logging.getLogger('framework')
 
 BAR_DOCKS = ('left', 'center', 'right', 'across')
 LINKS = ('linked_left', 'linked_right', 'linked_above', 'linked_below')
@@ -51,6 +55,7 @@ class MonitorPoll:
         self.started = 0.0        # when it was sent
         self.controls = None      # what the next request sends the PC, or None
         self.sent_theme = None    # (helper session, palette) whose colours the PC was given
+        self.sent_playspace = None  # (helper session, playspace id) the PC was told is in use
         self.idle = False         # the PC has no monitors to offer (or did not answer)
         self.moving = False       # a monitor is being dragged
         self.sharing = True       # the PC is capturing its monitors
@@ -63,7 +68,7 @@ class MonitorPoll:
 
 
 class MonitorDockMixin:
-    """Part of FrameWork (framework/server.py): self.store, self.pc, self.overlay, self.rpc."""
+    """Part of FrameWork (framework/server.py): self.store, self.pc, self.overlay, self.rpc, self.playspaces."""
 
     def current_dock(self):
         return validate_dock(self.store.state['modules'].get('screens', {}).get('dock', {}))
@@ -154,6 +159,8 @@ class MonitorDockMixin:
                 if released != dock:
                     await self.rpc('main', {'action': 'screens_dock', 'arg': released})
                     dock = released
+            await self._monitor_keyboard_pressed(reply, snapshot)
+            await self._monitor_pointer_pressed(reply, snapshot)
             if await self._monitor_header_pressed(reply, snapshot, dock):
                 dock = self.current_dock()
                 message.update(requested=bool(dock['screen']), selection=dock, side=dock['side'])
@@ -182,8 +189,9 @@ class MonitorDockMixin:
             palette = theme_colors(customization if customization.get('enabled', True) else {})
             colours = {'inactive': palette.get('text', '#f4f8ff'), 'accent': palette.get('accent', '#a675ff'),
                        'blue': palette.get('blue', '#30b9ff')}
+            playspace = await self.playspaces.in_use_now()
             outgoing = self._with_fresh_input(poll.controls, grip, poll.started)
-            poll.pending = asyncio.create_task(asyncio.to_thread(self._ask_monitors, poll, colours, outgoing))
+            poll.pending = asyncio.create_task(asyncio.to_thread(self._ask_monitors, poll, colours, playspace, outgoing))
         # Waited for without cancelling it (a request in a thread cannot be stopped), and without
         # asyncio.shield: Python logs a shielded request's later failure (the PC unreachable) as an
         # unhandled traceback. Its result is read once it is done.
@@ -207,9 +215,10 @@ class MonitorDockMixin:
             **grip.snapshot(tracked, pointer='trigger_known' in left,
                             distances=tracked.get('pointer_distances') if 'ui_distance' in left else None)}}
 
-    def _ask_monitors(self, poll, colours, controls):
+    def _ask_monitors(self, poll, colours, playspace, controls):
         """(In a thread.) The PC's monitors, sending `controls` when there are some; the theme's
-        colours too, once for each helper session."""
+        colours too, once for each helper session, and the playspace in use (None: not known yet)
+        whenever it changes, so each playspace keeps its own monitor places."""
         reply = (self.pc.call('POST', '/screens/docking', controls) if controls is not None
                  else self.pc.call('GET', '/screens/docking'))
         features = reply.get('features', {})
@@ -222,35 +231,91 @@ class MonitorDockMixin:
                 poll.sent_theme = identity
             except (OSError, RuntimeError, ValueError):
                 pass
+        session = reply.get('snapshot', {}).get('runtime_session_id') if isinstance(reply.get('snapshot'), dict) else None
+        if features.get('playspaces') and session and playspace is not None and (session, playspace) != poll.sent_playspace:
+            try:
+                self.pc.call('POST', '/screens/playspace', {'id': playspace})
+                poll.sent_playspace = (session, playspace)
+            except (OSError, RuntimeError, ValueError):
+                pass
         return reply
 
-    async def _monitor_header_pressed(self, reply, snapshot, dock):
-        """A monitor's header button was pressed since the last answer: the Panel opens on that
-        monitor, or closes when it is already on it (or one linked to it). True when it did."""
-        header = reply.get('framework_request')
+    def _monitor_press(self, reply, snapshot, field):
+        """A press of a monitor header button (`field`: framework_request or keyboard_request), or on a
+        monitor's picture (pointer_request), the helper reported since the last answer, as {id, screen,
+        at_ms}; else None."""
+        header = reply.get(field)
         if not isinstance(header, dict) or type(header.get('id')) is not int or header['id'] < 0:
-            return False
+            return None
         session = snapshot['runtime_session_id']
-        identity = (session, header['id'])
+        identity, seen = (session, header['id']), self.monitor_presses.get(field)
         # A new helper session: a press it reports that is older than the session was already seen.
         at, clock = header.get('at_ms'), reply.get('input_clock_ms')
         fresh = type(at) is int and type(clock) is int and 0 <= clock - at <= HEADER_FRESH_MS
-        if self.monitor_header_request is None or self.monitor_header_request[0] != session:
-            self.monitor_header_request = (session, 0) if fresh else identity
+        if seen is None or seen[0] != session:
+            seen = self.monitor_presses[field] = (session, 0) if fresh else identity
         elif 'at_ms' in header and not fresh:
-            self.monitor_header_request = identity
-        if header['id'] == 0 or identity == self.monitor_header_request or \
+            seen = self.monitor_presses[field] = identity
+        if header['id'] == 0 or identity == seen or \
                 not any(target['id'] == header.get('screen') for target in snapshot['targets']):
+            return None
+        self.monitor_presses[field] = identity
+        return header
+
+    async def _monitor_keyboard_pressed(self, reply, snapshot):
+        """A monitor's keyboard button: FrameWork's keyboard opens typing on the PC, or closes."""
+        if self._monitor_press(reply, snapshot, 'keyboard_request') is None:
+            return
+        try:
+            LOG.info('Monitor keyboard button: the keyboard %s', await self.controls.run('pc_keyboard'))
+        except (ValueError, ConnectionError, LookupError, OSError) as exc:
+            LOG.info('Monitor keyboard button: %s', exc)
+
+    async def _monitor_pointer_pressed(self, reply, snapshot):
+        """A press on a monitor's picture: FrameWork's keyboard, open, types on the PC from now on (the
+        keyboard follows where the wearer works: a Steam field's own press brings it back to that field)."""
+        if self._monitor_press(reply, snapshot, 'pointer_request') is None:
+            return
+        keyboard = self.framework_keyboard
+        if keyboard.typing_on_pc:
+            return
+        if keyboard.mode == 'desktop':
+            keyboard.want_target('pc')
+            LOG.info('Monitor pressed: the keyboard types on the PC')
+        elif keyboard.own_mode == 'field':
+            keyboard.want_target('pc')
+            await self.overlay.send({'type': 'desktop_keyboard', 'on': True})
+            LOG.info("Monitor pressed: the keyboard leaves the field and types on the PC")
+
+    async def _monitor_header_pressed(self, reply, snapshot, dock):
+        """A monitor's FrameWork button was pressed since the last answer: the Panel opens on that
+        monitor, or closes when it is already on it (or one linked to it), and the Command Bar goes
+        with it (_bar_follows). True when it did."""
+        header = self._monitor_press(reply, snapshot, 'framework_request')
+        if header is None:
             return False
-        self.monitor_header_request = identity
         if dock['screen'] in linked_group(snapshot['targets'], header['screen']):
             panel = await self.overlay.scene(opened=not self.overlay.open)
         else:
             await self.rpc('main', {'action': 'screens_snap',
                                     'arg': {'component': 'panel', 'screen': header['screen'], 'side': 'right'}})
             panel = await self.overlay.scene(opened=True)
+        await self._bar_follows(header['screen'] if panel['open'] else None)
         await self.overlay.send({'type': 'cue', 'kind': 'tab' if panel['open'] else 'close'})
         return True
+
+    async def _bar_follows(self, screen):
+        """The Command Bar where the FrameWork button took the Panel: in the same place (left, centre,
+        right or across) on `screen`, or under Steam's dashboard again (None). A bar placed freely goes
+        too, centred; one on the Panel already moves with it."""
+        dock = self.current_dock()
+        if dock['bar'] == 'panel':
+            return
+        place = 'center' if dock['bar'] == 'free' else dock['bar'].removeprefix('steam-')
+        bar = place if screen else 'steam-' + place
+        if (bar, screen) != (dock['bar'], dock['bar_screen']):
+            LOG.info('Command Bar follows the Panel: %s %s', bar, screen or "under Steam's dashboard")
+            await self.rpc('main', {'action': 'screens_snap', 'arg': {'component': 'bar', 'screen': screen, 'bar': bar}})
 
     def _monitor_controls(self, reply, snapshot, local, transform, grip, dock):
         """What the next request sends the PC (by what its helper can take), or None."""
@@ -275,7 +340,10 @@ class MonitorDockMixin:
         Command Bar dock to."""
         external = reply.get('features', {}).get('external_controls') is True
         message.update(frame_session=local['session'], frame_revision=local['revision'], requested=bool(dock['screen']),
-                       selection=dock, side=dock['side'], bar=dock['bar'], bar_requested=bar_requested(dock))
+                       selection=dock, side=dock['side'], bar=dock['bar'], bar_requested=bar_requested(dock),
+                       # The helper takes the Frame laser's presses (monitor_press.py): the monitors can be
+                       # pressed while SteamVR's keyboard shows.
+                       frame_press=reply.get('features', {}).get('frame_press') is True)
         placed = ([{**target, 'external_controls': external, 'pose': compose_monitor_pose(transform, target['pose'])}
                    for target in snapshot['targets']] if transform is not None else [])
         message['targets'] = [target for target in placed if target['visible']]

@@ -264,7 +264,9 @@ inline std::optional<screens::KnownSpace> read(const QJsonObject &o) {
   bool ok=false;const auto universe=o.value("universe").toString().toULongLong(&ok);
   if(!ok || origin.size()!=3)return std::nullopt;
   bool good=true;
-  screens::KnownSpace out{{universe,number(origin[0],1000,good),number(origin[1],1000,good),number(origin[2],360,good)},std::nullopt,{}};
+  const auto playspace=o.value("playspace").toString();
+  if(playspace.size()>32 || !std::all_of(playspace.begin(),playspace.end(),[](QChar c){return (c>='a' && c<='z') || (c>='0' && c<='9');}))return std::nullopt;
+  screens::KnownSpace out{{universe,number(origin[0],1000,good),number(origin[1],1000,good),number(origin[2],360,good),playspace.toStdString()},std::nullopt,{}};
   if(viewer.size()==4){
     bool seen=true;screens::Viewer v{number(viewer[0],10,seen),number(viewer[1],5,seen),number(viewer[2],10,seen),number(viewer[3],360,seen)};
     if(seen)out.viewer=v;
@@ -281,6 +283,7 @@ inline std::optional<screens::KnownSpace> read(const QJsonObject &o) {
 }
 inline QJsonObject write(const screens::KnownSpace &k) {
   QJsonObject o{{"universe",QString::number(k.space.universe)},{"origin",QJsonArray{k.space.x,k.space.z,k.space.yaw}}};
+  if(!k.space.playspace.empty())o["playspace"]=QString::fromStdString(k.space.playspace);
   if(k.viewer)o["viewer"]=QJsonArray{k.viewer->x,k.viewer->y,k.viewer->z,k.viewer->yaw};
   QJsonObject placements;
   for(const auto &p:k.placements){
@@ -290,6 +293,17 @@ inline QJsonObject write(const screens::KnownSpace &k) {
   return o;
 }
 } // namespace space_file
+// screens_playspace.json: the FrameWork playspace in use on the Frame, as the Frame last told the
+// companion ("" for none; unknown, the file missing or unreadable, also "").
+inline std::string readPlayspace() {
+  QFile file(stateDir()+"/screens_playspace.json");
+  if(QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size()>1024)return {};
+  const auto o=QJsonDocument::fromJson(file.readAll()).object();
+  const auto id=o.value("id").toString();
+  if(o.value("schema_version").toInt()!=1 || id.size()>32 ||
+     !std::all_of(id.begin(),id.end(),[](QChar c){return (c>='a' && c<='z') || (c>='0' && c<='9');}))return {};
+  return id.toStdString();
+}
 inline std::optional<SavedSpace> readSpace() {
   QFile file(stateDir()+"/screens_space.json");
   if(QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size()>256*1024)return std::nullopt;

@@ -276,8 +276,8 @@ Open **Customization → Keyboard** in the headset or **Modules → Customizatio
 **Use FrameWork Keyboard** is at the top. **Off: Steam Defaults** leaves Steam in charge of the keyboard. Turn it on for:
 
 - **Layout** - **40%**, **60%**, **75%**, **TKL**, **1800** or **100%**.
-- **Size** - how big the keyboard is, from 50% to 200% of Steam's own.
-- **Keep Keyboard Open** keeps a Bracer keyboard available while you click FrameWork controls. Use the keyboard’s hide key or the Bracer button to dismiss it. SteamUI’s **Show/Hide Keyboard** controls Steam’s keyboard.
+- **Size** - how big the keyboard is, from 50% to 200%.
+- **Swipe Typing** - hold the trigger on a word's first letter, slide through the rest, and let go: the keyboard types the word you traced. A strip above the keys shows the closest other words; pick one to swap it in. Backspace straight after a swiped word takes the whole word back, and the next word gets its space for you. Every key still types the moment you press it; if you then slide away, the word you trace takes that letter's place. It knows about 87,000 English words and prefers the common ones.
 
 **Keyboard Appearance** on the same tab sets the key style, roundness, opacity and colours. **Theme Steam's Keyboard** gives Steam's own keyboard the same look, and **Background Opacity** at 0% makes the panel behind the keys fully clear.
 
@@ -290,11 +290,17 @@ Open **Customization → Keyboard** in the headset or **Modules → Customizatio
 
 **In the headset**
 
-- Steam places the keyboard. Grab the handle underneath to move it. It scales with the keyboard.
-- **Resize it** with the grip just outside its lower-right corner (two diagonal lines, like the Panel's). Point at it and push the thumbstick up to grow it or down to shrink it, or hold the trigger on it and move the laser - out and down to grow it, in and up to shrink it - then let go. The new size is saved in **Size**.
-- The Bracer's **Keyboard** button opens the keyboard, and closes it if it's already open. With FrameWork's keyboard on, it has a **Type on** key beside Space that shows where your keys go - **PC** or **Frame** - and switches between them. It starts on your PC while you're streaming from it, and on the Frame otherwise, where it types into whatever has focus. The keyboard a Steam text box or a game opens has the key too, on **Frame**: while you're streaming, press it to type on your PC instead.
-- **No touching while a keyboard is open.** SteamVR hides your controllers from every other app while one of its keyboards is open, so the Bracer can't feel your finger. Use the laser - the Panel, Bracers and monitors still take laser clicks while a keyboard is open.
-- The Bracer stays out while the keyboard is open, even with **Retract After** or **Retract When Out of View** on.
+- Every keyboard you open in the headset is FrameWork's, on a panel of its own in front of you: the Bracer's **Keyboard** button, **Type on PC**, FrameWork's own text boxes, Steam's text boxes, and Steam's own keyboard button (that one types on the PC or the Frame, like the Bracer's). It stays open until you press its **Hide** key or the Bracer button (Enter finishes a text box), so you can click around your monitors and keep typing.
+- The keyboard follows where you click: click a Steam text box and it types there, click one of your PC's monitors and it types on the PC.
+- **Move it** by holding the trigger on the bar under the keys - it follows your controller and stays level, and the thumbstick pushes it away or pulls it closer. Next time it opens in the same spot, relative to where you're facing.
+- **Resize it** by holding the trigger on the corner grip at the right end of that bar and moving the laser - out and down to grow it, in and up to shrink it. The new size is saved in **Size**.
+- Games, and web pages inside Steam, still get Steam's keyboard (in FrameWork's look) - SteamVR opens that one itself. Steam places it - grab its handle to move it. Its resize grip sits just outside its lower-right corner (two diagonal lines, like the Panel's): point at it and push the thumbstick up or down, or hold the trigger on it and move the laser.
+- The Bracer's **Keyboard** button opens the keyboard, and closes it if it's already open. With FrameWork's keyboard on, it has three buttons - above the numpad on the 100% layout, and in a column on the right on the others. Each shows where things go right now, and pressing it switches:
+  - **VKB > PC** / **VKB > Frame** - where the keyboard's keys go. It starts on your PC while you're streaming from it, and on the Frame otherwise, where it types into whatever has focus. The keyboard a game opens has it too, on **Frame**: while you're streaming, press it to type on your PC instead.
+  - **PCKB > PC** / **PCKB > Frame** - where your PC's real keyboard types (PC Keyboard to Frame, below). It's dimmed when you're not streaming.
+  - **Swipe ON** / **Swipe OFF** - Swipe Typing.
+- **Steam's keyboard hides your controllers.** SteamVR hides them from every other app while one of its keyboards is open, so while a game's keyboard is up the Bracer can't feel your finger and things you move by hand don't follow. That's why FrameWork's keyboard has its own panel - with it open, your monitors, the Panel and the Bracer all work as usual.
+- The Bracer stays out while Steam's keyboard is open, even with **Retract After** or **Retract When Out of View** on.
 
 **Your PC**
 
@@ -302,7 +308,7 @@ Once the Frame is paired with your PC, the Keyboard tab has a **Your PC** group:
 
 - **Type on PC** opens the keyboard typing on your PC. Clicking a text field on the PC does the same while your PC's keyboard is on the Frame.
 - **PC Keyboard to Frame** - while you're streaming, your PC's real keyboard types on the Frame instead. Its hotkey on the PC (Ctrl+Alt+K unless you change it) gives it back, and **Keep on Frame** keeps it there through breaks.
-- The Bracer has a **PC Keyboard** button for that one. Type on PC doesn't need a button anymore - it's the keyboard's own **Type on** key - but you can still put it on a controller button in Controls.
+- The Bracer has a **PC Keyboard** button for that one. Type on PC doesn't need a button anymore - it's the keyboard's own **VKB** button - but you can still put it on a controller button in Controls.
 
 ## Visor
 
@@ -351,7 +357,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 Customization has four tabs:
 
 - **Themes** - select a theme to apply and save it immediately. Built in are Classic, Ember, Mint, Nature, Ocean, Moonlight, HEV and High contrast. Use **+** to add a theme or the **pencil** to edit the selected theme. The editor groups colours by what they paint: FrameWork and SteamVR, FrameWork's controls, the keyboard, and the Room View tint. **Apply System-Wide** uses the theme in Steam's own menus too. The PC App follows your theme as well.
-- **Keyboard** - the FrameWork Keyboard, its layout, size and look. See [Keyboard](#keyboard).
+- **Keyboard** - the FrameWork Keyboard, its layout, size, Swipe Typing and look. See [Keyboard](#keyboard).
 - **Room** - **Passthrough** (**Match Tint to Theme**, or your own colour) and the **Boundary** style, colour and opacity.
 - **Startup** - pick a custom startup video (WebM) or splash image (PNG). Put your files in the `Boot_Videos` or `Splash_Images` folder first (see [Backups and where things live](#backups-and-where-things-live)), then open Startup to refresh the lists. Use the buttons beneath each picker to preview or save your choice.
 

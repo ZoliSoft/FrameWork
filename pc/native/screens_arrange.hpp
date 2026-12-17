@@ -2,6 +2,7 @@
 #include "../../native/monitor_controls.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <vector>
 
@@ -75,10 +76,21 @@ inline float yaw(const Matrix &m, float fallback) {
   return std::atan2(m.m[0][2], m.m[2][2]) * 180.0f / 3.14159265358979323846f;
 }
 
-// Trigger carries the grabbed point; only Grip permits yaw/pitch/roll changes.
+// Moving a monitor, as Steam's own windows move. With the wearer's head known (`viewer`), it goes round
+// them: the hand going round the head carries the grabbed point round by the same angle (turning half
+// round brings it behind them), toward or away from them brings it nearer or farther (by physicalGain),
+// and up or down raises or lowers it (by planarGain). Without Grip it keeps the angle it had to them
+// across and up and down, so one facing them goes on facing them: carried behind them it turns to them,
+// raised or lowered it tips to aim at them, and it never rolls. Without a head, the hand's moves carry it
+// in straight lines: across the grab's first ray by planarGain, along it by physicalGain, and it keeps its
+// angles. Only the hand's place counts, never the wrist's aim, nor how many frames a move took.
+// With Grip the controller turns it too, and it clicks into place within kLevelSnap degrees of level
+// (no roll), of upright (no tip), and of facing the wearer square on; turning on past that lets it go.
 class ArrangeDrag {
  public:
-  bool begin(const Matrix &controller,const Layout &layout,int64_t now,const Point *hit=nullptr,const Point * =nullptr) {
+  static constexpr float kLevelSnap=4;
+  static constexpr float kNearest=0.35f;   // metres: a hand nearer the head turns it no faster than here
+  bool begin(const Matrix &controller,const Layout &layout,int64_t now,const Point *hit=nullptr,const Point *viewer=nullptr) {
     if(!valid(controller))return false;
     anchor=hit?*hit:Point{layout.x,layout.y,layout.z};
     grip=inverseRotate(frame(layout),{layout.x-anchor.x,layout.y-anchor.y,layout.z-anchor.z});
@@ -89,10 +101,23 @@ class ArrangeDrag {
     const float reach=std::sqrt((anchor.x-controller.m[0][3])*(anchor.x-controller.m[0][3])+(anchor.y-controller.m[1][3])*(anchor.y-controller.m[1][3])+(anchor.z-controller.m[2][3])*(anchor.z-controller.m[2][3]));
     physicalGain=std::clamp(3.f+2.f*reach,4.f,10.f);
     planarGain=std::clamp(1.f+2.f*reach,2.f,6.f);
-    previous=controller;turnStep=0;since=now;held=true;return true;
+    // Round the wearer: about the head's place now (not right under the monitor).
+    around=viewer && std::isfinite(viewer->x) && std::isfinite(viewer->y) && std::isfinite(viewer->z) &&
+           (anchor.x-viewer->x)*(anchor.x-viewer->x)+(anchor.z-viewer->z)*(anchor.z-viewer->z)>=0.09f;
+    if(around){centre={viewer->x,0,viewer->z};eye=*viewer;}
+    // Carried round the wearer from where the laser met it: it stays on the laser, as far along it.
+    follow=around && hit;if(follow)aim(controller);
+    turned=frame(layout);measure(layout);
+    previous=controller;turnStep=0;orbitStep=0;orbit=0;since=now;held=true;wasRotating=false;return true;
   }
   void push(float metres) {
     if(!held || !std::isfinite(metres))return;
+    if(follow){reach=std::clamp(reach+metres,0.3f,12.f);return;}
+    if(around){
+      const float dx=anchor.x-centre.x,dz=anchor.z-centre.z,radius=std::sqrt(dx*dx+dz*dz);
+      const float next=std::clamp(radius+metres,0.3f,12.f);
+      anchor={centre.x+dx*next/radius,anchor.y,centre.z+dz*next/radius};return;
+    }
     const Point delta{anchor.x-previous.m[0][3],anchor.y-previous.m[1][3],anchor.z-previous.m[2][3]};
     const float along=delta.x*axis.x+delta.y*axis.y+delta.z*axis.z;
     const float step=std::clamp(along+metres,0.25f,12.f)-along;
@@ -103,29 +128,105 @@ class ArrangeDrag {
     const float distance=std::sqrt((anchor.x-previous.m[0][3])*(anchor.x-previous.m[0][3])+(anchor.y-previous.m[1][3])*(anchor.y-previous.m[1][3])+(anchor.z-previous.m[2][3])*(anchor.z-previous.m[2][3]));
     push(depth*std::clamp(3.f+distance*4.f,4.f,16.f)*seconds);
     if(rotating)turnStep+=horizontal*100*seconds;
+    else if(around){
+      const float dx=anchor.x-centre.x,dz=anchor.z-centre.z,radius=std::sqrt(dx*dx+dz*dz);
+      orbitStep+=horizontal*1.8f*seconds/std::max(radius,kNearest);
+    }
     else {const float step=horizontal*1.8f*seconds;anchor={anchor.x+right.x*step,anchor.y+right.y*step,anchor.z+right.z*step};}
   }
   bool update(const Matrix &controller,int64_t now,Layout &layout,bool rotating=false,const Point * =nullptr) {
     if(!held || !valid(controller) || now<since || now-since>30000){held=false;return false;}
     const Point delta{controller.m[0][3]-previous.m[0][3],controller.m[1][3]-previous.m[1][3],controller.m[2][3]-previous.m[2][3]};
-    const float depth=delta.x*axis.x+delta.y*axis.y+delta.z*axis.z;
-    // Amplify movement perpendicular to the initial grab ray. Keep depth's
-    // existing gain and clamp path, independent of wrist aim or frame count.
-    const Point planar{delta.x-axis.x*depth,delta.y-axis.y*depth,delta.z-axis.z*depth};
-    anchor={anchor.x+delta.x+planar.x*(planarGain-1),
-            anchor.y+delta.y+planar.y*(planarGain-1),
-            anchor.z+delta.z+planar.z*(planarGain-1)};
-    push(depth*(physicalGain-1));
-    if(rotating){angles(composeRotation(rotationDelta(controller,previous),frame(layout)),layout);layout.yaw=std::remainder(layout.yaw+turnStep,360.f);}
-    previous=controller;turnStep=0;
-    const auto shift=rotate(frame(layout),grip);
-    layout.x=std::clamp(anchor.x+shift.x,-10.f,10.f);layout.y=std::clamp(anchor.y+shift.y,0.f,5.f);layout.z=std::clamp(anchor.z+shift.z,-10.f,10.f);anchor={layout.x-shift.x,layout.y-shift.y,layout.z-shift.z};return true;
+    if(follow && !rotating){
+      // Where the laser now points, as far along it as when grabbed (the stick's push, pull and
+      // round-the-head turn added). Turned with Grip, the laser swung with the wrist: taken up again.
+      if(wasRotating)aim(controller);
+      orbit+=orbitStep;
+      const Point ray=rotate(controller,laser);
+      const float px=controller.m[0][3]+ray.x*reach-centre.x,pz=controller.m[2][3]+ray.z*reach-centre.z;
+      const float c=std::cos(orbit),s=std::sin(orbit);
+      anchor={centre.x+px*c+pz*s,std::clamp(controller.m[1][3]+ray.y*reach,-2.f,6.f),centre.z-px*s+pz*c};
+    }else if(around){
+      // The hand's step: round the head (the change in its angle there, slowed for a hand held close to
+      // it), toward or away from it (the change in its distance), and up or down.
+      const float bx=previous.m[0][3]-centre.x,bz=previous.m[2][3]-centre.z,nx=controller.m[0][3]-centre.x,nz=controller.m[2][3]-centre.z;
+      const float before=std::sqrt(bx*bx+bz*bz),after=std::sqrt(nx*nx+nz*nz);
+      float step=orbitStep;
+      if(before>0.01f && after>0.01f)
+        step+=std::remainder(std::atan2(nx,nz)-std::atan2(bx,bz),2*3.14159265358979f)*std::min(1.f,(before+after)/2/kNearest);
+      const float ax=anchor.x-centre.x,az=anchor.z-centre.z;
+      const float angle=std::atan2(ax,az)+step,radius=std::clamp(std::sqrt(ax*ax+az*az)+(after-before)*physicalGain,0.3f,12.f);
+      anchor={centre.x+radius*std::sin(angle),std::clamp(anchor.y+delta.y*planarGain,-2.f,6.f),centre.z+radius*std::cos(angle)};
+    }else{
+      const float depth=delta.x*axis.x+delta.y*axis.y+delta.z*axis.z;
+      // Amplify movement perpendicular to the initial grab ray. Keep depth's
+      // existing gain and clamp path, independent of wrist aim or frame count.
+      const Point planar{delta.x-axis.x*depth,delta.y-axis.y*depth,delta.z-axis.z*depth};
+      anchor={anchor.x+delta.x+planar.x*(planarGain-1),
+              anchor.y+delta.y+planar.y*(planarGain-1),
+              anchor.z+delta.z+planar.z*(planarGain-1)};
+      push(depth*(physicalGain-1));
+    }
+    if(rotating){
+      // `turned`: where the controller has turned it, before any click into place.
+      turned=composeRotation(rotationDelta(controller,previous),turned);
+      Layout raw=layout;angles(turned,raw);
+      if(turnStep!=0){raw.yaw=std::remainder(raw.yaw+turnStep,360.f);turned=frame({0,0,0,raw.yaw,0,0,raw.pitch,raw.roll});}
+      layout.yaw=raw.yaw;layout.pitch=raw.pitch;layout.roll=std::abs(raw.roll)<kLevelSnap?0:raw.roll;
+      if(std::abs(raw.pitch)<kLevelSnap)layout.pitch=0;
+      if(around){
+        float faceYaw,facePitch;place(layout);facing(layout,faceYaw,facePitch);
+        if(std::abs(std::remainder(raw.yaw-faceYaw,360.f))<kLevelSnap)layout.yaw=faceYaw;
+        if(layout.pitch!=0 && std::abs(raw.pitch-facePitch)<kLevelSnap)layout.pitch=facePitch;
+      }
+      wasRotating=true;
+    }else{
+      if(wasRotating){measure(layout);turned=frame(layout);wasRotating=false;}
+      if(around){
+        // Facing as it did: found from where it lands, which itself moves with the turn (`grip`).
+        for(int pass=0;pass<2;++pass){
+          float faceYaw,facePitch;place(layout);facing(layout,faceYaw,facePitch);
+          layout.yaw=std::remainder(faceYaw+yawOffset,360.f);layout.pitch=std::clamp(facePitch+pitchOffset,-89.f,89.f);
+        }
+        turned=frame(layout);
+      }
+    }
+    previous=controller;turnStep=0;orbitStep=0;
+    place(layout);anchor=Point{layout.x,layout.y,layout.z};
+    const auto shift=rotate(frame(layout),grip);anchor={anchor.x-shift.x,anchor.y-shift.y,anchor.z-shift.z};
+    return true;
   }
   bool active()const{return held;}
   void end(){held=false;}
  private:
-  Point anchor,axis,right,grip;Matrix previous;
-  float physicalGain=4,planarGain=2,turnStep=0;int64_t since=0;bool held=false;
+  // Its centre for the grabbed point at `anchor` and its present angles, kept in the room.
+  void place(Layout &layout)const{
+    const auto shift=rotate(frame(layout),grip);
+    layout.x=std::clamp(anchor.x+shift.x,-10.f,10.f);layout.y=std::clamp(anchor.y+shift.y,0.f,5.f);layout.z=std::clamp(anchor.z+shift.z,-10.f,10.f);
+  }
+  // The yaw and pitch that face the wearer's eyes square on from its centre.
+  void facing(const Layout &layout,float &yaw,float &pitch)const{
+    const float dx=eye.x-layout.x,dy=eye.y-layout.y,dz=eye.z-layout.z;
+    yaw=std::atan2(dx,dz)*57.29577951308232f;pitch=std::atan2(-dy,std::max(std::hypot(dx,dz),0.01f))*57.29577951308232f;
+  }
+  // Its angle to the wearer now, kept while it is carried; within kLevelSnap of square on, square on.
+  void measure(const Layout &layout){
+    yawOffset=pitchOffset=0;
+    if(!around)return;
+    float faceYaw,facePitch;facing(layout,faceYaw,facePitch);
+    yawOffset=std::remainder(layout.yaw-faceYaw,360.f);pitchOffset=layout.pitch-facePitch;
+    if(std::abs(yawOffset)<kLevelSnap)yawOffset=0;
+    if(std::abs(pitchOffset)<kLevelSnap)pitchOffset=0;
+  }
+  // The laser's way in the controller's own frame, and how far along it the grabbed point is.
+  void aim(const Matrix &controller){
+    const Point ray{anchor.x-controller.m[0][3],anchor.y-controller.m[1][3],anchor.z-controller.m[2][3]};
+    const float length=std::sqrt(ray.x*ray.x+ray.y*ray.y+ray.z*ray.z);
+    if(length<0.01f){laser={0,0,-1};reach=0.3f;return;}
+    laser=inverseRotate(controller,{ray.x/length,ray.y/length,ray.z/length});reach=std::clamp(length,0.3f,12.f);orbit=0;
+  }
+  Point anchor,axis,right,grip,centre,eye,laser{0,0,-1};Matrix previous,turned;
+  float physicalGain=4,planarGain=2,turnStep=0,orbitStep=0,orbit=0,reach=1,yawOffset=0,pitchOffset=0;int64_t since=0;bool held=false,around=false,follow=false,wasRotating=false;
 };
 
 inline bool resize(Layout &layout, float delta) {

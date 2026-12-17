@@ -75,6 +75,11 @@ class ScreensArrange {
     return true;
   }return false;}
   bool surfaceAimed()const{return hoveredPart==Surface;}
+  // The trigger was pressed this tick (as the header's buttons read it) on the picture itself.
+  bool surfacePressedBy(vr::TrackedDeviceIndex_t device){
+    for(const auto &h:hands)if(h.device==device && h.rose)return surfaceAimedBy(device);
+    return false;
+  }
   float surfaceDistance(vr::TrackedDeviceIndex_t device){
     if(!surfaceAimedBy(device))return -1;
     for(const auto &h:hands)if(h.device==device){vr::VROverlayIntersectionResults_t hit{};if(hits(h,parts[Surface],&hit))return hit.fDistance;}
@@ -103,9 +108,9 @@ class ScreensArrange {
     }
     return false;
   }
-  enum Part {Move=0,Resize=1,Lock=2,BendLeft=3,BendRight=4,Remove=5,Link=6,Surface=7,Add=8,Framework=9,Hide=10,Undock=11,Opacity=12};
+  enum Part {Move=0,Resize=1,Lock=2,BendLeft=3,BendRight=4,Remove=5,Link=6,Surface=7,Add=8,Framework=9,Hide=10,Undock=11,Opacity=12,Keyboard=13};
   // Buttons drawn on the header's grip texture (told apart by where on it they are), and every one-shot button.
-  static bool onGrip(int part){return part==Add || part==Framework || part==Hide || part==Undock || part==Opacity;}
+  static bool onGrip(int part){return part==Add || part==Framework || part==Hide || part==Undock || part==Opacity || part==Keyboard;}
   static bool oneShot(int part){return part==Lock || part==Remove || part==Link || onGrip(part);}
   ScreensArrange(vr::IVRSystem *system,vr::IVROverlay *overlay,vr::VROverlayHandle_t monitor,
                  std::array<vr::VROverlayHandle_t,7> controls,ScreensInput *input=nullptr):input(input),system(system),overlay(overlay) {
@@ -118,6 +123,8 @@ class ScreensArrange {
     if(customHeader && header.enabled && !value.enabled){endDrag();down=false;rawLockHeld=false;headerAt=-1000;}
     header=value;customHeader=true;
   }
+  // Seconds from now until the headset shows the frame being made (0: none).
+  void predict(float seconds){predictSeconds=std::isfinite(seconds)?std::clamp(seconds,0.f,0.06f):0;}
   void settings(bool lock,float ratio,float curve,bool left=false,bool right=false){locked=lock;aspect=ratio;curvature=curve;leftLinked=left;rightLinked=right;}
   bool update(bool visible,screens::Layout &layout,int64_t now) {
     layoutNow=layout;if(locked)removeUntil=0;
@@ -125,12 +132,13 @@ class ScreensArrange {
     if(!visible) {
       const bool release=wasVisible || before || down || hoveredPart>=0;
       wasVisible=false;finished=before;hoveredPart=-1;
-      for(auto &hand:hands){hand.triggerKnown=false;hand.lockConsumed=false;}
+      for(auto &hand:hands){hand.triggerKnown=false;hand.lockConsumed=false;hand.rose=false;}
       if(release)cancel();
       return false;
     }
     wasVisible=true;
-    poses.fill({});system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0,poses.data(),poses.size());
+    // Held, it is placed where the hand will be when the frame shows, as SteamVR draws the laser.
+    poses.fill({});system->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,dragging()?predictSeconds:0,poses.data(),poses.size());
     if(now-lastDevices>=1000 || !devicesKnown) {
       devicesKnown=true;lastDevices=now;
       findTip(hands[0],system->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_LeftHand));
@@ -143,7 +151,7 @@ class ScreensArrange {
       const bool digital=known && (state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger));
       const bool analog=known && hand.triggerAxis>=0 && state.rAxis[hand.triggerAxis].x>=(hand.trigger?0.15f:0.30f);
       const bool pressed=digital||analog;
-      rising[h]=known && hand.triggerKnown && pressed && !hand.trigger;
+      rising[h]=known && hand.triggerKnown && pressed && !hand.trigger;hand.rose=rising[h];
       if(!pressed)hand.lockConsumed=false;
       hand.trigger=pressed;hand.triggerKnown=known;
       const bool digitalGrip=known && (state.ulButtonPressed&vr::ButtonMaskFromId(vr::k_EButton_Grip));
@@ -160,10 +168,16 @@ class ScreensArrange {
     const bool wasLock=hoveredPart==Lock;
     hoveredPart=-1;
     for(int i:{Lock,Remove,Link,Move,Resize,BendLeft,BendRight,Surface})if(parts[i] && eligible(i) && aimedAt(parts[i])){hoveredPart=i;break;}
-    if(hoveredPart==Move)for(const auto &hand:hands){vr::VROverlayIntersectionResults_t hit{};if(hits(hand,parts[Move],&hit)){
+    const bool onHeader=hoveredPart==Move;
+    if(onHeader)for(const auto &hand:hands){vr::VROverlayIntersectionResults_t hit{};if(hits(hand,parts[Move],&hit)){
       const int part=monitor_controls::headerPart(hit.vUVs.v[0]*monitor_controls::headerPixelsWidth,hit.vUVs.v[1]*monitor_controls::headerPixelsHeight,locked,header.carried);
       if(onGrip(part)){hoveredPart=part;break;}
     }}
+    // Between SteamVR's moves on the header, the part its last move was over: the ray alone finds only
+    // the grips, so a button lit on each move went dark on the frames between them (it flashed).
+    // In a gap between two buttons the header is still aimed at, but nothing lights: the grip's own
+    // highlight there lit the whole header for a moment on every pass from button to button.
+    if(!onHeader){headerHover=-1;headerGap=false;}else if(hoveredPart==Move && headerHover>=0)hoveredPart=headerHover;
     if(hoveredPart==Lock || hoveredPart==Remove || hoveredPart==Link){if(!wasLock)lockAimSince=now;}else lockAimSince=-1;
     if(down && now-downAt>5000)down=false; // A release that never came (the surface went away).
     bool changed=false;float scrollDepth=0;
@@ -183,9 +197,10 @@ class ScreensArrange {
           scrollDepth+=event.data.scroll.ydelta*(event.eventType==vr::VREvent_ScrollSmooth?2.4f:0.9f);continue;
         }
         const int channel=i==Move?monitor_controls::headerPart(event.data.mouse.x,event.data.mouse.y,locked,header.carried):i;
-        if(i==Move && event.eventType==vr::VREvent_MouseMove && channel>=0){hoveredPart=channel;++headerMoves;}
+        if(i==Move && event.eventType==vr::VREvent_MouseMove){  // between two buttons, none stays lit
+          headerHover=channel;headerGap=channel<0;if(channel>=0){hoveredPart=channel;++headerMoves;}else if(onHeader)hoveredPart=Move;}
         if(i==Surface && desktopEvent) {
-          if(event.eventType==vr::VREvent_MouseButtonDown)event.trackedDeviceIndex=eventDevice(event.trackedDeviceIndex,parts[i]);
+          if(event.eventType==vr::VREvent_MouseButtonDown){event.trackedDeviceIndex=eventDevice(event.trackedDeviceIndex,parts[i]);pointerRequested=true;}
           if(event.eventType!=vr::VREvent_MouseButtonDown || event.trackedDeviceIndex!=vr::k_unTrackedDeviceIndexInvalid)
             desktopEvent(event,hoveredPart==Surface);
         }
@@ -275,7 +290,7 @@ class ScreensArrange {
   bool aimed()const{return hoveredPart>=0;}
   bool busy()const{return dragging() || down || rawLockHeld;}
   // The handle to highlight: the one held, else the one aimed at (-1: none).
-  int highlighted()const{if(dragging())return int(heldChannel);return hoveredPart>=0 && hoveredPart!=Surface && !(locked && hoveredPart==Move) ? hoveredPart : -1;}
+  int highlighted()const{if(dragging())return int(heldChannel);return hoveredPart>=0 && hoveredPart!=Surface && !(hoveredPart==Move && (locked || headerGap)) ? hoveredPart : -1;}
   uint64_t lockClicks()const{return eventLocks+triggerLocks;}
   uint64_t triggerLockClicks()const{return triggerLocks;}
   uint64_t headerClickCount()const{return headerPresses;}
@@ -284,6 +299,9 @@ class ScreensArrange {
   uint64_t gripFrameCount()const{return gripFrames;}
   bool takeAddRequest(){const bool v=addRequested;addRequested=false;return v;}
   bool takeFrameworkRequest(){const bool v=frameworkRequested;frameworkRequested=false;return v;}
+  bool takeKeyboardRequest(){const bool v=keyboardRequested;keyboardRequested=false;return v;}
+  // A press on the picture itself (the Frame's keyboard then types on the PC).
+  bool takePointerRequest(){const bool v=pointerRequested;pointerRequested=false;return v;}
   bool takeLockRequest(){const bool value=lockRequested;lockRequested=false;return value;}
   bool removeArmed(int64_t now)const{return removeUntil>now;}
   bool takeHideRequest(){const bool value=hideRequested;hideRequested=false;return value;}
@@ -316,7 +334,7 @@ class ScreensArrange {
   ScreensInput *input=nullptr;
   bool readState(vr::TrackedDeviceIndex_t device,vr::VRControllerState_t *state){return input?input->read(system,device,state):system->GetControllerState(device,state,sizeof(*state));}
   int axisType(vr::TrackedDeviceIndex_t device,int axis){return input?input->axisType(system,device,axis):system->GetInt32TrackedDeviceProperty(device,vr::ETrackedDeviceProperty(int(vr::Prop_Axis0Type_Int32)+axis));}
-  struct Hand {vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;screens::Point at,forward{0,0,-1};int triggerAxis=-1,gripAxes=0;bool trigger=false,triggerKnown=false,lockConsumed=false,grip=false;};
+  struct Hand {vr::TrackedDeviceIndex_t device=vr::k_unTrackedDeviceIndexInvalid;screens::Point at,forward{0,0,-1};int triggerAxis=-1,gripAxes=0;bool trigger=false,triggerKnown=false,lockConsumed=false,grip=false,rose=false;};
   static screens::Matrix convert(const vr::HmdMatrix34_t &pose){screens::Matrix m;std::memcpy(m.m,pose.m,sizeof(m.m));return m;}
   void requestAction(int part,int64_t now,bool raw) {
     if(now-lastLockClick<250)return;
@@ -324,6 +342,7 @@ class ScreensArrange {
     if(part!=Remove)removeUntil=0;
     if(part==Add)addRequested=true;
     else if(part==Framework)frameworkRequested=true;
+    else if(part==Keyboard)keyboardRequested=true;
     else if(part==Hide)hideRequested=true;
     else if(part==Opacity)opacityRequested=true;
     else if(part==Undock)undockRequested=true;
@@ -334,10 +353,10 @@ class ScreensArrange {
   uint64_t eventLocks=0,triggerLocks=0,headerPresses=0,headerMoves=0,linkClicks=0,gripFrames=0;bool rawLockHeld=false;
   bool eligible(int part)const{
     if(customHeader && !header.enabled && monitor_controls::headerPart(part))return false;
-    // Locked: the lock alone (and the monitor itself).
-    if(locked)return part==Lock || part==Surface;
+    // Locked: the lock alone (and the monitor itself, and typing on it).
+    if(locked)return part==Lock || part==Surface || part==Keyboard;
     if(part==Undock)return header.carried;
-    return part==Hide || part==Opacity || part==Framework || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
+    return part==Hide || part==Opacity || part==Framework || part==Keyboard || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
   }
   void endDrag(){move.end();size.end();bend.end();}
   bool tracked(vr::TrackedDeviceIndex_t d)const{return d<poses.size() && poses[d].bPoseIsValid && poses[d].bDeviceIsConnected;}
@@ -412,8 +431,8 @@ class ScreensArrange {
   int64_t lastLockClick=-1000,lockAimSince=-1;
   vr::TrackedDeviceIndex_t heldDevice=vr::k_unTrackedDeviceIndexInvalid;
   size_t heldChannel=0;int64_t lastDevices=0,downAt=0;float aspect=0.5625f,curvature=0;
-  int hoveredPart=-1;
+  int hoveredPart=-1,headerHover=-1;bool headerGap=false;float predictSeconds=0;   // headerHover: the header part SteamVR's last move on it was over
   int64_t removeUntil=0;bool hideRequested=false,undockRequested=false,opacityRequested=false;
-  bool addRequested=false,frameworkRequested=false;
+  bool addRequested=false,frameworkRequested=false,keyboardRequested=false,pointerRequested=false;
   bool locked=true,leftLinked=false,rightLinked=false,devicesKnown=false,triggerSeen=false,finished=false,lockRequested=false,removeRequested=false,linkRequested=false,wasVisible=false,down=false;
 };

@@ -2069,3 +2069,68 @@ class RenewPairingTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual((Path(root) / 'token').read_text(), 'old-token\n')
             self.assertIn('Nothing changed', fake.message.text)
+
+
+class CompanionRequestTests(unittest.TestCase):
+    """One request builder for the companion (pc_gui/companion_http.py), used by the window and the tray."""
+
+    def network(self, body, error=0):
+        from PySide6.QtNetwork import QNetworkReply
+        sent = []
+
+        class Reply:
+            def __init__(self):
+                self.finished = SimpleNamespace(connect=lambda fn: fn())   # answered at once
+
+            def readAll(self):
+                return body
+
+            def error(self):
+                return QNetworkReply.NetworkError(error)
+
+            def errorString(self):
+                return 'refused'
+
+            def deleteLater(self):
+                pass
+
+        def send(kind):
+            def call(request, payload=None):
+                sent.append((kind, request.url().path(), request.transferTimeout(), payload))
+                return Reply()
+            return call
+        return SimpleNamespace(get=send('GET'), post=send('POST')), sent
+
+    def test_requests_answers_and_a_missing_token(self):
+        from pc_gui import companion_http
+        answers = []
+        done = lambda data, error: answers.append((data, error))  # noqa: E731
+        with tempfile.TemporaryDirectory() as folder:
+            token = Path(folder) / 'token'
+            with patch.object(companion_http.common, 'TOKEN_FILE', token):
+                network, sent = self.network(b'{}')
+                self.assertFalse(companion_http.companion_request(network, 'GET', '/status', None, done))
+                self.assertEqual((answers.pop(), sent), ((None, companion_http.NOT_INSTALLED), []))
+                token.write_text('x' * 32)
+                network, sent = self.network(b'{"on": true}')
+                self.assertTrue(companion_http.companion_request(network, 'POST', '/audio-mirror', {'enabled': True}, done))
+                self.assertEqual(answers.pop(), ({'on': True}, None))
+                self.assertEqual(sent, [('POST', '/audio-mirror', 19000, b'{"enabled": true}')])
+                network, sent = self.network(b'{"error": "Invalid Mirror Audio switch"}')
+                companion_http.companion_request(network, 'GET', '/status', None, done)
+                self.assertEqual((answers.pop(), sent[0][2]), ((None, 'Invalid Mirror Audio switch'), 5000))
+
+    def test_a_change_the_frame_shows_is_told_to_it_at_once(self):
+        """Mirror Audio switched in the PC app showed the old value on the Frame for up to half a minute,
+        and pressing the Frame's switch then did the opposite of what it showed."""
+        told, answers = [], []
+        fake = SimpleNamespace(network=None, tell_frame_pc_changed=lambda: told.append(True))
+
+        def answer(network, method, path, payload, done):
+            done(*((None, 'refused') if path == '/refused' else ({'ok': True}, None)))
+        with patch('pc_gui.service.companion_request', side_effect=answer):
+            for method, path in (('POST', '/audio-mirror'), ('POST', '/vr-setting'), ('POST', '/keyboard/settings'),
+                                 ('GET', '/status'), ('POST', '/screens/control'), ('POST', '/refused')):
+                Window.companion(fake, method, path, {}, lambda data, error: answers.append(error))
+        self.assertEqual(len(told), 3, 'only what the Frame shows, and only once it took')
+        self.assertEqual(answers[-1], 'refused')

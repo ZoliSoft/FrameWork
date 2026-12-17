@@ -35,10 +35,12 @@ class NativeLaserGateTest(unittest.TestCase):
         self.assertIn('wrist.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('visor.laserSurfaces(surfaces);', SOURCE)
         self.assertIn('keyboardDock.laserSurfaces(surfaces);', SOURCE)
+        self.assertIn('monitorCatch.laserSurfaces(surfaces);', SOURCE)   # the monitors, while the keyboard shows
+        self.assertIn('ownKeyboard.laserSurfaces(surfaces);', SOURCE)    # FrameWork's keyboard panel
         self.assertIn('laserGate.update(surfaces,', SOURCE)
         # SteamVR's own laser events keep it on while it is in use (the keyboard uses one input
         # surface throughout the drag).
-        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 7)
+        self.assertEqual(len(re.findall(r'(laserGate|gate->)\.?note\(', SOURCE)), 9)
         self.assertIn('out.push_back({pointer, "the keyboard\'s resize grip"});', SOURCE)
 
     def test_the_visor_takes_the_laser_only_while_interaction_is_on(self):

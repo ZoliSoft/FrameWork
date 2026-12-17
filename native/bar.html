@@ -93,10 +93,12 @@
         const strip = wrap.firstElementChild;
         if (strip && strip.tagName === fresh.tagName) patch(strip, fresh);
         else { wrap.replaceChildren(fresh); resize.disconnect(); resize.observe(fresh); }
-        // Slider positions are not in the markup; the one being dragged here keeps its own.
-        for (const [path, value] of state.values || []) {
+        // Slider positions and switches' on/off are not in the markup; the slider being dragged here
+        // keeps its own.
+        for (const [path, value, checked] of state.values || []) {
           const input = at(path);
           if (input && input !== held && input.value !== String(value)) input.value = String(value);
+          if (input?.type === 'checkbox' && typeof checked === 'boolean' && input.checked !== checked) input.checked = checked;
         }
         requestAnimationFrame(measure);
       }
@@ -122,7 +124,7 @@
       for (const name of ['input', 'change']) document.addEventListener(name, event => {
         const input = event.target.closest?.('#framework-main input');
         const path = input && pathOf(input);
-        if (path) send({type:name, path, value:Number(input.value)});
+        if (path) send({type:name, path, value:Number(input.value), ...(input.type === 'checkbox' ? {checked:input.checked} : {})});
         if (name === 'change') held = null;
       }, true);
       // The helper copies this page only while it may be changing, as for the panel's page.

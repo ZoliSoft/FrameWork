@@ -5,21 +5,77 @@
 // Steam places its keyboard (FrameWork's own and Steam's: Steam draws both), and its own handle
 // moves it. FrameWork placing it was retired in beta.17: Steam takes its keyboard back at any click
 // elsewhere (and for its own text boxes), and SteamVR hides the controllers from every other app
-// while its keyboard shows.
+// while its keyboard shows. Putting it back where it was after Steam moved it (KeyboardKeep, 2026-12-14)
+// was retired the same night: Steam shows its keyboard again ~16 ms after any SetOverlayTransformAbsolute
+// on it, placing it again and resetting its page (a swipe in progress was lost), so each put-back made
+// the next jump.
 //
 // The visible grip follows the key panel. Its laser surface stays fixed from press to release.
 // Only the exposed edge of the grip accepts a press. Dragging opens the intersection mask
 // without changing the coordinate system of any mouse events already in SteamVR's queue.
 
-// The keyboard's saved values: Steam's own keyboard width (what Size is a percentage of), kept so
-// a size Steam kept from an earlier run isn't taken for its own. Saved with the panel placement as
-// {steamWidth} (older saves' room places and openers are ignored).
+// Where FrameWork's keyboard panel opens (own_keyboard.hpp), relative to the wearer's head as it opens
+// (its yaw only): `ahead`, `right` and `up` metres from the eyes, turned `turn` degrees about the
+// vertical and tipped back `tilt` degrees (facing up at the eyes). Within KEYBOARD_ROOM_LIMITS
+// (framework/overlay.py), which checks it as the saved keyboard's flat keys.
+struct KeyboardRoom {
+  float ahead = 0.5f, right = 0, up = -0.32f, tilt = 33, turn = 0;
+  bool set = false;  // moved there (saved), not the first place
+  static V3 forwardOf(const vr::HmdMatrix34_t &head) {
+    V3 forward = column(head, 2) * -1.0f; forward.y = 0;
+    return length(forward) > 1e-3f ? unit(forward) : V3{0, 0, -1};
+  }
+  static V3 turned(V3 v, float radians) {
+    return {v.x * std::cos(radians) + v.z * std::sin(radians), v.y, -v.x * std::sin(radians) + v.z * std::cos(radians)};
+  }
+  vr::HmdMatrix34_t pose(const vr::HmdMatrix34_t &head) const {
+    const V3 forward = forwardOf(head), vertical{0, 1, 0}, side = cross(forward, vertical);
+    const V3 at = column(head, 3) + side * right + vertical * up + forward * ahead;
+    const float t = turn * kPi / 180, k = tilt * kPi / 180;
+    const V3 x = turned(side, t), back = turned(forward * -1.0f, t);
+    return fromAxes(x, vertical * std::cos(k) - back * std::sin(k), back * std::cos(k) + vertical * std::sin(k), at);
+  }
+  // The place of a keyboard at `pose` (kept level) for a head at `head`, within the limits.
+  static KeyboardRoom from(const vr::HmdMatrix34_t &pose, const vr::HmdMatrix34_t &head) {
+    const V3 forward = forwardOf(head), vertical{0, 1, 0}, side = cross(forward, vertical);
+    const V3 d = column(pose, 3) - column(head, 3), x = column(pose, 0), z = unit(column(pose, 2));
+    KeyboardRoom room;
+    room.ahead = std::clamp(dot(d, forward), 0.15f, 1.5f);
+    room.right = std::clamp(dot(d, side), -1.0f, 1.0f);
+    room.up = std::clamp(d.y, -1.2f, 0.6f);
+    room.turn = std::clamp(std::atan2(dot(cross(side, x), vertical), dot(side, x)) * 180 / kPi, -90.0f, 90.0f);
+    room.tilt = std::clamp(std::asin(std::clamp(z.y, -1.0f, 1.0f)) * 180 / kPi, -90.0f, 90.0f);
+    room.set = true;
+    return room;
+  }
+};
+
+// The keyboard's saved values: Steam's own keyboard width (what Size is a percentage of for Steam's
+// keyboard), kept so a size Steam kept from an earlier run isn't taken for its own, and where
+// FrameWork's keyboard panel opens. Saved with the panel placement as {steamWidth, ahead, right, up,
+// tilt, turn} (older saves' openers and rooms are ignored).
 struct KeyboardPlaces {
   float steamWidth = 0;
-  QJsonObject json() const { QJsonObject o; if (steamWidth > 0) o["steamWidth"] = double(steamWidth); return o; }
+  KeyboardRoom room;
+  QJsonObject json() const {
+    QJsonObject o;
+    if (steamWidth > 0) o["steamWidth"] = double(steamWidth);
+    if (room.set) {
+      o["ahead"] = double(room.ahead); o["right"] = double(room.right); o["up"] = double(room.up);
+      o["tilt"] = double(room.tilt); o["turn"] = double(room.turn);
+    }
+    return o;
+  }
   void load(const QJsonObject &o) {
     const double w = o.value("steamWidth").toDouble(0);
     if (std::isfinite(w) && w >= 0.1 && w <= 3) steamWidth = float(w);
+    const double values[5] = {o.value("ahead").toDouble(NAN), o.value("right").toDouble(NAN), o.value("up").toDouble(NAN),
+                              o.value("tilt").toDouble(NAN), o.value("turn").toDouble(NAN)};
+    if (std::all_of(std::begin(values), std::end(values), [](double v) { return std::isfinite(v); })) {
+      room.ahead = std::clamp(float(values[0]), 0.15f, 1.5f); room.right = std::clamp(float(values[1]), -1.0f, 1.0f);
+      room.up = std::clamp(float(values[2]), -1.2f, 0.6f); room.tilt = std::clamp(float(values[3]), -90.0f, 90.0f);
+      room.turn = std::clamp(float(values[4]), -90.0f, 90.0f); room.set = true;
+    }
   }
 };
 

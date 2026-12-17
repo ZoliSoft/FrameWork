@@ -7,8 +7,8 @@ the keys, in a stylesheet of its own; removing it brings back Steam's keyboard e
 disk is changed, and a Steam restart always shows the stock keyboard.
 
 Settings live in modules.customization.keyboard: on/off, a style, key roundness, key and
-background opacity, and colours; `takeover` and `layout` are the FrameWork Keyboard's
-(framework/framework_keyboard.py), which wears the same style and colours. Each colour follows the FrameWork theme unless one is chosen;
+background opacity, and colours; `takeover`, `layout` and `swipe` (Swipe Typing) are the FrameWork
+Keyboard's (framework/framework_keyboard.py), which wears the same style and colours. Each colour follows the FrameWork theme unless one is chosen;
 the key pointed at (hover) and the key being pressed follow the Highlight colour.
 """
 import hashlib
@@ -29,7 +29,8 @@ STYLES = ('glow', 'flat', 'outline', 'raised')
 # are the Highlight until chosen: as they were before they could be chosen).
 FOLLOWS_ROLE = {'hover': 'highlight', 'pressed': 'highlight'}
 DEFAULTS = {'enabled': False, 'style': 'glow', 'roundness': 6, 'key_opacity': 100,
-            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75', 'bracer_layout': '', 'size': 100}
+            'background_opacity': 92, 'colors': {}, 'takeover': False, 'layout': '75', 'bracer_layout': '', 'size': 100,
+            'swipe': False}
 # size: the keyboard's width in the room, in % of Steam's own.
 LIMITS = {'roundness': (0, 16), 'key_opacity': (20, 100), 'background_opacity': (0, 100), 'size': (50, 200)}
 
@@ -49,6 +50,8 @@ def validate_keyboard(keyboard):
         raise ValueError('Invalid keyboard theme switch')
     if not isinstance(keyboard.get('takeover', False), bool):
         raise ValueError('Invalid FrameWork Keyboard switch')
+    if not isinstance(keyboard.get('swipe', False), bool):
+        raise ValueError('Invalid Swipe Typing switch')
     if keyboard.get('layout', '75') not in LAYOUTS:
         raise ValueError('Choose a keyboard layout')
     if keyboard.get('bracer_layout', '') not in ('',) + LAYOUTS:

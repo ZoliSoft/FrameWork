@@ -1291,7 +1291,9 @@
     surface:'Background','surface-raised':'Cards',control:'Buttons',
     'control-hover':'Button hover',border:'Borders',focus:'Focus outline',
     selected:'Selected', 'scroll-thumb':'Scrollbar',text:'Text',inactive:'Muted text',passthrough:'Passthrough'};
-  let stripStatus = null, stripLoading = false, stripBusy = '', stripElement = null;
+  // stripBusy: the Command Bar's actions on their way, each control locked until its own answers (one
+  // name for all once let a second action unlock the first's control early, showing the old value).
+  let stripStatus = null, stripLoading = false, stripBusy = new Set(), stripElement = null;
   // Playspaces (10-playspaces.js): the Frame's answer, a request in flight, the playspace whose editor is
   // open (and its name being typed), and a remove waiting for its second tap.
   let playspacesStatus = null, playspacesLoading = false, playspacesBusy = '';
@@ -1315,6 +1317,11 @@
   }
   // Remembers the last reply of each kind; true when this one differs.
   const lastReplies = new Map();
+  // An action's own reply was drawn in place of a poll's (its view's data set from it): the next poll
+  // is drawn whatever it says. Compared with the poll before the action instead, a poll that matched
+  // it was taken as unchanged and the action's value stayed on screen (Mirror Audio switched off on
+  // the Frame, then on in the PC app, kept showing off).
+  function replyTaken(kind) { lastReplies.delete(kind); }
   function replyChanged(kind, value) {
     let text;
     try { text = JSON.stringify(value); } catch (_) { return true; }
@@ -1331,7 +1338,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && page === 'manage') refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && vrSettingsPage()) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The playspace in use and Travel Mode, on the Playspaces page and while the bar's Playspace card is open.
   const playspacesPoll = setInterval(() => { if (playspacesShown()) refreshPlayspaces(); }, 3500);
@@ -2247,13 +2254,16 @@
     return visible && !moduleClosed && page === 'manage' && !desktopPanelSetup &&
       (desktopControls || (pageTabs.manage || 'general') === 'general');
   }
+  // The pages that show SteamVR settings: Settings → General, and Playspaces' play area floor.
+  function vrSettingsPage() { return page === 'manage' || page === 'playspaces'; }
+  function vrSettingsShown() { return generalSettingsShown() || (visible && !moduleClosed && page === 'playspaces'); }
   async function refreshTweaks() {
-    if (tweaksLoading || !generalSettingsShown()) return;
+    if (tweaksLoading || !vrSettingsShown()) return;
     tweaksLoading = true;
     let reply = await call('settings_status');
     if(!reply.ok && /unknown.*action/i.test(reply.error||''))reply=await call('tweaks_status');
     tweaksLoading = false;
-    if (!generalSettingsShown()) return;
+    if (!vrSettingsShown()) return;
     tweaksStatus = reply.ok ? reply.value : {error:reply.error || 'Settings unavailable'};
     if (replyChanged('tweaks', tweaksStatus)) renderSoon();
   }
@@ -2300,23 +2310,23 @@
   // A strip control uses the same validated action as its page, then rereads the strip and,
   // when that page is open, the page too.
   async function stripAction(name, act, arg) {
-    stripBusy = name; updateStrip();
+    stripBusy.add(name); updateStrip();
     const reply = await call(act, arg);
     if (!reply.ok) setError(reply.error || 'Action failed');
-    stripBusy = '';
+    stripBusy.delete(name);
     if (reply.ok && act === 'strip_action' && reply.value) {
-      stripStatus = reply.value;
+      stripStatus = reply.value; replyTaken('strip');
       updateStrip();
     } else refreshStrip(true);
     if (page === 'devices') refreshDevices();
-    if (page === 'manage') refreshTweaks();
+    if (vrSettingsPage()) refreshTweaks();
   }
   function openPage(target, setup = false) {
     if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
     if (!PANEL_MODULE_INFO[target] && target !== 'manage' && target !== 'accessibility') return;
     desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
-    if (target === 'manage') refreshTweaks();
+    if (vrSettingsPage()) refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
     if (target === 'screens' && !desktopControls) refreshMonitorService();
     PANEL_MODULE_INFO[target]?.refresh?.();
@@ -2325,7 +2335,7 @@
   // The Command Bar: its cards (clock, battery), buttons (Wi-Fi, Bluetooth, audio, Room View,
   // Playspace, PC Streaming, Record…) and the card each button opens.
   function chip(kind, label, click, pressed, busyName, title) {
-    const btn = action(null, click, 'fw-chip', stripBusy === busyName || pressed === null);
+    const btn = action(null, click, 'fw-chip', stripBusy.has(busyName) || pressed === null);
     if (kind) btn.appendChild(glyph(kind));
     btn.appendChild(node('span', label));
     btn.setAttribute('aria-label', title || label); btn.title = title || label;
@@ -2345,7 +2355,7 @@
       stripArmed = ''; act();
     }, 'fw-strip-btn' + (on ? ' fw-on' : '') + (armed ? ' fw-armed' : ''));
     if (shapes?.length) btn.replaceChildren(glyph(kind, shapes, fill));
-    btn.disabled = disabled || stripBusy === kind || (desktopPreview && frameOffline);
+    btn.disabled = disabled || stripBusy.has(kind) || (desktopPreview && frameOffline);
     if (on !== undefined) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     return btn;
   }
@@ -2408,7 +2418,7 @@
     for (const host of hosts) {
       const row = node('div', null, 'fw-stream-general');
       row.dataset.fwHost = host.id;
-      const busy = stripBusy === 'start_streaming';
+      const busy = stripBusy.has('start_streaming');
       append(row, steamIcon('host'), node('span', host.name, 'fw-stream-name'),
         node('span', host.online ? 'Available' : 'Offline', 'fw-stream-state' + (host.online ? ' fw-live' : '')),
         action(busy ? 'Starting…' : 'Start Streaming', () => {
@@ -2462,7 +2472,7 @@
       }
       stopArmed = false; if (stripCard === 'stream') stripCard = '';
       stripAction('stop_streaming', 'strip_action', {name:'stop_streaming', confirm:true});
-    }, stopArmed ? 'fw-danger' : '', stripBusy === 'stop_streaming');
+    }, stopArmed ? 'fw-danger' : '', stripBusy.has('stop_streaming'));
     append(general, steamIcon('host'), node('span', host ? `${host} · ${mode}` : mode, 'fw-stream-name'), stop);
     wrap.appendChild(general);
     return wrap;
@@ -2566,14 +2576,27 @@
     const automatic = 'Automatic' + (!mirror.device && mirror.speakers ? ` (${mirror.speakers})` : '');
     return [{id:'', name:automatic}, ...(mirror.devices || []).map(device => ({id:device.name, name:device.label}))];
   }
-  let mirrorDeviceOpen = false;
+  // mirrorSending: the Mirror Audio switch's value on its way to the PC, shared by this switch and
+  // Settings → General's. It shows until the PC answers that very change (a rebuild or another
+  // action meanwhile never shows the old value), and no other change starts before then: two in
+  // flight together once left the switch showing the opposite of the PC.
+  let mirrorDeviceOpen = false, mirrorSending = null;
+  async function sendMirror(on, send) {
+    if (mirrorSending !== null) return;
+    const shown = () => { updateStrip(); if (vrSettingsPage()) render(); };
+    mirrorSending = on; shown();
+    try { await send(); } finally { mirrorSending = null; shown(); }
+  }
   function pcMirrorRows(mirror) {
-    const busy = stripBusy === 'pc_audio_mirror';
+    const busy = stripBusy.has('pc_audio_mirror') || mirrorSending !== null;
     const row = node('div', null, 'fw-strip-row fw-mirror-row');
-    const toggle = switchInput(mirror.on, 'Mirror Audio to the headset and the Mirror Device');
+    const shown = mirrorSending ?? mirror.on;
+    const toggle = switchInput(shown, 'Mirror Audio to the headset and the Mirror Device');
     toggle.disabled = busy;
-    toggle.addEventListener('change', () =>
-      stripAction('pc_audio_mirror', 'strip_action', {name:'pc_audio_mirror', enabled:toggle.checked}));
+    toggle.addEventListener('change', () => {
+      if (busy || mirrorSending !== null) { toggle.checked = shown; return; }
+      sendMirror(!shown, () => stripAction('pc_audio_mirror', 'strip_action', {name:'pc_audio_mirror', enabled:!shown}));
+    });
     const rows = [append(row, glyph('audio_mirror'), append(node('span', null, 'fw-mirror-label'), node('span', 'Mirror Audio'),
       node('small', pcMirrorDetail(mirror))), toggle)];
     if (mirror.devices) {
@@ -2618,7 +2641,7 @@
     const notes = status.notifications || {};
     const wrap = node('div', null, 'fw-note-panel');
     wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'Notifications');
-    const busy = stripBusy === 'notification';
+    const busy = stripBusy.has('notification');
     const head = append(node('div', null, 'fw-note-head'), glyph('notifications'), node('span', 'Notifications', 'fw-note-title'));
     if (notes.unread) head.appendChild(action('Mark All Read', () => noteAction('read_all'), '', busy));
     wrap.appendChild(head);
@@ -2911,7 +2934,17 @@
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
     if (!reply.ok) { setError(reply.error || 'Action failed'); return; }
-    error = ''; tweaksStatus = reply.value; render();
+    error = ''; tweaksStatus = reply.value; replyTaken('tweaks'); render();
+  }
+  // The service's strip_serial moved (FrameWork.strip_changed): a button, Steam's tray, the PC or its
+  // app, or another view changed something shown here. A switch left showing the old value sends the
+  // opposite of what it shows when pressed, so each reading the open view shows is read again now.
+  function rereadReadings() {
+    // A read already on its way may have been asked before the change: this one waits for it, then reads.
+    const after = (busy, read) => busy() ? setTimeout(() => after(busy, read), 250) : read();
+    after(() => stripLoading, () => refreshStrip(true));
+    after(() => tweaksLoading, refreshTweaks);   // Settings → General, when open
+    if (pcKeyboardsShown()) after(() => pcKeyboardsLoading, refreshPcKeyboards);
   }
   function folders() { return dock().folders || []; }
   // The folder that holds Transfer, Logs, Boot_Videos, Splash_Images and Screenshots on the Frame.
@@ -2955,14 +2988,14 @@
     const native = window.frameworkPanel;
     const changed = replyChanged('state', [stateShape(state), native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
-    // A controller or Bracer button changed something the bar shows: reread it now.
+    // Something a view shows changed away from it: every reading it shows is read again.
     const stripMoved = snapshot && state.strip_serial !== snapshot.strip_serial;
     snapshot = state;
-    if (stripMoved) refreshStrip(true);
+    if (stripMoved) rereadReadings();
     if (!changed) liveLines();
     const controls = state.config.modules.controls;
     if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
-      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
+      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null}; replyTaken('controls');
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
     // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).
@@ -3735,7 +3768,7 @@
     playspacesBusy = '';
     if (!reply.ok) { setError(reply.error || 'Action failed'); return null; }
     error = '';
-    playspacesStatus = reply.value; lastReplies.set('playspaces', JSON.stringify(reply.value));
+    playspacesStatus = reply.value; replyTaken('playspaces');
     playspacesRedraw();
     return reply.value;
   }
@@ -3864,6 +3897,10 @@
     switchSetting('Hide the boundary while seated', snapshot?.config?.modules?.playspaces?.hide_seated_bounds !== false,
       on => playspaceAction('playspace_options', {changes:{hide_seated_bounds:on}}, 'options'),
       {hint:'The boundary’s walls and floor outline go invisible. A Room-scale playspace brings them back'});
+    // The PC's SteamVR draws the play area on its floor while streaming (play_area_floor: its colour, see-through when off).
+    const vr = vrContext(), pcDown = !!vr.saved || !vr.pc;
+    vrToggle('Show the play area floor', 'play_area_floor', vr.pc, pcDown ? vr.pcReason : '',
+      'The grey rectangle the PC draws on the floor while streaming', pcDown && !vr.desktop);
     const items = playspaceItems();
     if (!items.length) { content.appendChild(node('p', 'No playspaces saved yet.', 'fw-muted')); return; }
     // Their order is the Command Bar card's and Next Playspace's. The lock at the title's right puts
@@ -4201,7 +4238,7 @@
     if(screensBusy)return;screensBusy=true;
     const reply=await call('screens_action',{action,...extra});screensBusy=false;
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
+    screensStatus={...screensStatus,...reply.value};replyTaken('screens');error='';render();
   }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
   function renderAccessibility() {
@@ -4224,7 +4261,7 @@
   async function changePcMonitors(change){
     if(pcMonitorsBusy)return;pcMonitorsBusy=true;render();
     const reply=await call('pc_monitors_set',change);pcMonitorsBusy=false;pcMonitorsAt=Date.now();
-    if(reply.ok){pcMonitors=reply.value;error='';render();}
+    if(reply.ok){pcMonitors=reply.value;replyTaken('pcMonitors');error='';render();}
     else setError(reply.error||'The monitor setting could not be changed');
   }
   // Monitors is one switch: the Frame's module and this PC's capture service go on and off together
@@ -4329,7 +4366,7 @@
     render();
     const reply=await call('pc_desktop_arrange',{displays:positions},20000);
     desktopLayoutBusy=false;desktopLayoutAt=Date.now();
-    if(reply.ok){desktopLayout=reply.value;desktopUndo=undo;error='';render();}
+    if(reply.ok){desktopLayout=reply.value;replyTaken('desktop');desktopUndo=undo;error='';render();}
     else{setError(reply.error||'The displays could not be arranged');desktopLayoutAt=0;refreshDesktopLayout();}
   }
   // Rectangles [x0, y0, x1, y1]: over one another, or sharing part of an edge.
@@ -4751,7 +4788,7 @@
   async function controlsRequest(act, arg = {}) {
     const reply = await call(act, arg, 15000);
     if (!reply.ok) { setError(reply.error || 'Controls action failed'); return null; }
-    error = ''; controlsStatus = reply.value; render();
+    error = ''; controlsStatus = reply.value; replyTaken('controls'); render();
     return reply.value;
   }
   function controlsChange(path, value) { return controlsRequest('set_controls', {changes:[[path, value]]}); }
@@ -5155,8 +5192,14 @@
   function renderPcMirror(mirror) {
     if (!mirror) return;
     group('Mirror Audio', () => {
-      const box = switchInput(mirror.on, 'Mirror Audio');
-      box.addEventListener('change', () => { box.disabled = true; tweakAction('set_pc_audio_mirror', {enabled:box.checked}); });
+      // One change at a time, shared with the Command Bar's switch (sendMirror, 07-command-bar.js).
+      const shown = mirrorSending ?? mirror.on;
+      const box = switchInput(shown, 'Mirror Audio');
+      box.disabled = mirrorSending !== null;
+      box.addEventListener('change', () => {
+        if (mirrorSending !== null) { box.checked = shown; return; }
+        sendMirror(!shown, () => tweakAction('set_pc_audio_mirror', {enabled:!shown}));
+      });
       setting('Mirror Audio', box, pcMirrorDetail(mirror), {label:true});
       if (!mirror.devices) return;
       const items = pcMirrorDevices(mirror), chosen = mirror.device || '';
@@ -5190,10 +5233,10 @@
     const reply = await call(act, arg);
     deviceWorking = null;
     if (!reply.ok) { setError(reply.error || 'Bluetooth action failed'); return; }
-    error = ''; devicesStatus = reply.value; render();
+    error = ''; devicesStatus = reply.value; replyTaken('devices'); render();
   }
   function stopDeviceScan() {
-    if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
+    if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; replyTaken('devices'); call('devices_scan', {enabled:false}); }
   }
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',
@@ -5851,7 +5894,7 @@
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
     return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'', size:100,
-      ...saved, colors:{...(saved.colors || {})}};
+      swipe:false, ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
     const chosen = overrides[role] || theme['keyboard-' + role];
@@ -5907,7 +5950,9 @@
     preview.setAttribute('role', 'img');
     preview.setAttribute('aria-label', (catalog.names[keyboard.layout] || keyboard.layout) + ' keyboard preview');
     const placed = [];
-    let y = 0, widest = 0;
+    // Swipe Typing's strip of words sits above the keys.
+    const strip = keyboard.swipe ? .8 : 0;
+    let y = strip, widest = 0;
     for (const row of layout.rows) {
       let x = 0;
       for (const item of Array.isArray(row) ? row : row.keys) {
@@ -5918,6 +5963,13 @@
       }
       widest = Math.max(widest, x);
       y += 1 + (Array.isArray(row) ? 0 : row.gap_after || 0);
+    }
+    // The keyboard's own keys (Hide, then its buttons) in a column at its right, as in the headset.
+    const side = Array.isArray(layout.side) ? layout.side : [];
+    if (side.length) {
+      const x = widest + .25, h = (y - strip) / Math.max(side.length, layout.side_slots | 0);
+      side.forEach((id, i) => placed.push([id, x, strip + i * h, 1.5, h]));
+      widest = x + 1.5;
     }
     grid.style.aspectRatio = `${widest} / ${y}`;
     grid.style.setProperty('--kbl-units', widest);
@@ -5933,6 +5985,12 @@
       if (text.length > 4) key.classList.add('fw-kbl-long');
       grid.appendChild(key);
     }
+    if (strip) ['swipe', 'swiped', 'swipes', ''].forEach((word, i) => {
+      const chip = node('span', word, 'fw-kb-key fw-kbl-key fw-kbl-long ' + (i ? 'fw-kb-special' : 'fw-kb-active'));
+      Object.assign(chip.style, {left:(i * widest / 4 + .04) / widest * 100 + '%', top:.04 / y * 100 + '%',
+        width:(widest / 4 - .08) / widest * 100 + '%', height:(strip - .08) / y * 100 + '%', visibility:word ? '' : 'hidden'});
+      grid.appendChild(chip);
+    });
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
@@ -5943,8 +6001,6 @@
   }
   function renderKeyboardControls(keyboard = keyboardSettings()) {
     const catalog = snapshot.keyboard_layouts, status = controlsStatus?.framework_keyboard || customizationStatus?.framework_keyboard;
-    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
-    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
     group('', () => {
       switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
         {hint:'Off: Steam Defaults', indicator:true});
@@ -5954,16 +6010,15 @@
       if (catalog)
         setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
           layout => setKeyboard({layout}), false, true), '', {stack:true});
+      switchSetting('Swipe Typing', keyboard.swipe, swipe => setKeyboard({swipe}),
+        {hint:'Slide across the letters to type a word. Taps still type letters.'});
       const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
       setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
         value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
-      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
-      if (native && arms.length)
-        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
-          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
     });
   }
   // Your PC: both ways of typing across, here as well as on a controller or Bracer button.
+  function pcKeyboardsShown() { return visible && page === 'customization' && pageTabs.customization === 'keyboard'; }
   async function refreshPcKeyboards() {
     if (pcKeyboardsLoading) return;
     pcKeyboardsLoading = true;
@@ -5988,7 +6043,7 @@
     if (!pc.paired) return;
     group('Your PC', () => {
       switchSetting('Type on PC', pc.type_on_pc, on => pcKeyboardRequest('desktop_keyboard', {on}),
-        {hint:'The headset keyboard types on your PC.' + (keyboardSettings().takeover ? ' Its Type on key switches between the PC and the Frame.' : '')});
+        {hint:'The headset keyboard types on your PC.' + (keyboardSettings().takeover ? ' Its VKB button switches between the PC and the Frame.' : '')});
       if (pc.available) {
         switchSetting('PC Keyboard to Frame', pc.to_frame, on => pcKeyboardRequest('pc_keyboard_switch', {on}),
           {hint:pc.streaming ? `Your PC’s keyboard types here. ${pc.hotkey || 'Its hotkey'} on the PC gives it back. ` +
@@ -8178,7 +8233,7 @@
     visor_diagnostics:['Visor Diagnostics','Shows or hides the Visor’s Diagnostics card.'],
     visor_toggle:['Visor On/Off','Turns the Visor on or off.'],
     visor_quick_check:['Eye Tracking Check','Starts the eye tracking Quick Check.']};
-  // Still working on a Bracer that has it, no longer offered: the keyboard's own Type on key does it.
+  // Still working on a Bracer that has it, no longer offered: the keyboard's own VKB button does it.
   const BRACER_UNLISTED=new Set(['pc_keyboard']);
   const BRACER_RUN_KEY=/^run:(command:)?[a-z0-9_-]{1,32}$/;
   function bracerRunId(key){return typeof key==='string'&&key.startsWith('run:')?key.slice(4):'';}
@@ -8828,7 +8883,9 @@
   }
   function barState() {
     if (!stripElement?.isConnected) return null;
-    const values = Array.from(stripElement.querySelectorAll?.('input') || [], input => [barPath(input), input.value]);
+    // What the markup leaves out: a slider's position and a switch's on/off (properties, not attributes).
+    // Without `checked`, the bar's page kept each switch as first drawn, whatever changed since.
+    const values = Array.from(stripElement.querySelectorAll?.('input') || [], input => [barPath(input), input.value, input.checked]);
     // The page's classes that shape a detached bar (its width handle and the end it sits at).
     const body = String(document.body?.className || '').split(/\s+/)
       .filter(name => ['fw-strip-loose', 'fw-strip-across', 'fw-strip-dock-right'].includes(name)).join(' ');
@@ -8883,6 +8940,7 @@
     }
     if (el.tagName !== 'INPUT' || !['pointerdown', 'input', 'change'].includes(event.type)) return false;
     if (typeof event.value === 'number' && Number.isFinite(event.value)) el.value = String(event.value);
+    if (el.type === 'checkbox' && typeof event.checked === 'boolean') el.checked = event.checked;
     el.dispatchEvent(new Event(event.type, {bubbles:true}));
     return true;
   }
@@ -8890,7 +8948,7 @@
   function connection(online) {
     if (frameOffline === !online) return;
     frameOffline = !online;
-    if (visible && page === 'manage') refreshTweaks();
+    if (visible && vrSettingsPage()) refreshTweaks();
     if (visible && online) refreshStrip(true);
     if (visible) render();
   }
@@ -8918,12 +8976,17 @@
       return {page:target, enabled:bracerInstant(target)||!WRIST_ENABLED[target]?true:WRIST_ENABLED[target](), svg};
     }));
   }
-  // A Steam field's keyboard hands typing to the PC (its Type on key: modules/customization/
-  // framework_keyboard.js). FrameWork's own keyboard opens in its place, typing on the PC.
+  // The keyboard's buttons (modules/customization/framework_keyboard.js), switched as the Panel's own
+  // switches switch them: a Steam field's keyboard hands typing to the PC (VKB; FrameWork's own keyboard
+  // opens in its place, typing on the PC), PCKB switches Keyboard to Frame, and Swipe, Swipe Typing.
   const keyboardChannel = !window.FrameWorkDesktop && typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('framework-keyboard') : null;
   if (keyboardChannel) keyboardChannel.onmessage = event => {
-    if (event.data?.type === 'type_on_pc' && !stopped) request('desktop_keyboard', {on:true});
+    const {type, on} = event.data || {};
+    if (stopped) return;
+    if (type === 'type_on_pc') request('desktop_keyboard', {on:true});
+    else if (type === 'pc_keyboard' && typeof on === 'boolean') request('pc_keyboard_switch', {on});
+    else if (type === 'swipe' && typeof on === 'boolean') request('set_keyboard_theme', {changes:{swipe:on}});
   };
   const api = {receive,receiveState,toggleMenu,openPage,setView,refreshTweaks,dispose,relayout,connection,barPayload,barEvent,
     selectBracer:which => selectBracer(which,false),

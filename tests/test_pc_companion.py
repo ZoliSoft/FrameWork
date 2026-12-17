@@ -291,6 +291,14 @@ class ApiTests(unittest.TestCase):
         status = self.client.call('POST', '/vr-setting', {'name': 'floor_reflections', 'value': False})
         self.assertFalse(status['vr']['values']['floor_reflections'])
         self.assertIn([['dashboard', 'enableLTCReflections', 'bool', False]], self.vr['calls'])
+        self.assertTrue(values['play_area_floor'], 'the play area floor shows by default, as SteamVR draws it')
+        status = self.client.call('POST', '/vr-setting', {'name': 'play_area_floor', 'value': False})
+        self.assertFalse(status['vr']['values']['play_area_floor'])
+        self.assertIn([['steamvr', 'playAreaColor', 'string', '#00000000']], self.vr['calls'],
+                      'SteamVR has no switch for it: its colour goes see-through')
+        status = self.client.call('POST', '/vr-setting', {'name': 'play_area_floor', 'value': True})
+        self.assertTrue(status['vr']['values']['play_area_floor'])
+        self.assertIn([['steamvr', 'playAreaColor', 'string', '']], self.vr['calls'], 'on is SteamVR\'s own colour')
         status = self.client.call('POST', '/vr-setting', {'name': 'foveated_angle', 'value': -6})
         self.assertEqual(status['vr']['values']['foveated_angle'], -6)
         self.assertIn([['steamvr', 'preferredFoveatedAngle', 'int', -6]], self.vr['calls'])
@@ -390,11 +398,24 @@ class RouteTests(unittest.TestCase):
             'GET /status', 'GET /vr-devices', 'POST /vr-setting', 'POST /multilink', 'POST /prevention',
             'POST /auto-repair', 'POST /repair', 'POST /stop-game', 'POST /audio-mirror',
             'POST /keyboard/events', 'POST /keyboard/switch', 'POST /keyboard/settings',
-            'GET /screens', 'GET /screens/controls', 'POST /screens/control', 'POST /screens/keyboard',
-            'POST /screens/theme', 'GET /screens/transport', 'POST /screens/transport', 'GET /screens/service',
+            'GET /screens', 'GET /screens/controls', 'POST /screens/control', 'POST /screens/keyboard', 'POST /screens/press',
+            'POST /screens/theme', 'POST /screens/playspace', 'GET /screens/transport', 'POST /screens/transport', 'GET /screens/service',
             'POST /screens/service', 'POST /screens/startup', 'GET /screens/docking', 'POST /screens/docking'})
         with self.assertRaises(LookupError):
             pc.Service.handle(None, 'DELETE', '/status', {})
+
+    def test_a_monitor_press_from_the_frames_laser(self):
+        # While the Frame's keyboard shows, its laser's presses on a monitor come this way to the helper.
+        sent = []
+        with patch.object(pc.screensctl, 'request', lambda payload: sent.append(payload) or {'ok': True}):
+            pc.Service.handle(None, 'POST', '/screens/press', {'screen': 'monitor-1', 'phase': 'down', 'x': 0.25, 'y': 1})
+        self.assertEqual(sent, [{'action': 'frame_press', 'screen': 'monitor-1', 'phase': 'down', 'x': 0.25, 'y': 1.0}])
+        self.assertEqual(pc.valid_monitor_press({'screen': 'monitor-1', 'phase': 'hover', 'x': 0, 'y': 0})['phase'], 'hover')
+        for bad in ({'screen': 'monitor-1', 'phase': 'down', 'x': 0.5}, {'screen': 'Monitor 1', 'phase': 'down', 'x': 0, 'y': 0},
+                    {'screen': 'monitor-1', 'phase': 'click', 'x': 0, 'y': 0}, {'screen': 'monitor-1', 'phase': 'up', 'x': 1.5, 'y': 0},
+                    {'screen': 'monitor-1', 'phase': 'up', 'x': True, 'y': 0}, {'screen': 'monitor-1', 'phase': 'up', 'x': 0, 'y': 0, 'z': 0}):
+            with self.assertRaises(ValueError, msg=bad):
+                pc.valid_monitor_press(bad)
 
     def test_switches_take_only_true_or_false(self):
         self.assertIs(pc.switch_value({'enabled': False}), False)

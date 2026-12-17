@@ -28,7 +28,7 @@
     playspacesBusy = '';
     if (!reply.ok) { setError(reply.error || 'Action failed'); return null; }
     error = '';
-    playspacesStatus = reply.value; lastReplies.set('playspaces', JSON.stringify(reply.value));
+    playspacesStatus = reply.value; replyTaken('playspaces');
     playspacesRedraw();
     return reply.value;
   }
@@ -157,6 +157,10 @@
     switchSetting('Hide the boundary while seated', snapshot?.config?.modules?.playspaces?.hide_seated_bounds !== false,
       on => playspaceAction('playspace_options', {changes:{hide_seated_bounds:on}}, 'options'),
       {hint:'The boundary’s walls and floor outline go invisible. A Room-scale playspace brings them back'});
+    // The PC's SteamVR draws the play area on its floor while streaming (play_area_floor: its colour, see-through when off).
+    const vr = vrContext(), pcDown = !!vr.saved || !vr.pc;
+    vrToggle('Show the play area floor', 'play_area_floor', vr.pc, pcDown ? vr.pcReason : '',
+      'The grey rectangle the PC draws on the floor while streaming', pcDown && !vr.desktop);
     const items = playspaceItems();
     if (!items.length) { content.appendChild(node('p', 'No playspaces saved yet.', 'fw-muted')); return; }
     // Their order is the Command Bar card's and Next Playspace's. The lock at the title's right puts

@@ -1,6 +1,7 @@
 #include "../pc/native/screens_chrome.hpp"
 #include <cassert>
 #include <vector>
+#include <set>
 #include <iostream>
 static std::vector<unsigned char> picture;
 static int drawings=0;
@@ -28,4 +29,33 @@ int main(){
   }
   assert(colored>100);update(false);assert(picture==off);
   std::cout<<"Monitor Framework button tracks panel state, greys out and redraws only on change\n";
+  // Once the monitors' uploader works, a hover repaint goes through it (two textures in turn) and
+  // never through SetOverlayRaw, which blanks the header until it lands; failed uploads fall back.
+  std::vector<unsigned char> uploaded;int uploads=0;bool works=true;
+  chrome.upload=[&](vr::VROverlayHandle_t handle,const unsigned char *bgra,int uw,int uh){
+    if(!works)return false;
+    if(handle==1){uploaded.assign(bgra,bgra+size_t(uw)*uh*4);++uploads;}
+    return true;};
+  auto hover=[&](int part){chrome.update(overlay,pose,2,1.125,0,true,false,part,false,false,false,{},nullptr,false,false);};
+  const int raws=drawings;hover(0);hover(10);hover(-1);hover(12);
+  assert(uploads==4 && drawings==raws);
+  const auto sent=uploaded;
+  works=false;hover(-1);hover(12);assert(drawings==raws+2 && uploads==4);   // the same picture, raw
+  bool swapped=false;for(size_t i=0;i+3<picture.size();i+=4){assert(sent[i]==picture[i+2] && sent[i+1]==picture[i+1] && sent[i+2]==picture[i] && sent[i+3]==picture[i+3]);
+    swapped=swapped || picture[i]!=picture[i+2];}
+  assert(swapped);
+  std::cout<<"Monitor controls repaint through the uploader once it works, raw only as a fallback\n";
+  // Only the aimed button lights: Move its grip alone, never the icons beside it; none at rest.
+  chrome.upload=nullptr;
+  auto litParts=[&](int part){
+    hover(part);std::set<int> lit;
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+      if((float(x)/w-.5f)*monitor_controls::width(0)>.57f)continue;   // FrameWork's own colours
+      const size_t i=size_t(y*w+x)*4;
+      if(picture[i+3] && (picture[i]!=picture[i+1] || picture[i+1]!=picture[i+2]))lit.insert(monitor_controls::headerPart(float(x),64,false));
+    }
+    return lit;};
+  assert(litParts(-1).empty());
+  for(int part:{0,8,10,12,13})assert(litParts(part)==std::set<int>{part});
+  std::cout<<"Only the aimed header button lights\n";
 }

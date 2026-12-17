@@ -192,6 +192,32 @@ class NativeOverlayTests(unittest.IsolatedAsyncioTestCase):
             result = await app.rpc('bar', {'action': 'toggle_menu', 'arg': {}})
             self.assertEqual(result, {'ok': True, 'open': True})
 
+    async def test_steams_framework_button_brings_a_monitors_command_bar_along(self):
+        # The Panel comes under Steam's dashboard (summonDashboard); a bar on a monitor follows it,
+        # in the same place, as a monitor's FrameWork button takes it to the monitor.
+        for opened, expected in ((True, {'component': 'bar', 'screen': None, 'bar': 'steam-left'}), (False, None)):
+            with tempfile.TemporaryDirectory() as tmp:
+                app = FrameWork(Store(Path(tmp) / 'layout.json'))
+                app.store.mutate(lambda c: c['modules']['screens'].update(
+                    dock={'screen': 'monitor-0', 'side': 'right', 'bar': 'left', 'bar_screen': 'monitor-0'}))
+
+                async def toggle(*, dashboard=False):
+                    return opened
+
+                app.overlay.toggle = toggle
+                snaps = []
+                real_rpc = app.rpc
+
+                async def rpc(which, request):
+                    if request['action'] == 'screens_snap':
+                        snaps.append(request['arg'])
+                        return {}
+                    return await real_rpc(which, request)
+
+                app.rpc = rpc
+                await app.rpc('bar', {'action': 'toggle_menu', 'arg': {}})
+                self.assertEqual(snaps, [expected] if expected else [])
+
     async def test_dashboard_summon_message_preserves_ordinary_scene_toggles(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = FrameWork(Store(Path(tmp) / 'layout.json'))

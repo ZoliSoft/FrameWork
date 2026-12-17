@@ -12,19 +12,28 @@
 // different universe), the saved coordinates no longer mean anything to the wearer, so the whole
 // arrangement is carried, unchanged in its own shape, to where the wearer now stands and looks;
 // unless they had been in that playspace before, whose own placement comes back (KnownSpace).
+// FrameWork's own playspaces (named on the Frame, told to the PC) count too: a Seated one and the
+// Room-scale one share SteamVR's room and origin, yet each keeps its own placement.
 namespace screens {
 // Where the wearer stood: eye position and heading, as the yaw of a monitor facing them.
 struct Viewer {float x=0,y=1.6f,z=0,yaw=0;};
-// The playspace: SteamVR's tracking universe and its standing origin within raw tracking.
-struct Space {uint64_t universe=0;float x=0,z=0,yaw=0;};
+// The playspace: SteamVR's tracking universe, its standing origin within raw tracking, and the
+// FrameWork playspace in use there ("" when there is none or the Frame hasn't said).
+struct Space {uint64_t universe=0;float x=0,z=0,yaw=0;std::string playspace;};
 
 constexpr float kDegrees=180/3.14159265358979323846f;
 inline bool sameSpace(const Space &a,const Space &b) {
-  return a.universe==b.universe && std::hypot(a.x-b.x,a.z-b.z)<0.5f && std::abs(std::remainder(a.yaw-b.yaw,360.f))<20;
+  return a.universe==b.universe && a.playspace==b.playspace && std::hypot(a.x-b.x,a.z-b.z)<0.5f && std::abs(std::remainder(a.yaw-b.yaw,360.f))<20;
 }
-inline std::optional<Space> space(const Matrix &rawToStanding,uint64_t universe) {
+// The playspace the monitors were saved in is still the one in use: a saved one not yet named
+// (before the Frame said which, or a file from an older helper) takes the name it now has.
+inline bool stillIn(const Space &saved,const Space &now) {
+  Space named=saved;if(named.playspace.empty())named.playspace=now.playspace;
+  return sameSpace(named,now);
+}
+inline std::optional<Space> space(const Matrix &rawToStanding,uint64_t universe,std::string playspace={}) {
   if(!valid(rawToStanding))return std::nullopt;
-  return Space{universe,rawToStanding.m[0][3],rawToStanding.m[2][3],yaw(rawToStanding,0)};
+  return Space{universe,rawToStanding.m[0][3],rawToStanding.m[2][3],yaw(rawToStanding,0),std::move(playspace)};
 }
 // The headset looks along its -Z; a monitor facing it has the headset's yaw. Looking straight up
 // or down gives no heading, so no viewer.

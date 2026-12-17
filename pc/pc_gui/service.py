@@ -4,18 +4,22 @@ import secrets
 import subprocess
 import sys
 import zipfile
-from PySide6.QtCore import QProcess, QSignalBlocker, QTimer, QUrl
-from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
+from PySide6.QtCore import QProcess, QSignalBlocker, QTimer
 from PySide6.QtWidgets import QMessageBox
 import hostos
 import storage
 from frame_install import SOURCE_VERSION, version_tuple
 from . import common
-from .common import HERE, HOST, PORT, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
+from .common import HERE, HOST, SSH_SHARED, TAB_FRAME, auto_repair_summary, pairing_summary
 from .connect import ConnectDialog
-from .offline import offline_frame
+from .offline import frame_away, offline_frame
 from .frame_link import frame_link
+from .companion_http import companion_request
 from .widgets import set_color, set_pill
+
+# The companion's settings the Frame's views show of this PC (framework/server.py pc_shown): changed
+# here, the Frame is told at once (tell_frame_pc_changed).
+FRAME_SHOWN = ('/audio-mirror', '/vr-setting', '/prevention', '/repair', '/keyboard/')
 
 
 class ServiceMixin:
@@ -86,67 +90,28 @@ class ServiceMixin:
         frame_link(self).call(self.frame_host, {'id': 1, 'action': action, 'arg': arg}, done, 30000)
 
     def companion(self, method, path, payload, done):
-        """One request to this PC's companion service: `done(data, error)`, one of them None."""
-        try:
-            token = common.TOKEN_FILE.read_text('utf-8').strip()
-            if len(token) < 20:
-                raise ValueError('Invalid pairing token')
-        except (OSError, ValueError):
-            done(None, 'The PC companion service is not installed on this PC')
-            return
-        request = QNetworkRequest(QUrl(f'http://127.0.0.1:{PORT}{path}'))
-        request.setRawHeader(b'Authorization', ('Bearer ' + token).encode())
-        request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, 'application/json')
-        request.setTransferTimeout(5000 if method == 'GET' else 19000)  # SteamVR may take a while to take a setting
-        reply = self.network.get(request) if method == 'GET' else self.network.post(request, json.dumps(payload).encode())
+        """One request to this PC's companion service: `done(data, error)`, one of them None. A change the
+        Frame's views show (FRAME_SHOWN) also reaches the Frame at once (tell_frame_pc_changed)."""
+        def answered(data, error):
+            if method != 'GET' and not error and path.startswith(FRAME_SHOWN):
+                self.tell_frame_pc_changed()
+            done(data, error)
+        companion_request(self.network, method, path, payload, answered)
 
-        def finished():
-            try:
-                data = json.loads(bytes(reply.readAll()))
-            except ValueError:
-                data = None
-            reply.deleteLater()
-            error = data.get('error') if isinstance(data, dict) else None
-            if reply.error() == QNetworkReply.NetworkError.ConnectionRefusedError:
-                error = 'The PC companion service is not running on this PC'
-            elif not error and (reply.error() != QNetworkReply.NetworkError.NoError or not isinstance(data, dict)):
-                error = reply.errorString() or 'Invalid companion response'
-            done(*((None, str(error)[:200]) if error else (data, None)))
-        reply.finished.connect(finished)
+    def tell_frame_pc_changed(self):
+        """This PC's settings changed here: the Frame reads them again now and its views show them (its
+        rpc pc_changed), not at its next status read. Not waited for; a Frame away hears at its next read."""
+        if self.frame_host and not frame_away(self):
+            frame_link(self).call(self.frame_host, {'action': 'pc_changed', 'arg': {}}, lambda code, reply: None, 5000)
 
     def _request(self, method, path, payload=None, callback=None):
-        try:
-            token = common.TOKEN_FILE.read_text('utf-8').strip()
-            if len(token) < 20:
-                raise ValueError('Invalid pairing token')
-        except (OSError, ValueError):
-            self._service_error('PC companion is not installed or paired')
-            self.request_busy = False
-            return
-        request = QNetworkRequest(QUrl(f'http://127.0.0.1:{PORT}{path}'))
-        request.setRawHeader(b'Authorization', ('Bearer ' + token).encode())
-        request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, 'application/json')
-        request.setTransferTimeout(5000)
-        if method == 'GET':
-            reply = self.network.get(request)
-        else:
-            reply = self.network.post(request, json.dumps(payload).encode())
-        reply.finished.connect(lambda: self._reply(reply, callback))
-
-    def _reply(self, reply, callback):
-        try:
-            if reply.error() != QNetworkReply.NetworkError.NoError:
-                raise RuntimeError(reply.errorString())
-            data = json.loads(bytes(reply.readAll()))
-            if not isinstance(data, dict) or data.get('error'):
-                raise RuntimeError(data.get('error', 'Invalid companion response'))
-            if callback:
+        def done(data, error):
+            if error:
+                self._service_error(error)
+                self.request_busy = False
+            elif callback:
                 callback(data)
-        except (ValueError, RuntimeError) as exc:
-            self._service_error(str(exc))
-            self.request_busy = False
-        finally:
-            reply.deleteLater()
+        self.companion(method, path, payload, done)
 
     def _service_error(self, reason):
         set_pill(self.service_label, 'bad', 'Unavailable')

@@ -13,10 +13,10 @@
     const reply = await call(act, arg);
     deviceWorking = null;
     if (!reply.ok) { setError(reply.error || 'Bluetooth action failed'); return; }
-    error = ''; devicesStatus = reply.value; render();
+    error = ''; devicesStatus = reply.value; replyTaken('devices'); render();
   }
   function stopDeviceScan() {
-    if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; call('devices_scan', {enabled:false}); }
+    if (devicesStatus?.scanning) { devicesStatus = {...devicesStatus, scanning:false}; replyTaken('devices'); call('devices_scan', {enabled:false}); }
   }
   const KIND_LABELS = {phone:'Phone', computer:'Computer', headset:'Headset', headphones:'Headphones',
     speaker:'Speaker', audio:'Audio', mouse:'Mouse', joystick:'Joystick', gamepad:'Controller',

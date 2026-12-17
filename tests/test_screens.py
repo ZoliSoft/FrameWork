@@ -211,6 +211,14 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
             with self.assertRaises(ValueError):
                 screens.set_theme({'accent': 'red', 'inactive': '#000000'})
+            screens.set_playspace({'id': 'c7f165cbb7de'})
+            self.assertEqual(json.loads((Path(tmp) / 'screens_playspace.json').read_text()),
+                             {'schema_version': 1, 'id': 'c7f165cbb7de'})
+            screens.set_playspace({'id': ''})
+            for bad in ({'id': '../x'}, {'id': 3}, {'id': 'abc', 'more': 1}, None):
+                with self.assertRaises(ValueError):
+                    screens.set_playspace(bad)
+            self.assertEqual(json.loads((Path(tmp) / 'screens_playspace.json').read_text())['id'], '')
             with (
                 patch.object(screens, 'status', return_value={'connected': True, 'features': {}}),
                 self.assertRaisesRegex(ValueError, 'Restart SteamVR'),
@@ -2035,6 +2043,26 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
                 self.assertEqual(report['placement']['carried'], 2, 'restored, never carried')
                 for key in ('x', 'y', 'z', 'yaw'):
                     self.assertAlmostEqual(saved()[key], placed_here[key], places=3)
+                # FrameWork's playspaces in the same room: naming the one in use moves nothing; a Seated
+                # one there gets its own placement, and the room's own comes back after it.
+                named = config.parent / 'screens_playspace.json'
+                named.write_text(json.dumps({'schema_version': 1, 'id': 'room0001'}))
+                wait_for(lambda r: json.loads(space.read_text())['spaces'][0].get('playspace') == 'room0001')
+                self.assertEqual((report := wait_for(lambda r: True))['placement']['carried'], 2)
+                self.assertEqual(report['placement']['restored'], 2)
+                (base / 'head').write_text('2 1.2 0 90')
+                named.write_text(json.dumps({'schema_version': 1, 'id': 'desk0001'}))
+                wait_for(lambda r: r['placement']['carried'] == 3)
+                at_desk = saved()
+                self.assertNotAlmostEqual(at_desk['x'], placed_here['x'], places=2)
+                named.write_text(json.dumps({'schema_version': 1, 'id': 'room0001'}))
+                wait_for(lambda r: r['placement']['restored'] == 3)
+                for key in ('x', 'y', 'z', 'yaw'):
+                    self.assertAlmostEqual(saved()[key], placed_here[key], places=3)
+                named.write_text(json.dumps({'schema_version': 1, 'id': 'desk0001'}))
+                wait_for(lambda r: r['placement']['restored'] == 4)
+                for key in ('x', 'y', 'z', 'yaw'):
+                    self.assertAlmostEqual(saved()[key], at_desk[key], places=3)
                 (base / 'quit').touch()
                 stdout, stderr = process.communicate(timeout=5)
                 self.assertEqual(process.returncode, 0, (stdout, stderr))

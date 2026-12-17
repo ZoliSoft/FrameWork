@@ -117,8 +117,9 @@ class PcKeys:
     """Collects the PC's keys while streaming from it; `streaming()` and `call(method, path, body)`
     come from the service."""
 
-    def __init__(self, call, streaming, keyboard=None, text_field=None):
+    def __init__(self, call, streaming, keyboard=None, text_field=None, on_switch=None):
         self.call, self.streaming, self.text_field = call, streaming, text_field
+        self.on_switch = on_switch   # called when `on` changes (the FrameWork keyboard's PCKB button)
         self.keyboard = keyboard or VirtualKeyboard()
         self.after, self.on = 0, False
         self.field = None  # the PC's count of text fields focused, once it sends one
@@ -143,7 +144,7 @@ class PcKeys:
         self.after = reply['next']
         if self.on and not reply['on']:
             self.keyboard.close()
-        self.on = reply['on']
+        self._set(reply['on'])
         field = reply.get('field')
         if isinstance(field, bool) or not isinstance(field, int):
             return False
@@ -151,9 +152,15 @@ class PcKeys:
         self.field = field
         return focused
 
+    def _set(self, on):
+        if on != self.on:
+            self.on = on
+            if self.on_switch:
+                self.on_switch()
+
     def end(self):
         self.keyboard.close()
-        self.on = False
+        self._set(False)
         self.field = None  # asked again without it: the PC may have been updated or replaced
 
     async def run(self, stop):

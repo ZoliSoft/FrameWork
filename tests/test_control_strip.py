@@ -7,6 +7,7 @@ from pathlib import Path
 
 from framework import config
 from framework.config import Store
+from framework import server
 from framework.server import FrameWork
 
 
@@ -24,6 +25,94 @@ class ConfigTests(unittest.TestCase):
             broken['modules']['control_strip'] = bad
             with self.assertRaisesRegex(ValueError, 'Control Strip'):
                 config.validate(broken)
+
+
+class ViewsRereadTests(unittest.IsolatedAsyncioTestCase):
+    """Whatever changes something a view shows away from it (a button, Steam's tray, the PC or its app,
+    another view) moves strip_serial, and every open view rereads (main_ui rereadReadings): a switch
+    left showing the old value sends the opposite of what it shows when pressed."""
+
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = FrameWork(Store(Path(self.tmp.name) / 'layout.json'))
+        self.app.publish = lambda: asyncio.sleep(0)
+
+    async def asyncTearDown(self):
+        self.tmp.cleanup()
+
+    def paired(self, status):
+        """A paired PC whose status reads `status` (a dict changed in place by the test)."""
+        class PC:
+            def paired(self):
+                return True
+
+            def call(self, method, path, body=None):
+                return dict(status)
+        self.app.pc = PC()
+
+    async def test_the_pc_status_moves_it_only_for_what_the_views_show(self):
+        status = {'keyboard': {'on': False}, 'vr': {'values': {'osc': False}, 'held': []}, 'games': [],
+                  'capture': {'state': 'idle', 'frames': 1}}
+        self.paired(status)
+        await self.app.pc_status()
+        serial = self.app.strip_serial
+        status.update(games=[{'name': 'A game'}], capture={'state': 'idle', 'frames': 2})
+        await self.app.pc_status()
+        self.assertEqual(self.app.strip_serial, serial, 'nothing a view shows')
+        for change in ({'keyboard': {'on': True}}, {'vr': {'values': {'osc': True}, 'held': []}},
+                       {'prevention': {'installed': True}}, {'capture': {'state': 'stuck'}},
+                       {'repair': {'state': 'failed', 'message': 'x'}}):
+            status.update(change)
+            serial = self.app.strip_serial
+            await self.app.rpc('main', {'action': 'pc_changed', 'arg': {}})   # the PC app said so
+            self.assertEqual(self.app.strip_serial, serial + 1, change)
+
+    async def test_a_switch_answer_outlasts_a_read_asked_before_it(self):
+        """Keyboard to Frame as Mirror Audio: a status read that began before the switch answered holds
+        the old value, which put the switch back."""
+        import threading
+        asked, answer = threading.Event(), threading.Event()
+
+        class PC:
+            def paired(self):
+                return True
+
+            def call(self, method, path, body=None):
+                asked.set()
+                answer.wait(5)
+                return {'keyboard': {'on': False}}
+        self.app.pc = PC()
+        poll = asyncio.create_task(self.app.pc_status())
+        while not asked.is_set():
+            await asyncio.sleep(0.01)
+        serial = self.app.strip_serial
+        await self.app.keep_pc_answer('keyboard', {'on': True})
+        self.assertEqual(self.app.strip_serial, serial + 1)
+        answer.set()
+        await poll
+        self.assertTrue(self.app.pc_status_last['keyboard']['on'])
+
+    async def test_steams_tray_and_the_keyboard_move_it(self):
+        serial = self.app.strip_serial
+        room = {'room_view': {'present': True, 'active': True, 'label': 'Room View'}}
+        await self.app.rpc('bar', {'action': 'tray', 'arg': room})
+        await self.app.rpc('bar', {'action': 'tray', 'arg': room})
+        self.assertEqual(self.app.strip_serial, serial + 1, 'passthrough switched: once')
+        # Type on PC: FrameWork's keyboard opened, however it did (a monitor, a field, a button).
+        self.app.framework_keyboard.set_mode('desktop')
+        await asyncio.sleep(0)
+        self.assertEqual(self.app.strip_serial, serial + 2)
+
+    async def test_the_frames_own_steamvr_settings_move_it(self):
+        from unittest.mock import AsyncMock, patch
+        written = []
+        with (patch.object(self.app.frame_vr, 'write', side_effect=lambda *a: written.append(a)),
+              patch.object(self.app, 'pc_status', new=AsyncMock(return_value={'paired': False})),
+              patch.object(self.app, 'frame_vr_settings', new=AsyncMock(return_value={'values': {}})),
+              patch.object(self.app, 'streaming_active', new=AsyncMock(return_value={'active': False}))):
+            serial = self.app.strip_serial
+            await self.app.rpc('main', {'action': 'set_vr_setting', 'arg': {'name': 'eye_tracking', 'value': False}})
+        self.assertEqual((written, self.app.strip_serial), ([('eye_tracking', False)], serial + 1))
 
 
 class RpcTests(unittest.IsolatedAsyncioTestCase):
@@ -111,11 +200,14 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
                 return dict(self.mirror)
         self.app.pc = PC()
         del self.app.pc_status  # the real one, asking the PC above
-        self.app.pc_status_last = {'audio_mirror': {'on': False, 'active': False, 'speakers': 'FiiO K5 Pro'}}
+        # An old reading said on (the PC was switched off since): the bar reads the PC again before
+        # showing it, as a switch showing on sends off when pressed (a headset test switched it off twice).
+        self.app.pc_status_last = {'audio_mirror': {'on': True, 'active': True, 'speakers': 'FiiO K5 Pro'}}
         state = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
         self.assertEqual(state['pc_audio_mirror'], {'on': False, 'active': False, 'speakers': 'FiiO K5 Pro', 'reason': ''})
         state = await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'pc_audio_mirror', 'enabled': True}})
-        self.assertEqual(calls, [('POST', '/audio-mirror', {'enabled': True})])
+        self.assertEqual(calls, [('GET', '/status', None), ('POST', '/audio-mirror', {'enabled': True})],
+                         'the switch\'s answer is fresh: no second read')
         self.assertTrue(state['pc_audio_mirror']['on'])
         # The Controls/Bracer action switches it the other way, from the PC's own state read then (the
         # last poll may be older: here it still says off).
@@ -140,6 +232,11 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[-2], ('POST', '/audio-mirror', {'device': ''}))
         self.assertEqual(status['status']['audio_mirror']['device'], '')
         self.assertEqual(self.app.strip_serial, serial + 1)
+        # A PC that stopped answering: its last state is not shown for long.
+        self.app.pc_status_at -= server.PC_MIRROR_STALE + 1
+        self.app.pc.call = lambda *_: (_ for _ in ()).throw(ConnectionError('gone'))
+        state = await self.app.rpc('main', {'action': 'strip_status', 'arg': {'fresh': True}})
+        self.assertNotIn('pc_audio_mirror', state)
 
     async def test_a_status_poll_from_before_a_mirror_switch_does_not_undo_it(self):
         """The PC's status poll runs every few seconds: one asked before the switch answers with the
@@ -167,6 +264,71 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         answer.set()
         await poll
         self.assertTrue(self.app.pc_status_last['audio_mirror']['on'])
+
+    async def test_quick_mirror_switches_reach_the_pc_one_at_a_time_in_order(self):
+        """The PC answers each request on its own thread: an on and an off sent together could land in
+        either order, leaving Mirror Audio off with the switch showing on (switching it then did the
+        opposite of what it showed). They go one at a time, in the order they were made."""
+        import threading
+        import time as clock
+        log, state, busy = [], {'on': False}, threading.Lock()
+
+        class PC:
+            def paired(self):
+                return True
+
+            def call(self, method, path, body=None):
+                if path == '/status':
+                    return {'audio_mirror': dict(state), 'capture': {}}
+                assert busy.acquire(blocking=False), 'two Mirror Audio changes at the PC at once'
+                try:
+                    log.append(body['enabled'])
+                    clock.sleep(0.05 if body['enabled'] else 0)   # the first is the slower one
+                    state['on'] = body['enabled']
+                    return dict(state)
+                finally:
+                    busy.release()
+        self.app.pc = PC()
+        del self.app.pc_status  # the real one, asking the PC above
+        await asyncio.gather(self.app.set_pc_audio_mirror(True), self.app.set_pc_audio_mirror(False))
+        self.assertEqual((log, state['on'], self.app.pc_status_last['audio_mirror']['on']), ([True, False], False, False))
+        # Two quick presses of a Controls/Bracer button switch it twice: each reads the PC in turn.
+        await asyncio.gather(self.app.set_pc_audio_mirror(), self.app.set_pc_audio_mirror())
+        self.assertEqual((log[2:], state['on']), ([True, False], False))
+
+    async def test_mirror_audio_switched_elsewhere_makes_every_switch_reread(self):
+        """Switched in the PC app (or by a button, or from the other switch), a Frame switch still showing
+        the old value sent the opposite of what it showed: the PC's status read or the change itself
+        tells the panel to reread, and only when what the switches show changed."""
+        state = {'on': False, 'active': False, 'speakers': 'FiiO K5 Pro', 'reason': ''}
+
+        class PC:
+            def paired(self):
+                return True
+
+            def call(self, method, path, body=None):
+                if path == '/audio-mirror':
+                    state.update(on=body['enabled'], active=body['enabled'])
+                return dict(state) if path == '/audio-mirror' else {'audio_mirror': dict(state), 'capture': {}}
+        self.app.pc = PC()
+        del self.app.pc_status  # the real one, asking the PC above
+        pushes = []
+
+        async def publish():
+            pushes.append(self.app.strip_serial)
+        self.app.publish = publish
+        await self.app.pc_status()
+        serial = self.app.strip_serial
+        await self.app.pc_status()
+        self.assertEqual(self.app.strip_serial, serial, 'the same reading again: nothing to reread')
+        state.update(on=True, active=True)   # the PC app's switch
+        await self.app.pc_status()
+        self.assertEqual(self.app.strip_serial, serial + 1)
+        await self.app.rpc('main', {'action': 'strip_action', 'arg': {'name': 'pc_audio_mirror', 'enabled': False}})
+        self.assertEqual(self.app.strip_serial, serial + 2, "the Command Bar's switch: Settings rereads")
+        await self.app.rpc('main', {'action': 'set_pc_audio_mirror', 'arg': {'enabled': True}})
+        self.assertEqual(self.app.strip_serial, serial + 3, "Settings' switch: the Command Bar rereads")
+        self.assertEqual(pushes[-1], serial + 3)
 
     async def test_a_headset_button_makes_the_panel_reread_the_bar(self):
         from framework.input_worker import InputWorker

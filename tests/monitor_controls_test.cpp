@@ -80,7 +80,10 @@ int main(){
   attachments.update(request,"test-session",2,3040);const auto input=attachments.grip.read(1,3050);
   assert(input.grip && input.triggerKnown && input.trigger && input.stickKnown && std::abs(input.uiDistance-1.4)<0.001f);
   auto hit=[](float metres,bool locked=false){return monitor_controls::headerPart(monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0)),64,locked);};
-  assert(hit(-0.13f)==8 && hit(0)==0 && hit(0.63f)==9 && hit(0.5f)==-1 && hit(0.63f,true)==9 && hit(-0.13f,true)==-1);
+  assert(hit(-0.13f)==8 && hit(0)==0 && hit(0.63f)==9 && hit(0.56f)==-1 && hit(0.63f,true)==9 && hit(-0.13f,true)==-1);
+  // Keyboard (FrameWork's keyboard typing on the PC), between the link and FrameWork, locked or not.
+  assert(hit(monitor_controls::keyboardOffset)==13 && hit(monitor_controls::keyboardOffset,true)==13 && monitor_controls::headerPart(13));
+  assert(hit(monitor_controls::lockOffset+0.12f)==6 && hit(0.44f)==-1);
   // Opacity, beside the eye, locked or not.
   assert(hit(-monitor_controls::opacityOffset)==12 && hit(-monitor_controls::opacityOffset,true)==12 && monitor_controls::headerPart(12));
   // Docked: Undock beside the lock, locked or not; never on a monitor in the room.

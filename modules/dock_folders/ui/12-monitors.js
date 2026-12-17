@@ -74,7 +74,7 @@
     if(screensBusy)return;screensBusy=true;
     const reply=await call('screens_action',{action,...extra});screensBusy=false;
     if(!reply.ok){setError(reply.error||'Monitor control failed');return;}
-    screensStatus={...screensStatus,...reply.value};error='';render();
+    screensStatus={...screensStatus,...reply.value};replyTaken('screens');error='';render();
   }
   async function desktopKeyboard(){const r=await call('desktop_keyboard',{on:true});if(!r.ok)setError(r.error);return r.ok;}
   function renderAccessibility() {
@@ -97,7 +97,7 @@
   async function changePcMonitors(change){
     if(pcMonitorsBusy)return;pcMonitorsBusy=true;render();
     const reply=await call('pc_monitors_set',change);pcMonitorsBusy=false;pcMonitorsAt=Date.now();
-    if(reply.ok){pcMonitors=reply.value;error='';render();}
+    if(reply.ok){pcMonitors=reply.value;replyTaken('pcMonitors');error='';render();}
     else setError(reply.error||'The monitor setting could not be changed');
   }
   // Monitors is one switch: the Frame's module and this PC's capture service go on and off together
@@ -202,7 +202,7 @@
     render();
     const reply=await call('pc_desktop_arrange',{displays:positions},20000);
     desktopLayoutBusy=false;desktopLayoutAt=Date.now();
-    if(reply.ok){desktopLayout=reply.value;desktopUndo=undo;error='';render();}
+    if(reply.ok){desktopLayout=reply.value;replyTaken('desktop');desktopUndo=undo;error='';render();}
     else{setError(reply.error||'The displays could not be arranged');desktopLayoutAt=0;refreshDesktopLayout();}
   }
   // Rectangles [x0, y0, x1, y1]: over one another, or sharing part of an edge.

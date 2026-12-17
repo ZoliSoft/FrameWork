@@ -48,11 +48,12 @@ STAND_IN = ('0', '424242')
 MAX_ACTIVE = 64
 BOUNDS_FILE = Path.home() / '.local/share/framework/seated-bounds.json'  # the wearer's boundary opacity
 # The boundary while seated: invisible, but SteamVR's Chaperone System stays as the wearer has it.
-# Switched off (1.2.2 before beta.1), the Frame drew its own walls in its place, opacity or not.
+# Switched off (a 1.3.0 build before beta.1), the Frame drew its own walls in its place, opacity or not.
 HIDDEN = {'alpha': 0, 'perimeter': False, 'room_view': 0}
 BOUNDS_CHECK = 30.0  # seconds between looks for the wearer's own boundary opacity
 TRAVEL_GAP = 10.0  # seconds between Travel Mode switches (see Playspaces.set_travel)
 STEADY = 2.0  # seconds an unsaved room id must hold to count (Playspaces._steady)
+IN_USE_READ = 2.0  # seconds between SteamVR reads for in_use_now (the PC's monitors follow it)
 CALM = 1.5  # seconds tracking settles after a Travel Mode switch before a Recenter (Playspaces._take)
 
 
@@ -262,6 +263,7 @@ class Playspaces:
         self.bounds_checked = 0.0
         self.steady, self.candidate, self.candidate_since = '', '', 0.0  # see _steady
         self.steady_seconds = STEADY
+        self.in_use_read = -IN_USE_READ  # when in_use_now last read SteamVR's room
         self.calm_seconds = CALM
         self.travel_job = None  # a Travel Mode switch waiting for its turn (_switch_later)
 
@@ -313,6 +315,25 @@ class Playspaces:
             self.steady, self.candidate = raw, ''
             return raw
         return self.steady
+
+    async def in_use_now(self):
+        """The id of the playspace in use where the Frame is, '' when none is (or Playspaces is off),
+        or None while the room isn't known yet (asleep since FrameWork started). SteamVR's room is read
+        at most every IN_USE_READ seconds; between reads, and while the headset sleeps, the room last
+        recognised stands."""
+        conf = self.conf()
+        if not conf['enabled'] or not conf['items']:
+            return ''
+        if time.monotonic() - self.in_use_read >= IN_USE_READ and getattr(self.app.overlay, 'playspaces', False):
+            self.in_use_read = time.monotonic()
+            try:
+                await self.live()
+            except (ValueError, OSError, ConnectionError, RuntimeError, TimeoutError):
+                pass
+        if not self.steady:
+            return None
+        item = in_use(conf, self.steady)
+        return item['id'] if item else ''
 
     @staticmethod
     def _room(live):
@@ -539,7 +560,7 @@ class Playspaces:
             return None
         look = {'alpha': saved['alpha'], 'perimeter': saved.get('perimeter', True)}
         if type(saved.get('room_view')) is int and 0 <= saved['room_view'] <= 255:
-            look['room_view'] = saved['room_view']  # kept since 1.2.2-beta.1 (older files lack these)
+            look['room_view'] = saved['room_view']  # kept since 1.3.0-beta.1 (older files lack these)
         if type(saved.get('chaperone_off')) is bool:
             look['chaperone_off'] = saved['chaperone_off']
         return look if type(look['perimeter']) is bool and not is_hidden(look) else None

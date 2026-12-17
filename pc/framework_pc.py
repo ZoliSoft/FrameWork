@@ -55,7 +55,7 @@ if hostos.WINDOWS:  # the keyboard and focus hooks, and SteamVR's own mirror wit
 else:  # AT-SPI
     import text_fields  # noqa: E402
 
-VERSION = '1.2.1'
+VERSION = '1.3.0-beta.1'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()
@@ -107,6 +107,24 @@ def valid_desktop_key(body):
     if not isinstance(key, str) or not (key in DESKTOP_KEYS or (len(key) == 1 and key.isprintable()) or (key == '' and mods)):
         raise ValueError('Invalid desktop key')
     return {'key': key, **({'mods': mods} if mods else {})}
+
+
+PRESS_PHASES = ('down', 'move', 'up', 'hover')
+
+
+def valid_monitor_press(body):
+    """A press, drag, release or hover (the laser between presses) from the Frame's laser on a monitor
+    (while the Frame's keyboard shows, SteamVR gives this PC no laser or trigger): {'screen', 'phase', 'x',
+    'y'}, x and y in OpenVR's unit mouse scale (0 to 1, from the lower left)."""
+    if not isinstance(body, dict) or set(body) != {'screen', 'phase', 'x', 'y'}:
+        raise ValueError('Invalid monitor press')
+    screen, phase = body['screen'], body['phase']
+    if not isinstance(screen, str) or not re.fullmatch(r'[a-z0-9_-]{1,48}', screen) or phase not in PRESS_PHASES:
+        raise ValueError('Invalid monitor press')
+    point = [body['x'], body['y']]
+    if any(type(n) not in (int, float) or not 0 <= n <= 1 for n in point):
+        raise ValueError('Invalid monitor press point')
+    return {'screen': screen, 'phase': phase, 'x': float(point[0]), 'y': float(point[1])}
 
 
 def save_recording_chunk(name, offset, total, data, root=None):
@@ -695,6 +713,10 @@ PC_SETTINGS = {
     # The PC compositor's floor reflections: their mesh rebuild asserts "Vulkan transfer ring buffer
     # overflow" and aborts vrcompositor on Linux (SteamVR-for-Linux #1006). Shown as "Disable".
     'floor_reflections': ('dashboard', 'enableLTCReflections', 'bool', True, None, None),
+    # The PC environment's floor: the play area SteamVR has from the Frame, drawn as a grey rectangle
+    # on the floor while streaming (Playspaces' switch). SteamVR has no switch for it, only its colour
+    # ("Play Area Floor Color"): off makes it see-through. showFloor is Room Setup's, not this.
+    'play_area_floor': ('steamvr', 'playAreaColor', 'colour_shown', True, None, None),
 }
 if hostos.WINDOWS:
     # Mirror Audio: SteamVR plays the headset's sound on the Mirror Device as well (the headset keeps
@@ -704,6 +726,7 @@ if hostos.WINDOWS:
     PC_SETTINGS['audio_mirror_device'] = ('audio', 'playbackMirrorDevice', 'string', '', None, 255)
     PC_SETTINGS['audio_mirror_device_name'] = ('audio', 'playbackMirrorDeviceName', 'string', '', None, 255)
 AUDIO_MIRROR_EVERY = 3.0  # seconds between checks that the mirror matches the choice (Windows: its device list)
+AUDIO_MIRROR_ON_EVERY = 1.0  # while Mirror Audio is on (Linux): an app that starts playing is mirrored within this
 VR_CACHE = 15.0
 VR_PENDING = 30.0  # a value just written wins over the settings file until vrserver has saved it
 TRACKED_CACHE = 5.0
@@ -1097,9 +1120,17 @@ class Service:
     def _screens_keyboard(self, body):
         return screensctl.request({'action': 'keyboard', **valid_desktop_key(body)})
 
+    @route('POST /screens/press')
+    def _screens_press(self, body):
+        return screensctl.request({'action': 'frame_press', **valid_monitor_press(body)})
+
     @route('POST /screens/theme')
     def _screens_theme(self, body):
         return screensctl.set_theme(body)
+
+    @route('POST /screens/playspace')
+    def _screens_playspace(self, body):
+        return screensctl.set_playspace(body)
 
     @route('GET /screens/transport')
     def _screens_transport(self, _body):
@@ -1144,7 +1175,9 @@ class Service:
                     'reason': 'Monitor geometry is unavailable; the updated helper starts on the next SteamVR session'}
         snapshot = screen_docking.validate_snapshot(report['docking'])
         return {'available': bool(snapshot['targets']), 'snapshot': snapshot, 'frame_attachment_ready': False,
-                'framework_request': report.get('framework_request'), 'screen_ids': report.get('screen_ids'),
+                'framework_request': report.get('framework_request'), 'keyboard_request': report.get('keyboard_request'),
+                'pointer_request': report.get('pointer_request'),
+                'screen_ids': report.get('screen_ids'),
                 'input_clock_ms': report.get('controller_input', {}).get('clock_ms'),
                 'tracking': report.get('tracking'), 'features': report.get('features', {}),
                 'streaming': report.get('streaming', True),
@@ -1190,7 +1223,8 @@ class Service:
             if not hostos.WINDOWS:  # Steam's PipeWire capture and the screen-share portal
                 self.check_share_grants()
                 self.follower.poll()
-            if time.monotonic() - self.audio_mirror_at >= AUDIO_MIRROR_EVERY:
+            every = AUDIO_MIRROR_ON_EVERY if not hostos.WINDOWS and getattr(self.audio_mirror, 'on', False) else AUDIO_MIRROR_EVERY
+            if time.monotonic() - self.audio_mirror_at >= every:
                 self.audio_mirror_at = time.monotonic()
                 self.audio_mirror.sync()
             if time.monotonic() - self.monitor_startup_at >= 5:

@@ -218,6 +218,12 @@ test('PC app: streaming and eye tracking settings are set at any time', async ()
   byLabel('Choose the Mirror Device').fire('click'); await flush();
   find(panel, el => el.tag === 'button' && el.textContent === 'S/PDIF').fire('click'); await flush();
   assert.deepEqual(calls.at(-1), ['set_pc_audio_mirror', {device:'alsa_output.spdif'}]);
+  // Switched elsewhere (the PC app, a button, the Command Bar's switch): the service says so (the
+  // strip serial) and this switch rereads; left on the old value, pressing it did the opposite.
+  assert.equal(byLabel('Mirror Audio').checked, false);
+  tweaks.status.audio_mirror = {...tweaks.status.audio_mirror, on:true, active:true};
+  window.FrameWorkUI.receiveState({...state, strip_serial:1}); await flush(); await flush();
+  assert.equal(byLabel('Mirror Audio').checked, true);
   // The Frame away: still set here.
   tweaks.frame_away = true; window.FrameWorkUI.connection(false); await show();
   for (const label of SWITCHES) assert.equal(byLabel(label).disabled, false, label + ' while the Frame is away');

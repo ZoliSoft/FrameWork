@@ -694,7 +694,7 @@
     visor_diagnostics:['Visor Diagnostics','Shows or hides the Visor’s Diagnostics card.'],
     visor_toggle:['Visor On/Off','Turns the Visor on or off.'],
     visor_quick_check:['Eye Tracking Check','Starts the eye tracking Quick Check.']};
-  // Still working on a Bracer that has it, no longer offered: the keyboard's own Type on key does it.
+  // Still working on a Bracer that has it, no longer offered: the keyboard's own VKB button does it.
   const BRACER_UNLISTED=new Set(['pc_keyboard']);
   const BRACER_RUN_KEY=/^run:(command:)?[a-z0-9_-]{1,32}$/;
   function bracerRunId(key){return typeof key==='string'&&key.startsWith('run:')?key.slice(4):'';}

@@ -480,13 +480,19 @@ test('headset Bracer opens fit and editing controls without a nested live previe
   assert.ok(!byLabel('Across')&&!find(panel,e=>e.textContent==='In the Room'),'no Bracer keyboard places');
   assert.ok(!find(panel,e=>e.tag==='button'&&e.textContent==='Move Keyboard'),'no Move');
   assert.equal(Number(byLabel('Keyboard size').value),100);
-  byLabel('Keep Keyboard Open').checked=true;byLabel('Keep Keyboard Open').fire('change');
-  assert.equal(JSON.stringify(calls.at(-1)),'{"keyboardKeep":true,"bracer":"primary"}');
+  // FrameWork's keyboard panel stays open until its own Hide key: no Keep Keyboard Open.
+  assert.ok(!byLabel('Keep Keyboard Open'),'no Keep Open');
   const sizeCalls=[];const frameworkCall=window.frameworkCall;
   window.frameworkCall=raw=>{const r=JSON.parse(raw);if(r.action==='set_keyboard_theme')sizeCalls.push(r.arg);return frameworkCall(raw);};
   byLabel('Keyboard size').value='150';byLabel('Keyboard size').fire('change');await flush();
   window.frameworkCall=frameworkCall;
   assert.deepEqual(sizeCalls.at(-1),{changes:{size:150}});
+  // Swipe Typing: its own switch, off until chosen.
+  assert.equal(byLabel('Swipe Typing').checked,false);
+  window.frameworkCall=raw=>{const r=JSON.parse(raw);if(r.action==='set_keyboard_theme')sizeCalls.push(r.arg);return frameworkCall(raw);};
+  byLabel('Swipe Typing').checked=true;byLabel('Swipe Typing').fire('change');await flush();
+  window.frameworkCall=frameworkCall;
+  assert.deepEqual(sizeCalls.at(-1),{changes:{swipe:true}});
   window.FrameWorkUI.openPage('manage');await flush();await flush();
   openTab(panel,'manage:bracers');await flush();
   openTab(panel,'bracer-primary:behavior');await flush();

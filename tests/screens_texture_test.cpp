@@ -39,14 +39,15 @@ int main(){
   std::mutex vrMutex;std::atomic<bool> quit{false},wanted{true};
   const unsigned char pixels[16]={1,2,3,255};
   {
-    ScreensUploader uploader;uploader.vrLock=&vrMutex;uploader.quit=&quit;uploader.wanted=&wanted;
+    ScreensUploader uploader;uploader.vrLock=&vrMutex;bool deferred=false;
+    auto upload=[&](vr::VROverlayHandle_t handle){return uploader.upload(overlay,handle,pixels,2,2,&quit,&wanted,deferred);};
     assert(uploader.init(2,2));
-    assert(uploader.upload(overlay,1,pixels,2,2));
+    assert(upload(1));
     assert(submissions==1 && !std::memcmp(mappedPixels.data(),pixels,sizeof(pixels)));
     assert(lastTexture->eType==vr::TextureType_Vulkan); // Descriptor outlives the call.
     const auto *first=lastTexture;
     for(int surface=2;surface<=8;++surface){
-      assert(uploader.init(2,2));assert(uploader.upload(overlay,surface,pixels,2,2));
+      assert(uploader.init(2,2));assert(upload(surface));
       assert(lastTexture!=first);
       assert(static_cast<vr::VRVulkanTextureData_t *>(lastTexture->handle)->m_pDevice==
              static_cast<vr::VRVulkanTextureData_t *>(first->handle)->m_pDevice);
@@ -58,7 +59,7 @@ int main(){
       {std::lock_guard<std::mutex> lock(copyMutex);holdCopy=true;copyWaiting=false;finishCopy=false;}
       bool accepted=true;
       const int before=submissions;
-      std::thread worker([&]{accepted=uploader.upload(overlay,1,pixels,2,2);});
+      std::thread worker([&]{accepted=upload(1);});
       {
         std::unique_lock<std::mutex> lock(copyMutex);
         assert(copyChanged.wait_for(lock,std::chrono::seconds(2),[]{return copyWaiting;}));
@@ -66,14 +67,21 @@ int main(){
       {std::lock_guard<std::mutex> lock(vrMutex);if(stopping)quit=true;else wanted=false;}
       {std::lock_guard<std::mutex> lock(copyMutex);finishCopy=true;copyChanged.notify_all();}
       worker.join();
-      assert(!accepted && submissions==before && devicesDestroyed==0 && uploader.ready && uploader.deferred);
+      assert(!accepted && submissions==before && devicesDestroyed==0 && uploader.ready && deferred);
       if(!stopping) {
         {std::lock_guard<std::mutex> lock(vrMutex);wanted=true;}
-        assert(uploader.upload(overlay,1,pixels,2,2));
-        assert(submissions==before+1 && !uploader.deferred);
+        assert(upload(1));
+        assert(submissions==before+1 && !deferred);
       }
+    }
+    // The monitor controls upload from the event loop, which already holds vrLock: no deadlock.
+    {
+      std::lock_guard<std::mutex> held(vrMutex);
+      const int before=submissions;
+      assert(uploader.upload(overlay,9,pixels,2,2,nullptr,nullptr,deferred,true));
+      assert(submissions==before+1 && !deferred);
     }
   }
   assert(devicesDestroyed==1);
-  std::puts("Vulkan submission, persistent descriptors, hide/resume and Quit during a GPU copy passed");
+  std::puts("Vulkan submission, persistent descriptors, hide/resume and Quit during a GPU copy, uploads under a held vrLock passed");
 }

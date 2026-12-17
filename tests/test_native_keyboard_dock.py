@@ -114,6 +114,7 @@ int main() {
   assert(writes.size()==3 && writes[0]>1 && writes[1]>writes[0] && writes[2]<1);
   assert(saves==1 && !dock.busy() && mask.m_flWidth<100);
   assert(widths==1 && scales==1 && textures==1);
+
 }
 '''
 

@@ -1,19 +1,27 @@
 // FrameWork Keyboard: FrameWork's own keyboard in place of Steam's headset keyboard.
 // Evaluated by frameworkd (framework/framework_keyboard.py) as `(source)(config)` in Steam's keyboard
-// page (valve.steam.gamepadui.keyboard). config is {hash, layout_id, layout:{rows, fn}, labels,
-// shifted, mode:'text'|'desktop', target?:{to:'pc'|'frame', switchable}, look:{style, roundness, key_opacity,
-// background_opacity, colors}},
+// page (valve.steam.gamepadui.keyboard), or with config.host in FrameWork's own keyboard panel
+// (native/keyboard.html). config is {hash, layout_id, layout:{rows, fn}, labels, shifted,
+// mode:'text'|'desktop'|'field', host?, target?:{to:'pc'|'frame', switchable}, pc_keyboard?:'pc'|'frame'|null,
+// swipe?:{digest, words?}, look:{style,
+// roundness, key_opacity, background_opacity, colors}} (Swipe Typing's words only when the page asks: need_words),
 // or null to give Steam its own keyboard back.
 //
-// It types through Steam's keyboard manager, the object every Steam keyboard key calls
+// On Steam's page it types through Steam's keyboard manager, the object every Steam keyboard key calls
 // (HandleVirtualKeyDown), so text goes wherever Steam's keyboard would have sent it. The manager is
 // found by what it does, never by Steam's scrambled names. Until it is found, or as soon as it is
 // lost, this keyboard removes itself and Steam's keyboard is back: nothing of Steam's is changed
 // apart from hiding its keys while FrameWork's are shown. Returns {active, error?}.
+//
+// In the panel (host) every key goes to the page's window.frameworkKeyboardHost: {type:'key', text}
+// (desktop: terminal sequences; field: characters, \b and \n), {type:'close'} (Hide), or
+// {type:'switch', which:'pc_keyboard'|'swipe', on}. Below the keys it draws the panel's move handle
+// and resize grip, and it reports its size (`host`, key units) for the panel to fit.
 (config => {
   const KEY = '__frameworkKeyboard';
   const ROOT_ID = 'framework-keyboard', STYLE_ID = 'framework-keyboard-style';
   const state = window[KEY] ||= {hash:null, active:false, manager:null};
+  const host = config?.host === true && typeof window.frameworkKeyboardHost === 'function';
 
   function teardown() {
     clearTimeout(state.repeatDelay); clearInterval(state.repeatTimer);
@@ -30,6 +38,14 @@
     teardown();
     return {active:false, restored:had};
   }
+  // Swipe Typing's words come once per page: asked for while this page doesn't have them. Its picks
+  // (words chosen from the strip) come with every check, and go back with what this page picked.
+  if (config.swipe && state.swipeIndex?.digest !== config.swipe.digest && typeof config.swipe.words !== 'string')
+    return {active:!!state.active, need_words:true};
+  const picks = state.picks ||= {};
+  for (const [word, count] of Object.entries(config.swipe?.picks || {}))
+    if (Number.isInteger(count) && count > (picks[word] || 0)) picks[word] = count;
+  const report = config.swipe ? {picks} : {};
 
   // Steam's keyboard manager, from the React tree of Steam's own keys.
   const isManager = object => {
@@ -78,16 +94,20 @@
     teardown();
     return {active:false, error:'config'};
   }
-  if (!findManager()) {
+  if (config.host && !host) {
+    teardown();
+    return {active:false, error:'no keyboard panel'};
+  }
+  if (!host && !findManager()) {
     teardown();
     return {active:false, error:'Steam keyboard not found'};
   }
   if (state.hash === config.hash && document.getElementById(ROOT_ID) && document.getElementById(STYLE_ID))
-    return {active:true, unchanged:true, corner:state.corner};
+    return {active:true, unchanged:true, corner:state.corner, ...(host ? {host:state.hostSize} : {}), ...report};
   teardown();
   state.listeners = [];
 
-  const desktop = config.mode === 'desktop';
+  const desktop = config.mode === 'desktop', field = config.mode === 'field';
   const labels = config.labels || {}, shifted = config.shifted || {}, fnMap = config.layout.fn || {};
   const MODIFIERS = {ShiftL:'shift', ShiftR:'shift', CtrlL:'ctrl', CtrlR:'ctrl', AltL:'alt', AltR:'alt', SuperL:'super'};
   const BITS = {shift:1, alt:2, ctrl:4, super:8};
@@ -120,7 +140,111 @@
   // (modules/dock_folders/ui/21-host.js), which asks for Type on PC.
   const HAND_TO_PC = 'FrameWork:type_on_pc', KEYBOARD_CHANNEL = 'framework-keyboard';
   const typingOnPc = config.target?.to === 'pc';
-  const NO_REPEAT = new Set([TARGET, 'Enter', 'KP_Enter', 'Escape', 'Hide', 'Tab', 'CapsLock', 'NumLock', 'ScrollLock', 'Pause',
+  // Its other buttons (framework/framework_keyboard.py BUTTONS) also tell the Panel's page, which
+  // switches them as its own switches do: PCKB, where the PC's keyboard types (Keyboard to Frame;
+  // config.pc_keyboard null: not streaming), and Swipe Typing.
+  const PC_KEYS = 'PcKeys', SWIPE = 'Swipe';
+  const PC_KEYS_SWITCH = 'FrameWork:pc_keyboard', SWIPE_SWITCH = 'FrameWork:swipe';
+  const pcKeysHere = config.pc_keyboard === 'frame', swipeOn = !!config.swipe;
+  // Each button: its name over where it goes now (or whether it is on).
+  const BUTTON_TEXT = {[TARGET]:['VKB >', () => labels[TARGET]], [PC_KEYS]:['PCKB >', () => pcKeysHere ? 'Frame' : 'PC'],
+    [SWIPE]:['Swipe', () => swipeOn ? 'ON' : 'OFF']};
+  // Swipe Typing (config.swipe: the words, from tools/build_swipe_words.py, most common first): a
+  // slide across the letters types the word whose own path, key centre to key centre, it follows most
+  // closely (where it goes, its shape, and how near it passes each letter in turn); a more common word
+  // wins a close call. The strip above the keys offers the next best; Backspace straight after takes the
+  // whole word back; a word swiped after a word gets its space. The words come in bands, most common
+  // first (a word's tier is its band).
+  // The words this page has (sent once: a rebuild after that brings only their digest).
+  const swipeWords = !config.swipe ? null : state.swipeIndex?.digest === config.swipe.digest ? state.swipeIndex :
+    typeof config.swipe.words === 'string' ? swipeIndex(config.swipe) : null;
+  function swipeIndex({digest, words}) {
+    if (state.swipeIndex?.digest === digest) return state.swipeIndex;
+    const byEnds = new Map();   // first and last letter -> [{word, letters, tier}]
+    words.split('\n\n').forEach((block, tier) => {
+      for (const word of block.split('\n')) {
+        const letters = word.toLowerCase().replaceAll("'", '');
+        if (!/^[a-z]{2,}$/.test(letters)) continue;
+        const ends = letters[0] + letters.at(-1);
+        if (!byEnds.has(ends)) byEnds.set(ends, []);
+        byEnds.get(ends).push({word, letters, tier});
+      }
+    });
+    return state.swipeIndex = {digest, byEnds};
+  }
+  // The path's fit (key units): where it goes, its shape, how near it passes each letter in turn and
+  // where it starts and ends; past GIVE_UP, no word. A word's band (how common) adds BAND_WEIGHT each.
+  const SAMPLES = 48, TAP_REACH = 0.7, SHAPE_WEIGHT = 0.25, ALIGN_WEIGHT = 1.0, ENDS_WEIGHT = 1.0, BAND_WEIGHT = 0.03, GIVE_UP = 2.2;
+  // A word picked from the strip before wins close calls: PICK_WEIGHT a pick, up to three.
+  const PICK_WEIGHT = 0.1, MAX_PICKS = 500;
+  const between = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const lengthOf = points => points.reduce((sum, point, i) => i ? sum + between(points[i - 1], point) : 0, 0);
+  // `points` as `count` points evenly spaced along it.
+  function resample(points, count = SAMPLES) {
+    const along = [0];
+    for (let i = 1; i < points.length; i++) along.push(along[i - 1] + between(points[i - 1], points[i]));
+    const total = along.at(-1), out = [];
+    if (!total) return Array.from({length:count}, () => points[0]);
+    for (let k = 0, j = 1; k < count; k++) {
+      const at = total * k / (count - 1);
+      while (j < points.length - 1 && along[j] < at) j++;
+      const span = along[j] - along[j - 1], t = span ? Math.min(1, Math.max(0, (at - along[j - 1]) / span)) : 0;
+      out.push([points[j - 1][0] + (points[j][0] - points[j - 1][0]) * t, points[j - 1][1] + (points[j][1] - points[j - 1][1]) * t]);
+    }
+    return out;
+  }
+  // The shape alone: centred, and scaled to its larger side (at least a key).
+  function shapeOf(points) {
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const cx = xs.reduce((a, b) => a + b) / xs.length, cy = ys.reduce((a, b) => a + b) / ys.length;
+    const size = Math.max(1, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    return points.map(([x, y]) => [(x - cx) / size, (y - cy) / size]);
+  }
+  // How near the path passes each letter, in order: the mean distance of the best in-order match.
+  function alignment(letters, samples) {
+    let previous = new Float64Array(samples.length);
+    for (const letter of letters) {
+      const next = new Float64Array(samples.length);
+      let best = Infinity;
+      for (let k = 0; k < samples.length; k++) {
+        best = Math.min(best, previous[k]);
+        next[k] = best + between(letter, samples[k]);
+      }
+      previous = next;
+    }
+    return Math.min(...previous) / letters.length;
+  }
+  // The words a path (in key units) traced, best first; none when nothing comes close.
+  function decodeSwipe(path, centers, ideals) {
+    const user = resample(path), userShape = shapeOf(user), userLength = lengthOf(path);
+    const near = (point, radius) => Object.entries(centers).map(([letter, c]) => [letter, between(point, c)])
+      .sort((a, b) => a[1] - b[1]).filter(([, d], i) => i === 0 || d < radius).slice(0, 3).map(([letter]) => letter);
+    const scored = [];
+    for (const first of near(path[0], 0.8)) for (const last of near(path.at(-1), 1.0)) {
+      for (const entry of swipeWords.byEnds.get(first + last) || []) {
+        let ideal = ideals.get(entry.letters);
+        if (!ideal) {
+          const points = [...entry.letters].filter((c, i, all) => c !== all[i - 1]).map(c => centers[c]);
+          const samples = points.every(Boolean) && points.length > 1 ? resample(points) : null;
+          ideals.set(entry.letters, ideal = samples && {points, samples, shape:shapeOf(samples), length:lengthOf(points)});
+        }
+        if (!ideal || ideal.length > userLength * 1.6 + 1.5 || ideal.length < userLength * 0.5 - 1.5) continue;
+        let place = 0, shape = 0;
+        for (let i = 0; i < SAMPLES; i++) {
+          place += between(user[i], ideal.samples[i]);
+          shape += between(userShape[i], ideal.shape[i]);
+        }
+        place /= SAMPLES; shape /= SAMPLES;
+        if (place > GIVE_UP) continue;
+        const ends = between(path[0], ideal.points[0]) + between(path.at(-1), ideal.points.at(-1));
+        const fit = place + SHAPE_WEIGHT * shape + ALIGN_WEIGHT * alignment(ideal.points, user) + ENDS_WEIGHT * ends;
+        if (fit < GIVE_UP)
+          scored.push([fit + BAND_WEIGHT * entry.tier - PICK_WEIGHT * Math.min(3, picks[entry.word] || 0), entry.word]);
+      }
+    }
+    return scored.sort((a, b) => a[0] - b[0]).map(([, word]) => word);
+  }
+  const NO_REPEAT = new Set([TARGET, PC_KEYS, SWIPE, 'Enter', 'KP_Enter', 'Escape', 'Hide', 'Tab', 'CapsLock', 'NumLock', 'ScrollLock', 'Pause',
     'PrintScreen', 'Menu', 'Fn', 'Insert', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12']);
 
   // Latches: Shift is one key (tap) or locked (tap twice); Ctrl, Alt, Super and Fn last one key.
@@ -141,6 +265,16 @@
     if (key === TARGET) {
       if (!desktop) return config.target?.switchable ? HAND_TO_PC : null;
       return typingOnPc || config.target?.switchable ? SWITCH_TARGET : null;
+    }
+    if (key === PC_KEYS) return config.pc_keyboard ? PC_KEYS_SWITCH : null;
+    if (key === SWIPE) return SWIPE_SWITCH;
+    // A FrameWork field's keyboard (its own panel): characters, Backspace and Enter (done).
+    if (field) {
+      if (key === 'NumLock' || !latch.num && NAV[key] || mods & ~BITS.shift) return null;
+      if (isChar(key) || KEYPAD[key]) return KEYPAD[key] || charFor(key);
+      if (key === 'Space') return ' ';
+      if (key === 'Enter' || key === 'KP_Enter') return '\n';
+      return !mods && key === 'Backspace' ? '\b' : null;
     }
     if (!desktop) {
       if (key === 'NumLock') return null;   // a switch here (press)
@@ -252,6 +386,10 @@
   }
 
   function type(text) {
+    if (host) {
+      try { window.frameworkKeyboardHost(text === 'VKClose' ? {type:'close'} : {type:'key', text}); } catch (_) { return false; }
+      return true;
+    }
     if (text.startsWith(EDIT)) {
       const [key, mods] = text.slice(EDIT.length).split(':');
       try { editField(key, Number(mods) || 0); } catch (_) {}
@@ -297,7 +435,13 @@
     `${R} .k.off{opacity:.3}` +
     `${R} .k:is(:hover,.aimed):not(.off){background:${hover};color:${light(hover) ? '#000' : '#fff'};box-shadow:${lit(hover)};` +
       `text-shadow:${glow ? `0 0 4px ${rgba(hover, .6)}` : 'none'}}` +
-    `${R} .k.down:not(.off){background:${pressed};color:${light(pressed) ? '#000' : '#fff'};box-shadow:${lit(pressed)}}`;
+    `${R} .k.down:not(.off){background:${pressed};color:${light(pressed) ? '#000' : '#fff'};box-shadow:${lit(pressed)}}` +
+    `${R} .k.chip.empty{visibility:hidden}` +
+    `${R} svg.trail{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible}` +
+    `${R} svg.trail polyline{fill:none;stroke:${hi};stroke-opacity:.7;stroke-linecap:round;stroke-linejoin:round}` +
+    `${R} .handle{position:absolute;pointer-events:auto;background:${rgba(colors.special, Math.max(alpha, .9))};box-shadow:${rest}}` +
+    `${R} .grip{position:absolute;box-sizing:border-box;pointer-events:auto;border-style:solid;border-color:${rgba(hi, .85)}}` +
+    `${R} .handle:hover{background:${hover}}${R} .grip:hover{border-color:${hover}}`;
   const root = document.createElement('div');
   root.id = ROOT_ID;
   root.setAttribute('role', 'group');
@@ -307,28 +451,75 @@
   panel.className = 'panel';
   root.appendChild(panel);
 
-  // Rows of [id, width, height] and {gap}; "gap_after" adds space below a row.
-  let y = 0, widest = 0;
+  // Rows of [id, width, height] and {gap}; "gap_after" adds space below a row. Swipe Typing's strip
+  // of words sits above them: its room is kept with Swipe off too, so switching it leaves the keys
+  // as large and where they were (only the panel behind them grows up into the strip). "side": keys
+  // in a column at the rows' right, sharing their height in "side_slots" slots (Hide and the
+  // keyboard's buttons on most layouts).
+  const STRIP = 0.8, SIDE_GAP = 0.25, SIDE_WIDTH = 1.5;
+  function addKey(id, x, keyY, w, h) {
+    const element = document.createElement('div');
+    element.className = 'k' + (isChar(id) || KEYPAD[id] || id === 'Space' ? '' : ' s');
+    element.dataset.key = String(id);
+    keys.push([element, String(id), x, keyY, w, h]);
+    root.appendChild(element);
+  }
+  let y = STRIP, widest = 0;
   for (const row of config.layout.rows) {
     const items = Array.isArray(row) ? row : row.keys || [];
     let x = 0;
     for (const item of items) {
       if (item && typeof item === 'object' && !Array.isArray(item)) { x += Number(item.gap) || 0; continue; }
       const [id, w = 1, h = 1] = Array.isArray(item) ? item : [item];
-      const element = document.createElement('div');
-      element.className = 'k' + (isChar(id) || KEYPAD[id] || id === 'Space' ? '' : ' s');
-      element.dataset.key = String(id);
-      keys.push([element, String(id), x, y, w, h]);
-      root.appendChild(element);
+      addKey(id, x, y, w, h);
       x += w;
     }
     widest = Math.max(widest, x);
     y += 1 + (Array.isArray(row) ? 0 : Number(row.gap_after) || 0);
   }
+  const side = Array.isArray(config.layout.side) ? config.layout.side : [];
+  if (side.length) {
+    const x = widest + SIDE_GAP, h = (y - STRIP) / Math.max(side.length, config.layout.side_slots | 0);
+    side.forEach((id, i) => addKey(id, x, STRIP + i * h, SIDE_WIDTH, h));
+    widest = x + SIDE_WIDTH;
+  }
   const tall = y;
+  const centers = {}, ideals = new Map();   // the letters' centres (key units); each word's own path
+  for (const [, id, x, keyY, w, h] of keys) if (/^[a-z]$/.test(id)) centers[id] = [x + w / 2, keyY + h / 2];
+  const chips = [];
+  let trail = null, geometry = {left:0, top:0, unit:1};
+  if (swipeWords) {
+    for (let i = 0; i < 4; i++) {
+      const chip = document.createElement('div');
+      chip.className = 'k s chip empty';
+      chips.push(chip);
+      root.appendChild(chip);
+    }
+    if (typeof document.createElementNS === 'function') {
+      const SVG = 'http://www.w3.org/2000/svg';
+      trail = document.createElementNS(SVG, 'svg');
+      trail.setAttribute('class', 'trail');
+      trail.appendChild(document.createElementNS(SVG, 'polyline'));
+      root.appendChild(trail);
+    }
+  }
+  // The panel's move handle and resize grip (host): drawn here, held by the panel itself.
+  let handle = null, grip = null;
+  if (host) {
+    handle = Object.assign(document.createElement('div'), {className:'handle'});
+    grip = Object.assign(document.createElement('div'), {className:'grip'});
+    root.appendChild(handle); root.appendChild(grip);
+  }
   // Where Steam's own keys are (hidden, still laid out): SteamVR's grab handle sits on the strip below
   // them, so FrameWork's keys stay out of it. Without them, the strip Steam leaves (15%).
+  // In the panel: its whole page, less a margin (HOST_PAD) and the strip below the keys for the
+  // move handle and the resize grip (HOST_BELOW), in key units.
+  const HOST_PAD = 0.15, HOST_BELOW = 0.65;
   function area() {
+    if (host) {
+      const unit = Math.min(innerWidth / (widest + 2 * HOST_PAD), innerHeight / (tall + HOST_BELOW + 2 * HOST_PAD));
+      return {l:HOST_PAD * unit, t:HOST_PAD * unit, r:innerWidth - HOST_PAD * unit, b:(HOST_PAD + tall) * unit};
+    }
     let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
     for (const element of document.querySelectorAll('[class*="KeyTheme_"]')) {
       if (element.closest('#' + ROOT_ID)) continue;
@@ -346,8 +537,9 @@
     const left = box.l + (width - widest * unit) / 2, top = box.t + (height - tall * unit) / 2;
     root.style.fontSize = Math.round(unit * 0.34) + 'px';
     const pad = Math.max(3, unit * 0.12);
-    Object.assign(panel.style, {left:left - pad + 'px', top:top - pad + 'px', width:widest * unit + 2 * pad + 'px',
-      height:tall * unit + 2 * pad + 'px'});
+    const strip = swipeWords ? 0 : STRIP * unit;   // without Swipe, the panel starts at the keys
+    Object.assign(panel.style, {left:left - pad + 'px', top:top + strip - pad + 'px', width:widest * unit + 2 * pad + 'px',
+      height:tall * unit - strip + 2 * pad + 'px'});
     // OpenVR's page coordinates start at the lower left. Keep the target on the visible panel
     // even when a compact layout leaves empty space on either side of the viewport.
     state.corner = [Math.min(1, (left + widest * unit + pad) / innerWidth),
@@ -356,9 +548,22 @@
       Object.assign(element.style, {left:left + (x + gap / 2) * unit + 'px', top:top + (y + gap / 2) * unit + 'px',
         width:(w - gap) * unit + 'px', height:(h - gap) * unit + 'px'});
     }
+    geometry = {left, top, unit};
+    const chipWidth = widest / (chips.length || 1);
+    chips.forEach((chip, i) => Object.assign(chip.style, {left:left + (i * chipWidth + gap / 2) * unit + 'px',
+      top:top + gap / 2 * unit + 'px', width:(chipWidth - gap) * unit + 'px', height:(STRIP - gap) * unit + 'px'}));
+    trail?.firstChild.setAttribute('stroke-width', (unit * 0.14).toFixed(1));
+    if (handle) {
+      const below = top + tall * unit + pad + (HOST_BELOW * unit - pad) / 2, thick = Math.max(4, unit * 0.16);
+      Object.assign(handle.style, {left:left + (widest / 2 - 1.75) * unit + 'px', top:below - thick / 2 + 'px',
+        width:3.5 * unit + 'px', height:thick + 'px', borderRadius:thick + 'px'});
+      const size = unit * 0.5;
+      Object.assign(grip.style, {left:left + widest * unit + pad - size + 'px', top:below - size / 2 + 'px',
+        width:size + 'px', height:size + 'px', borderWidth:'0 ' + thick * 0.6 + 'px ' + thick * 0.6 + 'px 0'});
+    }
   }
   function enterLabel() {
-    try { return !desktop && findManager()?.GetEnterKeyLabel?.() || labels.Enter || 'Enter'; } catch (_) { return 'Enter'; }
+    try { return !desktop && !host && findManager()?.GetEnterKeyLabel?.() || labels.Enter || 'Enter'; } catch (_) { return 'Enter'; }
   }
   function paint() {
     for (const [element, id] of keys) {
@@ -369,20 +574,20 @@
         text = charFor(shown);
         if (!latch.shift && shifted[shown]) small = shifted[shown];
       } else if (KEYPAD[shown]) text = KEYPAD[shown];
-      else if (shown === TARGET) small = 'Type on';
+      else if (BUTTON_TEXT[shown]) { small = BUTTON_TEXT[shown][0]; text = BUTTON_TEXT[shown][1](); }
       element.replaceChildren(...(small ? [Object.assign(document.createElement('small'), {textContent:small})] : []),
         document.createTextNode(text));
       if (text.length > 4) element.style.fontSize = '.78em'; else element.style.fontSize = '';
       const lockedNow = modifier === 'shift' ? latch.shift === 2 : id === 'CapsLock' && latch.caps;
       const numLock = !desktop && shown === 'NumLock';
       const on = modifier ? !!latch[modifier] : id === 'Fn' ? !!latch.fn : numLock ? latch.num :
-        id === TARGET ? typingOnPc : id === 'CapsLock' && latch.caps;
+        id === TARGET ? typingOnPc : id === PC_KEYS ? pcKeysHere : id === SWIPE ? swipeOn : id === 'CapsLock' && latch.caps;
       const works = !!modifier || id === 'Fn' || id === 'CapsLock' || numLock || meaning(id) !== null;
       element.classList.toggle('on', on);
       element.classList.toggle('locked', lockedNow);
       element.classList.toggle('fn', !!latch.fn && !!fnMap[id]);
       element.classList.toggle('off', !works);
-      element.setAttribute('aria-label', shown === TARGET ? 'Typing on ' + text + ': switch' : labels[shown] ?? text);
+      element.setAttribute('aria-label', BUTTON_TEXT[shown] ? `${small} ${text}: switch` : labels[shown] ?? text);
     }
   }
   const clearOneShots = () => {
@@ -404,19 +609,133 @@
     if (id === 'Fn') { latch.fn = latch.fn ? 0 : 1; paint(); return; }
     if (id === 'CapsLock') { latch.caps = !latch.caps; paint(); return; }
     if (!desktop && target(id) === 'NumLock') { latch.num = !latch.num; paint(); return; }
+    if (swiped && target(id) === 'Backspace' && !bits()) { unswipe(); return; }
     const text = meaning(id);
     if (text === null) return;
-    if (text === HAND_TO_PC) {
+    const panelMessage = {[HAND_TO_PC]:{type:'type_on_pc'}, [PC_KEYS_SWITCH]:{type:'pc_keyboard', on:!pcKeysHere},
+      [SWIPE_SWITCH]:{type:'swipe', on:!swipeOn}}[text];
+    if (panelMessage && host) {
+      if (panelMessage.type === 'type_on_pc') return;
+      try { window.frameworkKeyboardHost({type:'switch', which:panelMessage.type, on:panelMessage.on}); } catch (_) {}
+      return;
+    }
+    if (panelMessage) {
       try {
         const channel = new BroadcastChannel(KEYBOARD_CHANNEL);
-        channel.postMessage({type:'type_on_pc'});
+        channel.postMessage(panelMessage);
         channel.close();
       } catch (_) {}
       return;
     }
-    if (type(text) === false) return;
+    // A letter or digit after a swiped word starts the next word; punctuation sticks to it.
+    const spaced = !!swiped && /^[\p{L}\p{N}]$/u.test(text);
+    if (spaced && type(' ') === false) return null;
+    if (type(text) === false) return null;
+    lastTyped = [...text].length === 1 ? text : null;
+    if (swiped) { swiped = null; paintChips(); }
     clearOneShots();
     paint();
+    return (spaced ? ' ' : '') + text;   // what it typed (a swipe that follows takes it back)
+  }
+
+  // ---- Swipe Typing ----
+  const BACK = desktop || field ? '\b' : 'Backspace';
+  const WORDLIKE = /[\p{L}\p{N}.,!?;:)\]"']/u;
+  let gesture = null, swiped = null, lastTyped = null;   // swiped: {space, word, options, words: shown -> listed}
+  const cursors = new Map();   // Steam's cursors: where each last was (page px)
+  // Steam's laser holds its pointerdown for as long as the trigger is held, but sends no pointermove
+  // while it does: the slide comes through Steam's cursor callback (the cursor that pressed).
+  const casingNow = () => latch.shift === 2 || latch.caps && !latch.shift ? 'upper' : latch.shift && !latch.caps ? 'first' : '';
+  const typeText = text => [...text].every(char => type(char) !== false);
+  function paintChips() {
+    chips.forEach((chip, i) => {
+      const word = swiped?.options[i] || '';
+      chip.textContent = word;
+      chip.dataset.word = word;
+      chip.classList.toggle('empty', !word);
+      chip.classList.toggle('on', !!word && word === swiped.word);
+      chip.setAttribute('aria-label', word ? 'Use ' + word : '');
+    });
+  }
+  function learn(word) {
+    if (!word) return;
+    picks[word] = Math.min(99, (picks[word] || 0) + 1);
+    const kept = Object.entries(picks);
+    if (kept.length > MAX_PICKS) delete picks[kept.sort((a, b) => a[1] - b[1])[0][0]];
+  }
+  function unswipe() {
+    for (let i = [...swiped.space + swiped.word].length; i > 0; i--) if (type(BACK) === false) return;
+    swiped = null; lastTyped = null;
+    paintChips();
+  }
+  function choose(word) {
+    if (!swiped || !word || word === swiped.word) return;
+    for (let i = [...swiped.word].length; i > 0; i--) if (type(BACK) === false) return;
+    if (!typeText(word)) return;
+    swiped.word = word; lastTyped = word.at(-1);
+    learn(swiped.words[word]);
+    paintChips();
+  }
+  for (const chip of chips) {
+    chip.addEventListener('pointerdown', event => { event.preventDefault(); choose(chip.dataset.word); });
+  }
+  function drawTrail() {
+    trail?.firstChild.setAttribute('points', gesture ? pathOf(gesture).map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') : '');
+  }
+  // A letter types as it is pressed, as on any keyboard; if the press then slides away across the
+  // letters, it was a swipe, and the word it traced takes that letter's place when it is let go.
+  function startSwipe(id, element, event) {
+    const at = [event.clientX, event.clientY];
+    const casing = casingNow();
+    const before = lastTyped, typed = press(id);
+    if (!at.every(Number.isFinite) || typed == null) return;
+    // The cursor that pressed: whichever Steam last saw nearest to where the press landed.
+    let cursor = null, nearest = geometry.unit;
+    for (const [which, point] of cursors) if (between(point, at) < nearest) { nearest = between(point, at); cursor = which; }
+    gesture = {id, element, tracks:{page:[at], cursor:[at]}, cursor, pointerId:event.pointerId, casing, before, typed};
+  }
+  // The press's path. Steam's cursor and the page's own moves of its pointer both follow the laser, but
+  // the cursor runs a few pixels behind: folded together they zigzag along the slide, and a longer word
+  // wins (seen 2026-12-15: 'alien' typed 'acetaminophen'). So each is kept on its own and the one that
+  // heard more is the path (Steam has sent the page no moves at all during a press, or only one).
+  const pathOf = done => done.tracks.page.length >= done.tracks.cursor.length ? done.tracks.page : done.tracks.cursor;
+  // Whether a press has left its key (in key units): from then on it is a swipe, not a tap.
+  const strayed = done => pathOf(done).some(point => between(point, done.tracks.page[0]) >= TAP_REACH * geometry.unit);
+  function follow(at, track) {
+    const points = gesture?.tracks[track];
+    if (!points || !at.every(Number.isFinite) || between(at, points.at(-1)) < 1) return;
+    points.push(at);
+    drawTrail();
+  }
+  function cancelSwipe() {
+    gesture?.element.classList.remove('down');
+    gesture = null;
+    drawTrail();
+  }
+  function endSwipe() {
+    const done = gesture;
+    cancelSwipe();
+    if (!strayed(done)) return;   // a tap: its letter typed when pressed
+    finishSwipe(done);
+  }
+  function finishSwipe(done) {
+    const toKeys = ([x, y]) => [(x - geometry.left) / geometry.unit, (y - geometry.top) / geometry.unit];
+    const path = pathOf(done).map(toKeys);
+    const cased = word => done.casing === 'upper' ? word.toUpperCase() :
+      done.casing === 'first' ? word[0].toUpperCase() + word.slice(1) : word;
+    const found = decodeSwipe(path, centers, ideals), options = [], words = {};
+    for (const word of found) {
+      if (options.length === chips.length) break;
+      if (!words[cased(word)]) { words[cased(word)] = word; options.push(cased(word)); }
+    }
+    if (!options.length) return;   // no word: the letter pressed stays
+    for (let i = [...done.typed].length; i > 0; i--) if (type(BACK) === false) return;
+    const space = done.before && WORDLIKE.test(done.before) ? ' ' : '';
+    if (!typeText(space + options[0])) return;
+    swiped = {space, word:options[0], options, words};
+    lastTyped = options[0].at(-1);
+    clearOneShots();
+    paint(); paintChips();
   }
   function repeatable(id) {
     const key = target(id);
@@ -431,14 +750,21 @@
       event.preventDefault();
       stopRepeat();
       if (element.classList.contains('off')) return;
+      if (gesture) cancelSwipe();
       element.classList.add('down');
       const again = repeatable(id) && meaning(id);
-      press(id);
+      // A letter, with nothing but Shift held, may also start a swipe (typed now either way).
+      if (swipeWords && /^[a-z]$/.test(target(id)) && !(bits() & ~BITS.shift)) startSwipe(id, element, event);
+      else press(id);
+      const held = gesture?.element === element ? gesture : null;
       if (again && state.active) {
         let count = 0;
         state.repeatDelay = setTimeout(() => {
           state.repeatTimer = setInterval(() => {
-            if (++count > 200 || !state.active || type(again) === false) stopRepeat();
+            // A press that slid away is a swipe: it never repeats its letter.
+            if (held && (gesture !== held || strayed(held))) { stopRepeat(); return; }
+            if (++count > 200 || !state.active || type(again) === false) { stopRepeat(); return; }
+            if (held) held.typed += again;
           }, 50);
         }, 420);
       }
@@ -462,23 +788,45 @@
   const cursorApi = window.SteamClient?.OpenVR?.VROverlay;
   if (cursorApi?.RegisterForCursorMovement) {
     state.cursorSubscription = cursorApi.RegisterForCursorMovement((cursor, active, x, y) => {
-      const hit = active && Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
+      const on = active && Number.isFinite(x) && Number.isFinite(y);
+      const hit = on ? document.elementFromPoint(x, y) : null;
       aim(cursor, hit?.closest('#' + ROOT_ID + ' .k'));
+      if (!on) return;
+      cursors.set(cursor, [x, y]);
+      // A swipe follows the cursor that pressed, beside the page's own moves of its pointer (pathOf).
+      if (gesture) {
+        if (gesture.cursor === null && between([x, y], pathOf(gesture).at(-1)) < geometry.unit) gesture.cursor = cursor;
+        if (gesture.cursor === cursor) follow([x, y], 'cursor');
+      }
     });
   }
   // Shown again: latches start released, and Enter shows what the field calls it.
   const listen = (where, kind, listener) => { where.addEventListener(kind, listener, true); state.listeners.push([where, kind, listener]); };
-  listen(document, 'visibilitychange', () => {
-    stopRepeat(); clearAim();
+  state.reset = () => {
+    stopRepeat(); clearAim(); cancelSwipe();
     Object.assign(latch, {shift:0, ctrl:0, alt:0, super:0, fn:0});
-    paint();
-  });
+    swiped = null; lastTyped = null;
+    paint(); paintChips();
+  };
+  listen(document, 'visibilitychange', state.reset);
   listen(window, 'resize', place);
+  // Steam moves focus about while its laser holds a press: a swipe ends only with its own pointer.
   listen(window, 'blur', () => { stopRepeat(); clearAim(); });
+  if (swipeWords) {
+    // Only the press's own pointer: Steam's hover pointer (or the other hand's) never steers it.
+    const own = event => gesture && (gesture.pointerId == null || event.pointerId === gesture.pointerId);
+    listen(document, 'pointermove', event => {
+      if (own(event)) follow([event.clientX, event.clientY], 'page');
+    });
+    listen(document, 'pointerup', event => { if (own(event)) endSwipe(); });
+    listen(document, 'pointercancel', event => { if (own(event)) cancelSwipe(); });
+  }
 
   (document.head || document.documentElement).appendChild(style);
   document.body.appendChild(root);
   place(); paint();
+  // The panel's size for these keys (key units), and where its handle strip starts.
+  if (host) state.hostSize = {width:widest + 2 * HOST_PAD, height:tall + HOST_BELOW + 2 * HOST_PAD, keys:HOST_PAD + tall};
   // Steam re-rendering its page must not drop FrameWork's keyboard.
   state.observer = new MutationObserver(() => {
     if (!state.active) return;
@@ -487,5 +835,6 @@
   });
   for (const parent of new Set([document.body, style.parentNode])) state.observer.observe(parent, {childList:true});
   state.active = true; state.hash = config.hash; state.error = '';
-  return {active:true, layout:config.layout_id, mode:config.mode, corner:state.corner};
+  return {active:true, layout:config.layout_id, mode:config.mode, corner:state.corner, ...(host ? {host:state.hostSize} : {}),
+    ...(swipeWords ? {swipe:true, ...report} : {})};
 })

@@ -1,7 +1,7 @@
   // The Command Bar: its cards (clock, battery), buttons (Wi-Fi, Bluetooth, audio, Room View,
   // Playspace, PC Streaming, Record…) and the card each button opens.
   function chip(kind, label, click, pressed, busyName, title) {
-    const btn = action(null, click, 'fw-chip', stripBusy === busyName || pressed === null);
+    const btn = action(null, click, 'fw-chip', stripBusy.has(busyName) || pressed === null);
     if (kind) btn.appendChild(glyph(kind));
     btn.appendChild(node('span', label));
     btn.setAttribute('aria-label', title || label); btn.title = title || label;
@@ -21,7 +21,7 @@
       stripArmed = ''; act();
     }, 'fw-strip-btn' + (on ? ' fw-on' : '') + (armed ? ' fw-armed' : ''));
     if (shapes?.length) btn.replaceChildren(glyph(kind, shapes, fill));
-    btn.disabled = disabled || stripBusy === kind || (desktopPreview && frameOffline);
+    btn.disabled = disabled || stripBusy.has(kind) || (desktopPreview && frameOffline);
     if (on !== undefined) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     return btn;
   }
@@ -84,7 +84,7 @@
     for (const host of hosts) {
       const row = node('div', null, 'fw-stream-general');
       row.dataset.fwHost = host.id;
-      const busy = stripBusy === 'start_streaming';
+      const busy = stripBusy.has('start_streaming');
       append(row, steamIcon('host'), node('span', host.name, 'fw-stream-name'),
         node('span', host.online ? 'Available' : 'Offline', 'fw-stream-state' + (host.online ? ' fw-live' : '')),
         action(busy ? 'Starting…' : 'Start Streaming', () => {
@@ -138,7 +138,7 @@
       }
       stopArmed = false; if (stripCard === 'stream') stripCard = '';
       stripAction('stop_streaming', 'strip_action', {name:'stop_streaming', confirm:true});
-    }, stopArmed ? 'fw-danger' : '', stripBusy === 'stop_streaming');
+    }, stopArmed ? 'fw-danger' : '', stripBusy.has('stop_streaming'));
     append(general, steamIcon('host'), node('span', host ? `${host} · ${mode}` : mode, 'fw-stream-name'), stop);
     wrap.appendChild(general);
     return wrap;
@@ -242,14 +242,27 @@
     const automatic = 'Automatic' + (!mirror.device && mirror.speakers ? ` (${mirror.speakers})` : '');
     return [{id:'', name:automatic}, ...(mirror.devices || []).map(device => ({id:device.name, name:device.label}))];
   }
-  let mirrorDeviceOpen = false;
+  // mirrorSending: the Mirror Audio switch's value on its way to the PC, shared by this switch and
+  // Settings → General's. It shows until the PC answers that very change (a rebuild or another
+  // action meanwhile never shows the old value), and no other change starts before then: two in
+  // flight together once left the switch showing the opposite of the PC.
+  let mirrorDeviceOpen = false, mirrorSending = null;
+  async function sendMirror(on, send) {
+    if (mirrorSending !== null) return;
+    const shown = () => { updateStrip(); if (vrSettingsPage()) render(); };
+    mirrorSending = on; shown();
+    try { await send(); } finally { mirrorSending = null; shown(); }
+  }
   function pcMirrorRows(mirror) {
-    const busy = stripBusy === 'pc_audio_mirror';
+    const busy = stripBusy.has('pc_audio_mirror') || mirrorSending !== null;
     const row = node('div', null, 'fw-strip-row fw-mirror-row');
-    const toggle = switchInput(mirror.on, 'Mirror Audio to the headset and the Mirror Device');
+    const shown = mirrorSending ?? mirror.on;
+    const toggle = switchInput(shown, 'Mirror Audio to the headset and the Mirror Device');
     toggle.disabled = busy;
-    toggle.addEventListener('change', () =>
-      stripAction('pc_audio_mirror', 'strip_action', {name:'pc_audio_mirror', enabled:toggle.checked}));
+    toggle.addEventListener('change', () => {
+      if (busy || mirrorSending !== null) { toggle.checked = shown; return; }
+      sendMirror(!shown, () => stripAction('pc_audio_mirror', 'strip_action', {name:'pc_audio_mirror', enabled:!shown}));
+    });
     const rows = [append(row, glyph('audio_mirror'), append(node('span', null, 'fw-mirror-label'), node('span', 'Mirror Audio'),
       node('small', pcMirrorDetail(mirror))), toggle)];
     if (mirror.devices) {
@@ -294,7 +307,7 @@
     const notes = status.notifications || {};
     const wrap = node('div', null, 'fw-note-panel');
     wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'Notifications');
-    const busy = stripBusy === 'notification';
+    const busy = stripBusy.has('notification');
     const head = append(node('div', null, 'fw-note-head'), glyph('notifications'), node('span', 'Notifications', 'fw-note-title'));
     if (notes.unread) head.appendChild(action('Mark All Read', () => noteAction('read_all'), '', busy));
     wrap.appendChild(head);

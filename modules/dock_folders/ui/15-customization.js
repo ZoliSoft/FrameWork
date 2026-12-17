@@ -553,7 +553,7 @@
   function keyboardSettings() {
     const saved = snapshot.config.modules.customization?.keyboard || {};
     return {enabled:false, style:'glow', roundness:6, key_opacity:100, background_opacity:92, takeover:false, layout:'75', bracer_layout:'', size:100,
-      ...saved, colors:{...(saved.colors || {})}};
+      swipe:false, ...saved, colors:{...(saved.colors || {})}};
   }
   function keyboardColor(overrides, role, theme) {
     const chosen = overrides[role] || theme['keyboard-' + role];
@@ -609,7 +609,9 @@
     preview.setAttribute('role', 'img');
     preview.setAttribute('aria-label', (catalog.names[keyboard.layout] || keyboard.layout) + ' keyboard preview');
     const placed = [];
-    let y = 0, widest = 0;
+    // Swipe Typing's strip of words sits above the keys.
+    const strip = keyboard.swipe ? .8 : 0;
+    let y = strip, widest = 0;
     for (const row of layout.rows) {
       let x = 0;
       for (const item of Array.isArray(row) ? row : row.keys) {
@@ -620,6 +622,13 @@
       }
       widest = Math.max(widest, x);
       y += 1 + (Array.isArray(row) ? 0 : row.gap_after || 0);
+    }
+    // The keyboard's own keys (Hide, then its buttons) in a column at its right, as in the headset.
+    const side = Array.isArray(layout.side) ? layout.side : [];
+    if (side.length) {
+      const x = widest + .25, h = (y - strip) / Math.max(side.length, layout.side_slots | 0);
+      side.forEach((id, i) => placed.push([id, x, strip + i * h, 1.5, h]));
+      widest = x + 1.5;
     }
     grid.style.aspectRatio = `${widest} / ${y}`;
     grid.style.setProperty('--kbl-units', widest);
@@ -635,6 +644,12 @@
       if (text.length > 4) key.classList.add('fw-kbl-long');
       grid.appendChild(key);
     }
+    if (strip) ['swipe', 'swiped', 'swipes', ''].forEach((word, i) => {
+      const chip = node('span', word, 'fw-kb-key fw-kbl-key fw-kbl-long ' + (i ? 'fw-kb-special' : 'fw-kb-active'));
+      Object.assign(chip.style, {left:(i * widest / 4 + .04) / widest * 100 + '%', top:.04 / y * 100 + '%',
+        width:(widest / 4 - .08) / widest * 100 + '%', height:(strip - .08) / y * 100 + '%', visibility:word ? '' : 'hidden'});
+      grid.appendChild(chip);
+    });
     for (const [name, value] of Object.entries(keyboardLook(keyboard))) preview.style.setProperty(name, value);
     return preview;
   }
@@ -645,8 +660,6 @@
   }
   function renderKeyboardControls(keyboard = keyboardSettings()) {
     const catalog = snapshot.keyboard_layouts, status = controlsStatus?.framework_keyboard || customizationStatus?.framework_keyboard;
-    const pair = panelControls(false), native = !!pair && typeof pair.wrist === 'function';
-    const arms = [['primary', pair?.wristSettings], ['secondary', pair?.secondaryWristSettings]].filter(([, s]) => s);
     group('', () => {
       switchSetting('Use FrameWork Keyboard', keyboard.takeover, takeover => setKeyboard({takeover}),
         {hint:'Off: Steam Defaults', indicator:true});
@@ -656,16 +669,15 @@
       if (catalog)
         setting('Layout', segmented('Keyboard layout', catalog.order.map(layout => [layout, catalog.names[layout]]), keyboard.layout,
           layout => setKeyboard({layout}), false, true), '', {stack:true});
+      switchSetting('Swipe Typing', keyboard.swipe, swipe => setKeyboard({swipe}),
+        {hint:'Slide across the letters to type a word. Taps still type letters.'});
       const size = typeof keyboard.size === 'number' ? keyboard.size : 100;
       setting('Size', slideControl('Keyboard size', 50, 200, 5, size, value => Math.round(value) + '%',
         value => setKeyboard({size:Math.round(value)})), 'Or drag the corner grip on the keyboard.', {stack:true});
-      // Kept open: the pin under the keyboard sets the same (both Bracers share it).
-      if (native && arms.length)
-        switchSetting('Keep Keyboard Open', arms.some(([, s]) => s.keyboardKeep === true),
-          keyboardKeep => { for (const [arm] of arms) pair.wrist({keyboardKeep, bracer:arm}); }, {hint:'Only its own close key closes it.'});
     });
   }
   // Your PC: both ways of typing across, here as well as on a controller or Bracer button.
+  function pcKeyboardsShown() { return visible && page === 'customization' && pageTabs.customization === 'keyboard'; }
   async function refreshPcKeyboards() {
     if (pcKeyboardsLoading) return;
     pcKeyboardsLoading = true;
@@ -690,7 +702,7 @@
     if (!pc.paired) return;
     group('Your PC', () => {
       switchSetting('Type on PC', pc.type_on_pc, on => pcKeyboardRequest('desktop_keyboard', {on}),
-        {hint:'The headset keyboard types on your PC.' + (keyboardSettings().takeover ? ' Its Type on key switches between the PC and the Frame.' : '')});
+        {hint:'The headset keyboard types on your PC.' + (keyboardSettings().takeover ? ' Its VKB button switches between the PC and the Frame.' : '')});
       if (pc.available) {
         switchSetting('PC Keyboard to Frame', pc.to_frame, on => pcKeyboardRequest('pc_keyboard_switch', {on}),
           {hint:pc.streaming ? `Your PC’s keyboard types here. ${pc.hotkey || 'Its hotkey'} on the PC gives it back. ` +

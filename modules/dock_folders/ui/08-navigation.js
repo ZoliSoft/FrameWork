@@ -9,7 +9,17 @@
   async function tweakAction(act, arg) {
     const reply = await call(act, arg);
     if (!reply.ok) { setError(reply.error || 'Action failed'); return; }
-    error = ''; tweaksStatus = reply.value; render();
+    error = ''; tweaksStatus = reply.value; replyTaken('tweaks'); render();
+  }
+  // The service's strip_serial moved (FrameWork.strip_changed): a button, Steam's tray, the PC or its
+  // app, or another view changed something shown here. A switch left showing the old value sends the
+  // opposite of what it shows when pressed, so each reading the open view shows is read again now.
+  function rereadReadings() {
+    // A read already on its way may have been asked before the change: this one waits for it, then reads.
+    const after = (busy, read) => busy() ? setTimeout(() => after(busy, read), 250) : read();
+    after(() => stripLoading, () => refreshStrip(true));
+    after(() => tweaksLoading, refreshTweaks);   // Settings → General, when open
+    if (pcKeyboardsShown()) after(() => pcKeyboardsLoading, refreshPcKeyboards);
   }
   function folders() { return dock().folders || []; }
   // The folder that holds Transfer, Logs, Boot_Videos, Splash_Images and Screenshots on the Frame.
@@ -53,14 +63,14 @@
     const native = window.frameworkPanel;
     const changed = replyChanged('state', [stateShape(state), native && [native.attached, native.stripDetached, native.stripDock,
       native.stripSized, native.zoomLevel]]) || force;
-    // A controller or Bracer button changed something the bar shows: reread it now.
+    // Something a view shows changed away from it: every reading it shows is read again.
     const stripMoved = snapshot && state.strip_serial !== snapshot.strip_serial;
     snapshot = state;
-    if (stripMoved) refreshStrip(true);
+    if (stripMoved) rereadReadings();
     if (!changed) liveLines();
     const controls = state.config.modules.controls;
     if (desktopControls && controlsStatus && controls?.screenshots && controls.osc) {
-      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null};
+      controlsStatus = {...controlsStatus, settings:{...controlsStatus.settings, ...controls}, error:null}; replyTaken('controls');
     }
     if (changed) try { bracerChild()?.FrameWorkUI.receiveState(state); } catch (_) {}
     // The PC app's Modules tab keeps a switched-off module's page: its switch is there (pcModuleSwitch).

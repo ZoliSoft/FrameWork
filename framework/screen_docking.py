@@ -5,8 +5,12 @@ return PC-space anchors; a Frame consumer must establish a session-bound mapping
 before applying them to its own surfaces. No OpenVR connection is opened here.
 """
 
+import logging
 import math
 import re
+import time
+
+LOG = logging.getLogger('framework.screen_docking')
 
 PANEL_SIDES = ('left', 'right', 'top-left', 'top-center', 'top-right')
 BAR_PLACES = ('panel', 'free', 'left', 'center', 'right', 'across',
@@ -18,6 +22,12 @@ SCREEN_ACTIONS = ('show', 'hide', 'lock', 'scale', 'set', 'select', 'virtual_add
 
 SPACE = 'steamvr.pc.standing'
 DEFAULT_DOCK = {'screen': None, 'side': 'right', 'bar': 'across', 'bar_screen': None}
+# A measured mapping holds through this long of disagreement (or of a head pose missing) before it is
+# dropped: the two headsets' poses arrive a stream's latency apart, so a quick turn of the head reads as
+# a moved origin for a moment. Measuring it again takes the controllers, which SteamVR hides from other
+# apps while its keyboard shows, so a dropped mapping took the monitors' presses away until the keyboard
+# closed (2026-12-15). A recenter is a new origin revision: that drops it at once.
+DRIFT_HOLD = 1.0
 
 
 def validate_dock(value):
@@ -51,11 +61,26 @@ def pose_error(a, b):
 class RuntimeAlignment:
     """Measured rigid PC-to-Frame mapping, never saved across origins/sessions."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
         self.identity = None
         self.transform = None
         self.samples = []
         self.reason = 'Hold your head and controllers still briefly to align the monitors.'
+        self.clock = clock
+        self.drift_since = None  # when the measured mapping first disagreed (DRIFT_HOLD)
+
+    def _holds(self):
+        """Whether the measured mapping still stands through a disagreement (DRIFT_HOLD)."""
+        if self.transform is None:
+            return False
+        now = self.clock()
+        if self.drift_since is None:
+            self.drift_since = now
+        if now - self.drift_since < DRIFT_HOLD:
+            return True
+        LOG.info('Monitors: alignment lost (the headsets disagreed for %.1f s); measuring it again', now - self.drift_since)
+        self.drift_since = None
+        return False
 
     def update(self, local, remote):
         def tracking(value):
@@ -71,7 +96,10 @@ class RuntimeAlignment:
             self.identity = identity
             self.transform = None
             self.samples = []
+            self.drift_since = None
         if 'head' not in local or 'head' not in remote:
+            if self._holds():
+                return self.transform
             self.transform = None
             self.samples = []
             self.reason = 'Put on your headset and keep a controller visible to align monitors.'
@@ -81,6 +109,9 @@ class RuntimeAlignment:
             distance, turn = pose_error(self.transform, candidate)
             if distance < 0.15 and turn < 0.15:
                 self.reason = ''
+                self.drift_since = None
+                return self.transform
+            if self._holds():
                 return self.transform
             self.transform = None
             self.samples = []

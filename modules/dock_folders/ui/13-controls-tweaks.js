@@ -12,7 +12,7 @@
   async function controlsRequest(act, arg = {}) {
     const reply = await call(act, arg, 15000);
     if (!reply.ok) { setError(reply.error || 'Controls action failed'); return null; }
-    error = ''; controlsStatus = reply.value; render();
+    error = ''; controlsStatus = reply.value; replyTaken('controls'); render();
     return reply.value;
   }
   function controlsChange(path, value) { return controlsRequest('set_controls', {changes:[[path, value]]}); }
@@ -416,8 +416,14 @@
   function renderPcMirror(mirror) {
     if (!mirror) return;
     group('Mirror Audio', () => {
-      const box = switchInput(mirror.on, 'Mirror Audio');
-      box.addEventListener('change', () => { box.disabled = true; tweakAction('set_pc_audio_mirror', {enabled:box.checked}); });
+      // One change at a time, shared with the Command Bar's switch (sendMirror, 07-command-bar.js).
+      const shown = mirrorSending ?? mirror.on;
+      const box = switchInput(shown, 'Mirror Audio');
+      box.disabled = mirrorSending !== null;
+      box.addEventListener('change', () => {
+        if (mirrorSending !== null) { box.checked = shown; return; }
+        sendMirror(!shown, () => tweakAction('set_pc_audio_mirror', {enabled:!shown}));
+      });
       setting('Mirror Audio', box, pcMirrorDetail(mirror), {label:true});
       if (!mirror.devices) return;
       const items = pcMirrorDevices(mirror), chosen = mirror.device || '';

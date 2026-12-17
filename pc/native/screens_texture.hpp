@@ -116,9 +116,10 @@ class ScreensUploader {
     return true;
   }
   // `quit`/`wanted`: this monitor's; `deferred` set when a hidden or quitting frame is dropped
-  // (not a failure).
+  // (not a failure). `vrHeld`: the caller already holds vrLock (the monitor controls, drawn from
+  // the event loop).
   bool upload(vr::IVROverlay *overlay, vr::VROverlayHandle_t handle, const uchar *rgba, int pw, int ph,
-              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred) {
+              const std::atomic<bool> *quit, const std::atomic<bool> *wanted, bool &deferred, bool vrHeld = false) {
     deferred = false;
     if (!ready || pw < 1 || ph < 1 || pw > maxW || ph > maxH || size_t(pw) * ph > capacity) return false;
     Surface *found = nullptr;
@@ -183,7 +184,7 @@ class ScreensUploader {
     {
       // The OpenVR client is shared by every monitor thread and the event loop.
       std::unique_lock<std::mutex> guard;
-      if (vrLock) guard = std::unique_lock<std::mutex>(*vrLock);
+      if (vrLock && !vrHeld) guard = std::unique_lock<std::mutex>(*vrLock);
       // Quit is handled while holding this same lock. A GPU copy may have been in
       // flight then; never publish it after AcknowledgeQuit_Exiting.
       if ((quit && quit->load()) || (wanted && !wanted->load())) { deferred = true; return false; }

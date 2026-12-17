@@ -68,6 +68,7 @@ class Pointer {
     if(!send || width<1 || height<1)return;
     if(e.eventType==vr::VREvent_MouseMove && (aimed || !buttons.empty()) &&
         (buttons.empty() || e.trackedDeviceIndex==owner || e.trackedDeviceIndex==vr::k_unTrackedDeviceIndexInvalid))motion(e.data.mouse);
+    if(e.eventType==vr::VREvent_MouseButtonDown)steamPressAt=now;
     if(e.eventType==vr::VREvent_MouseButtonDown && aimed) {
       if(!buttons.empty() && e.trackedDeviceIndex!=owner)return;
       if(buttons.empty())triggerSeen=false;
@@ -84,10 +85,43 @@ class Pointer {
       axis(e.data.scroll.xdelta*60,e.data.scroll.ydelta*60);scrollAt=now;
     }
   }
+  // A trigger press on this picture at `m`, read from the controller (as the header's buttons are).
+  // SteamVR's laser gives the pictures no press while the Frame's keyboard shows, though the trigger
+  // still reads; a press soon after SteamVR's own is that same press, seen both ways. The trigger's
+  // release lets it go (update()).
+  static constexpr int64_t kSamePressMs=400;
+  bool triggerPress(const vr::VREvent_Mouse_t &m,vr::TrackedDeviceIndex_t device,int64_t now) {
+    if(!send || width<1 || height<1 || !buttons.empty() || now-steamPressAt<kSamePressMs)return false;
+    triggerSeen=false;motion(m,true);owner=device;pressedAt=now;
+    buttons.insert(272);send({Kind::Button,0,0,272,true});return true;
+  }
+  // A press from the Frame's laser: while the Frame's keyboard shows, SteamVR gives the PC neither the
+  // trigger nor the laser, and FrameWork's surfaces over the monitors take Steam's laser on the Frame
+  // instead (`phase` 'd'own, 'm'ove or 'u'p, or 'h'over between presses, at `m` in OpenVR's unit mouse
+  // scale). Held until the Frame says it was let go, or kRemoteMs without word of it; the controllers'
+  // state never releases it. The hover only moves the pointer, as the helper's own laser does, so it
+  // is where the press lands before it does (some apps take no press that comes with the first move).
+  static constexpr vr::TrackedDeviceIndex_t kFrameLaser=vr::k_unMaxTrackedDeviceCount;
+  static constexpr int64_t kRemoteMs=15000;
+  bool remote(char phase,const vr::VREvent_Mouse_t &m,int64_t now){
+    if(!send || width<1 || height<1)return false;
+    if(phase=='h'){if(!buttons.empty())return false;motion(m);return true;}
+    if(phase=='d'){
+      if(!buttons.empty())release();
+      motion(m,true);owner=kFrameLaser;pressedAt=remoteAt=now;remoteHeld=true;
+      buttons.insert(272);send({Kind::Button,0,0,272,true});return true;
+    }
+    if(!remoteHeld)return false;
+    remoteAt=now;motion(m,phase=='u');
+    if(phase=='u')release();
+    return true;
+  }
+  bool remoteHolding()const{return remoteHeld;}
   bool held()const{return !buttons.empty();}
   void forgetPoint(){havePoint=false;}
   void update(bool eligible,bool aimed,int64_t now,vr::IVRSystem *system,vr::TrackedDeviceIndex_t aimedDevice) {
-    if(!eligible){release();lastTick=now;return;}
+    if(!eligible || (remoteHeld && now-remoteAt>kRemoteMs)){release();lastTick=now;return;}
+    if(remoteHeld){lastTick=now;return;}
     const auto device=buttons.empty()?aimedDevice:owner;
     vr::VRControllerState_t state{};
     const bool valid=device<vr::k_unMaxTrackedDeviceCount && (input?input->read(system,device,&state):system->GetControllerState(device,&state,sizeof(state)));
@@ -108,7 +142,7 @@ class Pointer {
       }
     }
   }
-  void release(){if(send)for(int button:buttons)send({Kind::Button,0,0,button,false});buttons.clear();triggerSeen=false;owner=vr::k_unTrackedDeviceIndexInvalid;}
+  void release(){if(send)for(int button:buttons)send({Kind::Button,0,0,button,false});buttons.clear();triggerSeen=false;remoteHeld=false;owner=vr::k_unTrackedDeviceIndexInvalid;}
  private:
   void motion(const vr::VREvent_Mouse_t &m,bool deliberate=false){
     if(!std::isfinite(m.x)||!std::isfinite(m.y))return;
@@ -122,6 +156,6 @@ class Pointer {
     send({Kind::Axis,std::clamp(x,-240.0,240.0),std::clamp(y,-240.0,240.0)});
   }}
   double lastX=0,lastY=0;bool havePoint=false;int width=0,height=0;std::set<int> buttons;vr::TrackedDeviceIndex_t owner=vr::k_unTrackedDeviceIndexInvalid;
-  bool triggerSeen=false;int64_t pressedAt=0,lastValidAt=0,lastTick=0,scrollAt=-1000;
+  bool triggerSeen=false,remoteHeld=false;int64_t remoteAt=0,pressedAt=0,lastValidAt=0,lastTick=0,scrollAt=-1000,steamPressAt=-100000;
 };
 }
