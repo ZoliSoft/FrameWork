@@ -203,7 +203,9 @@ WRIST_QUICK_ACTIONS = ('bracer_lock', 'bracer_home', 'panel_toggle')
 WRIST_RETIRED_ACTIONS = ('bracer_move',)
 # Buttons for pages that moved: a saved one becomes the page's new home (unless that is on the arm already).
 WRIST_RENAMED = {'tweaks': 'manage'}
-WRIST_PAGES = (*MODULE_PAGES, 'manage', 'accessibility', *WRIST_QUICK_ACTIONS)
+# Pages of the Bracer's own, with no module behind them (BRACER_PAGES in ui/18-bracer-editor.js).
+WRIST_OWN_PAGES = ('brightness', 'audio')
+WRIST_PAGES = (*MODULE_PAGES, 'manage', 'accessibility', *WRIST_OWN_PAGES, *WRIST_QUICK_ACTIONS)
 # A button that runs one of Controls' actions (the user's own commands too): `run:<action>`.
 # The helper sends its press back as `controls_bracer_run` (WristMenu::runAction).
 WRIST_RUN = re.compile(r'^run:(command:)?[a-z0-9_-]{1,32}$')

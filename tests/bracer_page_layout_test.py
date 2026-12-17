@@ -82,7 +82,7 @@ for arm in ('primary', 'secondary'):
     url.setQuery('view=wrist&bracer=' + arm)
     view.load(url)
 
-modules = ['home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage']
+modules = ['home', 'cooling', 'diagnostics', 'devices', 'controls', 'screens', 'customization', 'tweaks', 'manage', 'brightness', 'audio']
 cases = [
     (arm, index, module, mode)
     for arm, index in (('primary', 0), ('secondary', 1))

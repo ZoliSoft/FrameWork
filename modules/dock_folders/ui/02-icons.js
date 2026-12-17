@@ -40,6 +40,7 @@
     audio_muted:'speaker_off',
     microphone:'microphone',
     microphone_muted:'microphone_off',
+    brightness:'brightness',                // Display Brightness
     audio_mirror:'audio_mirror',            // Mirror Audio: the PC's speakers play along
     room_view:'room_view',
     playspace:'playspace',
@@ -76,7 +77,7 @@
     travel_toggle:'travel',
     dashboard_open:'vr_headset',
     perf_graph_toggle:'graph',
-    brightness_cycle:'brightness',
+    brightness_cycle:'brightness_steps',
     visor_access:'visor_touch',
     visor_unlock:'move',
     visor_diagnostics:'visor_diagnostics',
@@ -228,6 +229,8 @@
     floor:'M12 49h40 M32 14v26 M25 21l7-7 7 7 M25 33l7 7 7-7',
     graph:'M15 47h34 M17 41l9-11 7 6 13-16 M40 20h6v6',
     brightness:'M32 24a8 8 0 1 1 0 16a8 8 0 1 1 0-16z M32 13v5 M32 46v5 M13 32h5 M46 32h5 M18.6 18.6l3.5 3.5 M41.9 41.9l3.5 3.5 M45.4 18.6l-3.5 3.5 M22.1 41.9l-3.5 3.5',
+    // Brightness Steps: the sun over rising steps.
+    brightness_steps:'M32 20a6 6 0 1 1 0 12a6 6 0 1 1 0-12z M32 12v3 M18 26h3 M43 26h3 M22 16l2 2 M42 16l-2 2 M17 50v-4h10v-4h10v-4h10v12z',
     visor:'M12 26c6-5 13-7 20-7s14 2 20 7v9c-4 6-9 8-14 8l-6-6-6 6c-5 0-10-2-14-8z',
     terminal:'M14 18h36v28H14z M21 27l7 5-7 5 M31 39h12',
     // Keyboards: the Keyboard tab's (a slider under it), Type on PC's (to the PC's screen) and PC

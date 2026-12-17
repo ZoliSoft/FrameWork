@@ -28,7 +28,7 @@
 
   // The header's title on pages that are not a module's own (PANEL_MODULE_INFO names those).
   const PAGE_TITLES = {manage:'Settings', accessibility:'Accessibility', bracer:'Bracers', visor:'Visor', add:'Add',
-    edit:'Customize app', folder_edit:'Folder settings'};
+    edit:'Customize app', folder_edit:'Folder settings', brightness:'Display Brightness', audio:'Audio'};
   function render() {
     if (renderHeld && visible) { renderPending = true; return; }
     reportEditLock();
@@ -194,6 +194,8 @@
     else if (page === 'customization') renderCustomization();
     else if (page === 'capture') renderCapture();
     else if (page === 'playspaces') renderPlayspaces();
+    else if (page === 'brightness') renderBracerBrightness();
+    else if (page === 'audio') renderBracerAudio();
     else if (page === 'bracer') renderBracer();
     else if (page === 'visor') renderVisorMap();
     else if (page === 'add') renderAdd();

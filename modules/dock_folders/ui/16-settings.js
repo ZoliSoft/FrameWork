@@ -156,8 +156,8 @@
   }
   // The Command Bar's items: their names. Each one's icon is its ICONS entry, by the same id.
   const STRIP_ITEM_NAMES = {clock:'Clock', battery:'Battery', wifi:'Wi-Fi', bluetooth:'Bluetooth', airplane:'Airplane Mode',
-    audio:'Audio', room_view:'Room View', playspace:'Playspace', streaming:'PC Streaming', record:'Record',
-    notifications:'Notifications'};
+    audio:'Audio', brightness:'Display Brightness', room_view:'Room View', playspace:'Playspace', streaming:'PC Streaming',
+    record:'Record', notifications:'Notifications'};
   function renderBarDocking(native) {
     group('Docking', () => {
       gapSetting('bar_gap', 'Command Bar Gap');
@@ -620,7 +620,7 @@
         battery(right - ph * 1.65, ph * 0.34, ph * 0.5, ph * 0.32, percent);
       }
       // Its buttons' icons (PC Streaming's is Steam's own, left out here).
-      const drawn = ['wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'record', 'notifications'];
+      const drawn = ['wifi', 'bluetooth', 'airplane', 'audio', 'brightness', 'room_view', 'playspace', 'record', 'notifications'];
       const kinds = stripOrder('buttons').filter(key => drawn.includes(key) && stripItem(key) && (key !== 'record' || recordingEnabled()));
       const size = ph * 0.66, from = time ? ph * 0.4 + time.length * ph * 0.25 : ph * 0.3;
       const room = (stripItem('battery') ? right - ph * 1.9 : right) - from;

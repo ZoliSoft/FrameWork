@@ -1,3 +1,13 @@
+  // The Bracer's own pages (BRACER_PAGES): the Command Bar's Display Brightness and Audio cards.
+  function renderBracerBrightness() { block(...brightnessRow()); }
+  function renderBracerAudio() {
+    const rows = stripStatus ? audioRows(stripStatus) : [];
+    if (rows.length) { block(...rows); return; }
+    // The bar's service reads the audio: nothing while the bar, or its Audio button, is off.
+    const off = !stripEnabled() || !stripItem('audio');
+    block(node('p', off ? 'Turn on the Command Bar and its Audio button in Settings → Systems → Bar to use this.' :
+      stripStatus ? 'Audio controls are unavailable.' : 'Reading audio controls…', 'fw-muted'));
+  }
   // The PC app's two views of the Frame: the panel, or the Bracer on its own.
   // Frame Controls' parts: the settings pane shows that part's settings; the preview shows the
   // panel, or for the Bracers and the Visor their own view (`page` 'bracer', 'visor').

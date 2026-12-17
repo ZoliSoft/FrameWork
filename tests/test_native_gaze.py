@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADERS = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', '/tmp/framework-openvr-sdk'))
+HEADERS = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', ROOT / 'pc/native/openvr'))
 SOURCE = ROOT / 'native/framework_gaze.cpp'
 
 
@@ -54,8 +54,9 @@ class GazeHelperSourceTest(unittest.TestCase):
         # The Visor's Panel and Command Bar scroll with the thumbstick while the laser is on them:
         # SteamVR sends scroll events only to overlays that ask, and the page turns them into wheels.
         visor = (ROOT / 'native/overlay/visor.hpp').read_text()
-        ask = visor[visor.index('for (vr::VROverlayHandle_t h : {panelView, barSurface})'):]
-        self.assertIn('VROverlayFlags_SendVRSmoothScrollEvents, true', ask[:ask.index('\n    }')])
+        for name in ('ensureBar', 'ensurePanelView'):
+            make = visor[visor.index(f'void {name}()'):]
+            self.assertIn('VROverlayFlags_SendVRSmoothScrollEvents, true', make[:make.index('\n  }')])
         overlay = (ROOT / 'native/frame_overlay.cpp').read_text()
         page = overlay[overlay.index('if(visor.draggingNow())visor.released(visor.panelBody);'):]
         self.assertIn('case vr::VREvent_ScrollSmooth: wheel+=', page[:600])

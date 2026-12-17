@@ -664,8 +664,12 @@
   }
   const BRACER_QUICK={bracer_lock:'Toggle editing and position locking. Unlock to move the Bracer using its handle.',
     bracer_home:'Restore the saved Default Location, keeping button sizes and body fit.',panel_toggle:'Show or hide the main FrameWork panel.'};
+  // Pages only the Bracer has, with no module behind them (overlay.py WRIST_OWN_PAGES).
+  const BRACER_PAGES={brightness:'A slider for the headset’s display brightness.',
+    audio:'The headset’s volume and microphone.'};
   const BRACER_NAMES = {accessibility:'Keyboard',
     ...Object.fromEntries(PANEL_MODULES.map(id => [id, PANEL_MODULE_INFO[id].label])), manage:'Settings',
+    brightness:'Display Brightness', audio:'Audio',
     bracer_lock:'Edit / Lock Bracer', bracer_home:'Reset Bracer', panel_toggle:'Toggle Panel'};
   // Controls' actions a Bracer button can run (rail key `run:<id>`): a short name for the button and
   // what it does. Each one's icon is its ICONS entry (02-icons.js), by the same id. The user's own
@@ -688,7 +692,7 @@
     pc_keyboard:['Type on PC','Opens the keyboard to type on your PC’s desktop (Monitors), or closes it.'],
     frame_keyboard:['PC Keyboard','While streaming, your PC’s keyboard types on the Frame; again gives it back.'],
     perf_graph_toggle:['Performance Graph','Shows or hides SteamVR’s performance graph.'],
-    brightness_cycle:['Brightness','Steps through the brightness levels set in Controls.'],
+    brightness_cycle:['Brightness Steps','Steps through the brightness levels set in Controls.'],
     visor_access:['Visor Access','Turns interaction with the Visor on or off.'],
     visor_unlock:['Move Visor Modules','Unlocks or locks the Visor’s modules for moving.'],
     visor_diagnostics:['Visor Diagnostics','Shows or hides the Visor’s Diagnostics card.'],
@@ -710,10 +714,10 @@
     const id=bracerRunId(key);
     if(id==='record_toggle'&&captureState().recording)return 'record_stop';  // recording: the button stops it
     if(id)return BRACER_RUN[id]?id:'command';
-    return BRACER_QUICK[key]?key:'module:'+key;
+    return BRACER_QUICK[key]||BRACER_PAGES[key]?key:'module:'+key;
   }
   function bracerTip(key){
-    const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||'';
+    const id=bracerRunId(key);if(!id)return BRACER_QUICK[key]||BRACER_PAGES[key]||'';
     return BRACER_RUN[id]?.[1]||'Runs '+bracerName(key)+' on the Frame.';
   }
   // The rail's order: the saved one, then any module added since (PANEL_MODULES, 04-requests.js).

@@ -2,7 +2,6 @@ import asyncio
 import json
 from pathlib import Path
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,8 @@ from framework.overlay import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from native_source import native_build_ready  # noqa: E402
 
 
 class BracerSettingsTests(unittest.TestCase):
@@ -362,9 +363,8 @@ class BracerSettingsTests(unittest.TestCase):
             asyncio.run(exercise(folder))
 
     @unittest.skipUnless(
-        shutil.which('g++')
-        and Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', '/tmp/framework-openvr-sdk'), 'openvr.h').is_file(),
-        'requires OpenVR SDK and Qt build tools',
+        native_build_ready(),
+        'requires SteamVR and Qt build tools',
     )
     def test_native_instance_names_and_transformed_touch_geometry(self):
         result = subprocess.run(

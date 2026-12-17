@@ -14,11 +14,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from native_source import overlay_source  # noqa: E402
+from native_source import native_build_ready, overlay_source  # noqa: E402
 sys.path.insert(0, str(ROOT))
 from framework.visor import change_visor  # noqa: E402
 
-HEADERS = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', '/tmp/framework-openvr-sdk'))
+HEADERS = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', ROOT / 'pc/native/openvr'))
 LIB = Path(os.environ.get('FRAMEWORK_OPENVR_LIB',
                           str(Path.home() / '.local/share/Steam/steamapps/common/SteamVR/bin/linux64')))
 
@@ -51,6 +51,13 @@ static vr::EVROverlayError sortOrder(void*, vr::VROverlayHandle_t h, uint32_t or
 static vr::EVROverlayError flag(void*, vr::VROverlayHandle_t h, vr::VROverlayFlags f, bool on) {
   if (f == vr::VROverlayFlags_VisibleInDashboard) inDashboard[keys[h]] = on;
   return vr::VROverlayError_None; }
+static std::map<std::string, float> alphas;
+static std::map<std::string, vr::VROverlayInputMethod> inputs;
+static vr::EVROverlayError alpha(void*, vr::VROverlayHandle_t h, float a) { alphas[keys[h]] = a; return vr::VROverlayError_None; }
+static vr::EVROverlayError input(void*, vr::VROverlayHandle_t h, vr::VROverlayInputMethod m) { inputs[keys[h]] = m; return vr::VROverlayError_None; }
+static vr::EVROverlayError destroy(void*, vr::VROverlayHandle_t h) {
+  alphas.erase(keys[h]); inputs.erase(keys[h]);
+  visible[keys[h]] = false; keys.erase(h); return vr::VROverlayError_None; }
 static bool poll(void*, vr::VROverlayHandle_t, vr::VREvent_t*, uint32_t) { return false; }
 // Steam's window, square in front of the eyes `steamAt` metres out (0: none), seen right of the
 // direction whose tangent is `steamFrom` (the head looks down -z).
@@ -116,8 +123,9 @@ int main(int argc, char **argv) {
   table[CREATE] = reinterpret_cast<void*>(create); table[SHOW] = reinterpret_cast<void*>(show);
   table[HIDE] = reinterpret_cast<void*>(hide); table[REL] = reinterpret_cast<void*>(rel);
   table[ABS] = reinterpret_cast<void*>(abs_); table[POLL] = reinterpret_cast<void*>(poll);
-  table[WIDTH] = reinterpret_cast<void*>(width);
+  table[WIDTH] = reinterpret_cast<void*>(width); table[DESTROY] = reinterpret_cast<void*>(destroy);
   table[ORDER] = reinterpret_cast<void*>(sortOrder); table[FLAG] = reinterpret_cast<void*>(flag);
+  table[ALPHA] = reinterpret_cast<void*>(alpha); table[INPUT] = reinterpret_cast<void*>(input);
   table[FIND] = reinterpret_cast<void*>(find); table[VISIBLE] = reinterpret_cast<void*>(isVisible);
   table[INTERSECT] = reinterpret_cast<void*>(intersect);
   steamWindow = 9000;  // not one of the Visor's own
@@ -132,19 +140,14 @@ int main(int argc, char **argv) {
   look(0);
 
   Visor visor(overlay, "ICON");
-  // Drawn with the Panel (4), the Command Bar (5) and the Bracers (7-11), all visible in the
-  // dashboard, and over them; without the flag every one of them covered it (seen worn, 2026-12-13).
-  for (const auto &[handle, key] : keys) {
-    assert(inDashboard[key] && orders[key] > 11);
-  }
-  assert(orders["com.framework.visor.gaze"] > 32 && orders["com.framework.visor.target"] > 32);  // over the keyboard's grip too
   QStringList cues;
   visor.cue = [&](const QString &kind) { cues << kind; };
   std::vector<LaserGate::Surface> surfaces;
+  assert(keys.empty());  // a Visor that is off makes no overlay at all
 
   // Off: nothing shown, the chord does nothing.
   visor.update(system);
-  assert(!visible["com.framework.visor.clock"] && !visible["com.framework.visor.panel"]);
+  assert(keys.empty() && !visible["com.framework.visor.clock"] && !visible["com.framework.visor.panel"]);
   visor.chord(); assert(!visor.armed);
 
   // Placed once, relative to the headset. (No Command Bar picture yet: cards.)
@@ -152,6 +155,7 @@ int main(int argc, char **argv) {
   visor.setStatus(QJsonObject{{"battery", 57}, {"charging", false}, {"hour24", true}});
   visor.update(system); visor.update(system);
   assert(visible["com.framework.visor.clock"] && visible["com.framework.visor.battery"] && visible["com.framework.visor.panel"]);
+  assert(keys.size() == 4);  // the button, the Command Bar, the clock and the battery
   assert(!visible["com.framework.visor.edges"]);                              // switching on is no change of edges
   const V3 clock = at(relative["com.framework.visor.clock"]), button = at(relative["com.framework.visor.panel"]);
   assert(std::abs(clock.z + 1) < 1e-4f);                                      // a metre out
@@ -897,6 +901,51 @@ int main(int argc, char **argv) {
   visor.load(QJsonObject{{"enabled", false}});
   visor.update(system);
   assert(!visor.armed && !visible["com.framework.visor.panel"] && !visible["com.framework.visor.battery"]);
+  assert(keys.empty());  // switched off: every surface is let go
+
+  // On again, every surface is a new one: it gets its picture, opacity and laser again, and gives its
+  // texture slot back when it goes.
+  {
+    std::map<vr::VROverlayHandle_t, int> drawnOn;
+    visor.texture = [&](vr::VROverlayHandle_t h, const QImage &) { ++drawnOn[h]; return true; };
+    visor.destroyed = [&](vr::VROverlayHandle_t h) { drawnOn.erase(h); };
+    const auto handleOf = [&](const std::string &name) {
+      for (const auto &[h, key] : keys) if (key == "com.framework.visor." + name) return h;
+      return vr::VROverlayHandle_t(0);
+    };
+    const QJsonObject on{{"enabled", true}, {"idle_seconds", 0},
+      {"items", QJsonObject{{"bar", QJsonObject{{"on", true}, {"opacity", 50}}}, {"system", QJsonObject{{"on", true}}},
+                            {"network", QJsonObject{{"on", false}}}}},
+      {"look", QJsonObject{{"ring", 3}, {"ring_show", "always"}}}};
+    for (int round = 0; round < 2; ++round) {
+      visor.load(on);
+      visor.setGaze(true, 0, 0);
+      visor.setBarSize(0.6f, 0.05f);
+      visor.setUnlocked(true);
+      visor.update(system); visor.update(system);
+      for (const char *name : {"gaze", "edges", "system"})
+        if (!visible["com.framework.visor." + std::string(name)] || !drawnOn[handleOf(name)]) {
+          std::fprintf(stderr, "round %d: %s shows no picture\n", round, name); std::abort();
+        }
+      assert(near(alphas["com.framework.visor.bar"], 0.5f));
+      // A card switched on while unlocked can be moved like the others.
+      QJsonObject more = on; QJsonObject items = more["items"].toObject();
+      items["network"] = QJsonObject{{"on", true}}; more["items"] = items;
+      visor.load(more); visor.update(system);
+      assert(inputs["com.framework.visor.network"] == vr::VROverlayInputMethod_Mouse);
+      visor.load(on);
+      assert(!handleOf("network"));
+      visor.load(QJsonObject{{"enabled", false}}); visor.update(system);
+      assert(keys.empty() && drawnOn.empty());
+    }
+    visor.texture = nullptr; visor.destroyed = nullptr;
+  }
+  // Every surface made in all of this is drawn with the Panel (4), the Command Bar (5) and the Bracers
+  // (7-11), all visible in the dashboard, and over them; without the flag every one of them covered the
+  // Visor (seen worn, 2026-12-13).
+  assert(orders.size() == 15);
+  for (const auto &[key, order] : orders) assert(inDashboard[key] && order > 11);
+  assert(orders["com.framework.visor.gaze"] > 32 && orders["com.framework.visor.target"] > 32);  // over the keyboard's grip too
   std::puts("visor ok");
   return 0;
 }
@@ -910,13 +959,15 @@ def slot(header, cls, name):
     return names.index(name)
 
 
-@unittest.skipUnless((HEADERS / 'openvr.h').is_file(), 'OpenVR headers not found')
+@unittest.skipUnless(native_build_ready(), 'requires SteamVR and Qt build tools')
 class NativeVisorTest(unittest.TestCase):
     def test_visor(self):
         header = (HEADERS / 'openvr.h').read_text()
         fixture = FIXTURE
         for key, cls, name in (('CREATE', 'IVROverlay', 'CreateOverlay'), ('SHOW', 'IVROverlay', 'ShowOverlay'),
-                               ('HIDE', 'IVROverlay', 'HideOverlay'),
+                               ('HIDE', 'IVROverlay', 'HideOverlay'), ('DESTROY', 'IVROverlay', 'DestroyOverlay'),
+                               ('ALPHA', 'IVROverlay', 'SetOverlayAlpha'),
+                               ('INPUT', 'IVROverlay', 'SetOverlayInputMethod'),
                                ('REL', 'IVROverlay', 'SetOverlayTransformTrackedDeviceRelative'),
                                ('ABS', 'IVROverlay', 'SetOverlayTransformAbsolute'),
                                ('POLL', 'IVROverlay', 'PollNextOverlayEvent'),

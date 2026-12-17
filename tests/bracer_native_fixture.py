@@ -5,7 +5,7 @@ import os, tempfile
 root = Path(__file__).resolve().parents[1]
 workspace = tempfile.TemporaryDirectory(prefix='framework-bracer-native-')
 dest = Path(workspace.name)
-headers = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', '/tmp/framework-openvr-sdk'))
+headers = Path(os.environ.get('FRAMEWORK_OPENVR_HEADERS', root / 'pc/native/openvr'))
 lib = Path(
     os.environ.get('FRAMEWORK_OPENVR_LIB', str(Path.home() / '.local/share/Steam/steamapps/common/SteamVR/bin/linux64'))
 )
@@ -55,6 +55,7 @@ int main(){
   WristMenu left(overlay,ICON_PATH),right(overlay,ICON_PATH,"secondary");
   assert(left.settings.on && left.settings.left && !right.settings.on && !right.settings.left);
   left.setRail(QJsonArray{QJsonObject{{"page","home"},{"enabled",true}}});right.setRail(QJsonArray{QJsonObject{{"page","home"},{"enabled",true}}});
+  left.ensureButton();left.ensureRail();
   left.settings.load(QJsonObject{{"placements",QJsonObject{{"home",QJsonObject{{"face",5},{"along",.18},{"across",.003}}}}}});
   WristSettings restored;restored.load(left.settings.json());assert(restored.spot("home").face==5);
   assert(right.settings.placements.empty());
@@ -103,9 +104,9 @@ int main(){
   // Unlocked by the Bracer's own Edit / Lock button (no apply()), the handle still gets its picture.
   {
     auto &menu=right;menu.settings=WristSettings{};menu.settings.left=false;menu.hand=2;
-    menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(menu.bodyGrip && !pictures[menu.bodyGrip]);
+    menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(!menu.bodyGrip);
     menu.settings.locked=false;menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);
-    assert(pictures[menu.bodyGrip]==1);
+    assert(menu.bodyGrip && pictures[menu.bodyGrip]==1);
     menu.updateCuff(true,identity,identity,false,{},nullptr,nullptr);assert(pictures[menu.bodyGrip]==1);
   }
   // The handle starts on the Bottom Inner rail and stays in that rail's plane as the wrist turns.
@@ -152,6 +153,13 @@ int main(){
   left.pressItem(system,0,vr::k_unTrackedDeviceIndexInvalid,"test");assert(left.settings.locked);
   left.pressItem(system,1,vr::k_unTrackedDeviceIndexInvalid,"test");assert(std::abs(left.settings.side+.035)<1e-6);
   left.pressItem(system,2,vr::k_unTrackedDeviceIndexInvalid,"test");assert(toggles==1 && left.wanted.isEmpty());
+  // The Bracer's own pages toggle like any module: pressed, open; pressed again, closed.
+  left.settings=WristSettings{};left.settings.rail=QStringList{"brightness","audio"};
+  QString cueKind;left.cue=[&](const QString &kind){cueKind=kind;};
+  left.setRail(QJsonArray{QJsonObject{{"page","brightness"},{"enabled",true}},QJsonObject{{"page","audio"},{"enabled",true}}});
+  left.pressItem(system,1,vr::k_unTrackedDeviceIndexInvalid,"test");assert(left.wanted=="audio" && cueKind=="tab");
+  left.pressItem(system,0,vr::k_unTrackedDeviceIndexInvalid,"test");assert(left.wanted=="brightness" && cueKind=="tab");
+  left.pressItem(system,0,vr::k_unTrackedDeviceIndexInvalid,"test");assert(left.wanted.isEmpty() && cueKind=="close");
   left.settings.load(QJsonObject{{"rail",QJsonArray{"home","bracer_move","bracer_lock"}}});
   assert(!left.settings.rail.contains("bracer_move") && left.settings.rail.contains("bracer_lock"));
   // Both real press paths resolve omitted controller ids, keep drag ownership
@@ -268,6 +276,8 @@ int main(){
     menu.touchPanel(system,identity,w,h,at(0,0,.2f));assert(count(WristMenu::Click)==1);
     menu.endTouch();menu.pointer=nullptr;menu.touchStarted=nullptr;
   }
+  // Switching a Bracer off lets go of every surface it made, cuffs included.
+  left.releaseAll();right.releaseAll();assert(created.empty());
   QFile geometry(qEnvironmentVariable("FRAMEWORK_TEST_BRACER_PREVIEW_DUMP"));assert(geometry.open(QIODevice::WriteOnly));
   geometry.write(QJsonDocument(previewGeometry).toJson(QJsonDocument::Compact));geometry.close();
   std::cout<<"native dual Bracer settings, namespaces and transformed touch geometry passed\n";
@@ -295,6 +305,7 @@ subprocess.run(
         '-pthread',
         '-I' + str(headers),
         '-I' + str(root / 'native'),
+        '-I' + str(root / 'native/overlay'),
         str(dest / 'main.cpp'),
         *flags,
         '-L' + str(lib),

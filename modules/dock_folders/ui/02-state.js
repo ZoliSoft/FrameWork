@@ -215,7 +215,7 @@
   const watchdog = setInterval(() => { if (!window.FrameWorkDesktop && Date.now() - lease > 18000) dispose(); }, 4000);
   const coolingPoll = setInterval(() => { if (visible && page === 'cooling') refreshCooling(); }, 3000);
   const diagnosticsPoll = setInterval(() => { if (visible && page === 'diagnostics') refreshDiagnostics(); }, 5000);
-  const tweaksPoll = setInterval(() => { if (visible && vrSettingsPage()) refreshTweaks(); }, 5000);
+  const tweaksPoll = setInterval(() => { if (visible && (vrSettingsPage() || brightnessShown())) refreshTweaks(); }, 5000);
   const devicesPoll = setInterval(() => { if (visible && page === 'devices') refreshDevices(); }, 2000);
   // The playspace in use and Travel Mode, on the Playspaces page and while the bar's Playspace card is open.
   const playspacesPoll = setInterval(() => { if (playspacesShown()) refreshPlayspaces(); }, 3500);

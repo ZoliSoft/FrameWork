@@ -148,7 +148,7 @@
   // The Command Bar's cards (the tabs on its top edge) and buttons, each in the user's order
   // (control_strip card_order, button_order), with any the saved order lacks in their default places.
   const STRIP_CARDS = ['clock', 'battery'];
-  const STRIP_BUTTONS = ['wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming', 'record', 'notifications'];
+  const STRIP_BUTTONS = ['wifi', 'bluetooth', 'airplane', 'audio', 'brightness', 'room_view', 'playspace', 'streaming', 'record', 'notifications'];
   function stripOrder(kind) {
     const known = kind === 'cards' ? STRIP_CARDS : STRIP_BUTTONS;
     const saved = snapshot?.config?.modules?.control_strip?.[kind === 'cards' ? 'card_order' : 'button_order'];
@@ -230,6 +230,32 @@
     return levelRow({label:'Audio Mirror',level:audio.volume,muted:audio.muted,muteName:'mirror_mute',levelName:'mirror_volume',
       mutedLabel:'Unmute audio mirror',unmutedLabel:'Mute audio mirror',icon:level=>speakerGlyph({...audio,volume:level}),
       apply:level=>{if(stripStatus?.audio_mirror)stripStatus.audio_mirror.volume=level;}});
+  }
+  // Display Brightness (SteamVR's analogGain): one reading (tweaksStatus) and one slider, shown by
+  // Settings → General, the Command Bar's card and the Bracer's page.
+  function brightnessState() {
+    const {frame, frameLocked, frameReason} = vrContext();
+    const gain = frame?.display_brightness, known = typeof gain === 'number';
+    return {known, level:known ? Math.min(125, Math.max(40, Math.round(gain * 100))) : 100,
+      locked:!known || frameLocked,
+      reason:!tweaksStatus ? 'Reading SteamVR settings…' : tweaksStatus.error || (!known || frameLocked ? frameReason : '')};
+  }
+  function brightnessSlider(state = brightnessState()) {
+    return slideControl('Display Brightness', 40, 125, 1, state.level, value => state.known ? value + '%' : '—',
+      value => tweakAction('set_vr_setting', {name:'display_brightness', value:value / 100}), state.locked);
+  }
+  // The card's row. Why the slider is locked is written out: there is no hover in the headset.
+  function brightnessRow() {
+    const state = brightnessState(), row = node('div', null, 'fw-strip-row');
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Display Brightness');
+    append(row, glyph('brightness'), brightnessSlider(state));
+    return state.reason ? [row, node('p', state.reason, 'fw-strip-row fw-muted')] : [row];
+  }
+  // The Audio card's rows: the Command Bar's card and the Bracer's Audio page.
+  function audioRows(status) {
+    return [status.audio?.available && volumeRow(status.audio), status.audio_mirror?.available && mirrorRow(status.audio_mirror),
+      status.microphone?.available && micRow(status.microphone),
+      ...(status.pc_audio_mirror ? pcMirrorRows(status.pc_audio_mirror) : [])].filter(Boolean);
   }
   // Mirror Audio: the sound streamed from the paired PC plays in the headset and on a device of the PC's
   // (the Mirror Device) together. The Audio card and Settings → General show the same switch and choice.
@@ -525,6 +551,15 @@
         speakerButton = speaker;
         return speaker;
       },
+      brightness:() => {
+        const open = stripCard === 'brightness';
+        const btn = stripButton('brightness', 'Display Brightness', open, () => {
+          toggleCard('brightness'); updateStrip();
+          if (stripCard === 'brightness') refreshTweaks();
+        });
+        btn.setAttribute('aria-expanded', String(open));
+        return btn;
+      },
       room_view:() => (preview || tray.room_view?.present) ? stripButton('room_view',
         preview ? 'Room View' : tray.room_view.active ? 'Room View on' : 'Room View off', tray.room_view?.active,
         () => stripAction('room_view', 'strip_action', {name:'room_view'}), '', false, tray.room_view?.icon) : null,
@@ -578,10 +613,8 @@
     if (cards.length > 1) cards.forEach((card, n) => card.classList.add(n ? 'fw-tab-right' : 'fw-tab-left'));
     if (batteryChip || clockElement) strip.className += ' fw-has-tab';
     if (preview) return strip;
-    if (audio && stripCard === 'volume') strip.appendChild(volumeRow(audio));
-    if (hasAudio && stripCard === 'volume' && status.audio_mirror?.available) strip.appendChild(mirrorRow(status.audio_mirror));
-    if (hasAudio && stripCard === 'volume' && status.microphone?.available) strip.appendChild(micRow(status.microphone));
-    if (hasAudio && stripCard === 'volume' && status.pc_audio_mirror) append(strip, ...pcMirrorRows(status.pc_audio_mirror));
+    if (hasAudio && stripCard === 'volume') append(strip, ...audioRows(status));
+    if (stripCard === 'brightness' && stripItem('brightness')) append(strip, ...brightnessRow());
     if (stripCard === 'notes' && stripItem('notifications') && status.notifications) strip.appendChild(notesPanel(status));
     if (stripCard === 'stream' && stripItem('streaming') && (status.tray?.streaming?.present || status.stream?.hosts?.length))
       strip.appendChild(streamPanel(status));

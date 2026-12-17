@@ -279,11 +279,15 @@
       pcReason:saved?pcOffline+' Showing its last values.':!pc?pcOffline:!streaming&&!desktop?notStreaming:'',
       streamReason:frameSaved||!frame?frameReason:!streaming&&!desktop?notStreaming:''};
   }
-  // Settings → General's streaming and eye tracking rows.
+  // Settings → General's display, streaming and eye tracking rows.
   function renderVrSettings() {
     if(!tweaksStatus){if(!tweaksLoading)refreshTweaks();statusBanner('off','Reading SteamVR settings…');return;}
     const {streaming,saved,frameSaved,pc,frame,pcReason,frameReason,streamReason,pcLocked,streamLocked,frameLocked,
       desktop,away}=vrContext();
+    group('Display',()=>{
+      const brightness=brightnessState();
+      setting('Display Brightness',brightnessSlider(brightness),brightness.reason,{cls:'fw-slide-row'});
+    },away&&frame?'Sent when the Frame answers':frameSaved&&!desktop?'Last known settings':'');
     group('Streaming',()=>{
       // Why rows are locked, once at the top rather than under every row.
       const reasons=[...new Set([pcLocked||!pc?pcReason:'',streamLocked||!frame?streamReason:''].filter(Boolean))];

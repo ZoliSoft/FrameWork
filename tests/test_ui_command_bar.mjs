@@ -20,6 +20,7 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   let copied = false;
   const stripReply = () => copied ? structuredClone(strip) : strip;
   let holdMirror = false, releaseMirror = null;   // holds the PC's answer to a Mirror Audio change
+  const vr = {frame_vr:{values:{display_brightness:1.1}}};
   const native = {attached:false, stripDetached:false, attach() {}, zoom() {}, reset() {}, strip() {},
     layout: (...values) => layouts.push(values)};
   const window = {frameworkPanel:native, devicePixelRatio:1, handlers:{}, addEventListener(name, fn) { this.handlers[name] = fn; }, removeEventListener() {},
@@ -41,8 +42,9 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
         queueMicrotask(answer); return;
       }
       if (req.action === 'strip_action' && req.arg.name === 'pc_audio_mirror_device') strip.pc_audio_mirror.device = req.arg.device;
+      if (req.action === 'set_vr_setting') vr.frame_vr.values[req.arg.name] = req.arg.value;
       queueMicrotask(() => window.FrameWorkUI?.receive(req.id,
-        {ok:true,value:['strip_status', 'strip_action'].includes(req.action) ? stripReply() : state}));
+        {ok:true,value:['set_vr_setting', 'settings_status'].includes(req.action) ? vr : ['strip_status', 'strip_action'].includes(req.action) ? stripReply() : state}));
     }};
   vm.runInNewContext(source, {window,document,setInterval:() => 1,clearInterval:() => {},
     setTimeout:() => 1,clearTimeout:() => {},Date,Math,Event:class { constructor(type) { this.type = type; } }});
@@ -226,11 +228,21 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('Mute microphone').fire('click'); await flush(); await flush();
   assert.deepEqual(calls.at(-1), ['strip_action', {name:'mic_mute', enabled:true}]);
 
+  // Display Brightness: its own card, read when it opens and written through set_vr_setting.
+  const brightnessButton = () => find(bar(), el => el.tag === 'button' && el.attributes?.get?.('aria-label') === 'Display Brightness');
+  brightnessButton().fire('click'); await flush(); await flush();
+  assert.deepEqual(calls.findLast(call => call[0] === 'settings_status'), ['settings_status', {}]);
+  const brightnessSlider = find(bar(), el => el.tag === 'input' && el.attributes.get('aria-label') === 'Display Brightness');
+  assert.equal(brightnessSlider.value, 110);
+  brightnessSlider.fire('pointerdown'); brightnessSlider.value = 85; brightnessSlider.fire('input');
+  assert.equal(find(bar(), el => el.className === 'fw-slide-value').textContent, '85%');
+  brightnessSlider.fire('change'); await flush(); await flush();
+  assert.deepEqual(calls.at(-1), ['set_vr_setting', {name:'display_brightness', value:0.85}]);
   // Notifications: a bell just left of the battery with an unread badge; its card in the bar.
   strip.notifications = {available:true, unread:2, unviewed:1,
     items:[{id:'11', kind:'sale', title:'Wishlist sale', detail:'1 game from your wishlist is on sale', timestamp:Math.floor(Date.now() / 1000) - 7200, read:false, count:1},
            {id:'12', kind:'friend', title:'Friend request', detail:'Someone sent you a friend request', timestamp:1, read:true, count:1}]};
-  byLabel('Mute microphone')?.fire('click'); await flush(); await flush();
+  brightnessButton().fire('click'); await flush();
   const toolbar = bar().children;
   const bellAt = toolbar.findIndex(el => el.attributes?.get?.('aria-label') === 'Notifications: 2 unread');
   assert.ok(bellAt > 0, 'the bell is on the bar');
@@ -273,11 +285,11 @@ test('Command Bar items, Wi-Fi strength, volume, power marks, and panel sides', 
   byLabel('FrameWork settings').fire('click'); await flush(); openTab(panel, 'manage:bar');
   const items = descendants(panel).filter(el => el.dataset?.fwStripItem).map(el => el.dataset.fwStripItem);
   // Cards (the tabs on the bar's top edge) first, then its buttons, each with its icon.
-  assert.deepEqual(items, ['clock', 'battery', 'wifi', 'bluetooth', 'airplane', 'audio', 'room_view', 'playspace', 'streaming',
-    'record', 'notifications']);
+  assert.deepEqual(items, ['clock', 'battery', 'wifi', 'bluetooth', 'airplane', 'audio', 'brightness', 'room_view', 'playspace',
+    'streaming', 'record', 'notifications']);
   const barItems = find(panel, el => el.dataset?.fwGroup === 'Command Bar Items');
   assert.deepEqual(descendants(barItems).filter(el => el.className === 'fw-subhead').map(el => el.textContent), ['Cards', 'Buttons']);
-  assert.ok(descendants(barItems).filter(el => el.className?.includes?.('fw-set-iconic')).length === 11, 'every item has its icon');
+  assert.ok(descendants(barItems).filter(el => el.className?.includes?.('fw-set-iconic')).length === 12, 'every item has its icon');
   // The lock in line with the title puts each list in order; the bar follows.
   assert.ok(!find(barItems, el => el.dataset?.fwArrange), 'locked: nothing moves');
   find(barItems, el => el.attributes?.get?.('aria-label') === 'Unlock Command Bar order').fire('click'); await flush();

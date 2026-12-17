@@ -60,7 +60,11 @@
   }
   // The pages that show SteamVR settings: Settings → General, and Playspaces' play area floor.
   function vrSettingsPage() { return page === 'manage' || page === 'playspaces'; }
-  function vrSettingsShown() { return generalSettingsShown() || (visible && !moduleClosed && page === 'playspaces'); }
+  function vrSettingsShown() {
+    return generalSettingsShown() || brightnessShown() || (visible && !moduleClosed && page === 'playspaces');
+  }
+  // Display Brightness outside Settings: the Command Bar's card, or the Bracer's page.
+  function brightnessShown() { return visible && (page === 'brightness' || (stripCard === 'brightness' && stripShown())); }
   async function refreshTweaks() {
     if (tweaksLoading || !vrSettingsShown()) return;
     tweaksLoading = true;
@@ -76,8 +80,9 @@
     return !desktopControls && !visorPanelView && stripEnabled() && !!snapshot &&
       ((page !== 'bracer' && page !== 'visor' && page !== 'arrangement') || visorBarView);
   }
-  // The bar's status is read only where something shows it: the bar, or the Visor map's clock and battery.
-  function stripUsed() { return stripShown() || page === 'visor'; }
+  // The bar's status is read only where something shows it: the bar, the Bracer's Audio page, or the
+  // Visor map's clock and battery.
+  function stripUsed() { return stripShown() || page === 'visor' || page === 'audio'; }
   async function refreshStrip(fresh = false) {
     if (stripLoading || !visible || !stripEnabled() || frameOffline || !stripUsed()) return;
     stripLoading = true;
@@ -89,6 +94,7 @@
   // Only the strip changes on its own refresh, so the page below keeps its scroll and edits.
   function updateStrip() {
     if (renderHeld && visible) { renderPending = true; return; }  // a slider is being dragged
+    if (visible && page === 'audio') { render(); return; }  // the Bracer's Audio page shows the bar's readings
     // Where no bar is drawn, a whole-page rebuild only for the Visor map, which shows its clock and
     // battery; anywhere else the status waits for the bar to be shown. (Rebuilding on every poll
     // replaced the page under the pointer every few seconds.)
@@ -127,11 +133,14 @@
   }
   function openPage(target, setup = false) {
     if (target === 'tweaks') target = 'manage';  // Tweaks' settings are in Settings → General now
-    if (!PANEL_MODULE_INFO[target] && target !== 'manage' && target !== 'accessibility') return;
+    if (!PANEL_MODULE_INFO[target] && target !== 'manage' && target !== 'accessibility' &&
+        !(wristView && BRACER_PAGES[target])) return;
     desktopPanelSetup = setup;
     leavePage(); page = target; setModuleClosed(false); error = ''; exitConfirm = false; wristResetConfirm = false; render();
     if (vrSettingsPage()) refreshTweaks();
     // The PC app answers its own capture service (pc_monitors_*); the headset asks through the Frame.
     if (target === 'screens' && !desktopControls) refreshMonitorService();
+    if (target === 'brightness') refreshTweaks();
+    if (target === 'audio') refreshStrip(true);
     PANEL_MODULE_INFO[target]?.refresh?.();
   }

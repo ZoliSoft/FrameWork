@@ -1,3 +1,24 @@
+# FrameWork v1.3.0-beta.2 (beta, in progress) · Display brightness, Bracer audio, and room for other apps
+
+The big parts of this one came from [SolacianAllie](https://github.com/SolacianAllie), who asked for a brightness slider in [#1](https://github.com/ZoliSoft/FrameWork/issues/1) and then built it, plus a fix for SteamVR running out of overlays, in [#2](https://github.com/ZoliSoft/FrameWork/pull/2). Thank you!
+
+## TL;DR
+
+- **Display Brightness** - a proper 40-125% slider in Settings → General, on the Command Bar and on the Bracer. *(SolacianAllie)*
+- **Audio on the Bracer** - headset and microphone volume and mute on your arm. *(SolacianAllie)*
+- **Other apps open again** - FrameWork only takes SteamVR overlays while it's using them, instead of 50+ all the time. *(SolacianAllie)*
+
+## Display Brightness and Audio
+
+- The slider sets SteamVR's own display brightness, so it's the same value whichever one you use. It's read again wherever it shows when you change it somewhere else.
+- **Display Brightness** and **Audio** are new Bracer pages: add them from an empty slot, under **Modules**. Press the button again to close the page.
+- The Bracer's old **Brightness** action is now called **Brightness Steps**. It still steps through the levels you set in Controls.
+- Don't want the button on the Command Bar? Turn it off under **Settings → Systems → Bar**.
+
+## Overlays
+
+SteamVR only has room for 128 overlays across every app, and a hidden one still counts. FrameWork used to make all of its own at startup, which could leave none for the app you were trying to open. Now the Bracers, the Visor, the Command Bar's own window and the keyboard's grip are made when you use them and let go afterwards (a Bracer's go about 10 seconds after you put it away).
+
 # FrameWork v1.3.0-beta.1 (beta) · Playspaces, a keyboard of its own, and your PC's audio and keys
 
 This one started life as 1.2.2, but by the time I'd added Playspaces, a whole new keyboard and the PC audio and keyboard features, it had grown into a proper feature release - so it's 1.3.0. Restart SteamVR on the PC once after updating so Monitors picks up its new helper.

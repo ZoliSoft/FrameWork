@@ -90,6 +90,8 @@ class Visor {
   // Uploads a picture (RGBA, premultiplied) to one of the Visor's surfaces without a flash; false
   // when it cannot (the raw upload is used then).
   std::function<bool(vr::VROverlayHandle_t, const QImage &)> texture;
+  // A surface is gone (its handle destroyed): the owner gives its texture slot back.
+  std::function<void(vr::VROverlayHandle_t)> destroyed;
   // Reads SteamVR's latest frame timings (oldest first) and the display's refresh rate (Hz); the
   // owner reads them from IVRCompositor and IVRSystem. Asked only while the Diagnostics card shows.
   std::function<void(std::vector<vr::Compositor_FrameTiming> &, float &)> readTimings;
@@ -105,8 +107,8 @@ class Visor {
   Visor(vr::IVROverlay *overlay, const QString &iconPath) : overlay(overlay) {
     QFile file(iconPath);
     if (file.open(QIODevice::ReadOnly)) icon = QString::fromUtf8(file.readAll());
-    button = make("com.framework.visor.panel", "FrameWork Visor Panel Button", kOrderControls);
-    // Each card: its module, its surface, its size (metres at a metre away) and its picture's pixels.
+    // The surfaces are made when they are first wanted (see ensure...), and let go when the Visor
+    // is switched off, so a Visor nobody uses costs no overlay slots.
     cards = {{&clock, "clock", "Clock", 0.12f, 0.048f, 240, 96},
              {&battery, "battery", "Battery", 0.10f, 0.048f, 200, 96},
              {&diagnostics, "diagnostics", "Diagnostics", 0.22f, 0.13f, 440, 260},
@@ -115,29 +117,7 @@ class Visor {
              {&network, "network", "Network", 0.17f, 0.06f, 340, 120},
              {&notifications, "notifications", "Notifications", 0.24f, 0.06f, 480, 120},
              {&recording, "recording", "Recording", 0.12f, 0.048f, 240, 96}};
-    for (Card &c : cards) {
-      const QByteArray key = QByteArray("com.framework.visor.") + c.name, name = "FrameWork Visor " + c.title.toUtf8();
-      c.handle = make(key.constData(), name.constData(), kOrderCards);
-      c.laserName = "the Visor's " + c.title.toLower().toStdString() + " card";
-    }
-    ring = make("com.framework.visor.hold", "FrameWork Visor Hold", kOrderHold);
-    barSurface = make("com.framework.visor.bar", "FrameWork Visor Command Bar", kOrderControls);
-    guide = make("com.framework.visor.edges", "FrameWork Visor Edges", kOrderEdges);
-    target = make("com.framework.visor.target", "FrameWork Visor Calibration Target", kOrderTarget);
-    panelView = make("com.framework.visor.panelview", "FrameWork Visor Panel", kOrderControls);
-    cursor = make("com.framework.visor.gaze", "FrameWork Visor Gaze", kOrderGaze);
-    // The Panel and the Command Bar take the laser, and the thumbstick scrolls what it is aimed at
-    // (SteamVR sends scroll events only to surfaces that ask for them).
-    for (vr::VROverlayHandle_t h : {panelView, barSurface}) {
-      if (h == vr::k_ulOverlayHandleInvalid) continue;
-      overlay->SetOverlayInputMethod(h, vr::VROverlayInputMethod_Mouse);
-      overlay->SetOverlayFlag(h, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
-    }
-    if (button != vr::k_ulOverlayHandleInvalid) {
-      overlay->SetOverlayInputMethod(button, vr::VROverlayInputMethod_Mouse);
-      const vr::HmdVector2_t scale = {{1, 1}};
-      overlay->SetOverlayMouseScale(button, &scale);
-    }
+    for (Card &c : cards) c.laserName = "the Visor's " + c.title.toLower().toStdString() + " card";
     sinceUsed.start(); sinceStep.start(); lookClock.start();
   }
 
@@ -225,6 +205,14 @@ class Visor {
     if ((!enabled || !panel.on) && panelOpen) openPanel(false);
     if (!enabled && armed) setArmed(false);
     if (!enabled && unlocked) setUnlocked(false);
+    // Switched off, or a module switched off: its surfaces are not kept (a hidden overlay still
+    // takes a slot). They are made again when they are wanted.
+    if (!enabled) releaseAll();
+    else {
+      if (!panel.on) { release(button, buttonShown); release(panelView, panelShown); }
+      if (!bar.on) release(barSurface, barShown);
+      for (Card &c : cards) if (!c.item->on) release(c.handle, c.shown);
+    }
     if (enabled != wasEnabled) log(enabled ? "Visor on" : "Visor off");
     layoutKey.clear(); redraw = true;
   }
@@ -490,6 +478,7 @@ class Visor {
     if (on && (!enabled || !panel.on)) return false;
     if (on == panelOpen) return true;
     panelOpen = on; redraw = true; layoutKey.clear(); used();
+    if (on) ensurePanelView();
     if (!on) { panelW = panelH = 0; show(panelView, false, panelShown); }
     log(on ? "Visor Panel opened" : "Visor Panel closed");
     return true;
@@ -527,6 +516,10 @@ class Visor {
     const qint64 dt = std::clamp<qint64>(sinceStep.restart(), 1, 100);
     vrSystem = system;
     if (!enabled) { hideAll(); return; }
+    // The button and the Command Bar are the Visor's two standing surfaces: make them before the
+    // bar's page is copied to its texture (the cards and the markers are made when they show).
+    if (panel.on) ensureButton();
+    if (bar.on) ensureBar();
     if (armed && !unlocked && idleSeconds > 0 && !panelOpen && sinceUsed.elapsed() > idleSeconds * 1000LL) {
       log(QString("Visor interaction off after %1 s unused").arg(idleSeconds));
       setArmed(false);
@@ -578,7 +571,8 @@ class Visor {
   QString icon, drawnMinute, layoutKey;
   QColor colors[4] = {QColor("#17283b"), QColor("#9d66ff"), QColor("#30b9ff"), QColor("#2a3f57")};
   QColor iconBackground{"#101c2b"};
-  vr::VROverlayHandle_t button, ring, barSurface, guide;
+  vr::VROverlayHandle_t button = vr::k_ulOverlayHandleInvalid, ring = vr::k_ulOverlayHandleInvalid,
+      barSurface = vr::k_ulOverlayHandleInvalid, guide = vr::k_ulOverlayHandleInvalid;
   bool buttonShown = false, ringShown = false, barShown = false;
   // The cards: each module's own surface.
   struct Card {
@@ -967,6 +961,75 @@ class Visor {
     overlay->SetOverlaySortOrder(h, order);
     return h;
   }
+  // A surface is made when it is first wanted, and let go when it is not: a hidden overlay still
+  // takes one of SteamVR's overlay slots.
+  void release(vr::VROverlayHandle_t &h, bool &shown) {
+    if (h == vr::k_ulOverlayHandleInvalid) return;
+    if (shown) { overlay->HideOverlay(h); shown = false; }
+    if (destroyed) destroyed(h);
+    overlay->DestroyOverlay(h);
+    h = vr::k_ulOverlayHandleInvalid;
+  }
+  void releaseAll() {
+    release(button, buttonShown);
+    release(ring, ringShown);
+    release(barSurface, barShown);
+    release(guide, guideShown);
+    release(target, targetShown);
+    release(panelView, panelShown);
+    release(cursor, cursorShown);
+    for (Card &c : cards) release(c.handle, c.shown);
+    // Made again, they start without a picture.
+    targetDirty = cursorDirty = guideDirty = true;
+    layoutKey.clear();
+  }
+  void ensureButton() {
+    if (button != vr::k_ulOverlayHandleInvalid) return;
+    button = make("com.framework.visor.panel", "FrameWork Visor Panel Button", kOrderControls);
+    if (button == vr::k_ulOverlayHandleInvalid) return;
+    overlay->SetOverlayInputMethod(button, vr::VROverlayInputMethod_Mouse);
+    const vr::HmdVector2_t scale = {{1, 1}};
+    overlay->SetOverlayMouseScale(button, &scale);
+  }
+  void ensureBar() {
+    if (barSurface != vr::k_ulOverlayHandleInvalid) return;
+    barSurface = make("com.framework.visor.bar", "FrameWork Visor Command Bar", kOrderControls);
+    if (barSurface == vr::k_ulOverlayHandleInvalid) return;
+    barAlpha = -1;  // a new surface is opaque: its opacity is set again
+    // The Command Bar takes the laser, and the thumbstick scrolls it (SteamVR sends scroll events
+    // only to surfaces that ask for them).
+    overlay->SetOverlayInputMethod(barSurface, vr::VROverlayInputMethod_Mouse);
+    overlay->SetOverlayFlag(barSurface, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
+  }
+  void ensurePanelView() {
+    if (panelView != vr::k_ulOverlayHandleInvalid) return;
+    panelView = make("com.framework.visor.panelview", "FrameWork Visor Panel", kOrderControls);
+    if (panelView == vr::k_ulOverlayHandleInvalid) return;
+    panelAlpha = -1;
+    overlay->SetOverlayInputMethod(panelView, vr::VROverlayInputMethod_Mouse);
+    overlay->SetOverlayFlag(panelView, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
+  }
+  void ensureRing() {
+    if (ring == vr::k_ulOverlayHandleInvalid) ring = make("com.framework.visor.hold", "FrameWork Visor Hold", kOrderHold);
+  }
+  void ensureGuide() {
+    if (guide == vr::k_ulOverlayHandleInvalid) guide = make("com.framework.visor.edges", "FrameWork Visor Edges", kOrderEdges);
+  }
+  void ensureTarget() {
+    if (target == vr::k_ulOverlayHandleInvalid) target = make("com.framework.visor.target", "FrameWork Visor Calibration Target", kOrderTarget);
+  }
+  void ensureCursor() {
+    if (cursor == vr::k_ulOverlayHandleInvalid) cursor = make("com.framework.visor.gaze", "FrameWork Visor Gaze", kOrderGaze);
+  }
+  void ensureCard(Card &c) {
+    if (c.handle != vr::k_ulOverlayHandleInvalid) return;
+    const QByteArray key = QByteArray("com.framework.visor.") + c.name;
+    const QByteArray name = "FrameWork Visor " + c.title.toUtf8();
+    c.handle = make(key.constData(), name.constData(), kOrderCards);
+    // Made while unlocked, it can be moved like the others (setUnlocked sets those already there).
+    if (c.handle != vr::k_ulOverlayHandleInvalid && unlocked)
+      overlay->SetOverlayInputMethod(c.handle, vr::VROverlayInputMethod_Mouse);
+  }
   void setArmed(bool on) {
     if (armed == on) return;
     if (!on && unlocked) { armedByUnlock = false; setUnlocked(false); }
@@ -1336,6 +1399,7 @@ class Visor {
     overlay->SetOverlayTransformTrackedDeviceRelative(h, vr::k_unTrackedDeviceIndex_Hmd, &pose);
   }
   void drawTarget() {
+    ensureTarget();
     const int px = 128;
     QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
@@ -1353,6 +1417,7 @@ class Visor {
   // The gaze ring: a thin circle the size of the look ring, with a small dot at its middle (just
   // the dot when the ring is 0).
   void drawCursor() {
+    ensureCursor();
     const int px = ringDeg > 0.5f ? 256 : 64;
     QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
     image.fill(Qt::transparent);
@@ -1869,6 +1934,7 @@ class Visor {
     V3 local{}; float w = 0, h = 0; bool right = true;
     const bool want = enabled && panelOpen && buttonShown && panelPlace(parts, local, w, h, right);
     if (want) {
+      ensurePanelView();
       if (right != panelRight) panelRight = right;
       const vr::HmdMatrix34_t pose = nearer(faceEye(local));
       if (std::abs(panelAlpha - panel.opacity) > 0.001f) { panelAlpha = panel.opacity; overlay->SetOverlayAlpha(panelView, panelAlpha); }
@@ -1917,6 +1983,7 @@ class Visor {
     return image;
   }
   void drawCard(Card &c) {
+    ensureCard(c);
     QImage image = cardImage(c.pw, c.ph, c.item->opacity);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing); p.setRenderHint(QPainter::TextAntialiasing);
@@ -2128,6 +2195,7 @@ class Visor {
   // The Panel's button: FrameWork's icon (as on the Bracer), its ring the accent while it can be pressed.
   void drawButton() {
     if (icon.isEmpty()) return;
+    ensureButton();
     const QColor face = buttonHover ? colors[3] : colors[0];
     const QString svg = themedIcon(icon, face, colors[2], colors[1], iconBackground);
     QSvgRenderer renderer(svg.toUtf8());
@@ -2150,6 +2218,7 @@ class Visor {
   }
   // The edges' frame: the accent's outline where the Visor's edges are, with its corners marked.
   void drawGuide() {
+    ensureGuide();
     const int w = std::clamp(int(2 * sideTan * kGuidePx), 64, 2048);
     const int h = std::clamp(int((topTan + bottomTan) * kGuidePx), 32, 2048);
     QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
@@ -2184,6 +2253,7 @@ class Visor {
   void drawRing() {
     const bool want = enabled && progress > 0.001f;
     if (want) {
+      ensureRing();
       const int px = 128;
       QImage image(px, px, QImage::Format_RGBA8888_Premultiplied);
       image.fill(Qt::transparent);
@@ -2208,6 +2278,7 @@ class Visor {
     }
     if (buttonWanted()) drawButton();
     show(button, buttonWanted(), buttonShown);
+    if (barWanted()) ensureBar();
     if (barSurface != vr::k_ulOverlayHandleInvalid && std::abs(barAlpha - bar.opacity) > 0.001f) {
       barAlpha = bar.opacity; overlay->SetOverlayAlpha(barSurface, barAlpha);
     }
