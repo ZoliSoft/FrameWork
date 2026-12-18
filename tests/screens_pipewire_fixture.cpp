@@ -57,7 +57,10 @@ int pw_stream_connect(pw_stream *stream,pw_direction,uint32_t node,pw_stream_fla
 int pw_stream_update_params(pw_stream *stream,const spa_pod **params,uint32_t count) {
   for(uint32_t i=0;i<count;++i)if(SPA_POD_OBJECT_ID(params[i])==SPA_PARAM_EnumFormat){
     const auto *prop=spa_pod_find_prop(params[i],nullptr,SPA_FORMAT_VIDEO_maxFramerate);spa_fraction rate{};
-    if(prop && spa_pod_get_fraction(&prop->value,&rate)==0 && rate.denom){char text[48];std::snprintf(text,sizeof(text),"fps-%u",rate.num/rate.denom);record(text,reinterpret_cast<TestStream *>(stream)->node);}
+    // The helper asks for a range (minimum to the rate it wants) since PipeWire's maxFramerate range
+    // fix; a plain fraction is read the same way. A choice's first value is the rate asked for.
+    uint32_t values=0,choice=0;const spa_pod *value=prop?spa_pod_get_values(&prop->value,&values,&choice):nullptr;
+    if(value && values && spa_pod_get_fraction(value,&rate)==0 && rate.denom){char text[48];std::snprintf(text,sizeof(text),"fps-%u",rate.num/rate.denom);record(text,reinterpret_cast<TestStream *>(stream)->node);}
   }
   return 0;
 }

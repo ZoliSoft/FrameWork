@@ -43,7 +43,7 @@ int main(){
     auto upload=[&](vr::VROverlayHandle_t handle){return uploader.upload(overlay,handle,pixels,2,2,&quit,&wanted,deferred);};
     assert(uploader.init(2,2));
     assert(upload(1));
-    assert(submissions==1 && !std::memcmp(mappedPixels.data(),pixels,sizeof(pixels)));
+    assert(submissions==1 && !std::memcmp(imagePixels(static_cast<vr::VRVulkanTextureData_t *>(lastTexture->handle)->m_nImage),pixels,sizeof(pixels)));
     assert(lastTexture->eType==vr::TextureType_Vulkan); // Descriptor outlives the call.
     const auto *first=lastTexture;
     for(int surface=2;surface<=8;++surface){

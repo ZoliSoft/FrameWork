@@ -110,9 +110,10 @@ static void arrange() {
   analog[2]=0.2f;arrange.update(true,layout,4000);assert(!arrange.takeLockRequest());
   analog[2]=0;arrange.update(true,layout,4010);
   // Remaining fixture timestamps are independent of the lock debounce.
-  // Locked: the move/resize handles are neither aimed nor grabbed; the lock button still works.
+  // Locked: the monitor shows only its lock, so its move/resize handles are neither aimed nor
+  // grabbed (away from the Panel's monitor); the lock button still works.
   arrange.settings(true,0.5625f,0);hitHandle=10;button(10,2,true);arrange.update(true,layout,3000);
-  assert(!arrange.dragging() && arrange.aimed() && arrange.highlighted()==-1);button(10,2,false);arrange.update(true,layout,3005);
+  assert(!arrange.dragging() && !arrange.aimed() && arrange.highlighted()==-1);button(10,2,false);arrange.update(true,layout,3005);
   hitHandle=12;arrange.update(true,layout,3010);assert(arrange.aimed() && arrange.highlighted()==ScreensArrange::Lock);
   // The picture is a laser target that never moves the monitor (no desktop clicks yet).
   arrange.settings(false,0.5625f,0);hitHandle=1;pressed[2]=true;button(1,2,true);arrange.update(true,layout,3100);
@@ -138,7 +139,8 @@ static void arrange() {
   // A completely missing compositor lock hit and missing overlay events still
   // work from the physical button plane plus a fresh analog trigger edge.
   layout=screens::Layout{};layout.curvature=0.2f;layout.pitch=25;layout.yaw=-35;
-  const auto lock=monitor_controls::pose(screens::frame(layout),layout.width,layout.width*0.5625f,layout.curvature,ScreensArrange::Lock);
+  // Where the arranger draws it: room buttons at roomScale (30% smaller since monitors show only the lock).
+  const auto lock=monitor_controls::pose(screens::frame(layout),layout.width,layout.width*0.5625f,layout.curvature,ScreensArrange::Lock,{},monitor_controls::roomScale);
   std::memcpy(hands[2].m,lock.m,sizeof(lock.m));
   for(int r=0;r<3;++r)hands[2].m[r][3]+=lock.m[r][2]*0.8f;
   blockLock=true;hitHandle=12;arrange.settings(false,0.5625f,0.2f);
@@ -214,7 +216,7 @@ static void arrange() {
   monitor_controls::Header<screens::Matrix> groupHeader;
   screens::Layout center{1,1.7f,-2,30,3,0.3f,20,8};groupHeader.pose=screens::frame(center);
   groupHeader.width=3;groupHeader.height=0.9f;groupHeader.curvature=0.3f;
-  const auto groupLock=monitor_controls::pose(groupHeader.pose,3,0.9f,0.3f,ScreensArrange::Lock);
+  const auto groupLock=monitor_controls::headerPose(groupHeader,ScreensArrange::Lock);  // at the header's own scale
   std::memcpy(hands[2].m,groupLock.m,sizeof(groupLock.m));for(int r=0;r<3;++r)hands[2].m[r][3]+=groupLock.m[r][2]*0.8f;
   arrange.controlHeader(groupHeader);hit=false;analog[2]=0;arrange.update(true,layout,10000);
   analog[2]=0.4f;arrange.update(true,layout,10010);assert(arrange.takeLockRequest());

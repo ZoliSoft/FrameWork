@@ -997,7 +997,11 @@ static vr::EVROverlayError texture(void *,vr::VROverlayHandle_t h,const vr::Text
   const auto *data=static_cast<vr::VRVulkanTextureData_t *>(value->handle);
   if(device && device!=data->m_pDevice)std::abort();
   device=data->m_pDevice;
-  const auto *p=mappedPixels.data();
+  // A monitor's controls (header, handles: every handle but its picture's) upload through the same
+  // uploader since the header stopped flashing (SetOverlayRaw repainted it): same device, any size.
+  if((h-1)%8!=0){if(!imagePixels(data->m_nImage))std::abort();log("texture-control");return vr::VROverlayError_None;}
+  const auto *p=imagePixels(data->m_nImage);  // this monitor's own copy (screens_vulkan_fixture.hpp)
+  if(!p)std::abort();
   const bool reuse=getenv("FRAMEWORK_TEST_REMOVE_REUSE"),ultrawide=getenv("FRAMEWORK_TEST_ULTRAWIDE");
   if((ultrawide?(data->m_nHeight!=1440 || data->m_nWidth!=3440):(data->m_nHeight!=2 || (!reuse && data->m_nWidth!=(h==1?2u:4u)))) ||
      (!reuse && p[0]!=10*((h-1)/8+1)) || p[1]!=2 || p[2]!=3 || p[3]!=255)std::abort();
@@ -1532,8 +1536,11 @@ extern "C" void *VR_GetGenericInterface(const char *name, EVRInitError *error) {
                     pid = report['pid']
                     change('set', screen='monitor-0', settings={'fps': 120})
                     change('set', screen='monitor-1', settings={'fps': 120})
+                    # A secondary gets the Secondary Limit (only a link Steam reports as poor lowers it).
+                    secondary = screens.DEFAULTS['secondary_fps']
                     report = wait_for(
-                        lambda r: by_id(r)['monitor-0']['fps_cap'] == 120 and by_id(r)['monitor-1']['fps_cap'] == 15
+                        lambda r: by_id(r)['monitor-0']['fps_cap'] == 120
+                        and by_id(r)['monitor-1']['fps_cap'] == secondary
                     )
                     self.assertEqual(report['pid'], pid)
                     deadline = time.monotonic() + 3

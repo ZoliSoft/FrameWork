@@ -97,15 +97,19 @@ int main(){
     assert(panel.snapToWindow());assert(picked=="monitor-0" && pickedSide==(side<0?"left":"right"));
     assert(panel.attached() && panel.monitorRequested());
     assert(std::abs(panel.heightMeters()-1.125f)<0.0001f);
+    // Undocked, it takes its own free size back (sizes are kept per place) and keeps its top edge.
     const auto docked=panel.centre();panel.setMonitor(false,{});
-    assert(!panel.attached() && length(panel.centre()-docked)<0.0001f);
+    assert(!panel.attached() && panel.heightMeters()<1.125f-0.1f);
+    assert(std::abs(panel.centre().y+panel.heightMeters()/2-(docked.y+1.125f/2))<0.0001f);
     assert(panel.snapToWindow());
-    // Dragging a docked panel is permitted and detaches in place.
-    const auto center=panel.centre();
+    // Dragging a docked panel is permitted and detaches where it is: at its own free size, with its
+    // top edge kept.
+    const float top=panel.centre().y+panel.heightMeters()/2;
     assert(panel.beginGrab("move",1,QPoint(100,10)));
     assert(!panel.grabReleased());
     assert(!panel.monitorRequested() && panel.moving() && picked.isEmpty());
-    assert(length(panel.centre()-center)<0.0001f);
+    assert(std::abs(panel.centre().y+panel.heightMeters()/2-top)<0.0001f);
+    const auto center=panel.centre();
     controllerX+=0.4f;panel.update(true);assert(length(panel.centre()-center)>0.2f);
     // No overlay MouseButtonUp: controller release still finalizes the drag.
     trigger=false;assert(panel.grabReleased());trigger=true;
