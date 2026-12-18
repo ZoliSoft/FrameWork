@@ -10,7 +10,7 @@ The screenshots come from the PC App connected to a real Frame. Personal details
 
 - [Before you start](#before-you-start)
 - [Getting started](#getting-started)
-- [Install the PC App on Linux](#install-the-pc-app-on-linux) · [on Windows](#install-the-pc-app-on-windows)
+- [Install the PC App on Linux](#install-the-pc-app-on-linux) · [Steam's launch options on Linux](#steams-launch-options-on-linux) · [on Windows](#install-the-pc-app-on-windows)
 - [Connect the PC App to your Frame](#connect-the-pc-app-to-your-frame)
 - [Set up your interface](#set-up-your-interface)
 - [Install on the Frame without a PC](#install-on-the-frame-without-a-pc)
@@ -33,7 +33,7 @@ You'll need:
 
 - **A Steam Frame** with **Developer Mode** turned on (**Settings → System → Developer Mode**). FrameWork runs in your normal SteamOS session and needs SteamVR running.
 - **For the PC App (optional):** a 64-bit Linux PC (glibc 2.35 or newer, with systemd and OpenSSH), or Windows 10 (1809 or newer) or 11, x64. The PC and the Frame need to be on the same network.
-- **For Monitors (optional):** SteamVR streaming from that PC. On Linux you also need PipeWire, Vulkan and a desktop portal that supports screen sharing - see [Monitors](#monitors).
+- **For Monitors (optional):** SteamVR streaming from that PC. On Linux you also need PipeWire, Vulkan and a desktop portal that supports screen sharing - see [Monitors](#monitors) - and Steam started with the launch options in [Steam's launch options on Linux](#steams-launch-options-on-linux).
 
 Everything comes from the [GitHub releases](https://github.com/ZoliSoft/FrameWork/releases) page. Always download `SHA256SUMS` from the same release and check your download against it before running anything - the steps below show how.
 
@@ -69,6 +69,30 @@ The AppImage brings its own Python, Qt and Monitors helper, and installs everyth
 3. Open **FrameWork PC** from your app menu. Choose **Connect Frame** in the **Setup Guide** to [pair with your Frame](#connect-the-pc-app-to-your-frame).
 
 Running it again later, or a newer AppImage, keeps your settings and pairing. **Start on Login** and **Start Minimized** are on after a fresh install, so the app starts in the tray when you sign in - you can change both under **Settings → PC App → This App**.
+
+### Steam's launch options on Linux
+
+On my CachyOS PC, Steam starts with two extra options. You'll want them too if you stream from a Linux PC:
+
+| Option | What it does |
+| --- | --- |
+| `-pipewire` | Steam captures your desktop through PipeWire. That's how your PC's desktop shows up in SteamVR's dashboard on a Wayland desktop like KDE Plasma. The PC App's fix for Steam's black-desktop bug watches this capture. |
+| `-vrlinkforceenable` | Turns on Steam's VR Link streaming to the Frame. Without it, I wouldn't expect streaming from a Linux PC to work - and Monitors, the PC desktop tabs, Mirror Audio and Keyboard to Frame all need a stream. |
+
+These go on Steam itself, not on a game, so Steam's **Properties → Launch Options** isn't the place. Set them on the app menu entry you start Steam from:
+
+- **KDE Plasma:** right-click **Steam** in the app launcher, choose **Edit Application…**, and put `-pipewire -vrlinkforceenable` in front of `%U` in the arguments, so they read `-pipewire -vrlinkforceenable %U`. Keep the `%U` - it's what passes `steam://` links to Steam.
+- **Any desktop:** copy the entry to your home folder and edit its first `Exec=` line to match:
+
+  ```sh
+  cp /usr/share/applications/steam.desktop ~/.local/share/applications/
+  # then change the first Exec= line to:
+  # Exec=/usr/bin/steam -pipewire -vrlinkforceenable %U
+  ```
+
+Quit Steam completely (**Steam → Exit**) and start it again from the app menu - the options only apply when Steam starts from that entry. When the PC App restarts Steam for you, it keeps whatever options Steam was running with.
+
+**Heads-up:** with VR Link forced on, Steam on the PC starts SteamVR on its own as soon as its Steam Link dongle reaches the Frame, and the Frame connects to it - you don't have to press **Start Streaming**. While that stream runs, the Frame switches to the refresh rate you picked for PC streaming (108 Hz for me), and it goes back to its standalone rate when the stream ends. That's Steam, not FrameWork, and your standalone refresh rate isn't changed. If you'd rather it didn't, end the stream from the Command Bar, or start Steam on the PC only when you're about to play.
 
 ## Install the PC App on Windows
 
@@ -546,6 +570,8 @@ Keep your pairing files and backups private - they hold what lets your PC talk t
 | The installer fails its checks | Read the reason it gives. Run it from the Frame's logged-in Desktop Mode session as `steamos`, without sudo. |
 | The installer says Steam's debugger is exposed beyond loopback | A SteamOS update can turn the forwards back on. Enter your Frame user password when the PC App prompts. If you use the standalone Frame installer, it shows the command for the detected SteamOS forwarding services. Check any other listeners named in the log before retrying. |
 | Monitors can't capture or doesn't take input | Check **Monitors** is on (and no **PC Capture Service** row is asking you to start it). On Linux, check the desktop's screen sharing permissions. Make sure you're streaming from this PC. |
+| Linux: the Frame can't stream from the PC, or the PC desktop in SteamVR is black | Check Steam was started with `-pipewire -vrlinkforceenable` - see [Steam's launch options on Linux](#steams-launch-options-on-linux). Quit Steam fully and start it from the app menu entry that has them. |
+| The Frame switches to its streaming refresh rate when the PC's Steam starts | Steam with VR Link forced on connects by itself once its dongle reaches the Frame, and the Frame uses your streaming refresh rate while a stream runs. See the heads-up in [Steam's launch options on Linux](#steams-launch-options-on-linux). |
 | The headset says the PC presented a different certificate | The Frame is paired with a different PC - it pairs with one at a time. On the PC you stream from, choose **Settings → PC App → Pair Again**. |
 | A fan conflict is reported | Go back to **Stock**, and check what else is controlling the fans before changing Cooling. |
 | Windows: the Frame can't reach the PC | Check Windows Defender Firewall has an inbound rule for TCP 47621 on the **Private** profile, and that your network is set to **Private**. Run the setup again to add the rule. |
