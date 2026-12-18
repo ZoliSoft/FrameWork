@@ -10,7 +10,7 @@ If you appreciate my efforts, please consider supporting through tips!
 
 **Dev** · v1.3.0-beta.2
 
-1.2.0 is the first release I'm sharing publicly. The PC App now runs on Windows as well as Linux - Monitors included - and a Setup Guide walks you through your first setup. You can set up every module from your desk, even with the Frame away. See the [release notes](RELEASE_NOTES.md) for everything that changed.
+1.3.0 adds **Playspaces** - named room and seated setups, with Valve's hidden **Travel Mode** for cars, trains and planes - FrameWork's own keyboard panel with **Swipe Typing**, **Mirror Audio**, and your PC's keyboard typing on the Frame. It also has FrameWork's first outside contribution: a proper display brightness slider and Bracer audio controls from SolacianAllie. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
 ## Summary
 
@@ -26,13 +26,13 @@ Press the **FrameWork Portal Button** in Steam’s bar to open the navigation ra
 
 **Apps** is where you build your own custom launcher. In the PC App, **Quick Access** lists the apps you keep outside folders. Use **+** to add an app or make a folder, and open the padlock beside it to drag tiles into place. Hold a tile to rename it, change its icon or remove it. Selecting an open app brings it forward, and programs from Steam’s launch menu can still be launched after you close them. Once your layout is how you want it, **Hide Original Icons** can tuck away the Steam bar icons you’ve already assigned.
 
-The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, notifications and streaming controls within reach. Pick the ones you use, then leave the Bar with the Panel or detach it and give it a spot of its own.
+The **Command Bar** puts the clock, battery, Wi-Fi, Bluetooth, sound, display brightness, playspace, notifications and streaming controls within reach. Pick the ones you use, then leave the Bar with the Panel or detach it and give it a spot of its own.
 
 ![The Apps panel and navigation rail, as the PC App's VR Preview shows them](images/panel.png)
 
 ## Bracers and Visor
 
-**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Each Bracer's **Keyboard** button opens or closes the keyboard. Use Steam's handle to move it in the room, and pin it open when you need it to stay available. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
+**Bracers** give you a set of buttons on either wrist. Turn on the Left or Right Bracer (or both), then fill its rails with modules, **Quick Actions** like passthrough, mic mute, media keys, screenshots, recording or recenter, or your own commands. Press the FrameWork button on your wrist to bring the buttons out, then open a module right above your arm - always in the spot you picked. Each Bracer's **Keyboard** button opens or closes the keyboard, and the **Display Brightness** and **Audio** pages put a brightness slider and your volume right on your wrist. You can have the Bracer tuck itself away after a delay or when you turn your wrist away. Once one arm is set up, **Copy Primary to Secondary** mirrors its fit onto the other.
 
 The **Visor** is for things you want in your field of view, like the clock, battery, controller levels or frame timing. Choose where each card sits and how visible it is. With eye tracking set up, use **Look** to show a card only when you look toward it - you can tune the area that triggers it, how long you need to look, and how long it stays. Hold the button chord you set in Visor settings when you want to point at and use the Visor itself.
 
@@ -43,9 +43,10 @@ The **Visor** is for things you want in your field of view, like the clock, batt
 ## Customization options
 
 - **Customization** Select a built-in theme like Classic, Ember or HEV to apply it immediately. Use **+** to add your own or the pencil to edit the selected theme. The theme can carry over to Steam’s own menus, the SteamVR keyboard and the passthrough tint, and you can set custom startup videos or a splash image - likely more to come.
-- **FrameWork Keyboard** Turn on **Use FrameWork Keyboard** under **Customization → Keyboard**. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
+- **FrameWork Keyboard** Turn on **Use FrameWork Keyboard** under **Customization → Keyboard**. Pick a 40%, 60%, 75%, TKL, 1800 or full-size layout, and it wears your theme and key style. It sits on its own panel, so your monitors, the Panel and the Bracers keep working while you type, and **Swipe Typing** lets you slide across the letters to type a word. If a Steam update ever breaks it, you get Steam’s keyboard back until FrameWork can take over again, all by itself.
 - **Capture** Record what you see in the headset, with the Frame’s sound and your mic if you want it, from the Capture module, the Command Bar or a Bracer button. **Block Passthrough while Recording** keeps your room out of it, and finished recordings can copy over to your PC. Screenshots have their own tab, and each part has its own switch.
 - **Controls** Map presses of the aux button, controller knocks and headset taps to actions. Calibrate knocks in the module before using them, and add your own commands for anything that isn't built in.
+- **Playspaces** Save named Room-scale and Seated playspaces and swap between them from the Panel, a Bracer or the Command Bar. Seated ones can use **Travel Mode** - Valve's hidden vehicle tracking, for when you're in a moving car, train or plane - and your monitors remember where they go in each one.
 - **Devices** Lets you check device connections and manage Bluetooth devices.
 - **Diagnostics** An area to review temperatures, fan readings, performance and conflicts in a single pane.
 - **Cooling** Gives granular fan controls - **Stock** uses Valve’s fan control, and there are a few fan curves built in. Custom fan profiles use the Cooling controller, which installs with FrameWork when you give the installer your Frame password.

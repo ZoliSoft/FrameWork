@@ -1,6 +1,6 @@
 # FrameWork User Guide
 
-For **FrameWork 1.2.0**. See the [release notes](RELEASE_NOTES.md) for what's new.
+For **FrameWork 1.3.0**. See the [release notes](RELEASE_NOTES.md) for what's new.
 
 This guide walks you through getting FrameWork running on your Steam Frame, setting up the optional PC App, and what each part of it does. If you're new, start with [Getting started](#getting-started) - the rest you can dip into when you need it.
 
@@ -20,7 +20,7 @@ The screenshots come from the PC App connected to a real Frame. Personal details
 
 - [Getting around the PC App](#getting-around-the-pc-app)
 - [The Panel and Apps](#the-panel-and-apps) · [Command Bar](#command-bar) · [Bracers](#bracers) · [Keyboard](#keyboard) · [Visor](#visor)
-- [Modules](#modules) · [Settings](#settings) · [Utilities](#utilities) · [Monitors](#monitors)
+- [Modules](#modules) · [Playspaces](#playspaces) · [Settings](#settings) · [Utilities](#utilities) · [Monitors](#monitors)
 
 **Keeping it running**
 
@@ -219,7 +219,7 @@ The **Panel** is FrameWork's main window in VR: the navigation rail, the module 
 | To... | Do this |
 | --- | --- |
 | Open or close it | Select the FrameWork Portal Button in Steam's bar for the rail, then a module's button to slide the Panel out. Select it again, or the module's **×**, to fold the Panel back to the rail. |
-| Move or resize it | Grab the top handle to move it, or the corner to resize it. |
+| Move or resize it | Grab the top handle to move it, or the corner to resize it. It keeps its own size for each place - on its own, beside Steam, beside a monitor and above one - so resizing it in one spot doesn't change the others. |
 | Dock it | Drop the Panel beside a window to dock it there. **Fit → Docking** sets the gap, and **Reset Panel** puts it back where it started. |
 | Add an app or folder | In **Apps**, select **+**, then **Add app** or **Create folder**. Pick the app, and optionally give it your own name and icon. |
 | Rearrange apps | Open the padlock beside **+** (on the PC, the padlock in the VR Preview's header). Drag tiles to reorder them, or onto a folder to move them in. Close the padlock when you're done. |
@@ -254,6 +254,12 @@ The **Command Bar** switch at the top turns it on or off. Under it:
 - **Fit** - the clock and battery sizes, the gap when it's docked, and whether it spans the Panel or the whole window.
 - **Behavior** - **Hide Migrated System Tools** hides the icons on Steam's own bar that the Command Bar already gives you.
 
+A few of the Bar's buttons open a card right under it instead of Steam's pop-up:
+
+- **Audio** - the headset and microphone volume and mutes, plus [Mirror Audio](#mirror-audio) while you're paired with a PC.
+- **Display Brightness** - the same 40-125% slider as **Settings → General → Display**.
+- **Playspace** - Recenter, Travel Mode, floor height, a new boundary, and the saved playspaces you can use where you are. See [Playspaces](#playspaces).
+
 You can detach the Bar and move or resize it on its own. While it's detached, **Reset Bar Position** (under **Fit**) puts it back on the Panel.
 
 ## Bracers
@@ -276,7 +282,7 @@ A Bracer has eight **rails** running along your arm, from elbow to wrist: Top (t
 
 - **FrameWork Button** at the top of the Layout turns the launcher on or off. With it off, the buttons just stay out.
 - **Add a button:** select an empty slot (or right-click it → **Add a Button Here**). Choose a **Module**, a **Quick Action**, or one of **Your Own** commands. Hover over a choice to see what it does.
-- **Quick Actions** include Edit / Lock Bracer, Reset Bracer, Toggle Panel, Passthrough, Passthrough Style, Mute Mic, VRChat Mute, Play / Pause, Next and Previous Track, Screenshot, Record, Recenter, SteamVR Dashboard, Performance Graph, Brightness Steps (the levels set in Controls), PC Keyboard (your PC's keyboard typing on the Frame), and Visor controls. There's also a **Keyboard** button that opens FrameWork's keyboard.
+- **Quick Actions** include Edit / Lock Bracer, Reset Bracer, Toggle Panel, Passthrough, Passthrough Style, Mute Mic, Mirror Audio, VRChat Mute, Play / Pause, Next and Previous Track, Screenshot, Record, Recenter, Next Playspace, Travel Mode, SteamVR Dashboard, Performance Graph, Brightness Steps (the levels set in Controls), PC Keyboard (your PC's keyboard typing on the Frame), and Visor controls. There's also a **Keyboard** button that opens FrameWork's keyboard.
 - **Display Brightness** and **Audio** (under Modules) open a small page on the Bracer: a brightness slider, or the headset and microphone volume with their mutes. Press the button again to close it.
 - **New Command** adds your own: give it a name and the command to run, like an app to start. It's saved with the Controls module's commands, so the aux button can use it too.
 - **Move a button:** select it, then select an empty slot - or just drag it there.
@@ -333,6 +339,8 @@ Once the Frame is paired with your PC, the Keyboard tab has a **Your PC** group:
 
 - **Type on PC** opens the keyboard typing on your PC. Clicking a text field on the PC does the same while your PC's keyboard is on the Frame.
 - **PC Keyboard to Frame** - while you're streaming, your PC's real keyboard types on the Frame instead. Its hotkey on the PC (Ctrl+Alt+K unless you change it) gives it back, and **Keep on Frame** keeps it there through breaks.
+- In the PC App, **Settings → PC App → Keyboard to Frame** shows whether your keyboard is with the Frame, and has **Keep on Frame** and the **Give-Back Hotkey** (Ctrl, Alt or Meta with a letter, digit or F-key). Keys you type while the Frame is away are dropped, not sent later.
+- On Linux, clicking a PC text box listens to your desktop's accessibility events. Chromium-based apps like VS Code and Steam need you to log out and back in once after the first time - the PC App tells you when.
 - The Bracer has a **PC Keyboard** button for that one. Type on PC doesn't need a button anymore - it's the keyboard's own **VKB** button - but you can still put it on a controller button in Controls.
 
 ## Visor
@@ -372,6 +380,7 @@ Turn modules on and off in **Settings → Systems → Panel → Buttons** in the
 | **Devices** | Your controllers, trackers and Bluetooth devices. |
 | **Controls** | What the aux button, controller knocks and headset taps do. |
 | **Monitors** | Your PC's displays in VR. See [Monitors](#monitors). |
+| **Playspaces** | Named Room-scale and Seated playspaces, Recenter and Travel Mode. See [Playspaces](#playspaces). |
 | **Customization** | Themes, the FrameWork Keyboard and its look, passthrough and boundary colours, startup videos and splash images. |
 | **Capture** | Recording what you see, and screenshots. See [Capture](#capture). |
 
@@ -432,11 +441,40 @@ Capture records what you see in the headset - the same view you get, games and o
 
 Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/framework/current/tools/repair_recording.py FILE.mp4` on the Frame - it writes `FILE_repaired.mp4` beside it and leaves the original alone.
 
+## Playspaces
+
+I built Playspaces after someone asked for a travel mode they could use on planes, trains and in the car, and it turned into a way to keep more than one setup. **Playspaces** is a module like the others and starts on - open it from the rail, a Bracer button or the Command Bar's **Playspace** card.
+
+The top of the page shows the playspace you're in. Under it are four tools:
+
+- **Recenter** - SteamVR's own recenter: Home is where you are, facing where you face.
+- **Travel Mode** - Valve's vehicle tracking (below).
+- **Floor height** and **New boundary** - SteamVR's own setup steps.
+
+**Saving playspaces**
+
+- **Room-scale** playspaces each belong to one room. The Frame keeps that room's home and boundary and recognises the room by itself, so FrameWork shows it by name as soon as it knows where you are. A room it hasn't seen shows as **New room** until you save it with **Save this room**.
+- **Seated** playspaces work anywhere. Once the room you're in is saved, the save button becomes **Save a Seated playspace**. Choosing a Seated one recenters you where you sit and sets Travel Mode the way you saved it.
+- Tap a playspace in **Saved Playspaces** to use it. The pencil opens its name, its **Type**, its **Travel Mode** switch, and the trash (press it twice to remove it). If you rescan a room and the Frame gives it a new id, the pin (**This is the room I'm in**) ties the playspace to the room you're standing in now.
+- Open the padlock on **Saved Playspaces** to drag them into order. That's also the order **Next Playspace** and the Command Bar card go through.
+- Playspaces saved for another room are dimmed and say **another room**.
+
+**Travel Mode** is Valve's own vehicle tracking, hidden in the Frame's tracking driver. It tracks the cabin around you instead of the world, so when the car, train or plane turns, your view doesn't - and you keep full movement, so leaning still works (handy for sim racing). Only use it in something that's actually moving. Switching it restarts the Frame's tracking for a few seconds, so FrameWork waits about 20 seconds between switches - switching it over and over in a row hung the tracking service in my testing. The page counts down while it waits.
+
+**Other settings on the page**
+
+- **Hide the boundary while seated** (on by default) hides the room's walls and floor outline while a Seated playspace is in use, and puts them back when you switch to a Room-scale one.
+- **Show the play area floor** - while you stream, the PC's SteamVR draws a grey rectangle on the floor for the play area. Turn this off to hide it. It's a PC SteamVR setting, so it waits until SteamVR is running on the PC.
+
+Monitors remember where they were in each playspace - see [Monitors](#monitors). **Back Up Configuration** in the PC App saves the Frame's rooms too (boundaries, tracking map and reference cache). Restoring puts them back at the next SteamVR restart, and keeps the files it replaced.
+
+FrameWork never writes the playspace itself. On the Frame, SteamVR's own "save this playspace" call moves your home and adds stray rooms, so FrameWork only reads it and uses SteamVR's Recenter.
+
 ## Settings
 
 **In the headset**, Settings has four tabs:
 
-- **General** - **Interface Sounds**; **Display Brightness** (40-125%, SteamVR's own brightness); **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **OSC** (sharing tracking and face tracking with OSC apps on the PC); **SteamVR Compatibility** (**Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears - it fully applies after SteamVR restarts); **Desktop Capture** (**Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture, plus a fix when it's stuck); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
+- **General** - **Interface Sounds**; **Display Brightness** (40-125%, SteamVR's own brightness); **Streaming** (Multi-Link, foveated area and sharpening, sharpening before encoding); **Eye Tracking** (on or off, dominant eye, sharing with PC apps); **OSC** (sharing tracking and face tracking with OSC apps on the PC); **SteamVR Compatibility** (**Disable floor reflections** avoids a Linux SteamVR crash when the dashboard or laser appears - it fully applies after SteamVR restarts); **Mirror Audio** (see below, once a PC is paired); **Desktop Capture** (**Capture Protection** stops SteamVR's status window from taking focus, which can hang the PC Desktop capture, plus a fix when it's stuck); **Storage** (the Frame's root folder); and **Backup** (**Back Up Configuration** and **Restore Latest Backup**). Some streaming settings only apply while you're streaming, or from the next stream.
 - **Systems** - the Panel, Bar, Bracers, Visor, Keyboard and Monitors, each on its own tab. When a system is turned off, its settings hide until you turn it back on.
 - **Updates** - see [Updates](#updates).
 - **About** - the installed version, **Exit FrameWork**, the license, third-party notices and where to find the source.
@@ -450,11 +488,19 @@ Recordings made with v1.1.2 won't open. To fix one, run `python3 ~/.local/share/
 
 - **Frame Connection** - the Frame's SSH address, **Connect…** to run the connection wizard again, and **Pair Again**.
 - **This App** - **Start on Login**, **Start Minimized** and **Keep Running in the Tray**.
+- **Keyboard to Frame** - whether your PC's keyboard is with the Frame, **Keep on Frame** and the **Give-Back Hotkey**. See [Keyboard](#keyboard).
 - **Folders** - the root folder on this PC and on the Frame. Transfer, Logs, Boot Videos, Splash Images, Screenshots and Recordings are kept inside them. The save icon saves changes.
-- **Backup** - **Back Up Configuration** and **Restore Backup…**. See [Backups and where things live](#backups-and-where-things-live).
+- **Backup** - **Back Up Configuration** and **Restore Backup…**, including the Frame's rooms. See [Backups and where things live](#backups-and-where-things-live).
 - **Compatibility** - **Check Conflicts** looks for other tools that clash with FrameWork.
 
 **About** in the PC App has the license and third-party notices (they open offline), and the repository. The versions and **Exit on Frame** are on the **Updates** tab.
+
+### Mirror Audio
+
+**Mirror Audio** plays the PC's sound in the headset and on a device on the PC at the same time - handy when someone else wants to hear what's going on. Switch it from the Command Bar's **Audio** card, **Settings → General**, or a Bracer or Controls action. You can switch it on any time with a paired PC, and it plays while you're streaming from that PC.
+
+- **Mirror Device** picks where the copy plays. **Automatic** is the speakers you were using before VR Link took over. If the device you chose is unplugged, it says it's not connected instead of quietly picking something else.
+- On Linux, FrameWork links each app's sound to both outputs through PipeWire, so tools like EasyEffects don't move it around. On Windows it uses SteamVR's own mirror setting and device.
 
 ## Utilities
 
@@ -506,7 +552,7 @@ With SteamVR closed, the list also shows your PC's own displays, virtual monitor
 
 **In VR**
 
-Use each monitor's handles and header controls to move, lock, hide, link or curve it. A locked monitor shows only its lock, plus the FrameWork button on the monitor your Panel is docked to, so you can still open and close the Panel there. **Lock Position** on the Monitors page puts that lock in the button row or just inside one of the monitor's corners (linked monitors share one). Monitors go down to 15 cm wide. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. Each playspace remembers where your monitors were in it: switch back to one and they're back where you left them. In a playspace they haven't been in yet, they come along in front of you. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
+Use each monitor's handles and header controls to move, lock, hide, link or curve it. Grab a monitor by its header to move it: the spot you grab stays on your laser, and it swings around you, tilting to face you as you raise or lower it. The thumbstick pushes it away or pulls it in. Hold Grip to turn it freely - it settles level and square-on to you when you get close. The keyboard button in the header opens the keyboard typing on your PC. A locked monitor shows only its lock, plus the FrameWork button on the monitor your Panel is docked to, so you can still open and close the Panel there. **Lock Position** on the Monitors page puts that lock in the button row or just inside one of the monitor's corners (linked monitors share one). Monitors go down to 15 cm wide. **Bring In Front of Me** pulls everything back in front of you if a display ends up somewhere you can't reach, and **Lock All** locks them in place. Each playspace remembers where your monitors were in it: switch back to one and they're back where you left them. In a playspace they haven't been in yet, they come along in front of you. **Stop Desktop Sharing** pauses the capture - if Monitors says **Desktop sharing stopped**, choose **Resume Desktop Sharing** to pick up where you left off. Quit SteamVR normally to let Monitors clean up after itself.
 
 **Docking a monitor**
 
@@ -549,7 +595,7 @@ If you set up a `github-token` file to test the private builds, you can delete i
 
 ## Backups and where things live
 
-**Back Up Configuration** (in the headset under **Settings → General → Backup**, or in the PC App under **Settings → PC App → Backup**) saves your Frame and PC App setup in one ZIP under the `Backups` folder. **Restore Backup…** puts one back, and the PC App saves your current setup first in case you change your mind. You can back up the PC side alone while the Frame is away.
+**Back Up Configuration** (in the headset under **Settings → General → Backup**, or in the PC App under **Settings → PC App → Backup**) saves your Frame and PC App setup in one ZIP under the `Backups` folder. The PC App's backup also has the Frame's rooms - see [Playspaces](#playspaces). **Restore Backup…** puts one back, and the PC App saves your current setup first in case you change your mind. You can back up the PC side alone while the Frame is away.
 
 | What | Where |
 | --- | --- |
