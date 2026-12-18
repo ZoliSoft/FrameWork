@@ -161,6 +161,21 @@ static void arrange() {
   assert(arrange.takeLinkRequest() && !arrange.dragging() && arrange.linkClickCount()==1);
   assert(arrange.headerClickCount()>=2 && arrange.headerMoveCount()>=2);
   button(10,vr::k_unTrackedDeviceIndexInvalid,false);arrange.update(true,layout,7520);hit=true;
+  // Locked, FrameWork's button works only on the monitor the Panel is docked to, and the header
+  // still never moves the monitor.
+  for(const bool docked:{false,true}){
+    const int64_t t=7800+300*docked;hit=false;
+    arrange.settings(true,0.5625f,0,false,false,docked);
+    header.data.mouse.x=monitor_controls::headerPixelsWidth*(0.5f+0.63f/monitor_controls::width(0));events[10].push_back(header);
+    arrange.update(true,layout,t);button(10,vr::k_unTrackedDeviceIndexInvalid,true);arrange.update(true,layout,t+10);
+    assert(arrange.takeFrameworkRequest()==docked && !arrange.dragging());
+    button(10,vr::k_unTrackedDeviceIndexInvalid,false);arrange.update(true,layout,t+20);
+    header.data.mouse.x=monitor_controls::headerPixelsWidth/2;events[10].push_back(header);
+    arrange.update(true,layout,t+30);button(10,vr::k_unTrackedDeviceIndexInvalid,true);arrange.update(true,layout,t+40);
+    assert(!arrange.dragging() && arrange.highlighted()!=ScreensArrange::Move);
+    button(10,vr::k_unTrackedDeviceIndexInvalid,false);arrange.update(true,layout,t+50);
+  }
+  hit=true;arrange.settings(false,0.5625f,0);
   // Remove requires a second distinct click, expires, and is cancelled by
   // other controls. Hiding is a separate, immediately reversible eye action.
   ScreensArrange confirmation(reinterpret_cast<vr::IVRSystem *>(&systemObject),reinterpret_cast<vr::IVROverlay *>(&overlayObject),1,{10,11,12,13,14});confirmation.settings(false,0.5625f,0);

@@ -125,7 +125,9 @@ class ScreensArrange {
   }
   // Seconds from now until the headset shows the frame being made (0: none).
   void predict(float seconds){predictSeconds=std::isfinite(seconds)?std::clamp(seconds,0.f,0.06f):0;}
-  void settings(bool lock,float ratio,float curve,bool left=false,bool right=false){locked=lock;aspect=ratio;curvature=curve;leftLinked=left;rightLinked=right;}
+  // `panel`: the Panel is docked to this monitor (or one linked to it): locked, its FrameWork button still works.
+  void settings(bool lock,float ratio,float curve,bool left=false,bool right=false,bool panel=false){
+    locked=lock;aspect=ratio;curvature=curve;leftLinked=left;rightLinked=right;panelDocked=panel;}
   bool update(bool visible,screens::Layout &layout,int64_t now) {
     layoutNow=layout;if(locked)removeUntil=0;
     const bool before=dragging();finished=false;
@@ -353,8 +355,9 @@ class ScreensArrange {
   uint64_t eventLocks=0,triggerLocks=0,headerPresses=0,headerMoves=0,linkClicks=0,gripFrames=0;bool rawLockHeld=false;
   bool eligible(int part)const{
     if(customHeader && !header.enabled && monitor_controls::headerPart(part))return false;
-    // Locked: the lock alone (and the monitor itself, and typing on it).
-    if(locked)return part==Lock || part==Surface || part==Keyboard;
+    // Locked: the lock alone (and the monitor itself, and typing on it), and on the Panel's monitor
+    // FrameWork's button: aimed at on the header (Move), which still never moves it.
+    if(locked)return part==Lock || part==Surface || part==Keyboard || (panelDocked && (part==Framework || part==Move));
     if(part==Undock)return header.carried;
     return part==Hide || part==Opacity || part==Framework || part==Keyboard || part==Move || part==Lock || part==Surface || (!locked && !(part==BendLeft && leftLinked) && !(part==BendRight && rightLinked) && !(part==Resize && rightLinked));
   }
@@ -434,5 +437,5 @@ class ScreensArrange {
   int hoveredPart=-1,headerHover=-1;bool headerGap=false;float predictSeconds=0;   // headerHover: the header part SteamVR's last move on it was over
   int64_t removeUntil=0;bool hideRequested=false,undockRequested=false,opacityRequested=false;
   bool addRequested=false,frameworkRequested=false,keyboardRequested=false,pointerRequested=false;
-  bool locked=true,leftLinked=false,rightLinked=false,devicesKnown=false,triggerSeen=false,finished=false,lockRequested=false,removeRequested=false,linkRequested=false,wasVisible=false,down=false;
+  bool locked=true,leftLinked=false,rightLinked=false,panelDocked=false,devicesKnown=false,triggerSeen=false,finished=false,lockRequested=false,removeRequested=false,linkRequested=false,wasVisible=false,down=false;
 };

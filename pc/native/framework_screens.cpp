@@ -342,6 +342,9 @@ int main(int argc,char **argv) {
     return nodes;};
   auto groupLocked=[&](const std::string &id){const auto group=screens::component(links,id);
     return !config.arrange || std::any_of(monitors.begin(),monitors.end(),[&](const auto &other){return !other->state->retired && group.count(other->settings.id.toStdString()) && other->settings.locked;});};
+  // The Panel (open, or docked: openPanel, dockedPanel) is on monitor `id` or one linked to it.
+  auto panelIn=[&](const QString &panel,const std::string &id){
+    return !panel.isEmpty() && screens::component(links,panel.toStdString()).count(id)>0;};
   auto headerFor=[&](const Monitor &m){
     const auto id=m.settings.id.toStdString();
     const auto placement=screens::groupHeader(linkedNodes(),links,id);
@@ -975,7 +978,8 @@ int main(int argc,char **argv) {
             const auto id=m->settings.id.toStdString();const auto group=screens::component(links,id);
             const bool locked=groupLocked(id);
             const bool leftLinked=!screens::neighbor(links,id,-1).empty(),rightLinked=!screens::neighbor(links,id,1).empty();
-            m->arranger->settings(locked,state.width>0 ? float(state.height.load())/state.width.load() : 0.5625f,m->settings.curvature,leftLinked,rightLinked);
+            m->arranger->settings(locked,state.width>0 ? float(state.height.load())/state.width.load() : 0.5625f,m->settings.curvature,leftLinked,rightLinked,
+                                  panelIn(controlAttachments.dockedPanel(now),id));
             const bool eligible=visible;
             std::vector<float> snapWidths;
             const float aspect=state.width>0?float(state.height.load())/state.width.load():0.5625f;
@@ -1109,7 +1113,7 @@ int main(int argc,char **argv) {
               m->settings.curvature,visible,groupLocked(m->settings.id.toStdString()),m->arranger ? m->arranger->highlighted() : -1,
               !screens::neighbor(links,m->settings.id.toStdString(),-1).empty(),!screens::neighbor(links,m->settings.id.toStdString(),1).empty(),
               screens::component(links,m->settings.id.toStdString()).size()>1,controlAttachments.insets(m->settings.id,now),&chromeHeader,m->arranger && m->arranger->removeArmed(now),
-              !controlAttachments.openPanel(now).isEmpty() && screens::component(links,controlAttachments.openPanel(now).toStdString()).count(m->settings.id.toStdString()));
+              panelIn(controlAttachments.openPanel(now),m->settings.id.toStdString()),panelIn(controlAttachments.dockedPanel(now),m->settings.id.toStdString()));
           if(visible && m->arranger) {
             surfaces.push_back(m->handle);
           for(int i=0;i<7;++i)if(ScreensChrome::inputSurface(i) && m->chrome.visible(i))surfaces.push_back(m->chrome.handles[i]);

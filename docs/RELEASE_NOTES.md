@@ -19,6 +19,16 @@ The big parts of this one came from [SolacianAllie](https://github.com/SolacianA
 
 SteamVR only has room for 128 overlays across every app, and a hidden one still counts. FrameWork used to make all of its own at startup, which could leave none for the app you were trying to open. Now the Bracers, the Visor, the Command Bar's own window and the keyboard's grip are made when you use them and let go afterwards (a Bracer's go about 10 seconds after you put it away).
 
+## Monitors
+
+- A locked monitor keeps its FrameWork button when your Panel is docked to it, so you can open and close the Panel there without unlocking it. It's the only button left on a locked monitor apart from the lock.
+- Opening the Panel with a monitor's FrameWork button no longer flashes the Panel and Command Bar under Steam's dashboard first. They open straight on the monitor.
+- Restart SteamVR on the PC once after updating so Monitors picks up its new helper.
+
+## Fixes
+
+- The Panel comes back straight away when you reopen it with a module or Command Bar tool still open. It used to take a second or two.
+
 # FrameWork v1.3.0-beta.1 (beta) · Playspaces, a keyboard of its own, and your PC's audio and keys
 
 This one started life as 1.2.2, but by the time I'd added Playspaces, a whole new keyboard and the PC audio and keyboard features, it had grown into a proper feature release - so it's 1.3.0. Restart SteamVR on the PC once after updating so Monitors picks up its new helper.

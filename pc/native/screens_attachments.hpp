@@ -51,7 +51,8 @@ class ControlAttachments {
     const auto panel=o.value("panel").toObject();
     if(o.contains("panel") && (panel.size()!=2 || !panel.value("open").isBool() ||
         (!panel.value("screen").isNull() && (!panel.value("screen").isString() || !QRegularExpression("^monitor-([0-9]|[12][0-9]|3[01])$").match(panel.value("screen").toString()).hasMatch()))))throw std::runtime_error("Invalid monitor panel state");
-    panelScreen=panel.value("open").toBool()?panel.value("screen").toString():QString();
+    dockScreen=panel.value("screen").toString();
+    panelScreen=panel.value("open").toBool()?dockScreen:QString();
     if(o.contains("bracers")){
       if(!o.value("bracers").isObject())throw std::runtime_error("Invalid Bracer dock points");
       const auto sides=o.value("bracers").toObject();std::vector<BracerSpot> next;
@@ -80,6 +81,8 @@ class ControlAttachments {
     return out;
   }
   QString openPanel(qint64 now)const{return now>=at && now-at<=750?panelScreen:QString();}
-  void clear(){attachments={};at=0;panelScreen.clear();grip.clear();}  // spots stay: they're in each hand's own space
- private:QJsonArray attachments;QString panelScreen;qint64 at=0;
+  // The monitor the Panel is docked to, open or closed: its FrameWork button stays while locked.
+  QString dockedPanel(qint64 now)const{return now>=at && now-at<=750?dockScreen:QString();}
+  void clear(){attachments={};at=0;panelScreen.clear();dockScreen.clear();grip.clear();}  // spots stay: they're in each hand's own space
+ private:QJsonArray attachments;QString panelScreen,dockScreen;qint64 at=0;
 };

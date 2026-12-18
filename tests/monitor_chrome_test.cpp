@@ -58,4 +58,17 @@ int main(){
   assert(litParts(-1).empty());
   for(int part:{0,8,10,12,13})assert(litParts(part)==std::set<int>{part});
   std::cout<<"Only the aimed header button lights\n";
+  // Locked, the header goes (the lock alone), except on the monitor the Panel is docked to, where
+  // FrameWork's button alone stays: nothing else is drawn on it.
+  auto locked=[&](bool docked){chrome.update(overlay,pose,2,1.125,0,true,true,-1,false,false,false,{},nullptr,false,false,docked);};
+  locked(false);assert(!chrome.visible(0) && chrome.visible(2));
+  locked(true);assert(chrome.visible(0) && chrome.visible(2));
+  for(int y=0;y<h;++y)for(int x=0;x<w;++x)
+    if((float(x)/w-.5f)*monitor_controls::width(0)<.57f)assert(picture[size_t(y*w+x)*4+3]==0);
+  locked(false);assert(!chrome.visible(0));
+  chrome.update(overlay,pose,2,1.125,0,true,false,-1,false,false,false,{},nullptr,false,false,true);assert(chrome.visible(0));
+  bool marks=false;for(int y=0;y<h;++y)for(int x=0;x<w;++x)
+    if((float(x)/w-.5f)*monitor_controls::width(0)<.57f && picture[size_t(y*w+x)*4+3])marks=true;
+  assert(marks);   // unlocked, every button again
+  std::cout<<"Locked, the Panel's monitor keeps FrameWork's button alone\n";
 }

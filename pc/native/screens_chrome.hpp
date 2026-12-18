@@ -67,33 +67,36 @@ inline float segment(float x,float y,float ax,float ay,float bx,float by,float r
   const float t=std::clamp((px*dx+py*dy)/(dx*dx+dy*dy),0.f,1.f);
   return std::hypot(px-dx*t,py-dy*t)-r;
 }
-// The Panel's grip: a pill across the middle of a wide, otherwise empty bar.
-inline Canvas grip(bool locked=false,bool carried=false) {
+// The Panel's grip: a pill across the middle of a wide, otherwise empty bar. `frameworkOnly`: a
+// locked monitor the Panel is docked to keeps FrameWork's button alone.
+inline Canvas grip(bool locked=false,bool carried=false,bool frameworkOnly=false) {
   Canvas c(monitor_controls::headerPixelsWidth,monitor_controls::headerPixelsHeight);
-  if(!locked)c.shape([](float x,float y){return roundedBox(x,y,monitor_controls::headerPixelsWidth/2,64,40,5,5);},2.f);
-  // The eye hides a workspace without removing any monitor.
-  const float eye=monitor_controls::headerPixelsWidth*(0.5f-0.37f/monitor_controls::width(0));
-  c.shape([eye](float u,float v){const float x=(u-eye)/25,y=(v-64)/15;
-    return std::min(std::abs(std::hypot(x,y)-1.f)*15-2.f,std::hypot(u-eye,v-64)-4.f);});
   // New controls share this persistent header texture.
   auto px=[](float metres){return monitor_controls::headerPixelsWidth*(0.5f+metres/monitor_controls::width(0));};
-  // Opacity (steps through 100, 80, 60 and 40%): a ring, half filled.
-  {const float x=px(-monitor_controls::opacityOffset);
-    c.shape([x](float u,float v){const float r=std::hypot(u-x,v-64);
-      return std::min(std::abs(r-22.f)-3.f,std::max(r-22.f,u-x));});}
-  if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
-  // Carried (docked on the Visor or a Bracer): Undock, beside the lock - an arrow up and away
-  // from a base line.
-  if(carried){const float x=px(monitor_controls::undockOffset);
-    c.shape([x](float u,float v){return std::min({segment(u,v,x-16,80,x+16,80,3),segment(u,v,x,70,x,44,3),
-      segment(u,v,x,44,x-10,54,3),segment(u,v,x,44,x+10,54,3)});});}
-  // Keyboard (FrameWork's keyboard, typing on the PC): a key cap outline with two rows of keys and
-  // a space bar.
-  {const float x=px(monitor_controls::keyboardOffset);
-    c.shape([x](float u,float v){
-      float d=std::abs(roundedBox(u,v,x,64,27,18,5))-2.5f;
-      for(int row=0;row<2;++row)for(int k=0;k<4;++k)d=std::min(d,std::hypot(u-(x-15+10*k),v-(56+9*row))-2.6f);
-      return std::min(d,segment(u,v,x-10,73,x+10,73,2.4f));});}
+  if(!frameworkOnly){
+    if(!locked)c.shape([](float x,float y){return roundedBox(x,y,monitor_controls::headerPixelsWidth/2,64,40,5,5);},2.f);
+    // The eye hides a workspace without removing any monitor.
+    const float eye=monitor_controls::headerPixelsWidth*(0.5f-0.37f/monitor_controls::width(0));
+    c.shape([eye](float u,float v){const float x=(u-eye)/25,y=(v-64)/15;
+      return std::min(std::abs(std::hypot(x,y)-1.f)*15-2.f,std::hypot(u-eye,v-64)-4.f);});
+    // Opacity (steps through 100, 80, 60 and 40%): a ring, half filled.
+    {const float x=px(-monitor_controls::opacityOffset);
+      c.shape([x](float u,float v){const float r=std::hypot(u-x,v-64);
+        return std::min(std::abs(r-22.f)-3.f,std::max(r-22.f,u-x));});}
+    if(!locked){const float x=px(-0.13f);c.shape([x](float u,float v){return std::min(segment(u,v,x-15,64,x+15,64,3),segment(u,v,x,49,x,79,3));});}
+    // Carried (docked on the Visor or a Bracer): Undock, beside the lock - an arrow up and away
+    // from a base line.
+    if(carried){const float x=px(monitor_controls::undockOffset);
+      c.shape([x](float u,float v){return std::min({segment(u,v,x-16,80,x+16,80,3),segment(u,v,x,70,x,44,3),
+        segment(u,v,x,44,x-10,54,3),segment(u,v,x,44,x+10,54,3)});});}
+    // Keyboard (FrameWork's keyboard, typing on the PC): a key cap outline with two rows of keys and
+    // a space bar.
+    {const float x=px(monitor_controls::keyboardOffset);
+      c.shape([x](float u,float v){
+        float d=std::abs(roundedBox(u,v,x,64,27,18,5))-2.5f;
+        for(int row=0;row<2;++row)for(int k=0;k<4;++k)d=std::min(d,std::hypot(u-(x-15+10*k),v-(56+9*row))-2.6f);
+        return std::min(d,segment(u,v,x-10,73,x+10,73,2.4f));});}
+  }
   // FrameWork's icon (this PC's framework.svg, screens_icon.hpp), kept distinct from monitor
   // actions by a gap: its octagon as wide as the marks beside it.
   const IconMark &icon=frameworkIcon();
@@ -195,13 +198,17 @@ class ScreensChrome {
   }
   void update(vr::IVROverlay *overlay,const vr::HmdMatrix34_t &pose,float width,float height,float curvature,
               bool shown,bool locked,int highlight,bool leftLinked=false,bool rightLinked=false,bool linkReady=false,monitor_controls::Insets outside={},
-              const monitor_controls::Header<vr::HmdMatrix34_t> *header=nullptr,bool armed=false,bool panelOpen=false) {
+              const monitor_controls::Header<vr::HmdMatrix34_t> *header=nullptr,bool armed=false,bool panelOpen=false,
+              bool panelDocked=false) {
     if(frameworkOn!=panelOpen){frameworkOn=panelOpen;headerDirty=true;}
+    // Locked, the Panel's monitor keeps its FrameWork button (alone) to open and close it.
+    const bool frameworkOnly=locked && panelDocked;
+    if(frameworkOnly!=drawnFrameworkOnly){drawnFrameworkOnly=frameworkOnly;headerDirty=true;lastLock=-1;}
     if(armed!=removeConfirmation){removeConfirmation=armed;paint(overlay,5,screens_paint::remove(armed));tinted[5]=-1;}
     if(headerHighlight!=highlight){headerHighlight=highlight;headerDirty=true;}
     const float scale=header?header->scale:monitor_controls::roomScale;const bool above=header && header->above,carried=header && header->carried;
     if(carried!=drawnCarried){drawnCarried=carried;headerDirty=true;lastLock=-1;}
-    if(headerDirty){paint(overlay,0,screens_paint::grip(locked,carried));headerDirty=false;}
+    if(headerDirty){paint(overlay,0,screens_paint::grip(locked,carried,frameworkOnly));headerDirty=false;}
     if(scale!=drawnScale){for(int i=0;i<7;++i)if(handles[i])overlay->SetOverlayWidthInMeters(handles[i],monitor_controls::width(i)*scale);drawnScale=scale;}
     for(int i=0;i<7;++i)if(handles[i]) {
       const bool top=monitor_controls::headerPart(i);
@@ -218,15 +225,15 @@ class ScreensChrome {
       if(i==0){const float curve=monitor_controls::headerCurve(header?header->width:width,header?header->curvature:curvature,scale);
         if(curve!=lastHeaderCurve){overlay->SetOverlayCurvature(handles[0],curve);lastHeaderCurve=curve;}}
       const bool internal=(i==3 && leftLinked)||(i==4 && rightLinked)||(i==1 && rightLinked);
-      // Locked: the lock alone.
-      const bool visible=shown && (!top || !header || header->enabled) && (i==2 || (!locked && !internal));
+      // Locked: the lock alone, and FrameWork's button on the Panel's monitor.
+      const bool visible=shown && (!top || !header || header->enabled) && (i==2 || (!locked && !internal) || (i==0 && frameworkOnly));
       if(visible!=visibleState[i]) {
         if(visible)overlay->ShowOverlay(handles[i]);else overlay->HideOverlay(handles[i]);
         visibleState[i]=visible;
       }
       tint(overlay,i,visible && (highlight==i || (i==2 && locked) || (i==6 && (leftLinked||rightLinked||linkReady))));
     }
-    if(lastLock!=int(locked)){paint(overlay,2,screens_paint::padlock(locked));paint(overlay,0,screens_paint::grip(locked,carried));maskHeader(overlay,locked);lastLock=int(locked);}
+    if(lastLock!=int(locked)){paint(overlay,2,screens_paint::padlock(locked));paint(overlay,0,screens_paint::grip(locked,carried,frameworkOnly));maskHeader(overlay,locked);lastLock=int(locked);}
     haveTransform=true;
   }
   void setTheme(uint32_t rest,uint32_t active,uint32_t blue=0x30b9ff) {
@@ -242,6 +249,7 @@ class ScreensChrome {
     auto add=[&](float x,float half){vr::VROverlayIntersectionMaskPrimitive_t m{};m.m_nPrimitiveType=vr::OverlayIntersectionPrimitiveType_Rectangle;
       const float scale=monitor_controls::headerPixelsWidth/monitor_controls::width(0);
       m.m_Primitive.m_Rectangle={(0.5f+x/monitor_controls::width(0))*monitor_controls::headerPixelsWidth-half*scale,20,2*half*scale,88};masks.push_back(m);};
+    if(drawnFrameworkOnly){add(0.63f,0.05f);overlay->SetOverlayIntersectionMask(handles[0],masks.data(),uint32_t(masks.size()));return;}
     add(monitor_controls::lockOffset,0.06f);add(0.63f,0.05f);add(-0.37f,0.05f);add(-monitor_controls::opacityOffset,0.05f);
     add(monitor_controls::keyboardOffset,0.05f);
     if(drawnCarried)add(monitor_controls::undockOffset,0.045f);
@@ -272,7 +280,7 @@ class ScreensChrome {
     if(!drawControl(overlay,upload,handles[kind],pixels,canvas.w,canvas.h,swizzled))
       throw std::runtime_error("could not draw monitor controls");
   }
-  uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false,drawnCarried=false;int headerHighlight=-1;
+  uint32_t restColor=0x8793a2,activeColor=0xa675ff,blueColor=0x30b9ff;bool removeConfirmation=false,headerDirty=false,frameworkOn=false,drawnCarried=false,drawnFrameworkOnly=false;int headerHighlight=-1;
   float drawnScale=1;
   std::array<std::vector<unsigned char>,7> images;std::vector<unsigned char> swizzled;
   bool visibleState[7]{};int lastLock=-1,tinted[7]={-1,-1,-1,-1,-1,-1,-1};
