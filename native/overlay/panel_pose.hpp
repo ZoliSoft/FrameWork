@@ -324,6 +324,14 @@ class PanelPose {
     // panel's position relative to it.
     const bool gaze = captureGaze();
     allowBar = true; awayNow = false;  // opened without a window: Steam's taskbar will do
+    if (placement.attached && monitorOn) {
+      // Docked to a monitor it opens there, never beside Steam's window first: put away until the
+      // monitor's place is fresh, then update() brings it out (2026-12-17: a flash under Steam).
+      SteamRect r;
+      if (monitorRect(r) && layoutAttached(r)) return true;
+      awayNow = true;
+      return false;
+    }
     if (placement.attached && attachToSteam()) return true;
     setAttached(false);
     width = placement.width; height = placement.height;

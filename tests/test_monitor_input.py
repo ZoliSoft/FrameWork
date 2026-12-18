@@ -403,6 +403,55 @@ class GripBridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([c.args for c in rpc.await_args_list],
                                  [('main', bar)] if same else [('main', panel), ('main', bar)])
 
+    async def test_a_monitors_framework_button_opens_the_panel_once_both_places_are_sent(self):
+        # 2026-12-17: opened first, the Panel showed beside Steam's window and the Command Bar under
+        # Steam's dashboard until the next pass told the overlay their places on the monitor.
+        with tempfile.TemporaryDirectory() as tmp:
+            app = FrameWork(Store(Path(tmp) / 'layout.json'))
+            app.store.mutate(lambda c: c['modules']['screens'].update(
+                dock={'screen': 'monitor-0', 'side': 'right', 'bar': 'steam-center', 'bar_screen': None}))
+            app.overlay.open = False
+            app.monitor_presses['framework_request'] = ('pc-session', 0)
+            matrix = [[1, 0, 0, 0], [0, 1, 0, 1.5], [0, 0, 1, -1]]
+            local = {'session': 'frame-session', 'revision': 0, 'head': matrix, 'right': matrix}
+            remote = {'session': 'pc-session', 'revision': 0, 'head': matrix, 'right': matrix, 'age_ms': 0}
+            snapshot = {'schema_version': 1, 'coordinate_space': 'steamvr.pc.standing', 'runtime_session_id': 'pc-session',
+                        'space_revision': 0, 'sample_id': 1, 'targets': [{
+                            'id': 'monitor-0', 'overlay_key': 'com.framework.screen.0', 'kind': 'virtual', 'visible': True,
+                            'width_m': 2, 'height_m': 1.125, 'pixels': [1920, 1080], 'curvature': 0,
+                            'attachment_support': 'flat-v1', 'pose': matrix}]}
+
+            def reply(*_):
+                app.overlay.monitor_tracking = local
+                app.overlay.monitor_tracking_at = time.monotonic()
+                return {'snapshot': snapshot, 'tracking': remote, 'framework_request': {'id': 1, 'screen': 'monitor-0'}}
+
+            events = []
+
+            async def send(message):
+                events.append(('send', message['type'], message.get('bar'), message.get('bar_requested')))
+
+            async def scene(opened=None, page=None):
+                events.append(('scene', opened))
+                app.overlay.open = opened
+                app.stop.set()
+                return {'open': opened}
+
+            with (
+                patch.object(app.pc, 'paired', return_value=True),
+                patch.object(app.pc, 'call', side_effect=reply),
+                patch.object(app.overlay, 'send', side_effect=send),
+                patch.object(app.overlay, 'scene', side_effect=scene),
+                patch.object(app, 'publish', new=AsyncMock()),
+                patch.object(MonitorGripInput, 'run', new=AsyncMock()),
+            ):
+                await asyncio.wait_for(app.watch_monitors(), 2)
+            docks = [event for event in events if event[:2] == ('send', 'monitor_dock')]
+            self.assertEqual(docks[0][2:], ('center', True))  # the bar's new place, in the press's own pass
+            self.assertLess(events.index(docks[0]), events.index(('scene', True)))
+            self.assertEqual(events[-1], ('send', 'cue', None, None))
+            self.assertEqual(app.current_dock()['bar_screen'], 'monitor-0')
+
     async def test_a_monitors_framework_button_hides_the_panel_and_bar_in_one_press(self):
         # Shown on that monitor: one press closes the Panel and sends the Command Bar back under
         # Steam's dashboard. Moving the bar must not open the Panel again (through the real rpc).

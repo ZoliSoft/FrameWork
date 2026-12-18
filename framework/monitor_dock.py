@@ -94,9 +94,11 @@ class MonitorDockMixin:
                     continue
                 grip.want('monitors', active)
                 if active:
-                    message, dock = await self._monitor_pass(grip, poll, dock)
+                    message, dock, opening = await self._monitor_pass(grip, poll, dock)
                     if dock == self.current_dock():  # unless the dock changed meanwhile
                         await self.overlay.send(message)
+                    if opening:
+                        await self._open_from_monitor()
                 elif was_active:
                     await self.overlay.send({'type': 'monitor_dock', 'requested': False, 'bar': 'free', 'targets': []})
                     await self.overlay.send({'type': 'monitor_watch', 'on': False})
@@ -137,7 +139,9 @@ class MonitorDockMixin:
 
     # ---- one pass: ask the PC, then place the Panel and the Command Bar ---------------------
     async def _monitor_pass(self, grip, poll, dock):
-        """(the monitor_dock message for the overlay, the dock it was made for)."""
+        """(the monitor_dock message for the overlay, the dock it was made for, whether a monitor's
+        FrameWork button asked for the Panel: opened once the overlay has this message)."""
+        opening = False
         message = {'type': 'monitor_dock', 'requested': bool(dock['screen']), 'target': None, 'bar_target': None,
                    'targets': [], 'selection': dock, 'side': dock['side'], 'bar': dock['bar'],
                    'bar_requested': bar_requested(dock)}
@@ -161,9 +165,12 @@ class MonitorDockMixin:
                     dock = released
             await self._monitor_keyboard_pressed(reply, snapshot)
             await self._monitor_pointer_pressed(reply, snapshot)
-            if await self._monitor_header_pressed(reply, snapshot, dock):
+            pressed = await self._monitor_header_pressed(reply, snapshot, dock)
+            if pressed:
+                opening = pressed == 'open'
                 dock = self.current_dock()
-                message.update(requested=bool(dock['screen']), selection=dock, side=dock['side'])
+                message.update(requested=bool(dock['screen']), selection=dock, side=dock['side'],
+                               bar=dock['bar'], bar_requested=bar_requested(dock))
             poll.moving = any(target.get('dragging', False) for target in snapshot['targets'])
             poll.sharing = reply.get('streaming') is not False
             if (remote.get('session'), remote.get('revision')) != (snapshot['runtime_session_id'], snapshot['space_revision']):
@@ -178,7 +185,7 @@ class MonitorDockMixin:
             poll.controls = None
             self.monitor_alignment = RuntimeAlignment()
             self.monitor_dock_status = {'ready': False, 'reason': str(exc) or 'Monitors unavailable.'}
-        return message, dock
+        return message, dock, opening
 
     async def _monitor_answer(self, grip, poll):
         """The PC's answer to the request in flight (one is sent when none is); TimeoutError when
@@ -288,21 +295,34 @@ class MonitorDockMixin:
             LOG.info("Monitor pressed: the keyboard leaves the field and types on the PC")
 
     async def _monitor_header_pressed(self, reply, snapshot, dock):
-        """A monitor's FrameWork button was pressed since the last answer: the Panel opens on that
-        monitor, or closes when it is already on it (or one linked to it), and the Command Bar goes
-        with it (_bar_follows). True when it did."""
+        """A monitor's FrameWork button was pressed since the last answer: the Panel closes when it is
+        open on that monitor (or one linked to it), the Command Bar going back under Steam's
+        dashboard ('closed'); otherwise the Panel and the Command Bar are docked to that monitor
+        (_bar_follows) and 'open' asks the caller to open the Panel once the overlay has their new
+        places. Opened first, both showed under Steam's dashboard until the next pass (2026-12-17).
+        False with no press."""
         header = self._monitor_press(reply, snapshot, 'framework_request')
         if header is None:
             return False
         if dock['screen'] in linked_group(snapshot['targets'], header['screen']):
-            panel = await self.overlay.scene(opened=not self.overlay.open)
+            if self.overlay.open:
+                await self.overlay.scene(opened=False)
+                await self._bar_follows(None)
+                await self.overlay.send({'type': 'cue', 'kind': 'close'})
+                return 'closed'
         else:
             await self.rpc('main', {'action': 'screens_snap',
                                     'arg': {'component': 'panel', 'screen': header['screen'], 'side': 'right'}})
-            panel = await self.overlay.scene(opened=True)
-        await self._bar_follows(header['screen'] if panel['open'] else None)
+        await self._bar_follows(header['screen'])
+        return 'open'
+
+    async def _open_from_monitor(self):
+        """The Panel a monitor's FrameWork button asked for; the Command Bar goes back under Steam's
+        dashboard if it stays closed."""
+        panel = await self.overlay.scene(opened=True)
+        if not panel['open']:
+            await self._bar_follows(None)
         await self.overlay.send({'type': 'cue', 'kind': 'tab' if panel['open'] else 'close'})
-        return True
 
     async def _bar_follows(self, screen):
         """The Command Bar where the FrameWork button took the Panel: in the same place (left, centre,

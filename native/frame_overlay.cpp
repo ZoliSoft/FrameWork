@@ -1518,7 +1518,10 @@ int main(int argc, char **argv) {
         QTimer::singleShot(0, [&]() { if (pullBar) pullBar(); });
         return;
       }
-      if (!open) return;
+      // Closed, the page's reports wait, except its layout: opening, it lays out and reports that
+      // before the helper hears it opened. Dropped, the last open's layout stayed (a module open, so
+      // the rail alone looked unpainted) until the 1.5 s redraw below (2026-12-17).
+      if (!open && object.value("action").toString() != "layout") return;
       if (object.value("action").toString() == "motion") {
         motionMs = std::clamp<qint64>(object.value("ms").toInteger(), 0, 1000) + 100;
         sinceMotion.restart(); sinceDirty.restart();
