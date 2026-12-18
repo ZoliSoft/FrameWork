@@ -77,7 +77,7 @@ On my CachyOS PC, Steam starts with two extra options. You'll want them too if y
 | Option | What it does |
 | --- | --- |
 | `-pipewire` | Steam captures your desktop through PipeWire. That's how your PC's desktop shows up in SteamVR's dashboard on a Wayland desktop like KDE Plasma. The PC App's fix for Steam's black-desktop bug watches this capture. |
-| `-vrlinkforceenable` | Turns on Steam's VR Link streaming to the Frame. Without it, I wouldn't expect streaming from a Linux PC to work - and Monitors, the PC desktop tabs, Mirror Audio and Keyboard to Frame all need a stream. |
+| `-vrlinkforceenable` | Turns on Steam's VR Link streaming to the Frame. You need it to stream from a Wayland desktop - and Monitors, the PC desktop tabs, Mirror Audio and Keyboard to Frame all need a stream. |
 
 These go on Steam itself, not on a game, so Steam's **Properties → Launch Options** isn't the place. Set them on the app menu entry you start Steam from:
 

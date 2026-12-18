@@ -8,7 +8,7 @@ If you appreciate my efforts, please consider supporting through tips!
 
 **Main/Stable** · v1.2.1
 
-**Dev** · v1.3.0-beta.1
+**Dev** · v1.3.0-beta.2
 
 1.2.0 is the first release I'm sharing publicly. The PC App now runs on Windows as well as Linux - Monitors included - and a Setup Guide walks you through your first setup. You can set up every module from your desk, even with the Frame away. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
@@ -74,7 +74,7 @@ The PC App runs on Linux and Windows. I’ve done most of my testing with a conn
 
 The easiest way in is through the PC App: install it, and the first time it opens it walks you through connecting to your Frame and installing FrameWork on it. You can also install on the Frame by itself if you don't want the PC side. All the files are on the [GitHub releases](https://github.com/ZoliSoft/FrameWork/releases) page - grab `SHA256SUMS` from the same release to check them.
 
-**On Linux.** Download `FrameWork-PC.AppImage`, then verify it, make it executable and run it as your desktop user. It installs the PC App and the Monitors helper in your home folder. To stream from a Linux PC, start Steam with `-pipewire -vrlinkforceenable` - the [User Guide](User_Guide.md#steams-launch-options-on-linux) shows where those go.
+**On Linux.** Download `FrameWork-PC.AppImage`, then verify it, make it executable and run it as your desktop user. It installs the PC App and the Monitors helper in your home folder. To stream from a Linux PC on Wayland, start Steam with `-pipewire -vrlinkforceenable` - the [User Guide](User_Guide.md#steams-launch-options-on-linux) shows where those go.
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS &&

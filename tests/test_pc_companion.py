@@ -142,8 +142,10 @@ class ApiTests(unittest.TestCase):
     def test_screens_controls_are_validated_and_never_open_an_openvr_client(self):
         receipt = {'connected': True, 'features': {'curvature': True}}
         settings = {'schema_version': 1, 'screens': []}
+        # The saved links are read from a scratch folder, never this PC's own (a linked pair there failed this).
         with patch.object(pc.screensctl, 'read_config', return_value=settings), patch.object(pc.screensctl, 'status', return_value=receipt), \
-                patch.object(pc.screensctl, 'configure', return_value=settings) as configure:
+                patch.object(pc.screensctl, 'configure', return_value=settings) as configure, \
+                patch.object(pc.screensctl, 'state_dir', return_value=self.tmp):
             self.assertEqual(self.service.handle('GET', '/screens/controls', {}),
                              {'settings': settings, 'status': {**receipt, 'platform': 'linux', 'steamvr_running': True},
                               'budget': self.service.monitor_budget(), 'links': [], 'closed': None})

@@ -1,33 +1,77 @@
-# FrameWork v1.3.0-beta.2 (beta, in progress) · Display brightness, Bracer audio, and room for other apps
+# FrameWork v1.3.0-beta.2 (beta) · Display brightness, Bracer audio, and room for other apps
 
-The big parts of this one came from [SolacianAllie](https://github.com/SolacianAllie), who asked for a brightness slider in [#1](https://github.com/ZoliSoft/FrameWork/issues/1) and then built it, plus a fix for SteamVR running out of overlays, in [#2](https://github.com/ZoliSoft/FrameWork/pull/2). Thank you!
+This one's special - it's the first FrameWork release with code from someone other than me. [SolacianAllie](https://github.com/SolacianAllie) asked for a proper brightness slider in [#1](https://github.com/ZoliSoft/FrameWork/issues/1), then went and built it in [#2](https://github.com/ZoliSoft/FrameWork/pull/2), along with an Audio page for the Bracer and a fix for FrameWork hogging SteamVR's overlays. Thank you - I really appreciate it. I merged it into the dev branch with a few fixes of my own on top, and everything from it is in 1.3.0-beta.2.
+
+Restart SteamVR on the PC once after updating so Monitors picks up its new helper.
 
 ## TL;DR
 
-- **Display Brightness** - a proper 40-125% slider in Settings → General, on the Command Bar and on the Bracer. *(SolacianAllie)*
-- **Audio on the Bracer** - headset and microphone volume and mute on your arm. *(SolacianAllie)*
-- **Other apps open again** - FrameWork only takes SteamVR overlays while it's using them, instead of 50+ all the time. *(SolacianAllie)*
+- **Display Brightness** - a smooth 40-125% slider in **Settings → General → Display**, on the Command Bar and on the Bracer, instead of only stepping through levels. *(SolacianAllie)*
+- **Audio on the Bracer** - headset volume, microphone and Mirror Audio on your arm. *(SolacianAllie)*
+- **Room for other apps** - FrameWork only holds SteamVR overlays while it's using them, so it no longer crowds out the app you're trying to open. *(SolacianAllie)*
+- **Locked monitors keep the FrameWork button** - on the monitor your Panel is docked to, so you can open and close the Panel there without unlocking it.
+- **The Panel comes back straight away** - reopening it with a module or Command Bar tool still open used to take a second or two.
+- **No more flash under Steam's dashboard** - a monitor's FrameWork button opens the Panel and Command Bar right on that monitor.
+- **Linux setup** - the User Guide now covers the Steam launch options you need to stream from a Linux PC, and why the Frame can switch to its streaming refresh rate on its own.
 
-## Display Brightness and Audio
+## Display Brightness
 
-- The slider sets SteamVR's own display brightness, so it's the same value whichever one you use. It's read again wherever it shows when you change it somewhere else.
-- **Display Brightness** and **Audio** are new Bracer pages: add them from an empty slot, under **Modules**. Press the button again to close the page.
-- The Bracer's old **Brightness** action is now called **Brightness Steps**. It still steps through the levels you set in Controls.
-- Don't want the button on the Command Bar? Turn it off under **Settings → Systems → Bar**.
+*Suggested and built by [SolacianAllie](https://github.com/SolacianAllie) ([#1](https://github.com/ZoliSoft/FrameWork/issues/1), [#2](https://github.com/ZoliSoft/FrameWork/pull/2)).*
 
-## Overlays
+The Frame's display brightness used to only step through the levels you set in Controls. Now there's a proper slider, in three places:
 
-SteamVR only has room for 128 overlays across every app, and a hidden one still counts. FrameWork used to make all of its own at startup, which could leave none for the app you were trying to open. Now the Bracers, the Visor, the Command Bar's own window and the keyboard's grip are made when you use them and let go afterwards (a Bracer's go about 10 seconds after you put it away).
+- **Settings → General → Display**, on the Frame and in the PC App.
+- A **Display Brightness** button on the Command Bar. Tap it for the slider. Don't want it there? Turn it off under **Settings → Systems → Bar**, with the other buttons.
+- A **Display Brightness** page on the Bracer (below).
+
+It goes from 40% to 125%, and it sets SteamVR's own brightness, so all three always show the same value - change it in one and the others follow. If a change doesn't go through, the slider goes back to where it really is rather than pretending it worked.
+
+The Bracer's old **Brightness** button is still there, renamed **Brightness Steps**. It works the way it always did, stepping through your levels from Controls, so a Bracer you'd already set up doesn't change.
+
+## Audio and Display Brightness on the Bracer
+
+*Built by [SolacianAllie](https://github.com/SolacianAllie) in [#2](https://github.com/ZoliSoft/FrameWork/pull/2).*
+
+The Bracer has two new pages, **Display Brightness** and **Audio**. Add them like a module: edit your Bracer, pick an empty slot and choose them from the **Modules** list. Press the button once to open the page and again to close it.
+
+- **Display Brightness** is the same slider as above.
+- **Audio** has the headset's volume and mute, the microphone's level and mute, and Mirror Audio's volume while you're streaming from a PC that has it. It reads the same audio as the Command Bar, so the Command Bar and its **Audio** button need to be on - the page tells you if they aren't.
+
+## Room for other apps
+
+*Built by [SolacianAllie](https://github.com/SolacianAllie) in [#2](https://github.com/ZoliSoft/FrameWork/pull/2).*
+
+SteamVR only has room for 128 overlays, shared by every app, and a hidden overlay still takes a slot. FrameWork used to make all of its own at startup and keep them for good - two Bracers' worth of buttons and panels, every part of the Visor, the Command Bar's own window, the dock preview and more. With a few other overlay apps running, that could leave nothing for the app you were trying to open.
+
+Now FrameWork makes them when you use them and lets them go afterwards:
+
+- **Bracers** - a Bracer's surfaces go about 10 seconds after you put it away, and come back when you bring it up.
+- **The Visor** - its parts exist only while the Visor is on, and its Panel only while that module is.
+- **The Command Bar** - its own window exists only while it's detached from the Panel. Docked back on the Panel, it goes.
+- **The dock preview** and **the keyboard's grip** - only while you're moving something or the keyboard is showing.
+
+You shouldn't notice any of this, apart from other apps opening when they didn't before. If something of FrameWork's comes back blank or in the wrong place after it's been away, please [open an issue](https://github.com/ZoliSoft/FrameWork/issues/new/choose) - that's the part I'd most like to hear about.
 
 ## Monitors
 
-- A locked monitor keeps its FrameWork button when your Panel is docked to it, so you can open and close the Panel there without unlocking it. It's the only button left on a locked monitor apart from the lock.
-- Opening the Panel with a monitor's FrameWork button no longer flashes the Panel and Command Bar under Steam's dashboard first. They open straight on the monitor.
-- Restart SteamVR on the PC once after updating so Monitors picks up its new helper.
+- **Locked monitors keep the FrameWork button.** A locked monitor still shows only its lock, except the one your Panel is docked to (or its linked group): that one keeps its FrameWork button too, so you can open and close the Panel there without unlocking anything. It's the only button that works on a locked monitor apart from the lock, and the bar still won't move the monitor.
+- **No more flash under Steam's dashboard.** Opening the Panel with a monitor's FrameWork button used to show the Panel beside Steam's window and the Command Bar under Steam's dashboard for a moment before they jumped onto the monitor. Now the monitor's place is sent first and the Panel opens straight there.
+
+Remember to restart SteamVR on the PC once after updating - Monitors' helper only loads when SteamVR starts.
 
 ## Fixes
 
-- The Panel comes back straight away when you reopen it with a module or Command Bar tool still open. It used to take a second or two.
+- **The Panel reopens straight away.** If you closed it with the FrameWork button while a module or Command Bar tool was open, it took a second or two to come back. FrameWork was missing the Panel's new layout while it was closed and waited for a backup redraw. That one goes back to 1.2.1.
+
+## Linux: Steam's launch options
+
+I'd never written down that Steam needs two launch options to stream from a Linux PC: `-pipewire` (so your desktop shows in SteamVR's dashboard) and `-vrlinkforceenable` (VR Link streaming, which you need on a Wayland desktop). The new [Steam's launch options on Linux](https://github.com/ZoliSoft/FrameWork/blob/dev/docs/User_Guide.md#steams-launch-options-on-linux) section in the User Guide shows where they go - on Steam's app menu entry, not a game's launch options.
+
+It also explains something that confused me: with VR Link forced on, Steam on the PC starts SteamVR as soon as its Steam Link dongle reaches the Frame, and the Frame connects to it without you pressing **Start Streaming**. While that stream runs, the Frame uses the refresh rate you picked for PC streaming (108 Hz for me) and goes back to its standalone rate when the stream ends. That's Steam, not FrameWork, and your standalone refresh rate isn't touched.
+
+## Thanks
+
+A big thank you to [SolacianAllie](https://github.com/SolacianAllie) for the suggestion in [#1](https://github.com/ZoliSoft/FrameWork/issues/1) and for building Display Brightness, the Bracer's Audio page and the overlay changes in [#2](https://github.com/ZoliSoft/FrameWork/pull/2). Their commits are in the dev branch's history under their name. If you'd like to contribute too, the [contributing guide](https://github.com/ZoliSoft/FrameWork/blob/dev/.github/CONTRIBUTING.md) is the place to start.
 
 # FrameWork v1.3.0-beta.1 (beta) · Playspaces, a keyboard of its own, and your PC's audio and keys
 
