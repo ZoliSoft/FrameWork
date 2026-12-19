@@ -8,7 +8,7 @@ If you appreciate my efforts, please consider supporting through tips!
 
 **Main/Stable** · v1.2.1
 
-**Dev** · v1.3.-beta.2
+**Dev** · v1.3.0-beta.2
 
 ## Summary
 
