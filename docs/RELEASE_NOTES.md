@@ -1,3 +1,59 @@
+# FrameWork v1.3.0 (stable) · Playspaces, FrameWork's own keyboard, and your PC's audio and keys
+
+The biggest update since 1.2.0, and the first with code from someone other than me - thank you to [SolacianAllie](https://github.com/SolacianAllie) for Display Brightness, the Bracer's Audio page and the overlay work.
+
+This is everything from the 1.3.0 betas. I've kept it to the highlights here - the beta sections in the [release notes](https://github.com/ZoliSoft/FrameWork/blob/main/docs/RELEASE_NOTES.md) go into depth on each one.
+
+**Restart SteamVR on the PC once after updating**, so Monitors picks up its new helper.
+
+## TL;DR
+
+- **Playspaces** - save named Room-scale and Seated setups and swap between them. Seated ones can use **Travel Mode** for cars, trains and planes.
+- **FrameWork's keyboard has its own panel** - click monitors, move the Panel and use the Bracers while you type.
+- **Swipe Typing** - slide across the letters to type a word.
+- **PC Keyboard to Frame** - your PC's real keyboard types on the Frame.
+- **Mirror Audio** - hear the PC in the headset and on your speakers at the same time.
+- **Display Brightness** - a smooth slider in Settings, on the Command Bar and on the Bracer. *(SolacianAllie)*
+- **Audio on the Bracer** - headset volume, microphone and Mirror Audio on your arm. *(SolacianAllie)*
+- **Room for other apps** - FrameWork only holds SteamVR overlays while it's using them. *(SolacianAllie)*
+- **Monitors** - they move more like Steam's, clicks work while you type, and each playspace remembers where they go.
+- **Everything stays in step** - change something on the Frame or in the PC App and the other side shows it within about a second.
+
+## Playspaces
+
+The new **Playspaces** module keeps a list of named playspaces - tap one to use it, from the Panel, a Bracer or the Command Bar. Room-scale ones belong to a room, and FrameWork shows them by name once the Frame recognises where you are. Seated ones work anywhere: picking one recenters you, can hide the room's walls, and can switch on **Travel Mode**, Valve's hidden vehicle tracking. That tracks the cabin around you instead of the world, so your view stays put when the car, train or plane turns.
+
+**Back Up Configuration** in the PC App now saves the Frame's rooms too.
+
+## Keyboards
+
+- **Its own panel.** SteamVR hides your controllers from other apps while its own keyboard is up, which stopped monitor clicks and the Bracers while you typed. FrameWork's keyboard doesn't have that problem. Steam's text boxes open it too - games and web views still get Steam's.
+- **Type on PC or Frame.** One key next to Space switches where it types.
+- **Swipe Typing** is off by default. Turn it on under **Customization → Keyboard → Swipe Typing**.
+- **PC Keyboard to Frame** is under **Customization → Keyboard → Your PC**. **Ctrl+Alt+K** on the PC hands the keyboard back.
+- **PC text boxes** open the keyboard for you while your PC keyboard is with the Frame.
+
+## Audio and brightness
+
+- **Mirror Audio** is on the Command Bar's Audio card and in **Settings → General**. Pick which PC speakers it uses with **Mirror Device**.
+- **Display Brightness** goes from 40% to 125%, and sets SteamVR's own brightness so every slider shows the same value. The Bracer's old **Brightness** button is now called **Brightness Steps** and works like it always did.
+
+## Monitors, Visor and the Panel
+
+- Monitors swing around you as you move them, and tilt to face you. Header buttons no longer flash, and there's one for the keyboard.
+- A monitor's **FrameWork button** brings the Panel and Command Bar to it. It still works on a locked monitor when your Panel is docked there.
+- Eye tracking calibration fits better - calibrating again gives the best result. The Visor now stays in front of Steam's UI, the Panel and the Bracers.
+- The Panel keeps its own size for each place you dock it, and reopens straight away.
+
+## Windows
+
+PC Keyboard to Frame, PC text boxes and the Mirror Device picker are new on Windows in this release. If anything's off there, please [open an issue](https://github.com/ZoliSoft/FrameWork/issues/new/choose).
+
+## Linux
+
+- The User Guide now covers [Steam's launch options](https://github.com/ZoliSoft/FrameWork/blob/main/docs/User_Guide.md#steams-launch-options-on-linux) you need to stream from a Linux PC.
+- The AppImage answers `--help`, and carries the description and screenshot for its [AppImage catalog](https://appimage.github.io/FrameWork/) page.
+
 # FrameWork v1.3.0-beta.3 (beta) · Ready for the AppImage catalog
 
 A small one before 1.3.0 goes Stable. Nothing changes in the headset or the PC App.
