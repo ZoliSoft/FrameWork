@@ -3,6 +3,7 @@ install-pc.sh installs on Linux, the install layout, the installer's helper step
 Inno Setup script. CI builds, installs and uninstalls the real setup program on Windows
 (tools/windows/smoke-test.ps1)."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import tarfile
 import tempfile
 import unittest
 import unittest.mock
+import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +96,27 @@ class StagedAppTests(unittest.TestCase):
         for pin in (build_windows.OPENVR_LIB, build_windows.OPENVR_DLL, *build_windows.QT_SDK):
             self.assertRegex(pin[1], '^[0-9a-f]{64}$')
             self.assertTrue(pin[2].startswith('https://'))
+
+    def test_a_download_tries_again_only_when_that_can_help(self):
+        def error(code):
+            return urllib.error.HTTPError('https://example.com/file', code, 'refused', {}, None)
+        pin = ('file', hashlib.sha256(b'whole').hexdigest(), 'https://example.com/file')
+        cases = (([error(503), ConnectionResetError('dropped'), io.BytesIO(b'whole')], None, 3),
+                 ([error(503)] * 4, urllib.error.HTTPError, 4),
+                 ([error(404)], urllib.error.HTTPError, 1),
+                 ([io.BytesIO(b'other')], SystemExit, 1))
+        for replies, failure, tries in cases:
+            with self.subTest(failure=failure, tries=tries), tempfile.TemporaryDirectory() as cache, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    unittest.mock.patch.object(build_windows.time, 'sleep'), \
+                    unittest.mock.patch.object(build_windows.urllib.request, 'urlopen', side_effect=replies) as opened:
+                if failure:
+                    with self.assertRaises(failure):
+                        build_windows.fetch(cache, pin)
+                    self.assertFalse((Path(cache) / 'file').exists())
+                else:
+                    self.assertEqual(build_windows.fetch(cache, pin).read_bytes(), b'whole')
+                self.assertEqual(opened.call_count, tries)
 
     def test_installed_paths_fit_windows_path_limit(self):
         with tempfile.TemporaryDirectory() as folder:

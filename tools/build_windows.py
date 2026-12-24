@@ -12,6 +12,7 @@ helper (built with Visual Studio's C++ tools against Qt's MSVC build) and the ic
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -20,6 +21,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -106,6 +109,21 @@ def sha256(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
+def download(url, target, waits=(5, 15, 45)):
+    """Saves `url` as `target`, trying again after each wait if the server is busy or the connection drops."""
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as reply, open(target, 'wb') as out:
+                shutil.copyfileobj(reply, out)
+            return
+        except (OSError, http.client.HTTPException) as exc:
+            refused = isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code not in (408, 429)
+            if wait is None or refused:
+                raise
+            say(f'{exc}; trying again in {wait} s')
+            time.sleep(wait)
+
+
 def fetch(cache, pin):
     name, digest, url = pin
     target = Path(cache) / name
@@ -113,8 +131,7 @@ def fetch(cache, pin):
         return target
     say('downloading ' + name)
     part = target.with_name(name + '.part')
-    with urllib.request.urlopen(url, timeout=120) as reply, open(part, 'wb') as out:
-        shutil.copyfileobj(reply, out)
+    download(url, part)
     if sha256(part) != digest:
         part.unlink()
         raise SystemExit(f'{name}: SHA-256 does not match the pinned one')
