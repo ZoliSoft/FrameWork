@@ -2,7 +2,7 @@
   "id": "playspaces",
   "name": "Playspaces",
   "icon": "playspace",
-  "version": "1.3.0-beta.2",
+  "version": "1.3.0-beta.3",
   "api_version": 1,
   "built_in": true,
   "contexts": {},

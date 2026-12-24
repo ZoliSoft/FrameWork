@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 
@@ -17,6 +18,34 @@ def runtime_bundle(base):
     (bundle / 'bin/python3').symlink_to(sys.executable)
     (bundle / 'runtime-id').write_text('test-runtime\n')
     return str(bundle)
+
+
+class AppImageTests(unittest.TestCase):
+    APPIMAGE = ROOT / 'tools/appimage'
+
+    def test_help_is_an_answer_and_an_unknown_option_is_an_error(self):
+        def run(*options):
+            return subprocess.run(['bash', str(self.APPIMAGE / 'AppRun'), *options], capture_output=True, text=True,
+                                  timeout=30, check=False)
+        shown = run('--help')
+        self.assertEqual((shown.returncode, shown.stderr), (0, ''))
+        for option in ('--install', '--defer-restart', '--check', '--version'):
+            self.assertIn('\n  ' + option, shown.stdout)
+        refused = run('--unknown')
+        self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+        self.assertIn('Usage:', refused.stderr)
+
+    def test_the_catalog_metadata_names_the_desktop_file_and_a_screenshot_in_the_repository(self):
+        name = 'org.framework.PCCompanion'
+        component = ElementTree.parse(self.APPIMAGE / (name + '.metainfo.xml')).getroot()
+        self.assertEqual(component.findtext('id'), name)
+        self.assertEqual(component.findtext('launchable'), name + '.desktop')
+        self.assertTrue((self.APPIMAGE / (name + '.desktop')).is_file())
+        published = 'https://raw.githubusercontent.com/ZoliSoft/FrameWork/main/'
+        image = component.findtext("screenshots/screenshot[@type='default']/image")
+        self.assertTrue(image.startswith(published), image)
+        self.assertTrue((ROOT / image.removeprefix(published)).is_file(), image)
+        self.assertIn(f'usr/share/metainfo/{name}.metainfo.xml', (ROOT / 'tools/build_appimage.sh').read_text())
 
 
 class PCInstallTests(unittest.TestCase):

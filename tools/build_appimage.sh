@@ -91,12 +91,15 @@ pack() {
       git ls-files -z framework modules native pc frameworkctl.py frameworkd.py install.sh \
         uninstall.sh tools release.json LICENSE docs/THIRD_PARTY_NOTICES.md
       printf '%s\0' pc/screens-appimage.sh tools/build_appimage.sh tools/appimage/AppRun \
-        tools/appimage/org.framework.PCCompanion.desktop
+        tools/appimage/org.framework.PCCompanion.desktop tools/appimage/org.framework.PCCompanion.metainfo.xml
     } | sort -zu | tar --null --no-recursion -cf - -T -
   ) | tar -xf - -C "$source"
   install -m 755 "$root/tools/appimage/AppRun" "$appdir/AppRun"
   install -m 644 "$root/tools/appimage/org.framework.PCCompanion.desktop" "$appdir/"
   install -m 644 "$root/native/framework.svg" "$appdir/framework.svg"
+  # The AppImage catalog (appimage.github.io) shows this file's screenshot on FrameWork's page.
+  install -D -m 644 "$root/tools/appimage/org.framework.PCCompanion.metainfo.xml" \
+    "$appdir/usr/share/metainfo/org.framework.PCCompanion.metainfo.xml"
   local pending="$output.partial"
   APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$cache/appimagetool-stable" --no-appstream \
     --runtime-file "$cache/type2-runtime-20251108" --mksquashfs-opt -processors --mksquashfs-opt 4 "$appdir" "$pending"

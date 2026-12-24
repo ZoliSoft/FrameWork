@@ -5,7 +5,16 @@ source_dir="$appdir/usr/share/framework-source"
 export FRAMEWORK_PC_RUNTIME_BUNDLE="$appdir/usr/lib/framework-runtime"
 export FRAMEWORK_PC_SCREENS_BUNDLE="$appdir/usr/lib/framework-native"
 
+usage='Usage: FrameWork-PC.AppImage [--install [--defer-restart] | --check | --version | --help]'
+
 case "${*:-}" in
+  -h|--help)
+    printf '%s\n' 'Installs the FrameWork PC App and its Monitors helper in your home folder.' "$usage" '' \
+      '  --install        install or update (also what running it without options does)' \
+      '  --defer-restart  with --install: leave the running PC App open until you restart it' \
+      '  --check          check that the bundled files work here, without installing' \
+      '  --version        show the version it installs'
+    ;;
   --version)
     "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' \
       "$source_dir/release.json"
@@ -27,7 +36,7 @@ case "${*:-}" in
     exec bash "$source_dir/pc/install-pc.sh"
     ;;
   *)
-    echo 'Usage: FrameWork-PC.AppImage [--install [--defer-restart] | --check | --version]' >&2
+    echo "$usage" >&2
     exit 2
     ;;
 esac

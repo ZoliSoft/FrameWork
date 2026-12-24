@@ -1,3 +1,18 @@
+# FrameWork v1.3.0-beta.3 (beta) · Ready for the AppImage catalog
+
+A small one before 1.3.0 goes Stable. Nothing changes in the headset or the PC App.
+
+## TL;DR
+
+- **FrameWork's AppImage catalog page gets a proper screenshot** - the AppImage now says what it is and which picture to show.
+- **`FrameWork-PC.AppImage --help`** explains its options.
+
+## The AppImage
+
+FrameWork was added to the [AppImage catalog](https://appimage.github.io/FrameWork/), which takes its screenshot by running the AppImage. Since ours is an installer, the picture came out as a single line of text in a terminal. The AppImage now carries its own description and points to a screenshot of the PC App's Dashboard. The catalog tests Stable releases, so its page changes once 1.3.0 is Stable.
+
+`--help` also used to be treated as a mistake. Now it tells you what the AppImage does and lists what you can run it with.
+
 # FrameWork v1.3.0-beta.2 (beta) · Display brightness, Bracer audio, and room for other apps
 
 This one's special - it's the first FrameWork release with code from someone other than me. [SolacianAllie](https://github.com/SolacianAllie) asked for a proper brightness slider in [#1](https://github.com/ZoliSoft/FrameWork/issues/1), then went and built it in [#2](https://github.com/ZoliSoft/FrameWork/pull/2), along with an Audio page for the Bracer and a fix for FrameWork hogging SteamVR's overlays. Thank you - I really appreciate it. I merged it into the dev branch with a few fixes of my own on top, and everything from it is in 1.3.0-beta.2.
