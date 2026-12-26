@@ -6,11 +6,11 @@ If you appreciate my efforts, please consider supporting through tips!
 
 ## Current State
 
-**Main/Stable** · v1.3.0
+**Main/Stable** · v1.3.1
 
-**Dev** · v1.3.1-beta.1
+**Dev** · v1.3.1
 
-1.3.0 adds **Playspaces** - named room and seated setups, with Valve's hidden **Travel Mode** for cars, trains and planes - FrameWork's own keyboard panel with **Swipe Typing**, **Mirror Audio**, and your PC's keyboard typing on the Frame. It also has FrameWork's first outside contribution: a proper display brightness slider and Bracer audio controls from SolacianAllie. See the [release notes](RELEASE_NOTES.md) for everything that changed.
+1.3.0 adds **Playspaces** - named room and seated setups, with Valve's hidden **Travel Mode** for cars, trains and planes - FrameWork's own keyboard panel with **Swipe Typing**, **Mirror Audio**, and your PC's keyboard typing on the Frame. It also has FrameWork's first outside contribution: a proper display brightness slider and Bracer audio controls from SolacianAllie. 1.3.1 gets the Linux AppImage running on more distributions, with smaller updates through AppImageUpdate. See the [release notes](RELEASE_NOTES.md) for everything that changed.
 
 ## Summary
 

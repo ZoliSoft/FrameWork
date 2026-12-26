@@ -55,7 +55,7 @@ if hostos.WINDOWS:  # the keyboard and focus hooks, and SteamVR's own mirror wit
 else:  # AT-SPI
     import text_fields  # noqa: E402
 
-VERSION = '1.3.1-beta.1'
+VERSION = '1.3.1'
 PORT = int(os.environ.get('FRAMEWORK_PC_PORT', '47621'))
 HOME = Path.home()
 CONFIG = hostos.config_home()

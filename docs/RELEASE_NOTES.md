@@ -1,3 +1,26 @@
+# FrameWork v1.3.1 (stable) · A better AppImage, on more Linux distributions
+
+This one is all about the Linux AppImage. Nothing changes in the headset, on Windows, or in how the PC App looks and works.
+
+## TL;DR
+
+- **Runs on older distributions** - the PC App now installs on Ubuntu 20.04, where it couldn't start before.
+- **Monitors starts on AlmaLinux 9 and similar** - it installed there, but never ran.
+- **Smaller updates with AppImageUpdate** - it only downloads what changed.
+- **The AppImage catalog can show more** - FrameWork's description, links and my Ko-fi.
+
+## Older distributions
+
+FrameWork is built against a fairly recent C library, the part of Linux every program depends on. On a distribution with an older one, the PC App or the Monitors helper couldn't start. The AppImage now brings its own and uses it only where yours is too old. If your system is up to date, everything runs like it did, with your own graphics drivers.
+
+I've tested it on Ubuntu 20.04 and AlmaLinux 9, without a headset or a graphics card. Monitors also needs PipeWire 0.3, so it still can't run on Ubuntu 20.04. Debian 11 doesn't work yet - its graphics libraries are too old for the PC App's web engine.
+
+It also includes a few small X11 libraries Qt needs that some desktops don't install.
+
+## Updating the AppImage
+
+If you keep the AppImage file around, [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it. Going from 1.3.0 to this build downloaded about 4 MB instead of 249 MB. **Updates** in the PC App works like it always did.
+
 # FrameWork v1.3.1-beta.1 (beta) · A better AppImage, on more Linux distributions
 
 This one is all about the Linux AppImage. Nothing changes in the headset, on Windows, or in how the PC App looks and works.
@@ -19,7 +42,7 @@ It also includes a few small X11 libraries Qt needs that some desktops don't ins
 
 ## Updating the AppImage
 
-If you keep the AppImage file around, [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it. Going from 1.3.0 to this build downloaded about 3 MB instead of 249 MB. **Updates** in the PC App works like it always did.
+If you keep the AppImage file around, [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can update it. Going from 1.3.0 to this build downloaded about 4 MB instead of 249 MB. **Updates** in the PC App works like it always did.
 
 # FrameWork v1.3.0 (stable) · Playspaces, FrameWork's own keyboard, and your PC's audio and keys
 
