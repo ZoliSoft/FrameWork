@@ -5,6 +5,19 @@ source_dir="$appdir/usr/share/framework-source"
 export FRAMEWORK_PC_RUNTIME_BUNDLE="$appdir/usr/lib/framework-runtime"
 export FRAMEWORK_PC_SCREENS_BUNDLE="$appdir/usr/lib/framework-native"
 
+glibc="$appdir/usr/lib/framework-glibc"
+loader=()   # what the bundled programs are started with, and the folders they find libraries in
+libraries="$FRAMEWORK_PC_RUNTIME_BUNDLE/lib/python3.14/site-packages/PySide6/Qt/lib"
+# A system with an older C library than FrameWork is built against uses the bundled one, and so does what is
+# installed there (install-pc.sh).
+choose_glibc() {
+  source "$source_dir/pc/glibc-run.sh"
+  if needs_bundled_glibc "$glibc"; then
+    export FRAMEWORK_PC_GLIBC_BUNDLE="$glibc"
+    loader=("$glibc/ld-linux-x86-64.so.2" --library-path "$glibc:$libraries")
+  fi
+}
+
 usage='Usage: FrameWork-PC.AppImage [--install [--defer-restart] | --check | --version | --help]'
 
 case "${*:-}" in
@@ -16,15 +29,20 @@ case "${*:-}" in
       '  --version        show the version it installs'
     ;;
   --version)
-    "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' \
+    choose_glibc
+    "${loader[@]}" "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' \
       "$source_dir/release.json"
     ;;
   --check)
-    "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'from PySide6 import QtWebChannel, QtWebEngineWidgets'
+    choose_glibc
+    "${loader[@]}" "$FRAMEWORK_PC_RUNTIME_BUNDLE/bin/python3" -I -c 'from PySide6 import QtWebChannel, QtWebEngineWidgets'
     temp="$(mktemp -d)"
     trap 'rm -rf -- "$temp"' EXIT
-    XDG_CONFIG_HOME="$temp" LD_LIBRARY_PATH="$FRAMEWORK_PC_RUNTIME_BUNDLE/lib/python3.14/site-packages/PySide6/Qt/lib" \
-      "$FRAMEWORK_PC_SCREENS_BUNDLE/framework_screens.bin"
+    if (( ${#loader[@]} )); then
+      XDG_CONFIG_HOME="$temp" "${loader[@]}" "$FRAMEWORK_PC_SCREENS_BUNDLE/framework_screens.bin"
+    else
+      XDG_CONFIG_HOME="$temp" LD_LIBRARY_PATH="$libraries" "$FRAMEWORK_PC_SCREENS_BUNDLE/framework_screens.bin"
+    fi
     printf 'FrameWork PC %s installer checked.\n' "$("$0" --version)"
     ;;
   ''|--install|'--install --defer-restart')
@@ -33,6 +51,7 @@ case "${*:-}" in
       exit 1
     fi
     if [[ ${2:-} == --defer-restart ]]; then export FRAMEWORK_PC_DEFER_RESTART=1; fi
+    choose_glibc
     exec bash "$source_dir/pc/install-pc.sh"
     ;;
   *)

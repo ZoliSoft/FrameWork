@@ -53,7 +53,7 @@ No PC? Follow [Install on the Frame without a PC](#install-on-the-frame-without-
 
 ## Install the PC App on Linux
 
-The AppImage brings its own Python, Qt and Monitors helper, and installs everything into your home folder - no sudo needed.
+The AppImage brings its own Python, Qt and Monitors helper, and installs everything into your home folder - no sudo needed. It brings its own C library too, for distributions with an older one than FrameWork needs. I've run the PC App on Ubuntu 20.04 and AlmaLinux 9 that way. Monitors also needs PipeWire 0.3, which Ubuntu 20.04 doesn't have.
 
 1. Download `FrameWork-PC.AppImage` and `SHA256SUMS` from the same release into one folder.
 2. Open a terminal in that folder, then check the download, make it executable and run it as your normal desktop user:
@@ -588,6 +588,8 @@ A docked monitor's controls shrink to fit it, and on a Bracer they sit above it,
 **In the headset**, open **Settings → Updates**, **Check for Updates**, then download and confirm the install. FrameWork restarts and the Panel comes back when it's ready - SteamVR keeps running.
 
 **Installing over an older version.** Running a newer `FrameWork-PC-Setup.exe` or AppImage over the PC App you have keeps your settings and pairing. **Updates → Versions → Reinstall** then brings the Frame to the same version - it uses the copy of FrameWork that comes with the PC App if GitHub can't be reached. If the Frame can't update itself, you can also download `FrameWork-Frame.run` and run it [the same way you installed it](#install-on-the-frame-without-a-pc).
+
+**With AppImageUpdate.** If you keep `FrameWork-PC.AppImage` around, [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can bring the file up to date and only downloads what changed. Run the AppImage afterwards to install it. A Stable AppImage updates to the newest Stable release, and a beta one to the newest release of either kind.
 
 **Frame password during readiness.** A SteamOS update can turn Steam's network debugger forwarding back on, which FrameWork won't install alongside. If that happens, the PC App asks for your Frame user password, turns the forwarding off over SSH and checks again. Set the password on the Frame under **Settings → Developer → Set User Password**. It's separate from the optional Cooling password and isn't kept.
 

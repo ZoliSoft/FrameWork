@@ -37,7 +37,7 @@ class AppImageTests(unittest.TestCase):
 
     def test_the_catalog_metadata_names_the_desktop_file_and_a_screenshot_in_the_repository(self):
         name = 'org.framework.PCCompanion'
-        component = ElementTree.parse(self.APPIMAGE / (name + '.metainfo.xml')).getroot()
+        component = ElementTree.parse(self.APPIMAGE / (name + '.appdata.xml')).getroot()
         self.assertEqual(component.findtext('id'), name)
         self.assertEqual(component.findtext('launchable'), name + '.desktop')
         self.assertTrue((self.APPIMAGE / (name + '.desktop')).is_file())
@@ -45,7 +45,36 @@ class AppImageTests(unittest.TestCase):
         image = component.findtext("screenshots/screenshot[@type='default']/image")
         self.assertTrue(image.startswith(published), image)
         self.assertTrue((ROOT / image.removeprefix(published)).is_file(), image)
-        self.assertIn(f'usr/share/metainfo/{name}.metainfo.xml', (ROOT / 'tools/build_appimage.sh').read_text())
+        self.assertEqual(component.findtext("url[@type='donation']"), 'https://ko-fi.com/zolisoft')
+        # The catalog's converter only reads *.appdata.xml.
+        self.assertIn(f'usr/share/metainfo/{name}.appdata.xml', (ROOT / 'tools/build_appimage.sh').read_text())
+
+    def test_a_bundled_program_uses_the_bundled_c_library_only_on_an_older_system(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / 'glibc').mkdir()
+            (base / 'glibc/version').write_text('glibc 2.35\n')
+            for name, source in {
+                    'tool': (ROOT / 'pc/glibc-run.sh').read_text(),
+                    'tool.bin': '#!/bin/bash\necho "own $0 $*"\n',
+                    'tool.loader': '#!/bin/bash\nprintf "%s\\n" bundled "$@"\n',
+                    'getconf': '#!/bin/sh\n[ -n "$FRAMEWORK_TEST_GLIBC" ] && echo "$FRAMEWORK_TEST_GLIBC"\n'}.items():
+                (base / name).write_text(source)
+                (base / name).chmod(0o755)
+            (base / 'link').symlink_to('tool')
+
+            def run(system, libraries=''):
+                env = {**os.environ, 'PATH': str(base) + os.pathsep + os.environ['PATH'],
+                       'FRAMEWORK_TEST_GLIBC': system, 'LD_LIBRARY_PATH': libraries}
+                return subprocess.run([str(base / 'link'), 'a b', '-c'], env=env, capture_output=True, text=True,
+                                      timeout=30, check=True).stdout.splitlines()
+            real = base.resolve()
+            for system in ('glibc 2.34', 'glibc 2.4', ''):   # '': not glibc at all
+                self.assertEqual(run(system), ['bundled', '--argv0', str(base / 'link'), '--library-path',
+                                               str(real / 'glibc'), str(real / 'tool.bin'), 'a b', '-c'], system)
+            self.assertIn(f'{real}/glibc:/qt', run('glibc 2.31', '/qt'))
+            for system in ('glibc 2.35', 'glibc 2.44', 'glibc 2.100', 'glibc 3.0'):
+                self.assertEqual(run(system)[0].split()[0], 'own', system)
 
 
 class PCInstallTests(unittest.TestCase):

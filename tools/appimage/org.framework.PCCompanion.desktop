@@ -5,4 +5,4 @@ Comment=Install the Steam Frame companion
 Exec=AppRun
 Icon=framework
 Terminal=true
-Categories=Utility;Settings;
+Categories=Utility;

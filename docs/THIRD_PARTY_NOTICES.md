@@ -25,11 +25,18 @@ or later (the LICENSE file). The parts below keep their own licences.
   [Source and licence](https://gitlab.freedesktop.org/libinput/libei/-/tree/1.6.0)
 - **AppImage Type 2 runtime** (MIT):
   [Source and licence](https://github.com/AppImage/type2-runtime/tree/20251108)
+- **GNU C Library 2.35** (LGPL-2.1-or-later), and GCC 12's **libstdc++** and **libgcc** (GPL-3.0-or-later with
+  the GCC Runtime Library Exception): unmodified from Ubuntu 22.04, in the Linux AppImage for systems with an
+  older C library. Source: [glibc](https://launchpad.net/ubuntu/jammy/+source/glibc) ·
+  [gcc-12](https://launchpad.net/ubuntu/jammy/+source/gcc-12)
+- **XCB utility libraries** (libxcb-cursor, -icccm, -image, -keysyms, -render-util and -util; MIT): unmodified
+  from Ubuntu 22.04, beside Qt's libraries in the Linux AppImage.
+  [Source](https://gitlab.freedesktop.org/xorg/lib)
 
 On Linux, the Qt libraries are in the companion's `runtime` directory. On Windows, the companion's are
 in `runtimes\<id>\Lib\site-packages\PySide6` and the Monitors helper's (Qt 6.12.0, MSVC 2022 x64)
 beside it in `versions\<version>\app\native`. You can substitute compatible Qt libraries there.
-The LGPL text and FrameWork's GPL licence are in `runtime/*/licenses` (Windows: `runtimes\<id>\licenses`).
+The LGPL text, FrameWork's GPL licence and the licences of the libraries from Ubuntu are in `runtime/*/licenses` (Windows: `runtimes\<id>\licenses`).
 
 FrameWork's Controls module (native/gestures.hpp, native/framework_input.cpp) ports code and
 thresholds from two MIT-licensed projects. Their licences follow.

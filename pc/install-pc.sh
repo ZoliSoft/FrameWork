@@ -60,6 +60,19 @@ rollback() {
   exit "$status"
 }
 trap rollback EXIT
+# Set by the AppImage on a system whose C library is older than the bundled programs need: PROGRAM runs
+# on the bundled one from here on (glibc-run.sh).
+use_bundled_glibc() {
+  local program="$1"
+  [[ -n "${FRAMEWORK_PC_GLIBC_BUNDLE:-}" ]] || return 0
+  install -d "$dest/glibc"
+  cp -a --remove-destination "$FRAMEWORK_PC_GLIBC_BUNDLE/." "$dest/glibc/"
+  # Already done by an earlier install, unless the program itself was replaced.
+  if [[ "$(head -c 4 -- "$program" | od -An -tx1)" == ' 7f 45 4c 46' ]]; then mv -fT -- "$program" "$program.bin"; fi
+  install -m 755 "$dest/glibc/ld-linux-x86-64.so.2" "$program.loader"
+  ln -sfnT -- "$dest/glibc" "${program%/*}/glibc"
+  install -m 755 "$here/glibc-run.sh" "$program"
+}
 python=/usr/bin/python3
 if [[ -n "${FRAMEWORK_PC_RUNTIME_BUNDLE:-}" ]]; then
   bundle="$FRAMEWORK_PC_RUNTIME_BUNDLE"
@@ -75,6 +88,8 @@ if [[ -n "${FRAMEWORK_PC_RUNTIME_BUNDLE:-}" ]]; then
     mv -T -- "$dest/runtime/.incoming" "$dest/runtime/$runtime"
   fi
   printf '%s\n' "$runtime" > "$dest/appimage-runtime"
+  use_bundled_glibc "$dest/runtime/$runtime/bin/python3.14"
+  use_bundled_glibc "$dest/runtime/$runtime/lib/python3.14/site-packages/PySide6/Qt/libexec/QtWebEngineProcess"
 fi
 if [[ -f "$dest/appimage-runtime" ]]; then
   runtime="$(<"$dest/appimage-runtime")"
@@ -131,7 +146,9 @@ screens_key() {
 if [[ -n "${FRAMEWORK_PC_SCREENS_BUNDLE:-}" ]]; then
   echo 'FrameWork install: Installing the Monitors helper'
   install -d "$dest/native"
+  rm -f -- "$dest/native/framework_screens.bin.bin" "$dest/native/framework_screens.bin.loader" "$dest/native/glibc"
   cp -a --remove-destination "$FRAMEWORK_PC_SCREENS_BUNDLE/." "$dest/native/"
+  use_bundled_glibc "$dest/native/framework_screens.bin"
   install -m 755 "$here/screens-appimage.sh" "$dest/native/framework_screens"
   rm -f -- "$dest/native/screens-build-key"
   echo 'The new Monitors helper starts with the next SteamVR start.'
